@@ -1,4 +1,4 @@
-import { Button, Center, HStack, IconButton, Menu, Portal, Separator, Spinner, Text } from '@chakra-ui/react';
+import { Box, Button, Center, HStack, IconButton, Menu, Portal, Separator, Spinner, Text } from '@chakra-ui/react';
 import { ChevronDown, CloudAlert, CloudCheck, Focus, Frame, Pipette, SunMoon, Zap, ZoomIn } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { FIGURE_SPACE, SampleValues } from './PinnedSamples.tsx';
@@ -81,7 +81,17 @@ export function StatusBar({
   zen,
 }: Props) {
   return (
-    <HStack h="7" px="2" gap="1" borderTopWidth="1px" bg="bg.panel" flexShrink={0} {...ZEN_HIDE}>
+    <HStack
+      h="7"
+      px="2"
+      gap="1"
+      borderTopWidth="1px"
+      bg="bg.panel"
+      flexShrink={0}
+      // The view toggles drop their labels when the bar is narrow (`ToggleLabel`).
+      css={{ containerType: 'inline-size', containerName: 'status-bar' }}
+      {...ZEN_HIDE}
+    >
       {save && <SaveIndicator {...save} />}
       <Text textStyle="2xs" color="fg.subtle" fontFamily="numeric" fontVariantNumeric="tabular-nums" px="1">
         {/* Room for 5 digits, kept without a time: the readout after it doesn't move. */}
@@ -186,17 +196,23 @@ const ViewToggles = memo(function ViewToggles({
         size="2xs"
         variant={clipping.sensor ? 'subtle' : 'ghost'}
         title="Sensor clipping: saturated photosites (Shift+O)"
+        aria-label="Sensor"
+        px="1.5"
         onClick={() => onClippingChange({ sensor: !clipping.sensor })}
       >
-        <Zap /> Sensor
+        <Zap />
+        <ToggleLabel>Sensor</ToggleLabel>
       </Button>
       <Button
         size="2xs"
         variant={focus ? 'subtle' : 'ghost'}
         title="Focus: where the photo is sharp (F)"
+        aria-label="Focus"
+        px="1.5"
         onClick={() => onFocusChange(!focus)}
       >
-        <Focus /> Focus
+        <Focus />
+        <ToggleLabel>Focus</ToggleLabel>
       </Button>
 
       <Separator orientation="vertical" h="4" mx="1" />
@@ -204,13 +220,27 @@ const ViewToggles = memo(function ViewToggles({
         size="2xs"
         variant={assessment ? 'subtle' : 'ghost'}
         title={`Colour assessment, ISO 12646 (${commandLabel('Ctrl+B')})`}
+        aria-label="Assessment"
+        px="1.5"
         onClick={() => onAssessmentChange(!assessment)}
       >
-        <Frame /> Assessment
+        <Frame />
+        <ToggleLabel>Assessment</ToggleLabel>
       </Button>
     </>
   );
 });
+
+/** A view toggle's label: only its icon (and title) when the bar is narrower than this. */
+const LABELS_FROM_PX = 920;
+
+function ToggleLabel({ children }: { children: string }) {
+  return (
+    <Box as="span" css={{ [`@container status-bar (width < ${LABELS_FROM_PX}px)`]: { display: 'none' } }}>
+      {children}
+    </Box>
+  );
+}
 
 /** Zoom levels offered in the menu, besides fit (device pixels per full-resolution pixel). */
 const ZOOM_LEVELS = [0.5, 1, 2, 4, 8];
