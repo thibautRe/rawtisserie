@@ -9,13 +9,13 @@ import { useSearchParams } from 'react-router';
 const latest = (prev: URLSearchParams) =>
   typeof window === 'undefined' ? new URLSearchParams(prev) : new URLSearchParams(window.location.search);
 
-/** How many filters `params` has: the flags shown count as one, and so do the imports, ratings and collections; the sort and how tags combine (`tagAny`) aren't filters. */
+/** How many filters `params` has: the flags shown count as one, and so do the imports, ratings, collections and formats; the sort and how tags combine (`tagAny`) aren't filters. */
 export function countFilters(params: URLSearchParams): number {
   return [...params.keys()].filter(
     (k, i, keys) =>
       k !== 'sort' &&
       k !== 'tagAny' &&
-      (!['flag', 'import', 'rating', 'collection'].includes(k) || keys.indexOf(k) === i),
+      (!['flag', 'import', 'rating', 'collection', 'format'].includes(k) || keys.indexOf(k) === i),
   ).length;
 }
 

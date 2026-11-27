@@ -36,8 +36,8 @@ each time.
 
 ### Finding
 
-- Filter by camera, lens, ISO, focal length, aperture, date, collection, rating range,
-  flags, labels and tags. Tags can be combined: all of them, any of them, or excluded.
+- Filter by camera, lens, ISO, focal length, aperture, file format (all RAW files, all
+  images, or some formats), date, collection, rating range, flags, labels and tags. Tags can be combined: all of them, any of them, or excluded.
 - Save filters to come back to them.
 - Ctrl/⌘+A selects everything the filters match, not only the photos loaded on screen.
 

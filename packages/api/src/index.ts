@@ -231,6 +231,8 @@ export interface Facets {
   collections: FacetValue<string | null>[];
   cameras: FacetValue[];
   lenses: FacetValue[];
+  /** File formats (`fileFormat`), under the other filters. */
+  formats: FacetValue[];
   tags: FacetValue[];
   ratings: FacetValue<number>[];
   ranges: {
@@ -247,6 +249,39 @@ export interface Facets {
     untagged: number;
   };
 }
+
+/**
+ * The file format filter: formats as `fileFormat` names them, or one of these groups,
+ * which take every format in them (`format=raw`, `format=ARW&format=NEF`).
+ */
+export const FORMAT_GROUPS = { raw: 'RAW', image: 'Image' } as const;
+export type FormatGroup = keyof typeof FORMAT_GROUPS;
+
+/** The formats of images that aren't RAW files (roadmap 8.11); every other format is a RAW one. */
+export const IMAGE_FORMATS: readonly string[] = ['JPEG', 'PNG', 'TIFF', 'WebP'];
+
+/**
+ * A file's format, from its name: its extension in capitals, one name for each spelling
+ * of the image formats (`.jpg` and `.jpeg` are JPEG). The server's `FILE_FORMAT` (SQL)
+ * says the same.
+ */
+export function fileFormat(filename: string): string {
+  const ext = /\.([^.]*)$/.exec(filename)?.[1]?.toLowerCase() ?? '';
+  return FORMAT_SPELLINGS[ext] ?? ext.toUpperCase();
+}
+
+/** The image formats' extensions (and the name of each), for `fileFormat`. */
+export const FORMAT_SPELLINGS: Readonly<Record<string, string>> = {
+  jpg: 'JPEG',
+  jpeg: 'JPEG',
+  png: 'PNG',
+  tif: 'TIFF',
+  tiff: 'TIFF',
+  webp: 'WebP',
+};
+
+/** Which group a format (`fileFormat`) is in. */
+export const formatGroup = (format: string): FormatGroup => (IMAGE_FORMATS.includes(format) ? 'image' : 'raw');
 
 /** Saved library filters (a filter preset). */
 export interface FilterPreset {

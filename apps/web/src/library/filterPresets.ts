@@ -1,3 +1,4 @@
+import { FORMAT_GROUPS, type FormatGroup } from '@rawtisserie/api';
 import { describeRating, describeTags } from './tagFilter.ts';
 
 /** The library's query string without its sort: the filters a preset saves. */
@@ -47,6 +48,7 @@ export function describeFilters(query: string): string {
   parts.push(...describeTags(p));
   if (p.has('from') || p.has('to')) parts.push('dates');
   parts.push(...p.getAll('camera'), ...p.getAll('lens'));
+  parts.push(...p.getAll('format').map((f) => (f in FORMAT_GROUPS ? FORMAT_GROUPS[f as FormatGroup] : f)));
   if (p.has('isoMin') || p.has('isoMax')) parts.push('ISO');
   if (p.has('focalMin') || p.has('focalMax')) parts.push('focal length');
   if (p.has('apertureMin') || p.has('apertureMax')) parts.push('aperture');

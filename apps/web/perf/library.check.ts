@@ -331,6 +331,11 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
       return json({
         cameras: [],
         lenses: [],
+        formats: [
+          { value: 'ARW', count: 4 },
+          { value: 'NEF', count: 1 },
+          { value: 'JPEG', count: 1 },
+        ],
         // Each level, counting the photos under it.
         tags: [
           { value: 'People', count: 3 },
@@ -1779,6 +1784,26 @@ test('Clear all leaves the trees unfolded where they showed a picked collection 
   await page.getByRole('button', { name: 'Clear all' }).waitFor({ state: 'detached' });
   assert.equal(await page.locator('[data-collection="c1109"]').count(), 1);
   assert.equal(await page.getByText('Alice', { exact: true }).count(), 1);
+});
+
+test('file formats: a checklist under RAW and Image, in the technical filters', async () => {
+  await open('/?format=raw');
+  // Opened by its filter, as from a shared link.
+  const format = (name: string) =>
+    page.getByRole('group', { name: 'File format' }).getByRole('checkbox', { name, exact: true });
+  await format('RAW').waitFor();
+  assert.equal(await format('RAW').isChecked(), true);
+  assert.equal(await format('NEF').isChecked(), true);
+  assert.equal(await format('JPEG').isChecked(), false);
+  if (process.env.FORMAT_SHOT)
+    await page.getByRole('group', { name: 'File format' }).screenshot({ path: process.env.FORMAT_SHOT });
+  // A format unticked in a picked group: the group's other formats stay.
+  await format('ARW').click({ force: true });
+  await page.waitForFunction((q) => location.search === q, '?format=NEF');
+  await format('JPEG').click({ force: true });
+  await page.waitForFunction((q) => location.search === q, '?format=NEF&format=JPEG');
+  await format('Image').click({ force: true });
+  await page.waitForFunction((q) => location.search === q, '?format=NEF&format=image');
 });
 
 test('filters saved as a preset, then applied again over others', async () => {

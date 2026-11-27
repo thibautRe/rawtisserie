@@ -75,3 +75,8 @@ test('a page listing versions kept outside the filters: the query with its pagin
   assert.throws(() => ListRequest.parse({ query: '', keep: ['nope'] }));
   assert.deepEqual(Target.parse({ filter: '', keep: [id] }), { filter: '', except: [], keep: [id] });
 });
+
+test('file formats read as a list, formats or their groups', () => {
+  assert.deepEqual(parseLibraryQuery('format=raw&format=JPEG').format, ['raw', 'JPEG']);
+  assert.equal(normalizeFilterQuery('sort=filename&format=ARW&camera=X'), 'camera=X&format=ARW');
+});

@@ -15,11 +15,12 @@ import {
 import { Check, ChevronDown, ChevronRight, FolderPlus, Plus, Star, StarOff, X } from 'lucide-react';
 import { type MouseEvent, memo, useEffect, useRef, useState } from 'react';
 import { useFacets } from '../api/hooks.ts';
-import { COLOR_LABELS, type FacetValue, type ImportFacet } from '@rawtisserie/api';
+import { COLOR_LABELS, FORMAT_GROUPS, type FacetValue, type ImportFacet } from '@rawtisserie/api';
 import { formatAgo, formatDateTime } from '../lib/format.ts';
 import { TagTree, useTagManagement } from './TagTree.tsx';
 import { CollectionFilter, useNewCollection } from './CollectionFilter.tsx';
 import { FilterPresetMenu } from './FilterPresetMenu.tsx';
+import { formatTree, groupState, toggleFormat, toggleGroup } from './formatFilter.ts';
 import { BLOCKS_PROPS, PanelBlock } from './PanelBlock.tsx';
 import { RATINGS, clickRating, ratingAtLeast, ratingRange, ratingSet, setRatings } from './tagFilter.ts';
 import type { LibrarySearch } from './useLibrarySearch.ts';
@@ -207,6 +208,64 @@ function RatingList({ counts, ratings }: { counts: FacetValue<number>[]; ratings
   );
 }
 
+/** The file format filter: RAW and Image, each with its formats (`formatFilter.ts`). */
+function FormatFilter({ values, search }: { values: FacetValue[]; search: LibrarySearch }) {
+  const picked = search.params.getAll('format');
+  const trees = formatTree(values, picked);
+  if (!trees.length)
+    return (
+      <Text textStyle="xs" color="fg.subtle">
+        Nothing yet
+      </Text>
+    );
+  const row = (
+    key: string,
+    label: string,
+    count: number,
+    checked: boolean | 'indeterminate',
+    onChange: () => void,
+    depth: number,
+  ) => (
+    <Checkbox.Root key={key} size="xs" ps={`${depth * 18}px`} checked={checked} onCheckedChange={onChange}>
+      <Checkbox.HiddenInput />
+      <Checkbox.Control />
+      <Checkbox.Label flex="1" truncate textStyle="xs">
+        {label}
+      </Checkbox.Label>
+      <Text textStyle="xs" color="fg.muted" {...NUMERIC}>
+        {count}
+      </Text>
+    </Checkbox.Root>
+  );
+  return (
+    <Stack gap="1" role="group" aria-label="File format">
+      {trees.flatMap((tree) => {
+        const groupOn = picked.includes(tree.group);
+        return [
+          row(
+            tree.group,
+            FORMAT_GROUPS[tree.group],
+            tree.count,
+            groupState(tree, picked),
+            () => search.setAll('format', toggleGroup(tree, picked)),
+            0,
+          ),
+          ...tree.formats.map((f) =>
+            row(
+              f.value,
+              f.value,
+              f.count,
+              groupOn || picked.includes(f.value),
+              () => search.setAll('format', toggleFormat(tree, f.value, picked)),
+              1,
+            ),
+          ),
+        ];
+      })}
+    </Stack>
+  );
+}
+
 /** Recent imports shown before "Show more". */
 const IMPORTS_SHOWN = 5;
 
@@ -342,7 +401,17 @@ export const LABEL_COLORS: Record<string, string> = {
 };
 
 /** The camera and capture settings filters, folded away by default. */
-const TECHNICAL_FILTERS = ['camera', 'lens', 'isoMin', 'isoMax', 'focalMin', 'focalMax', 'apertureMin', 'apertureMax'];
+const TECHNICAL_FILTERS = [
+  'camera',
+  'lens',
+  'isoMin',
+  'isoMax',
+  'focalMin',
+  'focalMax',
+  'apertureMin',
+  'apertureMax',
+  'format',
+];
 const TECHNICAL_OPEN_KEY = 'library.filters.technicalOpen';
 const IMPORTS_OPEN_KEY = 'library.filters.importsOpen';
 const RATINGS_OPEN_KEY = 'library.filters.ratingsOpen';
@@ -627,6 +696,8 @@ export const FilterSidebar = memo(function FilterSidebar({ search }: { search: L
             placeholder={[r?.apertureMin, r?.apertureMax]}
           />
         </Row>
+        <SubTitle>File format</SubTitle>
+        <FormatFilter values={facets?.formats ?? []} search={search} />
       </PanelBlock>
     </Stack>
   );

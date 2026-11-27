@@ -37,6 +37,7 @@ import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow, versionDetailDto, vers
 import { type SkipKind, ingestFile, versionFor } from './ingest.ts';
 import {
   type Fits,
+  FILE_FORMAT,
   Kept,
   ListRequest,
   PhotoFilters,
@@ -273,9 +274,14 @@ export async function photoRoutes(
     const notByRating = whereClause(user.id, { ...filters, ratingMin: undefined, rating: undefined });
     // Collections too: each one's photos (not those under it; null for none) under the other filters.
     const notByCollection = whereClause(user.id, { ...filters, collection: undefined });
-    const [cameras, lenses, tags, ratings, ranges, imports, collections] = await Promise.all([
+    // Formats too: the filter is a checklist of them.
+    const notByFormat = whereClause(user.id, { ...filters, format: undefined });
+    const [cameras, lenses, formats, tags, ratings, ranges, imports, collections] = await Promise.all([
       facet('camera_model'),
       facet('lens'),
+      db.query(sql`
+        SELECT ${FILE_FORMAT} AS value, count(*)::int AS count FROM ${VERSIONS_FROM}
+        WHERE ${notByFormat} GROUP BY 1 ORDER BY 2 DESC, 1`),
       // Every level of the tree, counting the versions under it once.
       db.query(sql`
         SELECT n AS value, count(DISTINCT v.id)::int AS count FROM ${VERSIONS_FROM}, unnest(v.tags) t, ${TAG_LEVELS}
@@ -296,7 +302,7 @@ export async function photoRoutes(
         SELECT p.collection_id AS value, count(*)::int AS count FROM ${VERSIONS_FROM}
         WHERE ${notByCollection} GROUP BY 1`),
     ]);
-    return { cameras, lenses, tags, ratings, ranges: ranges[0], imports, collections };
+    return { cameras, lenses, formats, tags, ratings, ranges: ranges[0], imports, collections };
   });
 
   app.get('/api/versions/:id', async (request) => {

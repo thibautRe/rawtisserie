@@ -1,5 +1,5 @@
 /** Library filtering: query-string → SQL conditions over `versions v JOIN photos p` (trash left out). */
-import type { Target as ApiTarget } from '@rawtisserie/api';
+import { FORMAT_GROUPS, FORMAT_SPELLINGS, IMAGE_FORMATS, type Target as ApiTarget } from '@rawtisserie/api';
 import { sql, type SQLQuery } from '@databases/pg';
 import { z } from 'zod';
 import { badRequest } from '../errors.ts';
@@ -31,6 +31,8 @@ export const PhotoFilters = z.object({
   q: z.string().trim().optional(),
   camera: list,
   lens: list,
+  /** File formats (`fileFormat`'s names) or their groups (`raw`, `image`): any of them. */
+  format: list,
   /**
    * Tags a version must have (it or one under it: `People` finds `People|Alice`). They
    * go in groups by parent: all of a group's, unless its parent is in `tagAny` (any of
@@ -99,6 +101,26 @@ export const PhotoListQuery = PhotoFilters.extend({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
+/** The original's extension, lower case (null without one). */
+const EXTENSION = sql`lower(substring(p.original_filename from '\\.([^.]*)$'))`;
+
+/** A photo's file format, as `fileFormat` (`@rawtisserie/api`) names it: '' without an extension. */
+export const FILE_FORMAT = sql`coalesce(CASE ${EXTENSION} ${sql.join(
+  Object.entries(FORMAT_SPELLINGS).map(([ext, name]) => sql`WHEN ${ext} THEN ${name}`),
+  sql` `,
+)} ELSE upper(${EXTENSION}) END, '')`;
+
+/** `format`'s condition: any of its formats, or of the formats in its groups. */
+function formatCondition(formats: string[]): SQLQuery {
+  const named = formats.filter((f) => !(f in FORMAT_GROUPS));
+  const either = [
+    ...(named.length ? [sql`${FILE_FORMAT} = ANY(${named}::text[])`] : []),
+    ...(formats.includes('image') ? [sql`${FILE_FORMAT} = ANY(${IMAGE_FORMATS}::text[])`] : []),
+    ...(formats.includes('raw') ? [sql`NOT (${FILE_FORMAT} = ANY(${IMAGE_FORMATS}::text[]))`] : []),
+  ];
+  return sql`(${sql.join(either, sql` OR `)})`;
+}
+
 export function whereClause(ownerId: string, f: PhotoFilters): SQLQuery {
   const c: SQLQuery[] = [sql`p.owner_id = ${ownerId}`, sql`v.trashed_at IS NULL`];
   if (f.q) {
@@ -109,6 +131,7 @@ export function whereClause(ownerId: string, f: PhotoFilters): SQLQuery {
   }
   if (f.camera?.length) c.push(sql`p.camera_model = ANY(${f.camera})`);
   if (f.lens?.length) c.push(sql`p.lens = ANY(${f.lens})`);
+  if (f.format?.length) c.push(formatCondition(f.format));
   c.push(...tagConditions(f));
   if (f.untagged) c.push(sql`cardinality(v.tags) = 0`);
   if (f.colorLabel?.length) c.push(sql`v.color_label = ANY(${f.colorLabel})`);
