@@ -3,6 +3,11 @@ import type { SystemStyleObject } from '@chakra-ui/react';
 /** The grid's gap, in px. */
 export const GRID_GAP = 8;
 
+/** The height of a card's footer, under its square (`PhotoBadges`), in px. */
+export const CARD_FOOTER = 22;
+/** The same in the film roll (`data-size="sm"`). */
+export const ROLL_FOOTER = 14;
+
 /** The box behind a photo, highlighted with its other versions on hover. */
 export const GROUP_BOX_CLASS = 'photo-group-box';
 
@@ -13,10 +18,17 @@ export const GROUP_BOX_CLASS = 'photo-group-box';
  * costs. Their state is in data attributes.
  */
 export const PHOTO_CARD_CSS: Record<string, SystemStyleObject> = {
-  '.photo-placeholder': { aspectRatio: '1', bg: 'bg.panel', borderRadius: 'md' },
+  // As tall as a card: a square, and the footer.
+  '.photo-placeholder': {
+    bg: 'bg.panel',
+    borderRadius: 'md',
+    pb: `${CARD_FOOTER}px`,
+    '&::before': { content: '""', display: 'block', aspectRatio: '1' },
+  },
+  // A square for the photo (either orientation takes the same room), and a footer under
+  // it for its badges: `cell + CARD_FOOTER` tall in a `cell` wide column (`PhotoGrid`).
   '.photo-card': {
     position: 'relative',
-    aspectRatio: '1',
     cursor: 'pointer',
     userSelect: 'none',
     // A long press selects (phones): no image menu (iOS) or tap highlight over it.
@@ -37,8 +49,9 @@ export const PHOTO_CARD_CSS: Record<string, SystemStyleObject> = {
     '[data-join-right] > &': { borderRightRadius: '0', right: `-${GRID_GAP}px` },
   },
   '.photo-card-frame': {
-    position: 'absolute',
-    inset: '0',
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
     borderRadius: 'md',
     borderWidth: '2px',
     borderColor: 'transparent',
@@ -48,31 +61,32 @@ export const PHOTO_CARD_CSS: Record<string, SystemStyleObject> = {
     // The photo the keyboard moves from: a brighter ring inside the selection's border.
     '[data-selected][data-focused] > &': { boxShadow: 'inset 0 0 0 2px var(--chakra-colors-orange-fg)' },
   },
+  '.photo-card-image': { position: 'relative', aspectRatio: '1' },
   '.photo-card-thumb': {
     position: 'absolute',
     inset: '2',
+    bottom: '1',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     '[data-rejected] &': { opacity: 0.35 },
     '& > img': { maxW: 'full', maxH: 'full', objectFit: 'contain', boxShadow: 'md' },
   },
-  // A photo's rating, flag, label (`PhotoBadges`), centred along the bottom of its
-  // thumbnail: in the grid's cards and the film roll (`data-size="sm"`).
+  // A photo's rating, flag, label (`PhotoBadges`), centred in a footer under its square,
+  // on the card's background: in the grid's cards and the film roll (`data-size="sm"`,
+  // `data-dark` on the loupe's black).
   '.photo-badges': {
-    position: 'absolute',
-    insetX: '0',
-    bottom: '0',
+    h: `${CARD_FOOTER}px`,
+    flexShrink: 0,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     px: '2',
-    py: '1',
     gap: '1.5',
-    bg: 'blackAlpha.600',
-    color: 'white',
+    color: 'fg.muted',
     pointerEvents: 'none',
-    '& > .stars': { display: 'flex', color: 'orange.300' },
+    '& > .stars': { display: 'flex', color: 'orange.fg' },
+    '& > .rejected': { color: 'fg.error' },
     '& > .edited': {
       display: 'inline-flex',
       alignItems: 'center',
@@ -82,10 +96,13 @@ export const PHOTO_CARD_CSS: Record<string, SystemStyleObject> = {
       textStyle: '2xs',
       fontWeight: 'medium',
       whiteSpace: 'nowrap',
-      bg: 'blackAlpha.700',
+      bg: 'bg.emphasized',
     },
     '& > .label': { w: '2.5', h: '2.5', borderRadius: 'full', flexShrink: 0 },
-    '&[data-size=sm]': { h: '3.5', px: '1', py: '0', gap: '1' },
+    '&[data-size=sm]': { h: `${ROLL_FOOTER}px`, px: '1', gap: '1' },
     '&[data-size=sm] > .label': { w: '1.5', h: '1.5' },
+    '&[data-dark]': { color: 'whiteAlpha.800' },
+    '&[data-dark] > .stars': { color: 'orange.300' },
+    '&[data-dark] > .rejected': { color: 'red.400' },
   },
 };

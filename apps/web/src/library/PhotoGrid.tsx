@@ -2,6 +2,7 @@ import { Box } from '@chakra-ui/react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Photo } from '@rawtisserie/api';
 import { GRID_GAP, GROUP_BOX_CLASS, PhotoCard } from './PhotoCard.tsx';
+import { CARD_FOOTER } from './photoCardCss.ts';
 
 /** The scroller's padding, in px. */
 const PADDING = 12;
@@ -31,7 +32,7 @@ interface Props {
 }
 
 /**
- * The library's grid, `columns` square cells wide. Room is kept for every photo, and
+ * The library's grid, `columns` cells wide (a square for each photo, and its footer). Room is kept for every photo, and
  * only the rows on screen are rendered (a grey box where a page isn't in yet), so
  * scrolling anywhere is immediate.
  */
@@ -64,7 +65,8 @@ export function PhotoGrid({
   }, []);
 
   const cell = Math.max(1, (view.width - 2 * PADDING - (columns - 1) * GRID_GAP) / columns);
-  const rowHeight = cell + GRID_GAP;
+  // A card: its square, and its footer.
+  const rowHeight = cell + CARD_FOOTER + GRID_GAP;
   const rows = Math.ceil(items.length / columns);
   const height = rows ? rows * rowHeight - GRID_GAP : 0;
 
@@ -107,7 +109,8 @@ export function PhotoGrid({
     if (!el || focusedIndex < 0 || !view.width) return;
     const top = PADDING + Math.floor(focusedIndex / columns) * rowHeight;
     if (top < el.scrollTop) el.scrollTop = top - PADDING;
-    else if (top + cell > el.scrollTop + el.clientHeight) el.scrollTop = top + cell + PADDING - el.clientHeight;
+    else if (top + rowHeight - GRID_GAP > el.scrollTop + el.clientHeight)
+      el.scrollTop = top + rowHeight - GRID_GAP + PADDING - el.clientHeight;
   }, [focusedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Versions next to each other on a row share a box, highlighted together on hover. The

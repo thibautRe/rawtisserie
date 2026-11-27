@@ -2,6 +2,7 @@ import { Box, Image } from '@chakra-ui/react';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Photo } from '@rawtisserie/api';
 import { PhotoBadges } from './PhotoBadges.tsx';
+import { ROLL_FOOTER } from './photoCardCss.ts';
 
 const HEIGHT = 64;
 /** Square, so photos of either orientation take the same room. */
@@ -72,10 +73,12 @@ export const FilmRoll = memo(function FilmRoll({
 
   const shown: number[] = [];
   for (let i = first; i <= last; i++) shown.push(i);
+  // With badges, each photo's square has a footer for them.
+  const itemHeight = HEIGHT + (badges ? ROLL_FOOTER : 0);
   return (
     <Box
       ref={strip}
-      h={`${HEIGHT + 12}px`}
+      h={`${itemHeight + 12}px`}
       flexShrink={0}
       overflowX="auto"
       overflowY="hidden"
@@ -103,7 +106,7 @@ export const FilmRoll = memo(function FilmRoll({
                 top="1.5"
                 left={left}
                 w={`${WIDTH}px`}
-                h={`${HEIGHT}px`}
+                h={`${itemHeight}px`}
                 bg={dark ? 'whiteAlpha.100' : 'bg.muted'}
                 borderRadius="xs"
               />
@@ -154,8 +157,9 @@ const RollItem = memo(function RollItem({
       position="absolute"
       top="1.5"
       left={left}
+      display="flex"
+      flexDirection="column"
       w={`${WIDTH}px`}
-      h={`${HEIGHT}px`}
       bg={dark ? 'whiteAlpha.100' : 'bg.muted'}
       borderRadius="xs"
       overflow="hidden"
@@ -169,8 +173,10 @@ const RollItem = memo(function RollItem({
       aria-current={current || undefined}
       onClick={() => !current && onSelect(photo, index)}
     >
-      {photo.thumbUrl && <Image src={photo.thumbUrl} alt={photo.filename} w="full" h="full" objectFit="contain" />}
-      {badges && <PhotoBadges photo={photo} size="sm" />}
+      <Box w="full" h={`${HEIGHT}px`} flexShrink={0}>
+        {photo.thumbUrl && <Image src={photo.thumbUrl} alt={photo.filename} w="full" h="full" objectFit="contain" />}
+      </Box>
+      {badges && <PhotoBadges photo={photo} size="sm" dark={dark} />}
     </Box>
   );
 });

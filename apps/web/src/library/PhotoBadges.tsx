@@ -8,26 +8,28 @@ const colorVar = (token: string) => `var(--chakra-colors-${token.replace('.', '-
 const ICONS = { md: { star: 12, flag: 14 }, sm: { star: 8, flag: 9 } } as const;
 
 /**
- * A photo's rating, flag, colour label (and whether it's edited) as a bar along the bottom
- * of its thumbnail, centred so a column of photos reads at a glance: the library's grid
- * (`md`) and the film roll (`sm`). Plain elements styled by `PHOTO_CARD_CSS`
- * (`.photo-badges`), as the grid's cards are. Nothing when there's nothing to show.
+ * A photo's rating, flag, colour label (and whether it's edited), centred in a footer
+ * under its thumbnail, so a column of photos reads at a glance: the library's grid (`md`)
+ * and the film roll (`sm`). Plain elements styled by `PHOTO_CARD_CSS` (`.photo-badges`),
+ * as the grid's cards are. Always there (empty with nothing to show): it keeps its room.
  */
 export function PhotoBadges({
   photo,
   size = 'md',
   edited = false,
+  dark = false,
 }: {
   photo: Pick<Photo, 'rating' | 'flag' | 'colorLabel' | 'edited'>;
   size?: 'md' | 'sm';
   /** Says so when the photo has edits. */
   edited?: boolean;
+  /** On the loupe's black. */
+  dark?: boolean;
 }) {
   const showEdited = edited && photo.edited;
-  if (!(photo.rating > 0 || photo.flag || photo.colorLabel || showEdited)) return null;
   const icons = ICONS[size];
   return (
-    <div className="photo-badges" data-size={size}>
+    <div className="photo-badges" data-size={size} data-dark={dark || undefined}>
       {photo.rating > 0 && (
         <span className="stars" aria-label={`${photo.rating} star${photo.rating > 1 ? 's' : ''}`}>
           {Array.from({ length: photo.rating }, (_, i) => (
@@ -36,7 +38,7 @@ export function PhotoBadges({
         </span>
       )}
       {photo.flag === 'picked' && <Check size={icons.flag} aria-label="Picked" />}
-      {photo.flag === 'rejected' && <X size={icons.flag} color="var(--chakra-colors-red-400)" aria-label="Rejected" />}
+      {photo.flag === 'rejected' && <X className="rejected" size={icons.flag} aria-label="Rejected" />}
       {photo.colorLabel && (
         <span
           className="label"

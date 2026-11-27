@@ -915,7 +915,7 @@ export function UiPage() {
 
         <Block
           title="Photo thumbnails"
-          guide="A photo in the library's grid (`PhotoCard`) and in the film roll (`FilmRoll`, under the developer and in the loupe). Both keep a square for each photo, so neither orientation stands out, and show its rating, flag and colour label centred along the bottom (`PhotoBadges`); the grid also says it's edited. Rejected photos are dimmed in the grid."
+          guide="A photo in the library's grid (`PhotoCard`) and in the film roll (`FilmRoll`, under the developer and in the loupe). Both keep a square for each photo, so neither orientation stands out, and show its rating, flag and colour label centred in a footer under it, off the photo (`PhotoBadges`); the grid also says it's edited. Rejected photos are dimmed in the grid."
         >
           <HStack gap="4" wrap="wrap" align="start">
             {SAMPLE_PHOTOS.map(([label, photo]) => (

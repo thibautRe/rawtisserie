@@ -63,17 +63,19 @@ export const PhotoCard = memo(function PhotoCard({
           highlights a hovered photo's boxes with a style rule (`PhotoGrid`). */}
       <div className={GROUP_BOX_CLASS} />
       <div className="photo-card-frame">
-        <div className="photo-card-thumb">
-          {photo.thumbUrl ? (
-            <img src={photo.thumbUrl} alt={photo.title ?? photo.filename} loading="lazy" draggable={false} />
-          ) : photo.renderStatus === 'failed' ? (
-            <Stack align="center" color="fg.error" title={photo.renderError ?? undefined}>
-              <CircleAlert />
-              <Text textStyle="xs">Can't develop</Text>
-            </Stack>
-          ) : (
-            <Spinner color="orange.solid" />
-          )}
+        <div className="photo-card-image">
+          <div className="photo-card-thumb">
+            {photo.thumbUrl ? (
+              <img src={photo.thumbUrl} alt={photo.title ?? photo.filename} loading="lazy" draggable={false} />
+            ) : photo.renderStatus === 'failed' ? (
+              <Stack align="center" color="fg.error" title={photo.renderError ?? undefined}>
+                <CircleAlert />
+                <Text textStyle="xs">Can't develop</Text>
+              </Stack>
+            ) : (
+              <Spinner color="orange.solid" />
+            )}
+          </div>
         </div>
 
         {photo.renderStatus === 'pending' && photo.thumbUrl && (
