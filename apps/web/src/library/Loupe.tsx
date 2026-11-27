@@ -8,7 +8,7 @@
  * otherwise a selection away), the photo's details sit below
  * it: the loupe scrolls to them.
  */
-import { Box, Circle, Flex, HStack, IconButton, Image, Spinner, Switch, Text, Theme } from '@chakra-ui/react';
+import { Box, Button, Circle, Flex, HStack, IconButton, Image, Spinner, Switch, Text, Theme } from '@chakra-ui/react';
 import { Check, ChevronDown, Focus, Info, SlidersHorizontal, Star, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useZoomInfo } from '../api/hooks.ts';
@@ -26,7 +26,6 @@ import { TileLoader } from './tileLoader.ts';
 import { useTagShortcuts } from './useTagShortcuts.tsx';
 import { toaster } from '../components/toaster.tsx';
 import { displayTag } from '../lib/tags.ts';
-import { commandLabel } from '../lib/keys.ts';
 
 interface Props {
   /** What the library lists now (it may have dropped photos rated out of its filters). */
@@ -57,7 +56,7 @@ const PRELOAD = [1, 2, 3, -1];
 /** Load the next page once the loupe is this close to the end of the list. */
 const LOAD_MORE_AHEAD = 5;
 
-/** The culling buttons: big enough for a finger on phones, small beside the keys on wider screens. */
+/** The culling buttons: big enough for a finger on phones, small on wider screens. */
 const TOUCH_SIZE = { base: 'sm', md: 'xs' } as const;
 
 const stored = (key: string, fallback: boolean) => {
@@ -316,9 +315,20 @@ export function Loupe({
           </Text>
           <Box flex="1" />
           {scale !== undefined && (
-            <Text color="whiteAlpha.700" textStyle="sm" minW="12" textAlign="right" hideBelow="md">
+            <Button
+              size="sm"
+              variant="ghost"
+              color="whiteAlpha.700"
+              minW="12"
+              px="2"
+              fontFamily="numeric"
+              fontVariantNumeric="tabular-nums"
+              hideBelow="md"
+              title={zoom ? 'Fit the photo (Z, or click it)' : 'Zoom to 100 % (Z, or click the photo)'}
+              onClick={() => zoomTo(zoom ? null : 1)}
+            >
               {zoom ? `${Math.round(scale * 100)} %` : 'Fit'}
-            </Text>
+            </Button>
           )}
           {onChange && (
             <Switch.Root
@@ -549,11 +559,6 @@ export function Loupe({
               <ChevronDown />
             </IconButton>
           )}
-          <Text color="whiteAlpha.600" whiteSpace="nowrap" hideBelow="lg">
-            {onChange
-              ? `← → move · 0–5 rate · P X U flag · 6–9 label · Z zoom · F focus · A auto-advance${onPaste ? ` · ${commandLabel('Ctrl+V')} paste` : ''} · Esc close`
-              : '← → move · Z zoom · F focus · Esc close'}
-          </Text>
         </HStack>
       )}
       {!showInfo && (
