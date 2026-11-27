@@ -1,5 +1,11 @@
 /** Library filtering: query-string → SQL conditions over `versions v JOIN photos p` (trash left out). */
-import { FORMAT_GROUPS, FORMAT_SPELLINGS, IMAGE_FORMATS, type Target as ApiTarget } from '@rawtisserie/api';
+import {
+  FORMAT_GROUPS,
+  FORMAT_SPELLINGS,
+  IMAGE_FORMATS,
+  MAX_FILTER_IDS,
+  type Target as ApiTarget,
+} from '@rawtisserie/api';
 import { sql, type SQLQuery } from '@databases/pg';
 import { z } from 'zod';
 import { badRequest } from '../errors.ts';
@@ -74,6 +80,11 @@ export const PhotoFilters = z.object({
       .array(z.union([z.uuid(), z.literal(NO_COLLECTION)]))
       .max(500)
       .optional(),
+  ),
+  /** Only these versions ("Show only these": a set of photos picked in the library). */
+  id: z.preprocess(
+    (v) => (v === undefined || v === '' ? undefined : [v].flat()),
+    z.array(z.uuid()).max(MAX_FILTER_IDS).optional(),
   ),
   /** The versions some imports created (`versions.import_id`). */
   import: z.preprocess(
@@ -152,6 +163,7 @@ export function whereClause(ownerId: string, f: PhotoFilters): SQLQuery {
   if (f.edited === 'true') c.push(sql`v.edited`);
   if (f.edited === 'false') c.push(sql`NOT v.edited`);
   if (f.import?.length) c.push(sql`v.import_id = ANY(${f.import})`);
+  if (f.id?.length) c.push(sql`v.id = ANY(${f.id}::uuid[])`);
   if (f.collection?.length) {
     const ids = f.collection.filter((id) => id !== NO_COLLECTION);
     const either = [

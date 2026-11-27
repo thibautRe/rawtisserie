@@ -36,7 +36,7 @@ import {
 } from '../api/hooks.ts';
 import { collectionPath, displayCollection } from '../lib/collections.ts';
 import { CollectionPicker, type PickerRequest } from './CollectionPicker.tsx';
-import { COLOR_LABELS, type BulkPatch, type Photo, type RemoteInstance } from '@rawtisserie/api';
+import { COLOR_LABELS, type BulkPatch, MAX_FILTER_IDS, type Photo, type RemoteInstance } from '@rawtisserie/api';
 import { AppMenu } from '../components/AppMenu.tsx';
 import { PanelDrawer } from '../components/PanelDrawer.tsx';
 import { hostOf, startTransfer } from '../components/transfer.tsx';
@@ -126,18 +126,32 @@ export function LibraryPage() {
   useEffect(() => {
     if (!grid.count) setInfoOpen(false);
   }, [grid.count]);
-  /** The photo the culling loupe opened on, while it's open. */
-  const [loupe, setLoupe] = useState<string | null>(null);
+  /**
+   * The culling loupe, while it's open: the photo it opened on, and with several photos
+   * picked, those only (in the library's order). Selected by filter (Ctrl+A), it goes
+   * through the whole list, as with one.
+   */
+  const [loupe, setLoupe] = useState<{ id: string; only: string[] | null } | null>(null);
   const loupeStart = focusedId ?? [...selection][0] ?? null;
+  const openLoupe = (id: string) =>
+    setLoupe({
+      id,
+      only: !grid.allMatching && grid.count > 1 && selection.has(id) ? selectedPhotos.map((p) => p.id) : null,
+    });
   // The loupe goes through the photos in, around the one it opened on (up to a page not
-  // in yet, which it asks for as it gets there).
+  // in yet, which it asks for as it gets there), or through those it was opened on.
   const loupeRun = useMemo(() => {
-    const at = loupe ? items.findIndex((p) => p?.id === loupe) : -1;
-    if (at < 0) return { photos, start: 0, end: total };
+    if (loupe?.only) {
+      const only = new Set(loupe.only);
+      const shown = photos.filter((p) => only.has(p.id));
+      return { photos: shown, start: 0, end: shown.length, total: shown.length };
+    }
+    const at = loupe ? items.findIndex((p) => p?.id === loupe.id) : -1;
+    if (at < 0) return { photos, start: 0, end: total, total };
     let [start, end] = [at, at];
     while (start > 0 && items[start - 1]) start--;
     while (end < items.length && items[end]) end++;
-    return { photos: items.slice(start, end) as Photo[], start, end };
+    return { photos: items.slice(start, end) as Photo[], start, end, total };
   }, [loupe, items, photos, total]);
 
   const bulk = useBulkUpdate();
@@ -166,7 +180,7 @@ export function LibraryPage() {
   const openDevelop = useCallback((photo: Photo) => navigate(`/versions/${photo.id}/develop`), [navigate]);
   // Phones: a tap opens the loupe, or while photos are selected adds or removes one.
   const tap = useStableCallback((_e: React.MouseEvent, photo: Photo) =>
-    grid.count ? grid.toggle(photo.id) : setLoupe(photo.id),
+    grid.count ? grid.toggle(photo.id) : openLoupe(photo.id),
   );
   const longPress = useCallback((photo: Photo) => grid.toggle(photo.id), [grid.toggle]);
 
@@ -421,7 +435,7 @@ export function LibraryPage() {
       else if (key === 'arrowdown') move(columns);
       else if (key === 'arrowup') move(-columns);
       else if ((key === 'd' || key === 'enter') && focusedId) navigate(`/versions/${focusedId}/develop`);
-      else if ((key === ' ' || key === 'e') && (loupeStart ?? photos[0])) setLoupe(loupeStart ?? photos[0]!.id);
+      else if ((key === ' ' || key === 'e') && (loupeStart ?? photos[0])) openLoupe(loupeStart ?? photos[0]!.id);
       else if ((key === 'delete' || key === 'backspace') && grid.count) latest.current.trashSelection();
       else if (key === 'escape') grid.clear();
       else return;
@@ -485,6 +499,22 @@ export function LibraryPage() {
   };
   latest.current = { copyFrom, pasteToSelection, exportSelection, duplicateSelection, trashSelection };
 
+  /** Show the selection only ("a temporary tag"): its ids in the address, under the filters. */
+  const showOnlySelection = () =>
+    void selectionIds()
+      .then((ids) => {
+        if (ids.length > MAX_FILTER_IDS) throw new Error(`Up to ${MAX_FILTER_IDS} photos`);
+        // A history entry of its own: Back returns to the whole list.
+        search.edit(
+          (next) => {
+            next.delete('id');
+            for (const id of ids) next.append('id', id);
+          },
+          { push: true },
+        );
+      })
+      .catch(failed('Could not show them'));
+
   /** What the info panel does, on the selection. */
   const infoActions = {
     onPatch: applyToSelection,
@@ -495,6 +525,7 @@ export function LibraryPage() {
     onExport: exportSelection,
     onSend: sendSelection,
     onMoveToCollection: moveSelectionToCollection,
+    onShowOnly: showOnlySelection,
     // A history entry of its own: Back returns to the filters before.
     onShowFilter: (key: 'tag' | 'collection', value: string) =>
       search.edit(
@@ -614,7 +645,7 @@ export function LibraryPage() {
                 size={HEADER_SIZE}
                 variant="outline"
                 disabled={!photos.length}
-                onClick={() => setLoupe(loupeStart ?? photos[0]!.id)}
+                onClick={() => openLoupe(loupeStart ?? photos[0]!.id)}
                 title="Culling view (Space)"
               >
                 <Maximize /> Cull
@@ -802,10 +833,10 @@ export function LibraryPage() {
       {loupe && (
         <Loupe
           photos={loupeRun.photos}
-          startId={loupe}
-          hasMore={loupeRun.end < total}
+          startId={loupe.id}
+          hasMore={loupeRun.end < loupeRun.total}
           offset={loupeRun.start}
-          total={total}
+          total={loupeRun.total}
           onLoadMore={() => library.want(loupeRun.end, loupeRun.end)}
           onChange={(id, patch) => {
             keep([id]);

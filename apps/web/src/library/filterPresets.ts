@@ -55,6 +55,8 @@ export function describeFilters(query: string): string {
   const collections = p.getAll('collection').filter((c) => c !== 'none').length;
   if (collections) parts.push(collections === 1 ? 'a collection' : `${collections} collections`);
   if (p.getAll('collection').includes('none')) parts.push('no collection');
+  const chosen = p.getAll('id').length;
+  if (chosen) parts.push(chosen === 1 ? '1 chosen photo' : `${chosen} chosen photos`);
   const imports = p.getAll('import').length;
   if (imports) parts.push(imports === 1 ? 'an import' : `${imports} imports`);
   return parts.join(' · ');

@@ -478,6 +478,8 @@ export const FilterSidebar = memo(function FilterSidebar({ search }: { search: L
   const { data: facets } = useFacets(search.search);
   const p = search.params;
   const technicalFilters = TECHNICAL_FILTERS.filter((k) => p.has(k)).length;
+  // "Show only these" (the info panel, several photos selected): versions by id.
+  const chosen = p.getAll('id').length;
   // Open when it was left open, or when one of its filters is set (a shared link).
   const [technicalOpen, setTechnicalOpen] = useState(
     () => localStorage.getItem(TECHNICAL_OPEN_KEY) === '1' || technicalFilters > 0,
@@ -523,7 +525,23 @@ export const FilterSidebar = memo(function FilterSidebar({ search }: { search: L
             <FilterPresetMenu search={search} />
           </HStack>
         }
-      />
+      >
+        {chosen > 0 && (
+          <HStack gap="1" textStyle="xs" bg="orange.subtle" color="orange.fg" rounded="l2" ps="2" pe="0.5" py="0.5">
+            <Text flex="1">Only {chosen === 1 ? '1 chosen photo' : `${chosen} chosen photos`}</Text>
+            <IconButton
+              size="2xs"
+              variant="ghost"
+              color="inherit"
+              aria-label="Show all photos again"
+              title="Show all photos again (the other filters stay)"
+              onClick={() => search.setAll('id', [])}
+            >
+              <X />
+            </IconButton>
+          </HStack>
+        )}
+      </PanelBlock>
 
       <PanelBlock
         title="Collections"

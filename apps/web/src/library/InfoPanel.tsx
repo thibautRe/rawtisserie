@@ -23,6 +23,7 @@ import {
   CopyPlus,
   Download,
   Ellipsis,
+  Filter,
   Folder,
   FolderInput,
   ImageDown,
@@ -45,6 +46,7 @@ import {
   COLOR_LABELS,
   type ColorLabel,
   type Flag,
+  MAX_FILTER_IDS,
   type Photo,
   type PhotoPatch,
   type RemoteInstance,
@@ -94,6 +96,8 @@ interface Actions {
   onMoveToCollection: (current: string | null) => void;
   /** Show the library's photos with a tag, or in a collection (and those under it): that filter alone. */
   onShowFilter: (key: 'tag' | 'collection', value: string) => void;
+  /** Show the selected versions only, under the filters (up to `MAX_FILTER_IDS`). */
+  onShowOnly: () => void;
 }
 
 /** A photo's collection, as a path (`2026 › 2026-11-09`). */
@@ -889,6 +893,7 @@ function BulkPanel({
   onSend,
   onMoveToCollection,
   onShowFilter,
+  onShowOnly,
 }: { photos: Photo[]; count: number } & Actions) {
   const { data: instances = [] } = useInstances();
   const same = <T,>(get: (p: Photo) => T): T | undefined => {
@@ -949,6 +954,19 @@ function BulkPanel({
             <Copy /> Duplicate {n}
           </Button>
         </DuplicateMenu>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={count > MAX_FILTER_IDS}
+          title={
+            count > MAX_FILTER_IDS
+              ? `Up to ${MAX_FILTER_IDS} photos`
+              : 'Show these photos only, until the filter is cleared (kept in the address, nothing is saved)'
+          }
+          onClick={onShowOnly}
+        >
+          <Filter /> Show only these {n}
+        </Button>
         <Button size="xs" variant="outline" onClick={() => onMoveToCollection(same((p) => p.collectionId) ?? null)}>
           <FolderInput /> Move {n} to a collection…
         </Button>

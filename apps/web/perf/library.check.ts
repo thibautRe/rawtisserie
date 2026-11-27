@@ -318,10 +318,12 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
         const limit = Number(params.get('limit') ?? 200);
         return json({ versions: all.slice(offset, offset + limit), total: all.length });
       }
-      // Only the search and "unflagged" are filtered here.
+      // Only the search, "unflagged" and versions by id are filtered here.
       const unflagged = params.getAll('flag').join() === 'unflagged';
+      const ids = params.getAll('id');
       const current = PHOTOS.map((p) => ({ ...p, ...patched.get(p.id) }) as Photo);
-      const matches = (p: Photo) => p.filename.includes(q) && (!unflagged || !p.flag);
+      const matches = (p: Photo) =>
+        p.filename.includes(q) && (!unflagged || !p.flag) && (!ids.length || ids.includes(p.id));
       const keep = new Set(listed?.keep ?? []);
       const versions = current.filter((p) => matches(p) || keep.has(p.id));
       const outside = current.filter((p) => keep.has(p.id) && !matches(p)).length;
@@ -444,6 +446,43 @@ test('the film roll lists the photos of a filter set just before opening one', a
   await cards().first().dblclick();
   await page.waitForURL(/\/versions\/v\d\/develop/);
   assert.deepEqual(await rollIds(), ['v1', 'v3', 'v5']);
+});
+
+test('the loupe opened on several photos goes through them only; on one, through the list', async () => {
+  await open('/');
+  await cards().first().waitFor();
+  await cards().nth(1).click();
+  await cards()
+    .nth(4)
+    .click({ modifiers: ['ControlOrMeta'] });
+  await page.keyboard.press('Space');
+  await page.getByRole('button', { name: 'Close (Esc)' }).waitFor();
+  const ids = await cards().evaluateAll((els) => els.map((e) => e.getAttribute('data-photo-id')));
+  assert.deepEqual(await rollIds(), [ids[1], ids[4]]);
+  await page.getByText('2 / 2').waitFor();
+  // Closed on the photo shown: it alone is selected, and the loupe has them all again.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Space');
+  await page.getByText(/ \/ 6$/).waitFor();
+  assert.equal((await rollIds()).length, 6);
+});
+
+test('"Show only these" lists the selected photos under the filters, until cleared', async () => {
+  await open('/?q=beach');
+  await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
+  await cards().first().click();
+  await cards()
+    .nth(2)
+    .click({ modifiers: ['ControlOrMeta'] });
+  await page.getByRole('button', { name: 'Show only these 2' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 2);
+  const params = new URL(page.url()).searchParams;
+  assert.equal(params.get('q'), 'beach');
+  assert.deepEqual(params.getAll('id'), ['v1', 'v5']);
+  await page.getByText('Only 2 chosen photos').waitFor();
+  await page.getByRole('button', { name: 'Show all photos again' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
+  assert.equal(new URL(page.url()).searchParams.get('q'), 'beach');
 });
 
 test('going back restores the filter, and the roll follows a new one', async () => {

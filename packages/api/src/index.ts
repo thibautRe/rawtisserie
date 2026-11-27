@@ -283,6 +283,12 @@ export const FORMAT_SPELLINGS: Readonly<Record<string, string>> = {
 /** Which group a format (`fileFormat`) is in. */
 export const formatGroup = (format: string): FormatGroup => (IMAGE_FORMATS.includes(format) ? 'image' : 'raw');
 
+/**
+ * The most versions the `id` filter takes ("Show only these", a set of photos kept in
+ * the library's address): each is ~40 characters of it, and of the API's requests.
+ */
+export const MAX_FILTER_IDS = 200;
+
 /** Saved library filters (a filter preset). */
 export interface FilterPreset {
   id: string;

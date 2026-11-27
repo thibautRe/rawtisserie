@@ -80,3 +80,10 @@ test('file formats read as a list, formats or their groups', () => {
   assert.deepEqual(parseLibraryQuery('format=raw&format=JPEG').format, ['raw', 'JPEG']);
   assert.equal(normalizeFilterQuery('sort=filename&format=ARW&camera=X'), 'camera=X&format=ARW');
 });
+
+test('a set of versions is a filter, up to MAX_FILTER_IDS of them', () => {
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  assert.deepEqual(parseLibraryQuery(`id=${id(1)}&id=${id(2)}`).id, [id(1), id(2)]);
+  assert.throws(() => parseLibraryQuery('id=nope'));
+  assert.throws(() => parseLibraryQuery(Array.from({ length: 201 }, (_, n) => `id=${id(n)}`).join('&')));
+});
