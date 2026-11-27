@@ -95,6 +95,8 @@ let recipes: Record<string, unknown> = {};
 let flaky = new Set<string>();
 /** What `/api/versions/:id/zoom` gives, by version (the others aren't found). */
 let zoomInfos: Record<string, ZoomInfo> = {};
+/** Until it settles, `/api/versions/:id/zoom` doesn't answer. */
+let zoomHeld: Promise<void> | null = null;
 /** Imports: what `/api/photos/check` knows, and the files whose upload fails next. */
 /** Earlier imports, newest first, for the sidebar. */
 const IMPORTS = [1, 2, 3, 4].map((n) => ({
@@ -199,6 +201,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   recipes = {};
   flaky = new Set();
   zoomInfos = {};
+  zoomHeld = null;
   knownHashes = {};
   knownNames = new Set();
   trashedNames = new Set();
@@ -353,7 +356,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
         ],
       });
     const zoomed = /^\/api\/versions\/(v\d+)\/zoom$/.exec(path)?.[1];
-    if (zoomed && zoomInfos[zoomed]) return json(zoomInfos[zoomed]);
+    if (zoomed && zoomInfos[zoomed]) return (zoomHeld ?? Promise.resolve()).then(() => json(zoomInfos[zoomed]!));
     const version = /^\/api\/versions\/(v\d+)$/.exec(path)?.[1];
     const p = PHOTOS.find((p) => p.id === version);
     if (p && method === 'PATCH') patched.set(p.id, { ...patched.get(p.id), ...route.request().postDataJSON() });
@@ -1486,6 +1489,9 @@ test('F shows where the photo is in focus', async () => {
       mapping: { width: 6000, height: 3000, affine: [0, 0, 6000, 0, 0, 3000], perspective: [0, 0], lens: null },
     },
   };
+  // While the map is on its way, the spinner says so (after a moment), then goes.
+  let release = () => {};
+  zoomHeld = new Promise((resolve) => (release = resolve));
   await cards().first().waitFor();
   await cards().first().click();
   await page.keyboard.press('Space');
@@ -1493,7 +1499,11 @@ test('F shows where the photo is in focus', async () => {
   const overlay = page.locator('[data-focus-overlay]');
   assert.equal(await overlay.count(), 0, 'shown before F');
   await page.keyboard.press('f');
+  const spinner = page.getByTitle('Loading…');
+  await spinner.waitFor();
+  release();
   await overlay.waitFor();
+  await spinner.waitFor({ state: 'detached' });
   // The map's cells on the photo's frame, opaque where sharp, fainter where blurred.
   const alphas = await overlay.locator('canvas').evaluate((c: HTMLCanvasElement) => {
     const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;

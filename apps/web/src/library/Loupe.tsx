@@ -8,7 +8,7 @@
  * otherwise a selection away), the photo's details sit below
  * it: the loupe scrolls to them.
  */
-import { Box, Button, Circle, Flex, HStack, IconButton, Image, Spinner, Switch, Text, Theme } from '@chakra-ui/react';
+import { Box, Button, Circle, Flex, HStack, IconButton, Image, Switch, Text, Theme } from '@chakra-ui/react';
 import { Check, ChevronDown, Focus, Info, SlidersHorizontal, Star, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useZoomInfo } from '../api/hooks.ts';
@@ -20,6 +20,7 @@ import { useElementSize } from '../lib/useElementSize.ts';
 import { LABEL_COLORS } from './FilterSidebar.tsx';
 import { FilmRoll } from './FilmRoll.tsx';
 import { FocusOverlay } from '../components/FocusOverlay.tsx';
+import { WaitSpinner } from '../components/WaitSpinner.tsx';
 import { useFocusView } from '../lib/focusOverlay.ts';
 import { advancesOn, loupeOrder, tileLevel, tileUrl, visibleTiles } from './loupe.ts';
 import { TileLoader } from './tileLoader.ts';
@@ -179,7 +180,8 @@ export function Loupe({
     return () => clearTimeout(t);
   }, [id]);
   // Asked at once when the focus is shown: it comes with the zoom levels.
-  const info = useZoomInfo(photo, dwelled === id || zoom !== null || showFocus).data;
+  const zoomInfo = useZoomInfo(photo, dwelled === id || zoom !== null || showFocus);
+  const info = zoomInfo.data;
   const level = info?.levels[0];
   const focus = useFocusView(
     showFocus ? (info?.focus?.map ?? null) : null,
@@ -218,7 +220,10 @@ export function Loupe({
   useEffect(() => () => loader.dispose(), [loader]);
   const urls = info ? tiles.map((t) => tileUrl(photo.id, info, t)) : [];
   useEffect(() => loader.want(urls), [urls.join()]); // eslint-disable-line react-hooks/exhaustive-deps
-  const tilesPending = urls.some((u) => !loader.get(u));
+  const tilesLoaded = urls.filter((u) => loader.get(u)).length;
+  // The focus overlay waits for the zoom levels (which bring the map), then for the map.
+  const focusPending = showFocus && (zoomInfo.isPending || (!!info?.focus && !focus));
+  const waiting = !photo.previewUrl || (zoom !== null && tilesLoaded < urls.length) || focusPending;
 
   // The tags' shortcuts toggle a tag on the photo shown. Before the loupe's keys: they
   // listen first, so a key continuing a sequence isn't also the loupe's.
@@ -455,9 +460,7 @@ export function Loupe({
             })}
           {showFocus && focus && <FocusOverlay view={focus} />}
         </Box>
-        {(!photo.previewUrl || (zoom && tilesPending)) && (
-          <Spinner position="absolute" bottom="3" right="3" size="sm" color="whiteAlpha.800" />
-        )}
+        <WaitSpinner position="absolute" bottom="3" right="3" busy={waiting} progress={`${id}/${tilesLoaded}`} />
         {!photo.thumbUrl && !photo.previewUrl && (
           <Text position="absolute" inset="0" display="grid" placeItems="center" color="whiteAlpha.700">
             {photo.renderStatus === 'failed' ? 'This photo could not be developed.' : 'Developing…'}

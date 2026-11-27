@@ -33,6 +33,7 @@ import { useSearchParams } from 'react-router';
 import { CompactTab, CompactTabs } from '../components/CompactTabs.tsx';
 import { InfoTip } from '../components/InfoTip.tsx';
 import { TagSearch } from '../components/TagSearch.tsx';
+import { WaitSpinner } from '../components/WaitSpinner.tsx';
 import { Module, PageTabs } from '../develop/ModulePanel.tsx';
 import { ParamSlider, fmt } from '../develop/ParamSlider.tsx';
 import { tracks } from '../develop/slider.ts';
@@ -863,6 +864,11 @@ export function UiPage() {
                   </Text>
                 </HStack>
               </Stack>
+            </Example>
+            <Example label="Waiting image (a render, loupe tiles, an overlay), after a delay">
+              <Box position="relative" h="16" bg="bg.muted" rounded="l2">
+                <WaitSpinner position="absolute" top="3" right="3" busy />
+              </Box>
             </Example>
             <Example label="Ghost icon button in a dense row">
               <HStack justify="space-between">

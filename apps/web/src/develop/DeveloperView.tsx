@@ -100,6 +100,7 @@ import { useExportSetup } from './useExportSettings.ts';
 import { ScopePanel, scopeHeight, useScopeSettings } from './ScopePanel.tsx';
 import { StatusBar, useClippingSettings } from './StatusBar.tsx';
 import { FocusOverlay } from '../components/FocusOverlay.tsx';
+import { WaitSpinner } from '../components/WaitSpinner.tsx';
 import { useFocusView } from '../lib/focusOverlay.ts';
 import { type SaveFn, useAutosave } from './useAutosave.ts';
 import { useRenderLoop } from './useRenderLoop.ts';
@@ -201,51 +202,8 @@ function assessmentLayout(size: { width: number; height: number }, on: boolean) 
   return { margin: Math.max(32, Math.round(short * 0.06)), frameWidth: Math.max(12, Math.round(short * 0.03)) };
 }
 
-/** Show the spinner once the image has waited this long for a new render. */
-const SPINNER_DELAY_MS = 500;
 /** How long commits must settle before tone curve inputs are measured again. */
 const TONE_MEASURE_DELAY_MS = 500;
-
-/**
- * In a corner of the image while a render is overdue: after `SPINNER_DELAY_MS` without
- * a new frame, with renders still to come (a slow zoomed-in view, or slow frames during
- * a drag). It stays until the renders catch up, and fades in and out.
- */
-function RenderSpinner({ busy, frame }: { busy: boolean; frame: Frame | null }) {
-  const [shown, setShown] = useState(false);
-  // Kept while it fades out.
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => {
-    if (!busy) return setShown(false);
-    if (shown) return;
-    // Restarted by every new frame.
-    const timer = setTimeout(() => {
-      setShown(true);
-      setMounted(true);
-    }, SPINNER_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [busy, frame, shown]);
-  if (!mounted) return null;
-  return (
-    <Center
-      position="absolute"
-      top="3"
-      right="3"
-      boxSize="8"
-      bg="bg.panel"
-      borderRadius="full"
-      boxShadow="md"
-      pointerEvents="none"
-      title="Rendering…"
-      animationName={shown ? 'fade-in' : 'fade-out'}
-      animationDuration="fast"
-      animationFillMode="forwards"
-      onAnimationEnd={() => !shown && setMounted(false)}
-    >
-      <Spinner size="sm" color="orange.solid" />
-    </Center>
-  );
-}
 
 /** Memoised, like the panels: a slider drag or a new frame leaves it alone. */
 const Toolbar = memo(function Toolbar({
@@ -1867,9 +1825,14 @@ export function DeveloperView({
               )}
               {!frame && <Spinner color="orange.solid" size="lg" position="absolute" />}
               {frame && (
-                <RenderSpinner
+                // While a render is overdue: a slow zoomed-in view, or slow frames during a drag.
+                <WaitSpinner
+                  position="absolute"
+                  top="3"
+                  right="3"
+                  title="Rendering…"
                   busy={zoom ? regionPending || compareRegionPending : pending || comparePending}
-                  frame={zoom ? regionFrame : frame}
+                  progress={zoom ? regionFrame : frame}
                 />
               )}
               {error && (
