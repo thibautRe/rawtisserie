@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   type ModulePreset,
   type Style,
+  addInstance,
   defaultEditParams,
   findModule,
   styleFromRecipe,
@@ -37,6 +38,30 @@ test('a module preset adds its module when the recipe has none', () => {
   const op = change?.ops[0];
   assert.ok(op?.type === 'splice');
   assert.equal(findModule(op.entries[0]!.recipe, 'glow')?.enabled, true);
+});
+
+test('with Shift, a preset goes onto a new instance after the last one, unless its kind takes one', () => {
+  const two = addInstance(defaultEditParams, findModule(defaultEditParams, 'exposure')!.id);
+  const edit = presetEdit(preset, true);
+  assert.equal(edit.label, 'Exposure: preset Bright (new instance)');
+  const next = edit.apply(two);
+  const exposures = next.modules.filter((m) => m.kind === 'exposure');
+  assert.equal(exposures.length, 3);
+  assert.deepEqual(
+    exposures.slice(0, 2).map((m) => m.params),
+    two.modules.filter((m) => m.kind === 'exposure').map((m) => m.params),
+  );
+  assert.equal(exposures[2]!.params.ev, 2);
+  // Without an instance yet, it is the first; filmic takes one only.
+  const glow: ModulePreset = { ...preset, moduleKind: 'glow', payload: { version: 6, params: { strength: 1 } } };
+  assert.equal(
+    presetEdit(glow, true)
+      .apply(defaultEditParams)
+      .modules.filter((m) => m.kind === 'glow').length,
+    1,
+  );
+  const filmic: ModulePreset = { ...preset, moduleKind: 'filmic', payload: { version: 6, params: {} } };
+  assert.equal(presetEdit(filmic, true).label, presetEdit(filmic).label);
 });
 
 test('nothing is appended when the recipe already has it', () => {

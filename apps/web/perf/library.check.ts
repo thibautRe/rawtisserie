@@ -928,6 +928,66 @@ test(
   },
 );
 
+test(
+  "the info panel's apply menu: module presets in the developer's order, Shift previewed and applied",
+  { skip: !existsSync(RAW) },
+  async () => {
+    await open('/?q=beach');
+    await cards().first().waitFor();
+    originals = { p1: RAW };
+    recipes = { v1: defaultEditParams };
+    await cards().first().click();
+    await page.getByRole('button', { name: 'Actions' }).click();
+    await page.getByRole('menuitem', { name: /Apply a preset or style/ }).click();
+    await page.getByRole('menuitem', { name: 'Exposure', exact: true }).waitFor();
+    const items = await page.getByRole('menuitem').allTextContents();
+    assert.ok(items.indexOf('Exposure') < items.indexOf('Diffuse or sharpen'), items.join(', '));
+    await page.getByRole('menuitem', { name: 'Exposure', exact: true }).click();
+    await page.getByText('Shift: as a new instance').waitFor();
+    // The preset (the style of that name is in the menu before).
+    const vignette = page.getByRole('menuitem', { name: 'Vignette' }).last();
+    await vignette.hover();
+    // The preview, drawn over the photo's: Shift's (a new instance, the photo's own
+    // exposure kept) is another image.
+    const canvas = page.locator('aside canvas');
+    await canvas.waitFor({ timeout: 120_000 });
+    const pixels = () =>
+      canvas.evaluate((c: HTMLCanvasElement) => {
+        const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 4) sum += data[i]! + data[i + 1]! + data[i + 2]!;
+        return sum;
+      });
+    await page.waitForFunction(
+      () => getComputedStyle(document.querySelector('aside canvas')!).visibility === 'visible',
+      null,
+      {
+        timeout: 120_000,
+      },
+    );
+    await page.waitForTimeout(500);
+    const replaced = await pixels();
+    await page.keyboard.down('Shift');
+    await page.waitForFunction((before) => {
+      const c = document.querySelector('aside canvas') as HTMLCanvasElement;
+      const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) sum += data[i]! + data[i + 1]! + data[i + 2]!;
+      return sum !== before;
+    }, replaced);
+    await vignette.click();
+    await page.keyboard.up('Shift');
+    const applied = async () => sent.find((x) => x.path === '/api/versions/history');
+    for (let i = 0; i < 50 && !(await applied()); i++) await page.waitForTimeout(100);
+    const body = (await applied())?.body as {
+      changes: { ops: { entries: { label: string; recipe: { modules: { kind: string }[] } }[] }[] }[];
+    };
+    const entry = body.changes[0]!.ops[0]!.entries[0]!;
+    assert.equal(entry.label, 'Exposure: preset Vignette (new instance)');
+    assert.equal(entry.recipe.modules.filter((m) => m.kind === 'exposure').length, 2);
+  },
+);
+
 test('the distraction-free view hides the film roll too', { skip: !existsSync(RAW) }, async () => {
   await open('/');
   await cards().first().waitFor();

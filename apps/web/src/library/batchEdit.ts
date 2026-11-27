@@ -8,9 +8,10 @@ import {
   type ModuleKind,
   type ModulePreset,
   type Style,
+  SINGLE_INSTANCE_KINDS,
+  addInstance,
   applyModulePreset,
   applyStyle,
-  findModule,
   forPhoto,
 } from '@rawtisserie/pipeline';
 import type { HistoryOp } from '../develop/history.ts';
@@ -34,15 +35,31 @@ export function styleEdit(style: Pick<Style, 'id' | 'name' | 'payload'>, appendA
   };
 }
 
-/** A module preset, applied to the first instance of its kind (added if there's none, like in the developer). */
-export function presetEdit(preset: ModulePreset): BatchEdit {
+/**
+ * A module preset, applied to the first instance of its kind (added if there's none, like
+ * in the developer), or with `asNew` (Shift) onto a new instance after the last one, for
+ * kinds that take more than one (`canAppendPreset`).
+ */
+export function presetEdit(preset: ModulePreset, asNew = false): BatchEdit {
   const kind: ModuleKind = preset.moduleKind;
+  const append = asNew && canAppendPreset(preset);
   return {
-    key: `preset:${preset.id}`,
-    label: `${MODULE_TITLES[kind]}: preset ${preset.name}`,
-    apply: (recipe) => applyModulePreset(recipe, kind, findModule(recipe, kind)?.id ?? kind, preset.payload),
+    key: `preset:${preset.id}${append ? ':new' : ''}`,
+    label: `${MODULE_TITLES[kind]}: preset ${preset.name}${append ? ' (new instance)' : ''}`,
+    apply: (recipe) => {
+      const all = recipe.modules.filter((m) => m.kind === kind);
+      const last = all.at(-1);
+      if (!append || !last) return applyModulePreset(recipe, kind, all[0]?.id ?? kind, preset.payload);
+      const next = addInstance(recipe, last.id);
+      const added = next.modules.find((m) => m.kind === kind && !all.some((o) => o.id === m.id));
+      return added ? applyModulePreset(next, kind, added.id, preset.payload) : recipe;
+    },
   };
 }
+
+/** Whether Shift applies `preset` as a new instance (its kind takes more than one). */
+export const canAppendPreset = (preset: Pick<ModulePreset, 'moduleKind'>) =>
+  !SINGLE_INSTANCE_KINDS.includes(preset.moduleKind);
 
 interface CurrentRecipe {
   id: string;

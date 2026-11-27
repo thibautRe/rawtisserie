@@ -18,6 +18,28 @@ import {
 } from '@rawtisserie/pipeline';
 import type { SpotlightSlider, SpotlightView } from './spotlight.ts';
 
+/**
+ * The module panel's kinds, in the order it shows them (not the pipeline's): menus that
+ * list modules follow it. `panelCatalog.test.ts` checks it against `ModulePanel`.
+ */
+export const PANEL_ORDER: readonly ModuleKind[] = [
+  'exposure',
+  'colorCalibration',
+  'colorBalance',
+  'colorPrimaries',
+  'toneCurve',
+  'contrastEqualizer',
+  'filmic',
+  'lut',
+  'glow',
+  'diffuse',
+  'lens',
+  'geometry',
+  'retouch',
+  'multipleExposure',
+  'rawDenoise',
+];
+
 export const EQUALIZER_LABELS: Record<EqualizerCurve, string> = {
   luma: 'Luminance contrast',
   chroma: 'Color contrast',

@@ -1,19 +1,22 @@
 import { Box, Menu, Portal, Text } from '@chakra-ui/react';
-import { type ModuleKind, MODULE_KINDS, type ModulePreset, type Style } from '@rawtisserie/pipeline';
+import type { ModuleKind, ModulePreset, Style } from '@rawtisserie/pipeline';
 import { useEffect, useState } from 'react';
 import { usePresetLibrary } from '../develop/presets.tsx';
 import { MODULE_TITLES } from '../develop/changes.ts';
+import { PANEL_ORDER } from '../develop/panelCatalog.ts';
 import { useShiftKey } from '../lib/useShiftKey.ts';
 import { pasteEdit, readClipboard, useClipboard } from '../develop/editClipboard.ts';
 import { ChevronRight, ClipboardPaste, Copy } from 'lucide-react';
-import { type BatchEdit, presetEdit, styleEdit } from './batchEdit.ts';
+import { type BatchEdit, canAppendPreset, presetEdit, styleEdit } from './batchEdit.ts';
 import { commandLabel } from '../lib/keys.ts';
 
 /**
  * Apply a style or a module preset to the selected versions (roadmap 8.1). A style
  * applies each module as it was saved (replace or append), or with Shift appends them
- * all. With `onPreview`, the highlighted edit is previewed (null: none) while the menu is
- * open (`onOpenChange`). With `submenu`, it opens from `children`, an item of another menu.
+ * all; a module preset goes onto the module's first instance, or with Shift onto a new
+ * one. Presets are listed by module in the developer's order. With `onPreview`, the
+ * highlighted edit is previewed (null: none) while the menu is open (`onOpenChange`), and
+ * again as Shift changes. With `submenu`, it opens from `children`, an item of another menu.
  */
 export function ApplyMenu({
   onApply,
@@ -32,11 +35,13 @@ export function ApplyMenu({
   children: React.ReactNode;
 }) {
   const { styles, modulePresets } = usePresetLibrary();
-  const kinds = MODULE_KINDS.filter((k) => modulePresets[k]?.length) as ModuleKind[];
+  const kinds = PANEL_ORDER.filter((k) => modulePresets[k]?.length);
   const [open, setOpen] = useState(false);
   const clipboard = useClipboard();
-  // The highlighted style or paste, previewed with Shift's mode as it changes.
+  // The highlighted style or paste, or module preset (in a submenu), previewed with
+  // Shift's mode as it changes.
   const [highlighted, setHighlighted] = useState<Style | 'paste' | null>(null);
+  const [highlightedPreset, setHighlightedPreset] = useState<ModulePreset | null>(null);
   const shift = useShiftKey(open);
   const editOf = (item: Style | 'paste', appendAll: boolean) => {
     if (item !== 'paste') return styleEdit(item, appendAll);
@@ -44,8 +49,10 @@ export function ApplyMenu({
     return clip && pasteEdit(clip, appendAll);
   };
   useEffect(() => {
-    if (open && highlighted) onPreview?.(editOf(highlighted, shift.held));
-  }, [open, highlighted, shift.held]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!open) return;
+    if (highlightedPreset) onPreview?.(presetEdit(highlightedPreset, shift.held));
+    else onPreview?.(highlighted && editOf(highlighted, shift.held));
+  }, [open, highlighted, highlightedPreset, shift.held]); // eslint-disable-line react-hooks/exhaustive-deps
   const findStyle = (value: string | null) =>
     value === 'paste' ? 'paste' : (styles.find((s) => value === `style:${s.id}`) ?? null);
 
@@ -73,17 +80,16 @@ export function ApplyMenu({
         positioning={{ placement: 'left-start', gutter: 2 }}
         onSelect={({ value }) => {
           const preset = presets.find((p) => p.id === value);
-          if (preset) onApply(presetEdit(preset));
+          if (preset) onApply(presetEdit(preset, shift.ref.current));
         }}
         onHighlightChange={({ highlightedValue: v }) => {
-          const preset = presets.find((p) => p.id === v);
-          onPreview?.(preset ? presetEdit(preset) : null);
+          setHighlightedPreset(presets.find((p) => p.id === v) ?? null);
         }}
       >
         <Menu.TriggerItem
           onPointerEnter={() => {
             setHighlighted(null);
-            onPreview?.(null);
+            setHighlightedPreset(null);
           }}
         >
           {MODULE_TITLES[kind]}
@@ -104,6 +110,11 @@ export function ApplyMenu({
                   {presets.filter((p) => !p.builtIn).map(item)}
                 </Menu.ItemGroup>
               )}
+              {canAppendPreset({ moduleKind: kind }) && (
+                <Text px="2" pb="1" textStyle="2xs" color="fg.subtle">
+                  Shift: as a new instance
+                </Text>
+              )}
             </Menu.Content>
           </Menu.Positioner>
         </Portal>
@@ -118,13 +129,17 @@ export function ApplyMenu({
       positioning={submenu ? { placement: 'left-start', gutter: 2 } : undefined}
       onOpenChange={({ open }) => {
         setOpen(open);
-        if (!open) setHighlighted(null);
+        if (!open) {
+          setHighlighted(null);
+          setHighlightedPreset(null);
+        }
         onOpenChange?.(open);
       }}
       onHighlightChange={({ highlightedValue: value }) => {
         const style = findStyle(value);
         setHighlighted(style);
-        if (!style) onPreview?.(null);
+        // Back on this menu's items: its submenus are closed.
+        if (style || value === 'copy') setHighlightedPreset(null);
       }}
       onSelect={({ value }) => {
         if (value === 'copy') return onCopy?.();
