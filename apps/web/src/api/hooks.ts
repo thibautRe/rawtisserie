@@ -456,19 +456,39 @@ function refreshVersions(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: ['photo'] });
 }
 
+/** Each version's latest change (`useUpdatePhoto`), by number. */
+const latestUpdate = new Map<string, number>();
+let updates = 0;
+
 export function useUpdatePhoto() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: PhotoPatch }) =>
       api.patch<PhotoDetail>(`/api/versions/${id}`, patch),
-    onMutate: ({ id, patch }) => updateCachedPhotos(qc, [id], (p) => ({ ...p, ...patch })),
-    onSuccess: (photo) => {
+    onMutate: ({ id, patch }) => {
+      // Reads already on their way have the version from before: they'd undo this change
+      // in the cache (and the next change, made from the cache, would drop it).
+      void qc.cancelQueries({ queryKey: ['photo', id] }, { revert: false });
+      void qc.cancelQueries({ queryKey: ['photos'] }, { revert: false });
+      updateCachedPhotos(qc, [id], (p) => ({ ...p, ...patch }));
+      const seq = ++updates;
+      latestUpdate.set(id, seq);
+      return { seq };
+    },
+    // The server's version, unless a newer change was made meanwhile (two tags added
+    // quickly: the first one's answer comes without the second).
+    onSuccess: (photo, _vars, context) => {
+      if (latestUpdate.get(photo.id) !== context.seq) return;
       qc.setQueryData(['photo', photo.id], photo);
       updateCachedPhotos(qc, [photo.id], (p) => ({ ...p, ...photo }));
     },
     // Metadata belongs to the photo, and names show in the version switcher: other
-    // versions of it change too.
-    onSettled: () => refreshVersions(qc),
+    // versions of it change too. Read once the last change is in.
+    onSettled: (_photo, _err, { id }, context) => {
+      if (context && latestUpdate.get(id) !== context.seq) return;
+      latestUpdate.delete(id);
+      refreshVersions(qc);
+    },
   });
 }
 
