@@ -99,8 +99,20 @@ export function LibraryPage() {
     const view = savedLibraryView();
     const same = view?.search === search.search;
     const selection = same && (!focus || view.selection.includes(focus)) ? view.selection : focus ? [focus] : [];
-    return { scrollTop: same ? view.scrollTop : 0, selection, focusedId: focus ?? (same ? view.focusedId : null) };
+    const focusedId = focus ?? (same ? view.focusedId : null);
+    // Left from the loupe (to the developer): it opens again, on the photo developed last.
+    // (Through the whole list, if that photo isn't among those it went through.)
+    const only = view?.loupe?.only;
+    const loupe =
+      same && view.loupe && focusedId ? { id: focusedId, only: only?.includes(focusedId) ? only : null } : null;
+    return { scrollTop: same ? view.scrollTop : 0, selection, focusedId, loupe };
   });
+  /**
+   * The culling loupe, while it's open: the photo it opened on, and with several photos
+   * picked, those only (in the library's order). Selected by filter (Ctrl+A), it goes
+   * through the whole list, as with one.
+   */
+  const [loupe, setLoupe] = useState<{ id: string; only: string[] | null } | null>(restored.loupe);
   // Select all (Ctrl+A) selects every photo the filters match (roadmap 8.13).
   const grid = useGridSelection(items, restored, { scope: search.search, total });
   const [ask, askDialog] = useConfirmLarge();
@@ -116,22 +128,17 @@ export function LibraryPage() {
       selection: [...selection],
       focusedId,
       focusedIndex,
+      loupe: loupe && { only: loupe.only },
     });
   const latestSave = useRef(save);
   latestSave.current = save;
-  useEffect(() => latestSave.current(), [search.search, selection, focusedId]);
+  useEffect(() => latestSave.current(), [search.search, selection, focusedId, loupe]);
   // The scroll position only matters when coming back: saved on the way out.
   useEffect(() => () => latestSave.current(), []);
   const [columns, setColumns, columnRange] = useColumns(narrow);
   useEffect(() => {
     if (!grid.count) setInfoOpen(false);
   }, [grid.count]);
-  /**
-   * The culling loupe, while it's open: the photo it opened on, and with several photos
-   * picked, those only (in the library's order). Selected by filter (Ctrl+A), it goes
-   * through the whole list, as with one.
-   */
-  const [loupe, setLoupe] = useState<{ id: string; only: string[] | null } | null>(null);
   const loupeStart = focusedId ?? [...selection][0] ?? null;
   const openLoupe = (id: string) =>
     setLoupe({
@@ -830,7 +837,8 @@ export function LibraryPage() {
         </Center>
       )}
 
-      {loupe && (
+      {/* Once its photo is in (coming back from the developer, its page may not be yet). */}
+      {loupe && loupeRun.photos.some((p) => p.id === loupe.id) && (
         <Loupe
           photos={loupeRun.photos}
           startId={loupe.id}

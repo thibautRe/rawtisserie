@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { useLibraryPhotos } from '../api/hooks.ts';
 import type { Photo } from '@rawtisserie/api';
 import { FilmRoll as Roll } from '../library/FilmRoll.tsx';
-import { savedLibraryView } from '../library/libraryView.ts';
+import { filmRollSearch, savedLibraryView, updateLibraryView } from '../library/libraryView.ts';
 
 /**
  * The library's photos (with the filters and sort it was left with) as a strip under
@@ -13,9 +13,12 @@ export const FilmRoll = memo(function FilmRoll({ currentId }: { currentId: strin
   const navigate = useNavigate();
   // The library's query when the developer was opened: it doesn't change from one photo
   // to the next. And where the photo was in it, so its page is asked for first.
+  // With the loupe on a selection when it was opened, those photos only.
   const [opened] = useState(() => {
     const view = savedLibraryView();
-    return { search: view?.search ?? '', index: Math.max(0, view?.focusedIndex ?? 0) };
+    const { search, only } = filmRollSearch(view);
+    const index = only ? view!.loupe!.only!.indexOf(currentId) : (view?.focusedIndex ?? 0);
+    return { search, only, index: Math.max(0, index) };
   });
   const library = useLibraryPhotos(opened.search);
   const { items, want } = library;
@@ -29,6 +32,10 @@ export const FilmRoll = memo(function FilmRoll({ currentId }: { currentId: strin
     [items, currentId],
   );
   if (current >= 0) lastIndex.current = current;
+  // Back in the library (or its loupe), the photo developed last is the one shown.
+  useEffect(() => {
+    updateLibraryView({ focusedId: currentId, ...(!opened.only && current >= 0 && { focusedIndex: current }) });
+  }, [currentId, current, opened.only]);
 
   const open = useCallback(
     (photo: Photo, index: number) => {

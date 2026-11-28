@@ -485,6 +485,40 @@ test('"Show only these" lists the selected photos under the filters, until clear
   assert.equal(new URL(page.url()).searchParams.get('q'), 'beach');
 });
 
+test('developed from the loupe on a selection: the roll has it only, and back is the loupe on the photo developed last', async () => {
+  await open('/');
+  await cards().first().waitFor();
+  const ids = await cards().evaluateAll((els) => els.map((e) => e.getAttribute('data-photo-id')));
+  await cards().nth(1).click();
+  await cards()
+    .nth(4)
+    .click({ modifiers: ['ControlOrMeta'] });
+  await page.keyboard.press('Space');
+  await page.getByRole('button', { name: 'Close (Esc)' }).waitFor();
+  // On the photo clicked last.
+  await page.keyboard.press('d');
+  await page.waitForURL(new RegExp(`/versions/${ids[4]}/develop`));
+  // The developer's roll (the loupe's goes as the route changes).
+  await page.waitForFunction(
+    (want) =>
+      [...document.querySelectorAll('[data-roll-id]')].map((e) => e.getAttribute('data-roll-id')).join() === want,
+    [ids[1], ids[4]].join(),
+  );
+  // Another one of them, from the roll; then back (the original isn't served: the link).
+  await roll()
+    .filter({ hasNot: page.locator('[aria-current]') })
+    .first()
+    .click();
+  await page.waitForURL(new RegExp(`/versions/${ids[1]}/develop`));
+  await page.getByRole('link', { name: 'Back to library' }).click();
+  await page.getByRole('button', { name: 'Close (Esc)' }).waitFor();
+  assert.equal(await page.locator('[data-roll-id][aria-current]').getAttribute('data-roll-id'), ids[1]);
+  await page.getByText('1 / 2').waitFor();
+  // Closed, the library is left without it.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Close (Esc)' }).waitFor({ state: 'detached' });
+});
+
 test('going back restores the filter, and the roll follows a new one', async () => {
   await open('/?q=city');
   await cards().first().waitFor();
