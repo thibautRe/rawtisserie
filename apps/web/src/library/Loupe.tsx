@@ -564,20 +564,33 @@ export function Loupe({
           )}
         </HStack>
       )}
+      {/* Without its bars: a way back to them, and out (a phone has no Esc). */}
       {!showInfo && (
-        <IconButton
-          position="absolute"
-          top="2"
-          right="2"
-          size="sm"
-          variant="ghost"
-          color="whiteAlpha.700"
-          aria-label="Show the details (I)"
-          title="Show the details (I)"
-          onClick={() => setShowInfo(true)}
-        >
-          <Info />
-        </IconButton>
+        <HStack position="absolute" top="2" right="2" gap="1">
+          <IconButton
+            size={TOUCH_SIZE}
+            variant="ghost"
+            color="whiteAlpha.700"
+            aria-label="Show the details (I)"
+            title="Show the details (I)"
+            onClick={() => setShowInfo(true)}
+          >
+            <Info />
+          </IconButton>
+          <IconButton
+            size={TOUCH_SIZE}
+            variant="ghost"
+            color="white"
+            bg="blackAlpha.600"
+            rounded="full"
+            _hover={{ bg: 'blackAlpha.800' }}
+            aria-label="Close (Esc)"
+            title="Close (Esc)"
+            onClick={() => onClose(photo.id)}
+          >
+            <X />
+          </IconButton>
+        </HStack>
       )}
     </Flex>
   );

@@ -2020,7 +2020,11 @@ test('on a phone: filters in a drawer, a tap opens the loupe and a swipe moves o
   assert.deepEqual(sent.at(-1), { path: `/api/versions/${shownId}`, body: { tags: ['seascape'] } });
   sent.length = 0;
   // A click: Chrome takes a tap right after a swipe's fling as stopping the fling (no click).
-  await page.getByRole('button', { name: 'Close (Esc)' }).click();
+  // Without its bars, the loupe still has a button to close it.
+  await page.getByRole('button', { name: 'Hide the details (I)' }).click();
+  await page.getByRole('button', { name: 'Show the details (I)' }).waitFor();
+  if (process.env.LOUPE_SHOT) await page.screenshot({ path: process.env.LOUPE_SHOT });
+  await page.getByRole('button', { name: 'Close (Esc)' }).tap();
   await page.getByRole('button', { name: 'Close (Esc)' }).waitFor({ state: 'detached' });
   // The photo shown was selected for the details: closing leaves no selection.
   await page.getByText('6 photos').waitFor();
