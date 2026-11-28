@@ -1795,6 +1795,10 @@ test("Space on a button clicked opens the loupe, not the button; reached by Tab,
   const actions = page.getByRole('button', { name: 'Actions' });
   await actions.click();
   await page.getByRole('menu').waitFor();
+  // Zag focuses the menu in a frame, and only then (after a timeout) listens for clicks
+  // outside it: a click sooner is lost, which a person's never is.
+  await page.waitForFunction(() => document.activeElement?.closest('[role="menu"]'));
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))));
   // Closed with the mouse: the trigger has the focus back.
   await page.mouse.click(800, 600);
   await page.getByRole('menu').waitFor({ state: 'hidden' });
