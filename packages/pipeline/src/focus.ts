@@ -8,7 +8,7 @@
 import { type SensorMapping, toSensor } from './shapes.ts';
 
 /** Rust's `FOCUS_VERSION`: a stored map of another version is measured again. */
-export const FOCUS_VERSION = 2;
+export const FOCUS_VERSION = 3;
 
 /** A cell without an edge (Rust's `NO_EDGE`). */
 export const NO_EDGE = 255;

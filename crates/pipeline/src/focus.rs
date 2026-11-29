@@ -23,7 +23,7 @@ use crate::decode::{Layout, RawPhoto};
 mod edges;
 
 /// Bumped whenever the measure changes, so stored maps are measured again.
-pub const FOCUS_VERSION: u32 = 2;
+pub const FOCUS_VERSION: u32 = 3;
 
 /// Cells of the map, in the measure's pixels (binned 2 × 2 for a mosaic).
 const CELL: usize = 2;
@@ -103,8 +103,10 @@ impl<'a> Luma<'a> {
     fn new(photo: &'a RawPhoto) -> Self {
         let factor = match photo.layout {
             Layout::Mosaic(_) => 2,
-            // Images aren't mosaics; very large ones are halved, which keeps detail enough.
-            _ if photo.width.max(photo.height) > 8000 => 2,
+            // Images aren't mosaics. Large ones (camera JPEGs) are halved, like a RAW of
+            // the same size: 4× faster (a 42 MP JPEG took 3.5 s, measured whole), maps 4×
+            // smaller, and their compression's speckles stop reading as sharp edges.
+            _ if photo.width.max(photo.height) > 4000 => 2,
             _ => 1,
         };
         let picks = match &photo.layout {

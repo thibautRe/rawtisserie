@@ -453,7 +453,9 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 > share of each gradient is measured on the photo by brightness (raw noise isn't white:
 > the green-pair estimate of the first try let grain read as sharp detail). Kept for
 > edges blurred less than 5 px, the sharpest per cell of 4 sensor pixels, deflated
-> (100–300 kB as JSON for 24–42 MP; 700 kB on average in production). 0.3–0.9 s natively, 1.4 s in wasm for 42 MP.
+> (100–300 kB as JSON for 24–42 MP RAWs). Images above 4000 px (camera JPEGs) are
+> halved first, like a RAW's binning: measured whole, a 42 MP JPEG took 3.5 s (most of a
+> render on the server) and 750 kB, and JPEG speckle read as sharp edges. 0.3–0.9 s natively, 1.4 s in wasm for 42 MP.
 > Stored per photo in the object store (`focus/<storage key>.json`, the measure in
 > `photos.focus_version`; first in a `photos.focus` column, which made the database
 > 18 GB in two days, so migration 00031 moved them out): measured by the render
