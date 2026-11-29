@@ -1132,6 +1132,13 @@
         "typeName": "SMALLINT"
       },
       {
+        "name": "sha256",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
         "name": "size",
         "isNullable": false,
         "hasDefault": false,

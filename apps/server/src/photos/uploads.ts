@@ -111,6 +111,18 @@ async function addDuplicates(versionId: string, duplicates: Partial<Versions>[])
   });
 }
 
+/**
+ * The versions an upload made (`complete` taken in, though its answer was lost): its
+ * photo's, of its import, its own first like `complete` answers them.
+ */
+async function madeBy(ownerId: string, row: Uploads): Promise<VersionRow[]> {
+  return (await db.query(sql`
+    SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM}
+    WHERE p.owner_id = ${ownerId} AND p.sha256 = ${row.sha256} AND v.trashed_at IS NULL
+      AND v.import_id IS NOT DISTINCT FROM ${row.import_id}
+    ORDER BY v.position, v.id`)) as VersionRow[];
+}
+
 /** Uploads with a chunk being written: one at a time each. */
 const writing = new Set<string>();
 
@@ -237,7 +249,12 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
     }
   });
 
-  /** Take it in, once it's all there: answers like `POST /api/photos`, for this file. */
+  /**
+   * Take it in, once it's all there: answers like `POST /api/photos`, for this file. The
+   * upload is deleted only once that's done, so a `complete` cut short (the server
+   * restarting) can be sent again: the file is gone by then (taken in), but its hash
+   * finds the versions it made.
+   */
   app.post('/api/uploads/:id/complete', limited, async (request, reply) => {
     const user = currentUser(request);
     try {
@@ -245,23 +262,34 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
       if (writing.has(row.id))
         throw new UploadError(409, 'A chunk is being written', { offset: await received(row.id) });
       const have = await received(row.id);
+      if (have === null && row.sha256) {
+        const made = await madeBy(user.id, row);
+        await uploads(db).delete({ id: row.id });
+        // Taken in, but its answer was lost.
+        if (made.length) return reply.code(201).send({ created: made.map(versionDto), skipped: [] });
+        // Skipped, or lost while taken in: sent again from the start, it gets its answer.
+        throw new UploadError(404, 'Upload not found');
+      }
       if (have !== row.size) throw new UploadError(409, 'Not all of it was received', { offset: have ?? 0 });
       writing.add(row.id);
       try {
         const hash = createHash('sha256');
         await pipeline(createReadStream(fileOf(row.id)), hash);
-        // Gone from the table first: the file is moved (or removed) by taking it in.
-        await uploads(db).delete({ id: row.id });
+        const sha256 = hash.digest('hex');
+        await uploads(db).update({ id: row.id }, { sha256 });
         // Checked like the versions' columns when stored.
         const columns: Partial<Versions> = { import_id: row.import_id, ...versionColumns(row) };
         const result = await ingestReceived(
           user.id,
           row.filename,
-          { tempPath: fileOf(row.id), size: row.size, sha256: hash.digest('hex') },
+          { tempPath: fileOf(row.id), size: row.size, sha256 },
           { allowDeleted: row.allow_deleted, version: columns, modifiedAt: row.file_modified_at },
         );
         const taken = await versionFor(result, row.filename, columns);
-        if ('skipped' in taken) return { created: [], skipped: [taken.skipped] };
+        if ('skipped' in taken) {
+          await uploads(db).delete({ id: row.id });
+          return { created: [], skipped: [taken.skipped] };
+        }
         // A photo in a collection already (back from the trash) stays there.
         const path = row.collection?.filter((n): n is string => !!n);
         if (path?.length)
@@ -285,6 +313,7 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
           SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM} WHERE v.id = ANY(${ids})
           ORDER BY v.position, v.id`)) as VersionRow[];
         for (const id of ids) renderQueue.enqueue(id);
+        await uploads(db).delete({ id: row.id });
         // The upload's own version first.
         return reply.code(201).send({
           created: created.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)).map(versionDto),
