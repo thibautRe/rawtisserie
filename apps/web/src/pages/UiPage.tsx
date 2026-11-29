@@ -1175,6 +1175,16 @@ const IMPORT_TOASTS = [
       false,
     ),
   ],
+  [
+    'Waiting for the server',
+    {
+      ...sampleRun(
+        [...Array(30).fill({ status: 'imported' }), { status: 'uploading', sent: 40e6 }, ...Array(56).fill({})],
+        false,
+      ),
+      waitingForServer: true,
+    },
+  ],
   ['Done', sampleRun(Array(87).fill({ status: 'imported' }), true)],
   [
     'Done, with problems',

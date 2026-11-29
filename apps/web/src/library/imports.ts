@@ -55,6 +55,8 @@ export interface ImportRun {
   items: ImportItem[];
   /** Nothing left to send (until a retry). */
   done: boolean;
+  /** The server isn't answering (restarting for a deploy, or the connection lost): the import waits for it. */
+  waitingForServer?: boolean;
 }
 
 /** A run's outcome so far, by what happened to each file. */
@@ -209,7 +211,7 @@ export function resumeImport(saved: ImportRun, found: ReadonlyMap<string, File>,
     files.set(i.key, file);
     return { ...i, status: 'waiting', sent: 0 };
   });
-  begin({ ...saved, items, done: false }, deps);
+  begin({ ...saved, items, done: false, waitingForServer: undefined }, deps);
 }
 
 /** Runs of this tab (`importQueue.ts` saves them). */
@@ -336,6 +338,7 @@ async function process(runId: string, deps: ImportDeps) {
           collection: item.collection,
           onStart: (uploadId) => updateItem(runId, item.key, { uploadId }),
           onProgress: (sent) => updateItem(runId, item.key, { sent }),
+          onWaiting: (waiting) => update(runId, (r) => ({ ...r, waitingForServer: waiting || undefined })),
         });
         const created = result.created[0];
         const skipped = result.skipped[0];
@@ -439,6 +442,17 @@ const CHUNK_TRIES = 5;
 /** Times a request refused for going too fast (429) is tried again before the file fails. */
 const RATE_LIMITED_TRIES = 10;
 
+/**
+ * The server isn't there: no answer at all, or the proxy's (Caddy's 502 while the app
+ * restarts for a deploy, 503, 504). Not the file's fault: tried again for as long as it
+ * lasts, waiting 1, 2, 4… s and then `UNREACHABLE_MAX_WAIT` between tries. Files go one
+ * at a time, so the whole import waits, and none fails for it.
+ */
+const isUnreachable = (err: unknown) => err instanceof UploadError && [0, 502, 503, 504].includes(err.status);
+const UNREACHABLE_MAX_WAIT = 30_000;
+/** Tries that failed so before the import says it's waiting (a blip goes unsaid). */
+const UNREACHABLE_SAID_AFTER = 2;
+
 class UploadError extends Error {
   status: number;
   /** What the server has, when it says (409). */
@@ -454,25 +468,40 @@ class UploadError extends Error {
   }
 }
 
-/** `send`, waiting and trying again while the server says it goes too fast (429). */
-async function patiently<T>(send: () => Promise<T>): Promise<T> {
-  for (let tries = 1; ; tries++) {
-    try {
-      return await send();
-    } catch (err) {
-      if (!(err instanceof UploadError) || err.status !== 429 || tries >= RATE_LIMITED_TRIES) throw err;
-      await wait(err.retryAfter);
+/**
+ * `send`, waiting and trying again while the server says it goes too fast (429), or
+ * isn't there (`isUnreachable`), telling `onWaiting` while it's away.
+ */
+async function patiently<T>(send: () => Promise<T>, onWaiting?: (waiting: boolean) => void): Promise<T> {
+  let unreachable = 0;
+  try {
+    for (let tries = 1; ; tries++) {
+      try {
+        return await send();
+      } catch (err) {
+        if (isUnreachable(err)) {
+          if (++unreachable === UNREACHABLE_SAID_AFTER) onWaiting?.(true);
+          await wait(Math.min(1000 * 2 ** (unreachable - 1), UNREACHABLE_MAX_WAIT));
+          continue;
+        }
+        if (!(err instanceof UploadError) || err.status !== 429 || tries >= RATE_LIMITED_TRIES) throw err;
+        await wait(err.retryAfter);
+      }
     }
+  } finally {
+    if (unreachable >= UNREACHABLE_SAID_AFTER) onWaiting?.(false);
   }
 }
 
-const call = <T>(method: string, url: string, body?: unknown) =>
+const call = <T>(method: string, url: string, body?: unknown, onWaiting?: (waiting: boolean) => void) =>
   patiently(async () => {
     const res = await fetch(url, {
       method,
       credentials: 'same-origin',
       headers: body === undefined ? {} : { 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
+    }).catch(() => {
+      throw new UploadError(0, 'Upload failed: the connection was lost');
     });
     const json = (await res.json().catch(() => null)) as (T & { error?: string; offset?: number }) | null;
     if (!res.ok)
@@ -483,7 +512,7 @@ const call = <T>(method: string, url: string, body?: unknown) =>
         res.headers.get('retry-after'),
       );
     return json as T;
-  });
+  }, onWaiting);
 
 /** One chunk at `offset`, reporting the bytes sent (XHR: fetch can't). Resolves with the new offset. */
 function putChunk(id: string, offset: number, chunk: Blob, onProgress: (sent: number) => void) {
@@ -523,6 +552,8 @@ interface UploadOptions {
   collection?: string[];
   onStart: (uploadId: string) => void;
   onProgress: (sent: number) => void;
+  /** The server stopped answering (true), or answers again (false). */
+  onWaiting: (waiting: boolean) => void;
 }
 
 /** What a version gets from its files (`/api/uploads`' fields, also each duplicate's). */
@@ -544,26 +575,31 @@ async function upload(file: File, o: UploadOptions): Promise<UploadResult> {
   let id = o.uploadId;
   let offset = 0;
   if (id) {
-    const state = await call<{ offset: number }>('GET', `/api/uploads/${id}`).catch(() => null);
+    const state = await call<{ offset: number }>('GET', `/api/uploads/${id}`, undefined, o.onWaiting).catch(() => null);
     if (state) offset = state.offset;
     else id = undefined;
   }
   if (!id) {
-    const started = await call<{ id?: string; skipped?: UploadResult['skipped'][number] }>('POST', '/api/uploads', {
-      // The name alone: from a folder, Chrome gives its path too.
-      name: file.name,
-      size: file.size,
-      // With its name and size, finds it again without hashing (`/api/photos/check`).
-      modified: file.lastModified,
-      import: o.importId,
-      allowDeleted: o.allowDeleted,
-      // For the version it creates.
-      ...(o.fileTags && {
-        ...versionFields(o.fileTags),
-        ...(o.fileTags.duplicates?.length && { duplicates: o.fileTags.duplicates.map(versionFields) }),
-      }),
-      ...(o.collection?.length && { collection: o.collection }),
-    });
+    const started = await call<{ id?: string; skipped?: UploadResult['skipped'][number] }>(
+      'POST',
+      '/api/uploads',
+      {
+        // The name alone: from a folder, Chrome gives its path too.
+        name: file.name,
+        size: file.size,
+        // With its name and size, finds it again without hashing (`/api/photos/check`).
+        modified: file.lastModified,
+        import: o.importId,
+        allowDeleted: o.allowDeleted,
+        // For the version it creates.
+        ...(o.fileTags && {
+          ...versionFields(o.fileTags),
+          ...(o.fileTags.duplicates?.length && { duplicates: o.fileTags.duplicates.map(versionFields) }),
+        }),
+        ...(o.collection?.length && { collection: o.collection }),
+      },
+      o.onWaiting,
+    );
     if (started.skipped) return { created: [], skipped: [started.skipped] };
     id = started.id!;
     o.onStart(id);
@@ -574,7 +610,10 @@ async function upload(file: File, o: UploadOptions): Promise<UploadResult> {
     const from = offset;
     try {
       // Refused before any byte is kept: the same chunk again, once allowed.
-      offset = await patiently(() => putChunk(id, from, file.slice(from, from + CHUNK), (n) => o.onProgress(from + n)));
+      offset = await patiently(
+        () => putChunk(id, from, file.slice(from, from + CHUNK), (n) => o.onProgress(from + n)),
+        o.onWaiting,
+      );
       failures = 0;
     } catch (err) {
       if (!(err instanceof UploadError) || err.status === 404 || err.status === 413) throw err;
@@ -586,11 +625,16 @@ async function upload(file: File, o: UploadOptions): Promise<UploadResult> {
       if (++failures >= CHUNK_TRIES) throw err;
       await wait(1000 * 2 ** (failures - 1));
       // What arrived of the failed chunk is kept.
-      offset = (await call<{ offset: number }>('GET', `/api/uploads/${id}`).catch(() => ({ offset: from }))).offset;
+      offset = (
+        await call<{ offset: number }>('GET', `/api/uploads/${id}`, undefined, o.onWaiting).catch(() => ({
+          offset: from,
+        }))
+      ).offset;
     }
     o.onProgress(offset);
   }
-  return call<UploadResult>('POST', `/api/uploads/${id}/complete`);
+  // Sent again after a restart, it answers what the first one did (the server keeps the upload until then).
+  return call<UploadResult>('POST', `/api/uploads/${id}/complete`, undefined, o.onWaiting);
 }
 
 /** For tests and the UI page: a run as it would be, without sending anything. */

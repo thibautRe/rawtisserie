@@ -119,6 +119,16 @@ let cutChunks = new Set<number>();
 let limitedChunks = new Set<number>();
 /** Uploads started that are refused once for going too fast, by file name. */
 let limitedStarts = new Set<string>();
+/**
+ * A server restart (a deploy): the `outageAtComplete`th complete (from 0) gets no answer,
+ * then every upload request does for `outageMs` (Caddy's 502, or the connection refused).
+ */
+let outageAtComplete = -1;
+let outageMs = 0;
+let downUntil = 0;
+let completes = 0;
+/** Upload requests refused while the server was down. */
+let refusedWhileDown = 0;
 let chunks = 0;
 /** Uploads started (`/api/uploads`), by id: what's been received. */
 let received = new Map<string, { name: string; size: number; offset: number }>();
@@ -210,6 +220,11 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   cutChunks = new Set();
   limitedChunks = new Set();
   limitedStarts = new Set();
+  outageAtComplete = -1;
+  outageMs = 0;
+  downUntil = 0;
+  completes = 0;
+  refusedWhileDown = 0;
   chunks = 0;
   holdCompletes = null;
   filterPresets = [];
@@ -237,6 +252,8 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
         ),
       });
     }
+    if (path.startsWith('/api/uploads') && Date.now() < downUntil)
+      return refusedWhileDown++ % 2 ? route.abort('connectionrefused') : route.fulfill({ status: 502, body: '' });
     if (path === '/api/uploads' && method === 'POST') {
       const { name, size } = route.request().postDataJSON() as { name: string; size: number };
       if (limitedStarts.delete(name))
@@ -260,6 +277,10 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
       }
       if (method === 'GET') return json({ offset: u.offset, size: u.size });
       if (holdCompletes) return holdCompletes.then(() => route.abort()).catch(() => {});
+      if (completes++ === outageAtComplete) {
+        downUntil = Date.now() + outageMs;
+        return route.abort('connectionreset');
+      }
       // Slow enough to see the files waiting.
       return new Promise<void>((resolve) =>
         setTimeout(() => {
@@ -1450,6 +1471,42 @@ test('requests refused for going too fast wait as told, then go on', async () =>
     [...received.values()].map((u) => u.offset),
     [1024, 9 * 1024 * 1024],
   );
+});
+
+test('a server restarting mid-import (a deploy) pauses the import, which goes on when it is back', async () => {
+  await open('/');
+  await cards().first().waitFor();
+  // The first file's complete is cut, then the server is away for 5 s.
+  outageAtComplete = 0;
+  outageMs = 5000;
+  await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles([
+    { name: 'one.ARW', mimeType: 'application/octet-stream', buffer: Buffer.alloc(1024, 1) },
+    { name: 'two.ARW', mimeType: 'application/octet-stream', buffer: Buffer.alloc(9 * 1024 * 1024, 2) },
+    { name: 'three.ARW', mimeType: 'application/octet-stream', buffer: Buffer.alloc(1024, 3) },
+  ]);
+  const review = page.locator('[data-import-review=ready]');
+  await review.waitFor();
+  await review.getByRole('button', { name: 'Import 3 photos' }).click();
+  // It says it's waiting, rather than failing the files.
+  const waiting = page.locator('[data-import-waiting]');
+  await waiting.waitFor({ timeout: 10_000 });
+  assert.match(await page.locator('[data-import-state=busy]').innerText(), /Waiting for the server/);
+  const done = page.locator('[data-import-state=done]');
+  await done.waitFor({ timeout: 40_000 });
+  const text = await done.innerText();
+  assert.match(text, /Imported 3 photos/);
+  assert.doesNotMatch(text, /failed/);
+  assert.equal(await waiting.count(), 0);
+  assert.ok(refusedWhileDown >= 2, `refused ${refusedWhileDown}`);
+  // The first file's complete was sent again, on the same upload: nothing sent twice.
+  const completed = sent.filter((s) => s.path.endsWith('/complete')).map((s) => s.path);
+  assert.equal(completed.filter((p) => p === completed[0]).length >= 2, true);
+  // Each file started once and received whole.
+  assert.deepEqual([...received.values()].map((u) => [u.name, u.offset]).sort(), [
+    ['one.ARW', 1024],
+    ['three.ARW', 1024],
+    ['two.ARW', 9 * 1024 * 1024],
+  ]);
 });
 
 test('an import interrupted by a reload is offered again, and resumes once its files are picked', async () => {

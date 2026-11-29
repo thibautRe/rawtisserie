@@ -80,7 +80,10 @@ documentation site) are in docs/guide/.
   tags, rating and label from the files' XMP/IPTC and `.xmp` sidecars (`fileTags.ts`; a
   RAW file also gets its JPEG's), sent with the upload for the new version. The app uploads in
   chunks (`photos/uploads.ts`: `/api/uploads`, resumable, taken in by `ingestReceived`
-  like `POST /api/photos`, which stays for single requests).
+  like `POST /api/photos`, which stays for single requests). A deploy mid-import fails
+  nothing: the app retries an unreachable server (no answer, 502/503/504: `isUnreachable`)
+  for as long as it lasts, and says it's waiting; `complete` keeps the upload until the
+  file is taken in, and answers a resent one by its hash (`madeBy`). Keep both.
 - Tags are paths, levels separated by `|` (`People|Alice`, shown People › Alice; `lib/tags.ts`
   ↔ server `photos/tags.ts`), counted under their ancestors (filters, the tree's counts,
   `TAG_LEVELS`; exports write each level to `dc:subject` and the paths to

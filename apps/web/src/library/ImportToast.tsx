@@ -1,5 +1,5 @@
 import { Box, Button, CloseButton, HStack, Progress, Spinner, Stack, Text } from '@chakra-ui/react';
-import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleX, Copy, Trash2, Ban } from 'lucide-react';
+import { Ban, ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleX, CloudOff, Copy, Trash2 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { formatBytes } from '../lib/format.ts';
 import { type ImportItem, type ImportRun, summarize } from './imports.ts';
@@ -65,6 +65,12 @@ export function ImportSummary({ run, onShow, onRetry, onUploadDeleted, onClose }
             <Text textStyle="xs" color="fg.muted" fontFamily="numeric" fontVariantNumeric="tabular-nums">
               {s.finished} of {s.total} · {formatBytes(s.sentBytes)} of {formatBytes(s.totalBytes)}
             </Text>
+            {run.waitingForServer && (
+              <HStack gap="1.5" textStyle="xs" color="orange.fg" data-import-waiting>
+                <CloudOff size={12} />
+                <Text>Waiting for the server, the import continues when it's back</Text>
+              </HStack>
+            )}
           </Stack>
         )}
         <Stack gap="1" textStyle="sm">
