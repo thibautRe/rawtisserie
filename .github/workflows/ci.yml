@@ -116,9 +116,11 @@ jobs:
           -v ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro docker.io/library/caddy:2-alpine
           caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: Scripts
-        run: shellcheck deploy/backup/backup.sh deploy/deploy.sh
+        run: shellcheck deploy/backup/backup.sh deploy/monitor/monitor.sh deploy/deploy.sh
       - name: Backup image
         run: docker build deploy/backup
+      - name: Monitor image
+        run: docker build deploy/monitor
 
   # On main, once everything above passed: the image again (from the cache) to GHCR, as
   # `latest` and `sha-<commit>`, which deploy/compose.yaml pulls.

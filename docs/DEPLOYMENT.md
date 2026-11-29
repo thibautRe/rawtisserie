@@ -174,9 +174,10 @@ moves to a managed instance later, when failover is worth the cost.
                           │        ▼                                          │
                           │ db           Postgres 18, volume db-data          │
                           │   ▲                                               │
-                          │ backup       nightly pg_dump → BACKUP_DIR and the │
-                          │              bucket, 30 days kept in each ────────┼──┐
-                          └───────────────────────┬───────────────────────────┘  │
+                          │ backup       nightly pg_dump, moved to the bucket │
+                          │              (30 days kept there) ────────────────┼──┐
+                          │ monitor      disk, memory, load, app, backups ────┼──┼─▶ ntfy
+                          └───────────────────────┬───────────────────────────┘  │   (phone)
                                                   │ S3, same region              │
                           ┌───────────────────────▼───────────────────────────┐  │
                           │ OVH Object Storage: originals, renders, LUTs      │  │
@@ -186,7 +187,7 @@ moves to a managed instance later, when failover is worth the cost.
 
 Everything is in the repo except `deploy/.env` (from `deploy/.env.example`): the
 domain, the Postgres password, the image tag, sign-up, render concurrency, the
-storage bucket and the backup settings. Only Caddy's ports are published; the app and Postgres are reachable
+storage bucket, the backup settings and the alerts' topic. Only Caddy's ports are published; the app and Postgres are reachable
 from the compose network only.
 
 **Setting up** (Docker with the compose plugin, the domain's DNS pointing at the
@@ -217,7 +218,7 @@ Then make yourself an admin (see [Accounts](#accounts)).
 the deploy directory does the same; it pins that build in `.env` (`RAWTISSERIE_IMAGE`),
 so rolling back is deploying an older commit's SHA. Migrations run when the app starts,
 and aren't undone by a rollback. A change to `deploy/` itself (compose file, Caddyfile,
-backup service, `deploy.sh`) isn't deployed by CI: copy the files across (`git pull`
+backup and monitor services, `deploy.sh`) isn't deployed by CI: copy the files across (`git pull`
 or `scp`), then `docker compose up -d`.
 
 **Deploying from CI:** the workflow's last job, **Deploy**, after the image is
@@ -255,16 +256,32 @@ chunk). A proxy with a default limit (nginx: 1 MB) would break uploads.
 
 **Backups** (`deploy/backup/`, the `backup` service: Postgres's image with rclone): once
 a day from `BACKUP_HOUR` (UTC), `pg_dump --format=custom` to
-`BACKUP_DIR/rawtisserie-YYYY-MM-DD.dump`, then dumps older than `BACKUP_KEEP_DAYS` (30)
-are deleted. A day missed while the machine was down is caught up when it starts. With
-`BACKUP_S3_BUCKET` set, each dump is also copied to that bucket, where dumps older than
-`BACKUP_KEEP_DAYS` are deleted too (only `rawtisserie-*.dump`: anything else in the
-bucket is left alone). A failed upload is retried every 10 minutes, and the service
+`BACKUP_DIR/rawtisserie-YYYY-MM-DD.dump`. A day missed while the machine was down is
+caught up when it starts. With `BACKUP_S3_BUCKET` set, each dump is moved to that
+bucket: deleted from the machine once uploaded, so the disk only needs room for the
+dump being made. Dumps older than `BACKUP_KEEP_DAYS` (30) are deleted from the bucket
+(only `rawtisserie-*.dump`: anything else in it is left alone). A failed upload is
+retried every 10 minutes, the dump staying on the machine meanwhile, and the service
 uploads on start, so a configuration mistake shows in `docker compose logs backup` at
-once. Use a bucket of its own and an S3 user limited to it. Those credentials sit on
+once. Without a bucket, dumps stay in `BACKUP_DIR` for `BACKUP_KEEP_DAYS`.
+`BACKUP_DIR/.last-success` is when the last dump was safe; the monitor alerts when
+it's older than `BACKUP_MAX_AGE_HOURS` (26). Use a bucket of its own and an S3 user limited to it. Those credentials sit on
 the VPS and can delete dumps: if that's a concern, turn on versioning or object lock on
 the bucket. The dumps are not encrypted by us. They cover the database only; the
 originals are another matter (7.1, 7.3).
+
+**Alerts** (`deploy/monitor/`, the `monitor` service: a shell script in Alpine with
+curl): every 5 minutes it checks the disk holding `BACKUP_DIR` (above
+`DISK_ALERT_PERCENT`, 80), memory (90 %) and swap (50 %), the 15-minute load average
+(2 per CPU), `/api/health` (two failures in a row), the last backup and whether a
+newer kernel waits for a reboot (`/boot`'s `vmlinuz` link). Each goes to the ntfy topic
+`NTFY_URL` when it starts, every 6 hours while it lasts and when it's over; it also
+says when it starts and sends a summary on Mondays, so silence means it's running.
+Subscribe to the topic in the ntfy app; on ntfy.sh, a topic's name is its only
+secret. It sees memory and load from `/proc` (the whole machine's), and mounts only
+`BACKUP_DIR` and `/boot`, not the host's `/` (Docker mounts recursively, and `/run`
+holds docker.sock). It can't tell you the machine itself is down: an external uptime
+check would.
 
 **Deleted photos** go to the user's trash (`/settings/trash`) for 30 days first. The app deletes
 what's older every hour (and when it starts), and that, or a user deleting from the
@@ -274,9 +291,12 @@ Restoring a database dump
 older than a purge brings back rows whose files are gone: their renders are missing and
 they can't be rendered again.
 
-To restore one:
+To restore one, fetch it from the bucket first (with the backup service's rclone
+configuration):
 
 ```sh
+docker compose run --rm --entrypoint rclone backup \
+  copy offsite:$BACKUP_S3_BUCKET/rawtisserie-YYYY-MM-DD.dump /backups
 docker compose stop app
 docker compose exec -T db pg_restore -U rawtisserie -d rawtisserie --clean --if-exists \
   < backups/rawtisserie-YYYY-MM-DD.dump
@@ -311,8 +331,8 @@ request. Four jobs run in parallel:
 - **Container image:** builds the `Dockerfile`, with Buildx's GitHub Actions cache; its
   last step checks the image (`check-image.ts`, above).
 - **Deploy configuration:** `docker compose config` on `deploy/compose.yaml`,
-  `caddy validate` on the Caddyfile, `shellcheck` on the backup and deploy scripts and a build of
-  its image.
+  `caddy validate` on the Caddyfile, `shellcheck` on the backup, monitor and deploy
+  scripts and a build of their images.
 
 Then, on pushes to `main` only and once all four passed, **Publish the image** builds it
 again from the cache and pushes it to GHCR (`latest` and `sha-<commit>`, see

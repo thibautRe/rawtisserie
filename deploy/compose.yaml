@@ -1,5 +1,5 @@
-# Production on a single machine: Caddy (HTTPS) → the server, Postgres, and nightly
-# database backups. See docs/DEPLOYMENT.md.
+# Production on a single machine: Caddy (HTTPS) → the server, Postgres, nightly
+# database backups and alerts. See docs/DEPLOYMENT.md.
 #
 #   cp .env.example .env   # then fill it in
 #   docker compose up -d
@@ -84,7 +84,29 @@ services:
       db:
         condition: service_healthy
 
+  monitor:
+    build: ./monitor
+    image: rawtisserie-monitor
+    restart: unless-stopped
+    environment:
+      NTFY_URL: ${NTFY_URL:-}
+      NTFY_TOKEN: ${NTFY_TOKEN:-}
+      MONITOR_NAME: ${DOMAIN}
+      DISK_ALERT_PERCENT: ${DISK_ALERT_PERCENT:-80}
+      MEMORY_ALERT_PERCENT: ${MEMORY_ALERT_PERCENT:-90}
+      SWAP_ALERT_PERCENT: ${SWAP_ALERT_PERCENT:-50}
+      LOAD_ALERT_PER_CPU: ${LOAD_ALERT_PER_CPU:-2}
+      BACKUP_MAX_AGE_HOURS: ${BACKUP_MAX_AGE_HOURS:-26}
+    volumes:
+      # Its disk is the one measured; .last-success is the last backup's time.
+      - ${BACKUP_DIR:-./backups}:/backups:ro,z
+      # Kernels only (the `vmlinuz` link: a reboot is due when it isn't the running one).
+      # Not the host's / : Docker mounts recursively, and /run holds docker.sock.
+      - /boot:/host-boot:ro
+      - monitor-state:/state
+
 volumes:
+  monitor-state:
   caddy-data:
   caddy-config:
   app-data:
