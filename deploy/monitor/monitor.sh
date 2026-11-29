@@ -37,6 +37,8 @@ BACKUP_MAX_AGE_HOURS=${BACKUP_MAX_AGE_HOURS:-26}
 APP_HEALTH_URL=${APP_HEALTH_URL:-http://app:4000/api/health}
 STATE=/state
 mkdir -p "$STATE"
+# Failures before a restart (the machine's or Docker's) aren't in a row with the next.
+rm -f "$STATE/app-failures"
 started=$(date +%s)
 
 # notify TITLE MESSAGE PRIORITY TAGS
