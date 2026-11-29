@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Photo, ZoomInfo } from '@rawtisserie/api';
 import type { ZoomLayout } from '../develop/zoom.ts';
-import { advancesOn, loupeOrder, tileLevel, tileUrl, visibleTiles } from './loupe.ts';
+import { advancesOn, compareColumns, loupeOrder, tileLevel, tileUrl, visibleTiles } from './loupe.ts';
 
 const info: ZoomInfo = {
   key: '3',
@@ -76,4 +76,13 @@ test('edge tiles are cut to the image', () => {
 
 test('tile URLs carry the recipe revision', () => {
   assert.equal(tileUrl('v1', info, { level: 1, col: 2, row: 0 }), '/api/versions/v1/zoom/1/2/0?k=3');
+});
+
+test('photos compared side by side take the columns that show them largest', () => {
+  // Two landscape photos on a wide screen: side by side; on a tall one: one above the other.
+  assert.equal(compareColumns(2, 1600, 800), 2);
+  assert.equal(compareColumns(2, 600, 1000), 1);
+  // Ten on a wide screen: larger in three rows of four than in two of five.
+  assert.equal(compareColumns(10, 1600, 800, { footer: 22 }), 4);
+  assert.equal(compareColumns(1, 1600, 800), 1);
 });

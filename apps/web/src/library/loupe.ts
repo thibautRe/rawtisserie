@@ -90,3 +90,30 @@ export function visibleTiles(info: ZoomInfo, level: number, layout: ZoomLayout, 
 
 export const tileUrl = (versionId: string, info: ZoomInfo, tile: Pick<Tile, 'level' | 'col' | 'row'>) =>
   `/api/versions/${versionId}/zoom/${tile.level}/${tile.col}/${tile.row}?k=${info.key}`;
+
+/** The most photos the loupe compares side by side (C). */
+export const MAX_COMPARE = 10;
+
+/**
+ * The columns that show `count` photos largest in a `width × height` area (`gap` between
+ * them, each with a `footer` under it), taking them as `aspect` (width / height) at most.
+ */
+export function compareColumns(
+  count: number,
+  width: number,
+  height: number,
+  { gap = 8, footer = 0, aspect = 1.5 }: { gap?: number; footer?: number; aspect?: number } = {},
+): number {
+  let best = 1;
+  let bestArea = -1;
+  for (let columns = 1; columns <= count; columns++) {
+    const rows = Math.ceil(count / columns);
+    const w = (width - gap * (columns - 1)) / columns;
+    const h = (height - gap * (rows - 1)) / rows - footer;
+    if (w <= 0 || h <= 0) continue;
+    const fitW = Math.min(w, h * aspect);
+    const area = fitW * (fitW / aspect);
+    if (area > bestArea) [best, bestArea] = [columns, area];
+  }
+  return best;
+}

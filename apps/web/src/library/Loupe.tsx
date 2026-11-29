@@ -9,7 +9,7 @@
  * it: the loupe scrolls to them.
  */
 import { Box, Button, Circle, Flex, HStack, IconButton, Image, Switch, Text, Theme } from '@chakra-ui/react';
-import { Check, ChevronDown, Focus, Info, SlidersHorizontal, Star, X } from 'lucide-react';
+import { Check, ChevronDown, Focus, Info, LayoutGrid, SlidersHorizontal, Star, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useZoomInfo } from '../api/hooks.ts';
 import { type BulkPatch, COLOR_LABELS, type Photo } from '@rawtisserie/api';
@@ -22,7 +22,8 @@ import { FilmRoll } from './FilmRoll.tsx';
 import { FocusOverlay } from '../components/FocusOverlay.tsx';
 import { WaitSpinner } from '../components/WaitSpinner.tsx';
 import { useFocusView } from '../lib/focusOverlay.ts';
-import { advancesOn, loupeOrder, tileLevel, tileUrl, visibleTiles } from './loupe.ts';
+import { MAX_COMPARE, advancesOn, loupeOrder, tileLevel, tileUrl, visibleTiles } from './loupe.ts';
+import { LoupeCompare } from './LoupeCompare.tsx';
 import { TileLoader } from './tileLoader.ts';
 import { useTagShortcuts } from './useTagShortcuts.tsx';
 import { toaster } from '../components/toaster.tsx';
@@ -107,6 +108,11 @@ export function Loupe({
   useEffect(() => localStorage.setItem('loupe.autoAdvance', String(autoAdvance)), [autoAdvance]);
   useEffect(() => localStorage.setItem('loupe.info', String(showInfo)), [showInfo]);
 
+  // Its photos side by side (C): all of them, so a few (a selection).
+  const [comparing, setComparing] = useState(false);
+  const canCompare = !hasMore && order.length >= 2 && order.length <= MAX_COMPARE;
+  const compared = comparing && canCompare;
+
   const go = (to: number) => {
     const next = order[Math.min(order.length - 1, Math.max(0, to))];
     if (next) setId(next);
@@ -170,7 +176,8 @@ export function Loupe({
   const stage = useRef<HTMLDivElement>(null);
   const layoutRef = useRef<ZoomLayout | null>(null);
   // A swipe goes to the next or previous photo (phones), as the arrow keys do.
-  const { view: zoom, zoomTo } = useZoom(win, stage, layoutRef, true, {
+  // Not while comparing: a click there picks a photo.
+  const { view: zoom, zoomTo } = useZoom(win, stage, layoutRef, !compared, {
     clickToggles: true,
     onSwipe: (direction) => go(index + direction),
   });
@@ -269,8 +276,9 @@ export function Loupe({
     else if (key === 'arrowleft' || key === 'arrowup' || key === 'pageup') go(index - 1);
     else if (key === 'home') go(0);
     else if (key === 'end') go(order.length - 1);
-    else if (key === 'z') zoomTo(zoom ? null : 1);
-    else if (key === 'f') setShowFocus((s) => !s);
+    else if (key === 'z' && !compared) zoomTo(zoom ? null : 1);
+    else if (key === 'f' && !compared) setShowFocus((s) => !s);
+    else if (key === 'c' && canCompare) setComparing((c) => !c);
     else if (key === 'a') setAutoAdvance((a) => !a);
     else if (key === 'i') setShowInfo((s) => !s);
     else if ((key === 'd' || key === 'enter') && onDevelop) onDevelop(photo.id);
@@ -319,7 +327,7 @@ export function Loupe({
             {offset + index + 1} / {total ?? `${order.length}${hasMore ? '+' : ''}`}
           </Text>
           <Box flex="1" />
-          {scale !== undefined && (
+          {scale !== undefined && !compared && (
             <Button
               size="sm"
               variant="ghost"
@@ -350,8 +358,25 @@ export function Loupe({
           )}
           <IconButton
             size="sm"
+            variant={compared ? 'subtle' : 'ghost'}
+            color="white"
+            aria-label="Compare side by side (C)"
+            aria-pressed={compared}
+            title={
+              canCompare
+                ? 'Compare side by side (C)'
+                : `Compare side by side (C): open the loupe on 2 to ${MAX_COMPARE} selected photos`
+            }
+            disabled={!canCompare}
+            onClick={() => setComparing((c) => !c)}
+          >
+            <LayoutGrid />
+          </IconButton>
+          <IconButton
+            size="sm"
             variant={showFocus ? 'subtle' : 'ghost'}
             color="white"
+            disabled={compared}
             aria-label="Show where the photo is in focus (F)"
             aria-pressed={showFocus}
             title="Show where the photo is in focus (F)"
@@ -402,7 +427,7 @@ export function Loupe({
         position="relative"
         overflow="hidden"
         touchAction={details && !zoom ? 'pan-y' : 'none'}
-        cursor="zoom-in"
+        cursor={compared ? undefined : 'zoom-in'}
       >
         {/* Always there, so that the preview loads (its size makes the layout). */}
         <Box
@@ -460,7 +485,24 @@ export function Loupe({
             })}
           {showFocus && focus && <FocusOverlay view={focus} />}
         </Box>
-        <WaitSpinner position="absolute" bottom="3" right="3" busy={waiting} progress={`${id}/${tilesLoaded}`} />
+        {compared && (
+          <LoupeCompare
+            photos={order.map((id) => seen.current.get(id)!)}
+            currentId={id}
+            onSelect={setId}
+            onOpen={(id) => {
+              setComparing(false);
+              setId(id);
+            }}
+          />
+        )}
+        <WaitSpinner
+          position="absolute"
+          bottom="3"
+          right="3"
+          busy={waiting && !compared}
+          progress={`${id}/${tilesLoaded}`}
+        />
         {!photo.thumbUrl && !photo.previewUrl && (
           <Text position="absolute" inset="0" display="grid" placeItems="center" color="whiteAlpha.700">
             {photo.renderStatus === 'failed' ? 'This photo could not be developed.' : 'Developing…'}

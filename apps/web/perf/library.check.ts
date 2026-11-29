@@ -519,6 +519,45 @@ test('developed from the loupe on a selection: the roll has it only, and back is
   await page.getByRole('button', { name: 'Close (Esc)' }).waitFor({ state: 'detached' });
 });
 
+test("C compares the loupe's photos side by side: keys go to the one outlined, a click picks one", async () => {
+  const svg = (fill: string, w: number, h: number) =>
+    `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${fill}"/></svg>`)}`;
+  await open('/');
+  for (const [id, fill, w, h] of [
+    ['v1', '#c96', 600, 400],
+    ['v2', '#69c', 400, 600],
+    ['v3', '#9c6', 600, 400],
+  ] as const)
+    patched.set(id, { previewUrl: svg(fill, w, h), thumbUrl: svg(fill, w, h), rating: id === 'v2' ? 4 : 0 });
+  await cards().first().waitFor();
+  const ids = await cards().evaluateAll((els) => els.map((e) => e.getAttribute('data-photo-id')!));
+  const three = ids.filter((id) => ['v1', 'v2', 'v3'].includes(id));
+  await page.locator(`[data-photo-id="${three[0]}"]`).click();
+  for (const id of three.slice(1))
+    await page.locator(`[data-photo-id="${id}"]`).click({ modifiers: ['ControlOrMeta'] });
+  await page.keyboard.press('Space');
+  await page.getByRole('button', { name: 'Close (Esc)' }).waitFor();
+  await page.keyboard.press('c');
+  const tiles = page.locator('[data-compare-id]');
+  await tiles.first().waitFor();
+  assert.deepEqual(await tiles.evaluateAll((els) => els.map((e) => e.getAttribute('data-compare-id'))), three);
+  const outlined = () => page.locator('[data-compare-id][aria-current]').getAttribute('data-compare-id');
+  assert.equal(await outlined(), three[2]);
+  if (process.env.COMPARE_SHOT) await page.screenshot({ path: process.env.COMPARE_SHOT });
+  // A click picks one; a rating goes to it.
+  await tiles.first().click();
+  assert.equal(await outlined(), three[0]);
+  await page.keyboard.press('3');
+  await waitFor(() => sent.some((x) => x.path === '/api/versions/bulk'));
+  assert.deepEqual(sent.find((x) => x.path === '/api/versions/bulk')!.body, { ids: [three[0]], patch: { rating: 3 } });
+  // A double click shows that one alone.
+  await tiles.nth(1).dblclick();
+  await page.locator('[data-loupe-compare]').waitFor({ state: 'detached' });
+  await page.keyboard.press('c');
+  await tiles.first().waitFor();
+  assert.equal(await outlined(), three[1]);
+});
+
 test('going back restores the filter, and the roll follows a new one', async () => {
   await open('/?q=city');
   await cards().first().waitFor();
