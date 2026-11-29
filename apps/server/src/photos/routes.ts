@@ -53,6 +53,7 @@ import {
 
 type ListQuery = z.infer<typeof PhotoListQuery>;
 type _SentList = Fits<VersionListRequest, z.input<typeof ListRequest>>;
+import { storeFocus } from './focus.ts';
 import { RENDER_FORMATS, RENDER_SIZES, originalKey, renderKey, type RenderFormat, type RenderSize } from './storage.ts';
 import { TAG_LEVELS, Tag } from './tags.ts';
 import { MAX_COUNT, RATE_LIMITS, checkCount } from '../limits.ts';
@@ -615,7 +616,7 @@ export async function photoRoutes(
     const { levels, focus, measured } = await zoom.levels(source, clientGone(reply)).catch((err) => {
       throw zoomFailed(err);
     });
-    if (measured) await photos(db).update({ id: source.photoId }, { focus: measured });
+    if (measured) await storeFocus(source.photoId, source.storageKey, measured);
     return { key: String(source.revision), tileSize: ZOOM_TILE, levels, focus } satisfies ZoomInfo;
   });
 

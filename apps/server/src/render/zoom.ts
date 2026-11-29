@@ -7,6 +7,7 @@
  */
 import { Worker } from 'node:worker_threads';
 import type { FastifyBaseLogger } from 'fastify';
+import { readFocus } from '../photos/focus.ts';
 import type { RenderSource } from './source.ts';
 import type { FocusMap, SensorMapping } from '@rawtisserie/pipeline';
 import type { ZoomJob, ZoomLevels, ZoomRequest, ZoomResponse, ZoomSource } from './zoomTypes.ts';
@@ -79,7 +80,8 @@ export class ZoomRenderer {
       userLuts: src.userLuts,
       luts: src.luts,
       exposures: src.exposures,
-      focus: src.focus,
+      // Only the levels show it; read from the object store for them alone.
+      focus: body.kind === 'levels' && src.focusStored ? await readFocus(src.storageKey) : null,
     };
     const res = await new Promise<ZoomResponse>((resolve) => {
       this.queue.push({ body, source, signal, resolve });

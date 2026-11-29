@@ -19,6 +19,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { AUTO_RECIPE_LABEL, type EditParams, type PhotoMetadata } from '@rawtisserie/pipeline';
 import { config } from '../config.ts';
 import { db, photos, sql, versions } from '../db.ts';
+import { storeFocus } from '../photos/focus.ts';
 import { RENDER_SIZES, deleteRenders, renderKey, type RenderFormat, type RenderSize } from '../photos/storage.ts';
 import { renderSource } from './source.ts';
 import { RenderStats, writeRenderStats } from './stats.ts';
@@ -241,7 +242,7 @@ export class RenderQueue {
       importedEdits: job.importedEdits,
       userLuts: job.userLuts,
       extractMetadata: job.needsMetadata,
-      measureFocus: !job.focus,
+      measureFocus: !job.focusStored,
       luts: job.luts,
       exposures: job.exposures,
       outputs: (Object.entries(RENDER_SIZES) as [RenderSize, number][]).map(([size, maxSize]) => ({
@@ -267,7 +268,6 @@ export class RenderQueue {
         WHERE id = ${versionId}`);
       if (result.defaultRecipe) await addDefaultRecipe(tx, versionId, result.defaultRecipe, result.imported);
       if (result.resolvedRecipe && job.params) await resolveEntry(tx, versionId, job.params, result.resolvedRecipe);
-      if (result.focus) await photos(tx).update({ id: job.photoId }, { focus: result.focus });
       if (result.metadata) {
         await photos(tx).update({ id: job.photoId }, metadataColumns(result.metadata));
         // The in-camera rating seeds versions that haven't been rated yet.
@@ -276,6 +276,7 @@ export class RenderQueue {
       }
       return { previous: before.render_format as RenderFormat };
     });
+    if (result.focus) await storeFocus(job.photoId, job.storageKey, result.focus);
     // Deleted while it rendered (e.g. from the trash): what it wrote has nothing left to show.
     if (!stored) await deleteRenders(versionId);
     // Rendered in another format than before (JPEG, before 7.11): those files are stale.

@@ -15,6 +15,7 @@ import type Photos from '../__generated__/photos.ts';
 import type Versions from '../__generated__/versions.ts';
 import type { TrashPage } from '@rawtisserie/api';
 import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow, versionDto } from './dto.ts';
+import { deleteFocus } from './focus.ts';
 import { deleteOriginal, deleteRenders } from './storage.ts';
 
 export const TRASH_DAYS = 30;
@@ -58,6 +59,7 @@ export async function deleteForever(where: SQLQuery, log?: FastifyBaseLogger): P
   const results = await Promise.allSettled([
     ...deleted.map((d) => deleteRenders(d.id)),
     ...orphans.map((p) => deleteOriginal(p.storage_key)),
+    ...orphans.map((p) => deleteFocus(p.storage_key)),
   ]);
   for (const r of results) {
     if (r.status === 'rejected') log?.warn({ err: r.reason }, 'could not delete a file of a deleted photo');

@@ -453,8 +453,10 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 > share of each gradient is measured on the photo by brightness (raw noise isn't white:
 > the green-pair estimate of the first try let grain read as sharp detail). Kept for
 > edges blurred less than 5 px, the sharpest per cell of 4 sensor pixels, deflated
-> (100–300 kB as JSON for 24–42 MP). 0.3–0.9 s natively, 1.4 s in wasm for 42 MP.
-> Stored per photo (`photos.focus`, with `FOCUS_VERSION`): measured by the render
+> (100–300 kB as JSON for 24–42 MP; 700 kB on average in production). 0.3–0.9 s natively, 1.4 s in wasm for 42 MP.
+> Stored per photo in the object store (`focus/<storage key>.json`, the measure in
+> `photos.focus_version`; first in a `photos.focus` column, which made the database
+> 18 GB in two days, so migration 00031 moved them out): measured by the render
 > worker, or for older photos by the zoom worker the first time the loupe asks (nothing
 > re-renders). The zoom route sends it with the version's `SensorMapping`
 > (`ZoomInfo.focus`); `focusView` places it on the frame in the browser. Loupe and
@@ -467,8 +469,7 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 > grain through; the overlay is fine at fit but blocky at 100 %. A colour scale, zones
 > (cells coloured by blur) and one-colour peaking were tried first; the opacity scale
 > read best. Not done: the AF point from maker notes, the grid's indicator and
-> sorting by sharpness, the crop hint and export check. `photos.focus` might move to
-> the object store if its size matters.
+> sorting by sharpness, the crop hint and export check.
 
 Show where a photo is in focus, to tell at a glance whether the focus landed where it
 should (the eye, not the ear), and reuse that knowledge where a view has to pick a part

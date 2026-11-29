@@ -1,8 +1,8 @@
 /**
- * Where originals, renders and uploaded LUTs are kept: a store of objects by key, on
- * local disk (`STORAGE_DIR`) or in an S3-compatible bucket (`S3_BUCKET`). Keys are
- * paths (`originals/…`, `renders/…`, `luts/…`), the same in both, so moving from one
- * to the other is a plain copy (`rclone copy data/ remote:bucket`).
+ * Where originals, renders, focus maps and uploaded LUTs are kept: a store of objects by
+ * key, on local disk (`STORAGE_DIR`) or in an S3-compatible bucket (`S3_BUCKET`). Keys
+ * are paths (`originals/…`, `renders/…`, `focus/…`, `luts/…`), the same in both, so
+ * moving from one to the other is a plain copy (`rclone copy data/ remote:bucket`).
  *
  * Usable from worker threads too: each thread gets its own instance.
  */

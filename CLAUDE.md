@@ -336,9 +336,11 @@ documentation site) are in docs/guide/.
   copy/paste carry the strengths, never a profile (`presetParams`, `styleInstance`).
 - Focus areas (roadmap 8.9): `focus.rs` measures each edge's blur per photo in the sensor
   frame (`focus/edges.rs`; `FocusMap` ↔ `focus.ts`, mirrored, cells deflated);
-  `FOCUS_VERSION` in both: bump it when the measure changes, and stored maps
-  (`photos.focus`) are measured again, by the render worker or the zoom worker
-  (`isCurrentFocus`). It's a property of the capture, never of a recipe: views place it
+  `FOCUS_VERSION` in both: bump it when the measure changes, and stored maps are
+  measured again, by the render worker or the zoom worker (`isCurrentFocus`). Maps are
+  hundreds of KB, so they're files in the object store (`photos/focus.ts`: `storeFocus`,
+  `readFocus`, `focus/<storage key>.json`), `photos.focus_version` saying which measure;
+  keep them out of the database (in one, they made it 18 GB). It's a property of the capture, never of a recipe: views place it
   with the recipe's `SensorMapping` (`focusView`, `useFocusView`). The overlay's opacity
   curve is in `focusOverlay.ts` and `examples/focus.rs`, which draws it over photos:
   look at them after changing the measure.

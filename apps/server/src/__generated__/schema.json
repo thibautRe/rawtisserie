@@ -588,11 +588,18 @@
         "typeName": "FLOAT4"
       },
       {
-        "name": "focus",
+        "name": "focus_legacy",
         "isNullable": true,
         "hasDefault": false,
         "typeId": 3802,
         "typeName": "JSONB"
+      },
+      {
+        "name": "focus_version",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 23,
+        "typeName": "INTEGER"
       },
       {
         "name": "gps_latitude",
