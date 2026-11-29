@@ -5,7 +5,6 @@
  * hundreds of KB each, so they stay out of the database. Derived data, like renders:
  * they don't count against the storage quota.
  */
-import type { FastifyBaseLogger } from 'fastify';
 import { FOCUS_VERSION, type FocusMap, isCurrentFocus } from '@rawtisserie/pipeline';
 import { db, sql } from '../db.ts';
 import { storage } from '../storage/index.ts';
@@ -37,41 +36,4 @@ export async function storeFocus(photoId: string, storageKey: string, map: Focus
 
 export async function deleteFocus(storageKey: string): Promise<void> {
   await storage.delete(focusKey(storageKey));
-}
-
-/**
- * Moves the maps that migration 00031 left in `photos.focus_legacy` to the object
- * store, a few at a time, then gives the space they took back to the disk
- * (`VACUUM FULL`: it locks `photos` while it copies what's left, seconds once the
- * maps are gone). Run in the background on start; nothing to do once moved.
- */
-export async function moveFocusMaps(log: FastifyBaseLogger): Promise<void> {
-  const [column] = await db.query(sql`
-    SELECT 1 FROM information_schema.columns WHERE table_name = 'photos' AND column_name = 'focus_legacy'`);
-  if (!column) return;
-  let moved = 0;
-  for (;;) {
-    const rows = (await db.query(sql`
-      SELECT id, storage_key, focus_legacy FROM photos WHERE focus_legacy IS NOT NULL LIMIT 20`)) as {
-      id: string;
-      storage_key: string;
-      focus_legacy: unknown;
-    }[];
-    if (!rows.length) break;
-    for (const row of rows) {
-      // Maps of an older measure would be measured again anyway: dropped.
-      const map = isCurrentFocus(row.focus_legacy) ? row.focus_legacy : null;
-      if (map) await storage.put(focusKey(row.storage_key), Buffer.from(JSON.stringify(map)));
-      await db.query(sql`
-        UPDATE photos SET focus_legacy = NULL, focus_version = COALESCE(focus_version, ${map?.version ?? null})
-        WHERE id = ${row.id}`);
-    }
-    moved += rows.length;
-    if (moved % 1000 < rows.length) log.info({ moved }, 'moving focus maps to the object store');
-  }
-  if (!moved) return;
-  log.info({ moved }, 'focus maps moved; reclaiming their space');
-  const started = Date.now();
-  await db.query(sql`VACUUM FULL photos`);
-  log.info({ ms: Date.now() - started }, 'focus maps space reclaimed');
 }

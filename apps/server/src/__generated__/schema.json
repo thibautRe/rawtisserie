@@ -588,13 +588,6 @@
         "typeName": "FLOAT4"
       },
       {
-        "name": "focus_legacy",
-        "isNullable": true,
-        "hasDefault": false,
-        "typeId": 3802,
-        "typeName": "JSONB"
-      },
-      {
         "name": "focus_version",
         "isNullable": true,
         "hasDefault": false,
