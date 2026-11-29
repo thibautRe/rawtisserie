@@ -2,10 +2,16 @@
  * The loupe's photos side by side (C, up to `MAX_COMPARE`): each at fit, in the columns
  * that show them largest, its badges and name under it. The current one is outlined: the
  * loupe's keys rate, flag and label it, and arrows move it. A click makes a photo the
- * current one; a double click shows it alone.
+ * current one; a double click shows it alone. With `showFocus` (F), each shows where it's
+ * in focus, as the loupe does.
  */
-import { Box, Grid, Image, Text } from '@chakra-ui/react';
+import { Box, Grid, Text } from '@chakra-ui/react';
 import type { Photo } from '@rawtisserie/api';
+import { useState } from 'react';
+import { useZoomInfo } from '../api/hooks.ts';
+import { FocusOverlay } from '../components/FocusOverlay.tsx';
+import { WaitSpinner } from '../components/WaitSpinner.tsx';
+import { useFocusView } from '../lib/focusOverlay.ts';
 import { useElementSize } from '../lib/useElementSize.ts';
 import { PhotoBadges } from './PhotoBadges.tsx';
 import { compareColumns } from './loupe.ts';
@@ -17,11 +23,13 @@ const PADDING = 8;
 export function LoupeCompare({
   photos,
   currentId,
+  showFocus,
   onSelect,
   onOpen,
 }: {
   photos: Photo[];
   currentId: string;
+  showFocus: boolean;
   onSelect: (id: string) => void;
   /** Show this one alone (leaving the comparison). */
   onOpen: (id: string) => void;
@@ -64,20 +72,7 @@ export function LoupeCompare({
               onClick={() => onSelect(p.id)}
               onDoubleClick={() => onOpen(p.id)}
             >
-              <Box flex="1" minH="0" position="relative" opacity={p.flag === 'rejected' ? 0.35 : 1}>
-                {(p.previewUrl ?? p.thumbUrl) && (
-                  <Image
-                    src={p.previewUrl ?? p.thumbUrl!}
-                    alt=""
-                    position="absolute"
-                    inset="1"
-                    w="calc(100% - 8px)"
-                    h="calc(100% - 8px)"
-                    objectFit="contain"
-                    draggable={false}
-                  />
-                )}
-              </Box>
+              <CompareImage photo={p} showFocus={showFocus} />
               <Box position="relative" color="whiteAlpha.600">
                 <PhotoBadges photo={p} dark />
                 {/* The name at the side, the badges centred as in the grid. */}
@@ -98,6 +93,53 @@ export function LoupeCompare({
           );
         })}
       </Grid>
+    </Box>
+  );
+}
+
+/** A photo at fit in its tile, in a box of its shape: the focus overlay goes over it exactly. */
+function CompareImage({ photo, showFocus }: { photo: Photo; showFocus: boolean }) {
+  const [area, size] = useElementSize<HTMLDivElement>();
+  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
+  const zoomInfo = useZoomInfo(photo, showFocus);
+  const info = zoomInfo.data;
+  const level = info?.levels[0];
+  const focus = useFocusView(
+    showFocus ? (info?.focus?.map ?? null) : null,
+    info?.focus && level
+      ? { mapping: info.focus.mapping, width: level.width, height: level.height, key: `${photo.id}/${info.key}` }
+      : null,
+  );
+  // The full image's shape once the server says (the focus map is laid on it), the preview's until then.
+  const shape = level ?? natural;
+  const k = shape && size.width ? Math.min(size.width / shape.width, size.height / shape.height) : 0;
+  const src = photo.previewUrl ?? photo.thumbUrl;
+  return (
+    <Box ref={area} flex="1" minH="0" m="1" position="relative" opacity={photo.flag === 'rejected' ? 0.35 : 1}>
+      {src && (
+        <Box
+          position="absolute"
+          left="50%"
+          top="50%"
+          transform="translate(-50%, -50%)"
+          style={{ width: shape ? shape.width * k : 0, height: shape ? shape.height * k : 0 }}
+        >
+          <img
+            src={src}
+            alt=""
+            draggable={false}
+            style={{ width: '100%', height: '100%', display: 'block' }}
+            onLoad={(e) => setNatural({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
+          />
+          {showFocus && focus && <FocusOverlay view={focus} />}
+        </Box>
+      )}
+      <WaitSpinner
+        position="absolute"
+        bottom="1"
+        right="1"
+        busy={showFocus && (zoomInfo.isPending || (!!info?.focus && !focus))}
+      />
     </Box>
   );
 }

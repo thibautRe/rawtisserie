@@ -3,12 +3,13 @@
 **Library**: `0`–`5` rate · `P` pick · `X` reject (again to unflag) · `U` unflag · `6`–`9` colour labels ·
 arrows move · Shift+arrows/click extend the selection · Ctrl/⌘+click toggles ·
 Ctrl/⌘+A selects all · `D`/Enter develops · Ctrl/⌘+D duplicates (Ctrl/⌘+Shift+D from
-the original) · Delete deletes · Esc clears · Space/`E` opens the culling loupe.
+the original) · Delete deletes · Esc clears · Space/`E` opens the culling loupe (on the selection, if several
+photos are selected) · `C` opens it comparing them side by side.
 
 **Culling loupe**: arrows move · `0`–`5`, `P`/`X`/`U` and `6`–`9` as in the grid
 (ratings and flags move on with auto-advance, `A` toggles it) · click or `Z` zooms to
 100 % (the zoom stays from one photo to the next) · `F` shows
-where the photo is in focus · `I` hides the details · Ctrl/⌘+V
+where the photo is in focus · `I` hides the details · `C` compares its photos side by side (2 to 10) · Ctrl/⌘+V
 pastes copied settings onto the photo (with Shift, appending every module) · `D`/Enter
 develops · Esc, Space or `E` closes.
 

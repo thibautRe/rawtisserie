@@ -535,15 +535,34 @@ test("C compares the loupe's photos side by side: keys go to the one outlined, a
   await page.locator(`[data-photo-id="${three[0]}"]`).click();
   for (const id of three.slice(1))
     await page.locator(`[data-photo-id="${id}"]`).click({ modifiers: ['ControlOrMeta'] });
-  await page.keyboard.press('Space');
-  await page.getByRole('button', { name: 'Close (Esc)' }).waitFor();
+  // C in the grid: the loupe opens comparing them.
   await page.keyboard.press('c');
   const tiles = page.locator('[data-compare-id]');
   await tiles.first().waitFor();
   assert.deepEqual(await tiles.evaluateAll((els) => els.map((e) => e.getAttribute('data-compare-id'))), three);
   const outlined = () => page.locator('[data-compare-id][aria-current]').getAttribute('data-compare-id');
   assert.equal(await outlined(), three[2]);
+  // F: where each one is in focus.
+  for (const id of three)
+    zoomInfos[id] = {
+      key: '0',
+      tileSize: 512,
+      levels: [{ width: 6000, height: 4000 }],
+      focus: {
+        map: {
+          version: 2,
+          cols: 4,
+          rows: 2,
+          cells: deflateSync(Uint8Array.from([0, 255, 255, 20, 255, 0, 255, 255])).toString('base64'),
+        },
+        mapping: { width: 6000, height: 4000, affine: [0, 0, 6000, 0, 0, 4000], perspective: [0, 0], lens: null },
+      },
+    };
+  await page.keyboard.press('f');
+  await page.waitForFunction(() => document.querySelectorAll('[data-loupe-compare] [data-focus-overlay]').length === 3);
   if (process.env.COMPARE_SHOT) await page.screenshot({ path: process.env.COMPARE_SHOT });
+  await page.keyboard.press('f');
+  await page.waitForFunction(() => !document.querySelector('[data-loupe-compare] [data-focus-overlay]'));
   // A click picks one; a rating goes to it.
   await tiles.first().click();
   assert.equal(await outlined(), three[0]);

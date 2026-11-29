@@ -112,7 +112,7 @@ export function LibraryPage() {
    * picked, those only (in the library's order). Selected by filter (Ctrl+A), it goes
    * through the whole list, as with one.
    */
-  const [loupe, setLoupe] = useState<{ id: string; only: string[] | null } | null>(restored.loupe);
+  const [loupe, setLoupe] = useState<{ id: string; only: string[] | null; compare?: boolean } | null>(restored.loupe);
   // Select all (Ctrl+A) selects every photo the filters match (roadmap 8.13).
   const grid = useGridSelection(items, restored, { scope: search.search, total });
   const [ask, askDialog] = useConfirmLarge();
@@ -140,9 +140,10 @@ export function LibraryPage() {
     if (!grid.count) setInfoOpen(false);
   }, [grid.count]);
   const loupeStart = focusedId ?? [...selection][0] ?? null;
-  const openLoupe = (id: string) =>
+  const openLoupe = (id: string, compare = false) =>
     setLoupe({
       id,
+      compare,
       only: !grid.allMatching && grid.count > 1 && selection.has(id) ? selectedPhotos.map((p) => p.id) : null,
     });
   // The loupe goes through the photos in, around the one it opened on (up to a page not
@@ -443,6 +444,8 @@ export function LibraryPage() {
       else if (key === 'arrowup') move(-columns);
       else if ((key === 'd' || key === 'enter') && focusedId) navigate(`/versions/${focusedId}/develop`);
       else if ((key === ' ' || key === 'e') && (loupeStart ?? photos[0])) openLoupe(loupeStart ?? photos[0]!.id);
+      // The loupe comparing its photos side by side (a selection of 2 to 10).
+      else if (key === 'c' && (loupeStart ?? photos[0])) openLoupe(loupeStart ?? photos[0]!.id, true);
       else if ((key === 'delete' || key === 'backspace') && grid.count) latest.current.trashSelection();
       else if (key === 'escape') grid.clear();
       else return;
@@ -842,6 +845,7 @@ export function LibraryPage() {
         <Loupe
           photos={loupeRun.photos}
           startId={loupe.id}
+          compare={loupe.compare}
           hasMore={loupeRun.end < loupeRun.total}
           offset={loupeRun.start}
           total={loupeRun.total}

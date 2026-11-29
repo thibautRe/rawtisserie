@@ -51,7 +51,10 @@ each time.
 - Where each photo is in focus is measured on import: `F` greys the photo and draws its edges in green,
   the sharper the more opaque, to tell at a glance whether the focus landed on the eye.
   The developer shows it too.
-- Going to the developer and back keeps the filters, scroll position and selection.
+- Opened on a few selected photos, the loupe goes through those only, and `C` shows up
+  to 10 of them side by side, with their focus too (`F`).
+- Going to the developer and back keeps the filters, scroll position and selection (and
+  the loupe, if it was open).
 
 ### Working on many photos
 

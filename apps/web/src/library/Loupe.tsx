@@ -49,6 +49,8 @@ interface Props {
   onShow?: (id: string) => void;
   /** The photo's details, below the loupe (which then scrolls). */
   details?: (photo: Photo) => ReactNode;
+  /** Opened comparing its photos side by side (C in the library). */
+  compare?: boolean;
 }
 
 /** How long a photo must stay before its zoom levels are asked (which decodes it on the server). */
@@ -79,6 +81,7 @@ export function Loupe({
   onDevelop,
   onShow,
   details,
+  compare = false,
 }: Props) {
   const [opened] = useState(() => photos.map((p) => p.id));
   const [offset] = useState(offsetNow);
@@ -109,7 +112,7 @@ export function Loupe({
   useEffect(() => localStorage.setItem('loupe.info', String(showInfo)), [showInfo]);
 
   // Its photos side by side (C): all of them, so a few (a selection).
-  const [comparing, setComparing] = useState(false);
+  const [comparing, setComparing] = useState(compare);
   const canCompare = !hasMore && order.length >= 2 && order.length <= MAX_COMPARE;
   const compared = comparing && canCompare;
 
@@ -277,7 +280,7 @@ export function Loupe({
     else if (key === 'home') go(0);
     else if (key === 'end') go(order.length - 1);
     else if (key === 'z' && !compared) zoomTo(zoom ? null : 1);
-    else if (key === 'f' && !compared) setShowFocus((s) => !s);
+    else if (key === 'f') setShowFocus((s) => !s);
     else if (key === 'c' && canCompare) setComparing((c) => !c);
     else if (key === 'a') setAutoAdvance((a) => !a);
     else if (key === 'i') setShowInfo((s) => !s);
@@ -376,7 +379,6 @@ export function Loupe({
             size="sm"
             variant={showFocus ? 'subtle' : 'ghost'}
             color="white"
-            disabled={compared}
             aria-label="Show where the photo is in focus (F)"
             aria-pressed={showFocus}
             title="Show where the photo is in focus (F)"
@@ -489,6 +491,7 @@ export function Loupe({
           <LoupeCompare
             photos={order.map((id) => seen.current.get(id)!)}
             currentId={id}
+            showFocus={showFocus}
             onSelect={setId}
             onOpen={(id) => {
               setComparing(false);
