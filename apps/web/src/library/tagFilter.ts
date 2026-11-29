@@ -38,17 +38,18 @@ const replaceAll = (params: URLSearchParams, key: string, values: string[]) => {
 };
 
 /**
- * Click on a tag: not used → must have it → must not have it → not used. Having a tag
- * goes with no "No tags"; a group that's down to one tag forgets its any/all.
+ * Filter by a tag: photos with it (`include`), without it (`exclude`), or not by it
+ * (null). Having a tag goes with no "No tags"; a group that's down to one tag forgets its
+ * any/all. The tree's checkbox switches between with it and not filtering; excluding is
+ * in its menu.
  */
-export function cycleTag(params: URLSearchParams, tag: string): void {
-  const state = tagState(params, tag);
+export function setTagState(params: URLSearchParams, tag: string, state: TagState): void {
   const tags = params.getAll('tag').filter((t) => t !== tag);
   const notTags = params.getAll('notTag').filter((t) => t !== tag);
-  if (state === null) {
+  if (state === 'include') {
     tags.push(tag);
     params.delete('untagged');
-  } else if (state === 'include') notTags.push(tag);
+  } else if (state === 'exclude') notTags.push(tag);
   replaceAll(params, 'tag', tags);
   replaceAll(params, 'notTag', notTags);
   const groups = tagGroups(params);

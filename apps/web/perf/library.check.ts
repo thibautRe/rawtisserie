@@ -1735,13 +1735,25 @@ test('a tag can be excluded, picked tags under a parent match all or any, and ra
   await page.getByRole('button', { name: 'Unfold People' }).click();
   await tag('People|Alice', 'Alice').click();
   await page.waitForURL((u) => u.searchParams.getAll('tag').includes('People|Alice'));
-  await tag('People', 'People').click();
-  await tag('People', 'People').click();
+  // Excluding is in the tag's menu; the checkbox only picks it or not.
+  const exclude = async (path: string, name: string) => {
+    await page
+      .locator(`[data-tag="${path}"]`)
+      .getByRole('button', { name: `Manage ${name}` })
+      .click();
+    await page.getByRole('menuitem', { name: /Exclude photos with it|Stop excluding it/ }).click();
+  };
+  await exclude('People', 'People');
   await page.waitForURL((u) => u.searchParams.getAll('notTag').includes('People'));
   await page.locator('[data-tag="People"][data-state="exclude"]').waitFor();
-  // Again: People no longer filters.
+  // A click on its checkbox then: People no longer filters.
   await tag('People', 'People').click();
   await page.waitForURL((u) => !u.searchParams.has('notTag'));
+  // Picked, then clicked again: not filtering either (never excluded by clicks).
+  await tag('People', 'People').click();
+  await page.waitForURL((u) => u.searchParams.getAll('tag').includes('People'));
+  await tag('People', 'People').click();
+  await page.waitForURL((u) => !u.searchParams.getAll('tag').includes('People') && !u.searchParams.has('notTag'));
   // Alice or Bob: two picked under People, then "any".
   await tag('People|Bob', 'Bob').click();
   await page.waitForURL((u) => u.searchParams.getAll('tag').length === 2);
@@ -1749,7 +1761,7 @@ test('a tag can be excluded, picked tags under a parent match all or any, and ra
   await page.waitForURL((u) => u.searchParams.get('tagAny') === 'People');
   assert.match(url(), /tag=People\|Alice&tag=People\|Bob.*tagAny=People/);
   // Bob excluded: one picked left, no more "any".
-  await tag('People|Bob', 'Bob').click();
+  await exclude('People|Bob', 'Bob');
   await page.waitForURL((u) => !u.searchParams.has('tagAny') && u.searchParams.get('notTag') === 'People|Bob');
 
   // The five stars: at least 3, again for any rating.

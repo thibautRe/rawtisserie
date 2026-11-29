@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   clickRating,
-  cycleTag,
   describeRating,
   describeTags,
   ratingAtLeast,
   ratingSet,
+  setTagState,
   setUntagged,
   tagGroups,
   tagState,
@@ -20,19 +20,20 @@ const after = (s: string, change: (p: URLSearchParams) => void) => {
   return decodeURIComponent(p.toString());
 };
 
-test('a tag cycles: used, excluded, not used', () => {
+test('a tag is filtered by: with it, without it, or not at all', () => {
   let p = q('untagged=true');
-  cycleTag(p, 'sunset');
+  setTagState(p, 'sunset', 'include');
   assert.equal(tagState(p, 'sunset'), 'include');
   assert.equal(p.has('untagged'), false);
-  cycleTag(p, 'sunset');
+  setTagState(p, 'sunset', 'exclude');
   assert.equal(tagState(p, 'sunset'), 'exclude');
-  cycleTag(p, 'sunset');
+  assert.equal(p.toString(), 'notTag=sunset');
+  setTagState(p, 'sunset', null);
   assert.equal(tagState(p, 'sunset'), null);
   assert.equal(p.toString(), '');
   // A group down to one tag forgets its "any".
   p = q('tag=People|Alice&tag=People|Bob&tagAny=People');
-  cycleTag(p, 'People|Bob');
+  setTagState(p, 'People|Bob', 'exclude');
   assert.deepEqual(p.getAll('tagAny'), []);
 });
 

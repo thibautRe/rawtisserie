@@ -6,7 +6,7 @@
  * inside it, or deletes it, saying first what that does (`TagEditor`, `tagManager.ts`).
  */
 import { Box, Button, Checkbox, HStack, IconButton, Menu, Portal, Stack, Text } from '@chakra-ui/react';
-import { ChevronDown, ChevronRight, CornerDownRight, Ellipsis, Keyboard, Pencil, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, CornerDownRight, Ellipsis, Keyboard, Pencil, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTagChange, useTagManager } from '../api/hooks.ts';
 import type { FacetValue } from '@rawtisserie/api';
@@ -17,7 +17,7 @@ import { formatShortcut } from '../lib/keys.ts';
 import { type TagInfo, describeDelete, managedTags, plural } from '../lib/tagManager.ts';
 import { SEPARATOR, type TagNode, displayTag, filterTagTree, isUnder, retag, tagTree } from '../lib/tags.ts';
 import { type EditorTarget, TagEditor } from './TagEditor.tsx';
-import { TOP_LEVEL, cycleTag, isAny, setUntagged, tagGroups, tagState, toggleAny } from './tagFilter.ts';
+import { TOP_LEVEL, isAny, setTagState, setUntagged, tagGroups, tagState, toggleAny } from './tagFilter.ts';
 import type { LibrarySearch } from './useLibrarySearch.ts';
 
 /** Tags shown at each level before "Show more" (a search finds the rest). */
@@ -219,13 +219,14 @@ export function TagTree({
               checked={state === 'include' ? true : state === 'exclude' ? 'indeterminate' : false}
               title={
                 (state === 'include'
-                  ? `With ${displayTag(n.path)}: click for the photos without it`
+                  ? `With ${displayTag(n.path)}: click to stop filtering by it`
                   : state === 'exclude'
                     ? `Without ${displayTag(n.path)}: click to stop filtering by it`
-                    : `${displayTag(n.path)}: click for the photos with it, twice for those without`) +
+                    : `${displayTag(n.path)}: click for the photos with it (its menu: those without it)`) +
                 (shortcut ? ` · ${formatShortcut(shortcut)} adds or removes it` : '')
               }
-              onCheckedChange={() => search.edit((next) => cycleTag(next, n.path))}
+              // With it, or not filtering by it (excluded: back to not filtering).
+              onCheckedChange={() => search.edit((next) => setTagState(next, n.path, state ? null : 'include'))}
             >
               <Checkbox.HiddenInput />
               <Checkbox.Control />
@@ -249,6 +250,8 @@ export function TagTree({
                 else if (value === 'shortcut') manage.edit({ tag: n.path, focus: 'shortcut' });
                 else if (value === 'create') manage.edit({ parent: n.path });
                 else if (value === 'delete') manage.remove(n.path);
+                else if (value === 'exclude')
+                  search.edit((next) => setTagState(next, n.path, state === 'exclude' ? null : 'exclude'));
               }}
             >
               <Menu.Trigger asChild>
@@ -267,6 +270,10 @@ export function TagTree({
               <Portal>
                 <Menu.Positioner>
                   <Menu.Content minW="52">
+                    <Menu.Item value="exclude">
+                      <X /> {state === 'exclude' ? 'Stop excluding it' : 'Exclude photos with it'}
+                    </Menu.Item>
+                    <Menu.Separator />
                     <Menu.Item value="edit">
                       <Pencil /> Edit…
                     </Menu.Item>
