@@ -5,6 +5,10 @@
  */
 import { parentPort } from 'node:worker_threads';
 import {
+  type EditParams,
+  MODULE_KINDS,
+  type ModuleKind,
+  updateInstance,
   defaultRecipe,
   developerMeasures,
   type FocusMap,
@@ -147,7 +151,16 @@ parentPort!.on('message', async (req: ZoomRequest) => {
     } else if (req.kind === 'measure') {
       const { width, height } = fitted(all[0]!, req.size);
       const [w = 0, h = 0] = dev.outputSize(params, width, height);
-      const values = dev.maskMeasures(params, width, height, req.instance);
+      // A kind with no instance yet: measured where a new one would go (switched off).
+      const recipe = JSON.parse(params) as EditParams;
+      const missing =
+        Array.isArray(recipe.modules) &&
+        !recipe.modules.some((m) => m.id === req.instance) &&
+        (MODULE_KINDS as readonly string[]).includes(req.instance);
+      const measured = missing
+        ? JSON.stringify(updateInstance(recipe, req.instance as ModuleKind, req.instance, { enabled: false }))
+        : params;
+      const values = dev.maskMeasures(measured, width, height, req.instance);
       if (!values) {
         res = { jobId: req.jobId, ok: false, error: 'No maskable module with that id', notFound: true };
       } else {

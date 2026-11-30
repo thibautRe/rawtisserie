@@ -4,7 +4,7 @@
  * mask's ranges (roadmap 8.17), as the developer's "show the module input" views let a
  * person see them.
  */
-import type { MaskAreaMeasures, MaskMeasureArea, MeasureStats } from '@rawtisserie/api';
+import type { MaskAreaMeasures, MaskMeasureArea, MeasureStats, OutputAreaMeasures } from '@rawtisserie/api';
 
 /** Values per pixel of `maskMeasures`: luminance, saturation, hue, red, green, blue, mask. */
 const STRIDE = 7;
@@ -106,6 +106,50 @@ export function measureAreas(
           covered: round(masks.filter((m) => m >= 0.5).length / masks.length),
         },
       }),
+    };
+  });
+}
+
+/** At or above this (8-bit), a channel is clipped; at or below `CRUSHED`, crushed. */
+const CLIPPED = 254;
+const CRUSHED = 1;
+
+/**
+ * The final image's tones in each area (the whole frame if none), from its 8-bit render
+ * (`rgba`, `width × height`): what the agent would read off a histogram and the
+ * clipping indicators.
+ */
+export function outputMeasures(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  areas: MaskMeasureArea[],
+): OutputAreaMeasures[] {
+  const list: MaskMeasureArea[] = areas.length ? areas : [{ name: 'whole frame', rect: [0, 0, 1, 1] }];
+  return list.map((area) => {
+    const lumas: number[] = [];
+    let clipped = 0;
+    let crushed = 0;
+    for (let j = 0; j < height; j++) {
+      const y = (j + 0.5) / height;
+      for (let i = 0; i < width; i++) {
+        if (!inArea(area, (i + 0.5) / width, y, width / height)) continue;
+        const p = (j * width + i) * 4;
+        const [r, g, b] = [rgba[p]!, rgba[p + 1]!, rgba[p + 2]!];
+        lumas.push(((0.2126 * r + 0.7152 * g + 0.0722 * b) / 255) * 100);
+        if (Math.max(r, g, b) >= CLIPPED) clipped++;
+        if (Math.max(r, g, b) <= CRUSHED) crushed++;
+      }
+    }
+    const n = Math.max(1, lumas.length);
+    const histogram = new Array<number>(10).fill(0);
+    for (const l of lumas) histogram[Math.min(9, Math.floor(l / 10))]!++;
+    return {
+      ...(area.name && { name: area.name }),
+      luma: stats(Float32Array.from(lumas)) ?? { p5: 0, p25: 0, median: 0, p75: 0, p95: 0 },
+      clipped: round(clipped / n, 3),
+      crushed: round(crushed / n, 3),
+      histogram: histogram.map((h) => round(h / n)),
     };
   });
 }

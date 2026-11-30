@@ -66,6 +66,15 @@ instances (Other instances, Receiving) can't be used by agents, nor the other wa
 - Retouching and crops are done in the app; exports and imports stay in the app too.
 - An agent's requests are limited to 120 a minute per token.
 
+## Looking and measuring
+
+Besides seeing a photo, an agent can see it before and after a change (any two steps of
+its history), check the final image's histogram and clipping, and measure what a module
+reads (where a tone curve's nodes fall on this photo, which hues a mask would pick)
+before adding it. It crops in the frame it sees, to an aspect ratio if asked ("a 4:5
+crop on the couple"), and can start a photo over from its defaults (undo brings the
+edits back). It can't export yet.
+
 ## Culling
 
 An agent can tell which shots are sharp, from the same focus map the loupe shows (F):

@@ -11,6 +11,7 @@ import {
   type VersionListRequest,
   type VersionFrame,
   type VersionSharpness,
+  type OutputMeasures,
   type VersionPage,
   type ZoomInfo,
 } from '@rawtisserie/api';
@@ -24,6 +25,7 @@ import {
   defaultRecipe,
   focusCells,
   focusView,
+  type EditParams,
   normalizeEditParams,
   originalRecipe,
 } from '@rawtisserie/pipeline';
@@ -42,6 +44,7 @@ import { ZOOM_TILE } from '../render/zoomTypes.ts';
 import sharp from 'sharp';
 import { gridSvg } from './grid.ts';
 import { paintFocus, sharpnessOf } from './sharpness.ts';
+import { outputMeasures } from '../render/measure.ts';
 import { storage } from '../storage/index.ts';
 import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow, versionDetailDto, versionDto } from './dto.ts';
 import { type SkipKind, ingestFile, versionFor } from './ingest.ts';
@@ -699,12 +702,31 @@ export async function photoRoutes(
     return { view: focusView(focus.map, await focusCells(focus.map), focus.mapping, width, height), width, height };
   };
 
+  /**
+   * `source` rendering history step `step` of the version rather than its current one
+   * (0: the original, as the developer's step 0 shows it).
+   */
+  const atStep = async (source: Awaited<ReturnType<typeof zoomSource>>, id: string, step: number) => {
+    let params: EditParams;
+    if (step === 0) {
+      const photo = await photos(db).findOne({ id: source.photoId });
+      if (!photo?.exif) throw badRequest('The original isn’t known yet: try again once the photo is rendered');
+      params = originalRecipe(photo.exif as never);
+    } else {
+      const entry = await historyEntries(db).findOne({ version_id: id, seq: step });
+      if (!entry) throw notFound(`No step ${step} in this photo’s history`);
+      params = normalizeEditParams(entry.recipe);
+    }
+    return { ...source, params, autoDefaults: false, importedEdits: null };
+  };
+
   const InspectView = z.object({
     size: z.number().int().min(64).max(2048),
     region: Rect.refine(([x0, y0, x1, y1]) => x1 > x0 && y1 > y0, 'An empty region').optional(),
     overlay: InspectOverlay.optional(),
     grid: z.boolean().optional(),
     focus: z.boolean().optional(),
+    step: z.number().int().min(0).optional(),
   }) satisfies z.ZodType<InspectViewRequest & { grid?: boolean }>;
 
   /**
@@ -715,7 +737,8 @@ export async function photoRoutes(
   app.post('/api/versions/:id/view', inspectConfig, async (request, reply) => {
     const { id } = Id.parse(request.params);
     const body = InspectView.parse(request.body);
-    const source = await zoomSource(currentUser(request).id, id);
+    const current = await zoomSource(currentUser(request).id, id);
+    const source = body.step === undefined ? current : await atStep(current, id, body.step);
     const region = body.region ?? null;
     const { rgba, width, height } = await zoom
       .view(source, body.size, region, body.overlay ?? null, clientGone(reply))
@@ -746,6 +769,19 @@ export async function photoRoutes(
     instance: z.string().max(100),
     areas: z.array(Area).max(10),
   }) satisfies z.ZodType<MaskMeasureRequest>;
+
+  const OutputRequest = z.object({ areas: z.array(Area).max(10).default([]) });
+
+  /** The final image's tones and clipping (its render, as displayed), in areas of the frame. */
+  app.post('/api/versions/:id/output', inspectConfig, async (request, reply) => {
+    const { id } = Id.parse(request.params);
+    const { areas } = OutputRequest.parse(request.body ?? {});
+    const source = await zoomSource(currentUser(request).id, id);
+    const { rgba, width, height } = await zoom.view(source, 1024, null, null, clientGone(reply)).catch((err) => {
+      throw zoomFailed(err);
+    });
+    return { revision: source.revision, areas: outputMeasures(rgba, width, height, areas) } satisfies OutputMeasures;
+  });
 
   const SharpnessRequest = z.object({ areas: z.array(Area).max(10).default([]) });
 

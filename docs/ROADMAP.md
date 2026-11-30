@@ -64,6 +64,22 @@ launch, is done), 4.2's auto-apply rules.
    budget, render queue fairness).
 4. [8.16 subject detection](#816-subject-detection-l-after-10): faces, eyes and
    subjects, which 8.9's focus area waits for.
+5. **Possible directions, from an agent editing through MCP** (2026-11-30, not planned):
+   what it missed for a film look, kept as ideas to weigh rather than commitments.
+   - **Film grain**: the largest gap for film looks (a new module, after filmic).
+   - **Colour wheels for colour balance's ranges**: a hue and strength per range (like
+     darktable's 4 ways tab), as another way to set the shadows/mid-tones/highlights
+     mixers, which are powerful but hard to aim. A view of the same parameters, not a
+     new module.
+   - **Adjusting by hue**: calm one colour, shift another (darktable's colour equalizer);
+     colour primaries covers part of it.
+   - **Dehaze.**
+   - Already there, but not found by the agent: halation is glow's (4.12), frames are
+     the export's (4.9), and a vignette is the built-in Vignette preset (an exposure
+     instance, masked). No dedicated vignette module (decided 2026-11-30): the masked
+     exposure is the way, with better presets if needed.
+   - **Exports through MCP** ("a 4:5 JPEG at 2048 px for socials"): once exports can
+     run on the server (M6 step 1).
 
 ---
 
@@ -595,7 +611,11 @@ original); then (2026-11-30) `edit` copy_edits (the developer's copy and paste, 
 save_preset, save_style, rename_preset, `read` list_luts, `delete` delete_preset; and for
 culling, `read` sharpness (8.9's focus map by area, cell by cell: the share of edges in
 focus and their blur, which rank a burst's shots well but judge one alone only roughly)
-and view_photo's focus overlay (`/api/versions/:id/sharpness`, `/view` with `focus`). They call the routes in-process as the token's
+and view_photo's focus overlay (`/api/versions/:id/sharpness`, `/view` with `focus`);
+then, from an agent's feedback (2026-11-30): set_crop (in the frame the agent sees, to an
+aspect ratio), reset_edits, view_photo's step and compare (before and after),
+measure_photo without a module (the final image's lightness, histogram and clipping:
+`/api/versions/:id/output`) or of a kind the photo hasn't got yet. They call the routes in-process as the token's
 user (`app.inject` with a one-time pass, `asUser`). Module descriptions answered the open
 question cheaply: `describe_module` serves `ModuleParams`' own declarations and comments
 from `params.ts` (with the types and constants they name), so they can't drift.

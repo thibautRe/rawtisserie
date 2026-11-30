@@ -7,6 +7,7 @@ import type {
   Facets,
   InspectOverlay,
   MaskMeasures,
+  OutputMeasures,
   Photo,
   PhotoDetail,
   TokenScope,
@@ -39,6 +40,7 @@ import {
   applyPresetToRecipe,
   applyStyle,
   canAppendPreset,
+  defaultRecipe,
   defaultModuleParams,
   forPhoto,
   freshShapeId,
@@ -51,12 +53,13 @@ import {
   updateInstance,
   updateMask,
 } from '@rawtisserie/pipeline';
+import { lensfun } from '@rawtisserie/pipeline/node';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { type Api, ApiError, queryString } from './api.ts';
 import { type AgentShape, toAgentShape, toRecipeShape } from './masks.ts';
 import { describeModule } from './modules.ts';
-import { agentLabel, difference } from './values.ts';
+import { agentLabel, cropTo, difference } from './values.ts';
 
 export const INSTRUCTIONS = `RAWtisserie is a photo library and RAW developer. Its library lists versions of photos
 (a photo can have several versions, each with its own curation and edits); a version's id is what tools take as "id".
@@ -70,7 +73,10 @@ Local edits use masks (set_mask): shapes placed in the frame you see (fractions 
 grid shows them, and a region zooms in), and ranges of luminance, saturation, hue or colour channels measured on the
 module's input. Measure an area with measure_photo, or look at a channel with view_photo's show, to choose the ranges;
 edge-aware feathering makes a rough shape follow the subject's edges. Check the mask with view_photo's show before
-judging the edit.`;
+judging the edit.
+Some looks have no module of their own: a vignette is the built-in Vignette preset of exposure (list_presets), halation
+is glow with a red hue, a split-tone is colour balance's per-range mixers or tone curves. Crop with set_crop, and compare
+a change with view_photo's compare.`;
 
 // ── Inputs ──────────────────────────────────────────────────────────────────
 
@@ -409,6 +415,7 @@ async function inspectView(
     overlay?: InspectOverlay;
     grid?: boolean;
     focus?: boolean;
+    step?: number;
   },
 ) {
   const res = await api.bytes(`/api/versions/${id}/view`, { size: 1024, ...view });
@@ -740,17 +747,50 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
             .boolean()
             .optional()
             .describe("Tint the sharp edges green, as the loupe's focus overlay does: where the photo is in focus"),
+          step: z
+            .number()
+            .int()
+            .min(0)
+            .optional()
+            .describe('Show this step of its history (get_photo lists them; 0: the original) rather than now'),
+          compare: z
+            .union([z.literal('previous'), z.number().int().min(0)])
+            .optional()
+            .describe('Also show this step (or the one before the current) next to it: before and after'),
         }),
         annotations: read,
       },
-      handle(async ({ id, size, region, grid, show, focus }) => {
-        if (region || grid || show || focus) {
+      handle(async ({ id, size, region, grid, show, focus, step, compare }) => {
+        if (compare !== undefined) {
+          const d = await api.get<PhotoDetail>(`/api/versions/${id}`);
+          const after = step ?? d.historyEnd;
+          const before = compare === 'previous' ? after - 1 : compare;
+          if (before < 0) throw new ApiError(400, 'Nothing before the original');
+          const labelOf = (n: number) =>
+            n === 0 ? 'the original' : (d.history.find((h) => h.seq === n)?.label ?? '?');
+          const view = { size: size ?? 1024, region, grid, focus };
+          const [a, b] = await Promise.all([
+            inspectView(api, id, { ...view, step: before }),
+            inspectView(api, id, { ...view, step: after }),
+          ]);
+          return {
+            content: [
+              { type: 'text', text: `Before: step ${before}, ${labelOf(before)}` },
+              a,
+              { type: 'text', text: `After: step ${after}, ${labelOf(after)}` },
+              b,
+            ],
+          };
+        }
+        if (region || grid || show || focus || step !== undefined) {
           const overlay = show && {
             instance: maskable(await currentRecipe(api, id), show.module).id,
             part: show.part ?? 'mask',
             values: !!show.values,
           };
-          return { content: [await inspectView(api, id, { size: size ?? 1024, region, grid, overlay, focus })] };
+          return {
+            content: [await inspectView(api, id, { size: size ?? 1024, region, grid, overlay, focus, step })],
+          };
         }
         const p = await entry(api, id);
         const shown = await image(api, id, size ?? 1024);
@@ -767,15 +807,20 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
     server.registerTool(
       'measure_photo',
       {
-        title: 'Measure areas of a photo',
+        title: 'Measure a photo',
         description:
-          "What a module instance's mask ranges would measure in areas of the frame, on the module's input: " +
-          'percentiles (p5…p95) of luminance, saturation, hue and each channel, in the units set_mask takes, and how ' +
-          'much of each area its mask covers now. Measure the area to select and one to leave out, then choose ' +
-          'ranges that separate them. The instance must exist (set_module adds one).',
+          'Without module: the final image, as displayed, in areas of the frame (the whole frame if none): its ' +
+          'lightness (luma 0…100, percentiles and a histogram in tenths) and the share of clipped highlights and ' +
+          "crushed shadows; the quick check before and after an edit. With module: what that module's input " +
+          'measures there, in the units its mask ranges (set_mask) and graphs take: percentiles (p5…p95) of ' +
+          "luminance (EV from middle grey: where a tone curve's nodes fall), saturation, hue and each channel, and " +
+          'how much its mask covers. A kind the photo has no instance of is measured where a new one would go.',
         inputSchema: z.object({
           id: Uuid,
-          module: z.string().describe('A module instance id (get_photo), or a kind: its first instance'),
+          module: z
+            .string()
+            .optional()
+            .describe('A module instance id (get_photo), or a maskable kind (its first instance, or a new one)'),
           areas: z
             .array(MeasureArea)
             .max(10)
@@ -785,7 +830,23 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         annotations: read,
       },
       handle(async ({ id, module, areas }) => {
-        const instance = maskable(await currentRecipe(api, id), module).id;
+        if (!module) {
+          const output = await api.post<OutputMeasures>(`/api/versions/${id}/output`, { areas: areas ?? [] });
+          return json({
+            units: 'luma: 0 black … 100 white; clipped/crushed: share of pixels at white/black; histogram: tenths',
+            areas: output.areas,
+          });
+        }
+        const recipe = await currentRecipe(api, id);
+        const isKind = (MODULE_KINDS as readonly string[]).includes(module);
+        const instance =
+          isKind && !recipe.modules.some((m) => m.kind === module)
+            ? MASKABLE_KINDS.includes(module as ModuleKind)
+              ? module
+              : (() => {
+                  throw new ApiError(400, `${MODULE_TITLES[module as ModuleKind]} can't be measured`);
+                })()
+            : maskable(recipe, module).id;
         const measured = await api.post<MaskMeasures>(`/api/versions/${id}/measure`, { instance, areas: areas ?? [] });
         return json({
           units:
@@ -1598,6 +1659,81 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         const { preset } = await ownPreset(ref, type);
         await api.patch(`/api/presets/${preset.id}`, { name });
         return json({ id: preset.id, was: preset.name, name });
+      }),
+    );
+
+    server.registerTool(
+      'set_crop',
+      {
+        title: 'Crop a photo',
+        description:
+          'Crop to a part of the frame as you see it now (view_photo with grid gives positions), and/or to an ' +
+          'aspect ratio: the crop grows around its centre to that ratio (so what you framed stays in), then fits ' +
+          'inside the photo. reset brings back the whole photo. A new history entry; answers it rendered.',
+        inputSchema: z.object({
+          id: Uuid,
+          rect: Region.optional().describe('[x0, y0, x1, y1] of the frame as view_photo shows it now'),
+          aspect: z
+            .string()
+            .regex(/^(original|\d+(\.\d+)?:\d+(\.\d+)?)$/)
+            .optional()
+            .describe('"4:5", "1:1", "9:16", "3:2"… (width:height), or "original" (the uncropped photo\'s)'),
+          reset: z.boolean().optional().describe('The whole photo again (an aspect, if given, applies to it)'),
+        }),
+        annotations: { destructiveHint: false, openWorldHint: false },
+      },
+      handle(async ({ id, rect, aspect, reset }) => {
+        if (!rect && !aspect && !reset) throw new ApiError(400, 'Give a rect, an aspect, or reset');
+        const frame = await api.get<VersionFrame>(`/api/versions/${id}/frame`);
+        let label = '';
+        let crop = { x: 0, y: 0, width: 1, height: 1 };
+        const outcome = await editRecipes(
+          api,
+          [id],
+          () => label,
+          (recipe) => {
+            const geometry = recipe.modules.find((m) => m.kind === 'geometry');
+            // The crop is stored in fractions of the uncropped (corrected) frame.
+            const c = geometry?.enabled
+              ? (geometry.params as { crop: typeof crop }).crop
+              : { x: 0, y: 0, width: 1, height: 1 };
+            const [a, b] = aspect && aspect !== 'original' ? aspect.split(':').map(Number) : [0, 0];
+            const ratio =
+              aspect === 'original' ? frame.width / c.width / (frame.height / c.height) : aspect ? a! / b! : undefined;
+            crop = cropTo(c, frame, { rect, aspect: ratio, reset });
+            label = labelled(reset && !aspect ? 'Crop: reset' : `Crop${aspect ? `: ${aspect}` : ''}`);
+            return updateInstance(recipe, 'geometry', geometry?.id ?? 'geometry', {
+              enabled: true,
+              params: { crop },
+            });
+          },
+        );
+        const after = await api.get<VersionFrame>(`/api/versions/${id}/frame`).catch(() => null);
+        return afterEdit(api, [id], {
+          ...editResult(outcome),
+          crop,
+          ...(after && { frame: `${after.width}×${after.height}` }),
+        });
+      }),
+    );
+
+    server.registerTool(
+      'reset_edits',
+      {
+        title: 'Reset to the defaults',
+        description:
+          'Start a photo over from the recipe a new import gets (lens correction, auto-tuned filmic), as a new ' +
+          'history entry: undo brings the edits back. To keep them and try something else, create_version instead.',
+        inputSchema: z.object({ id: Uuid }),
+        annotations: { destructiveHint: false, openWorldHint: false },
+      },
+      handle(async ({ id }) => {
+        const d = await api.get<PhotoDetail>(`/api/versions/${id}`);
+        if (!d.exif) throw new ApiError(409, 'Not read yet: try again once the photo is rendered');
+        const outcome = await editRecipes(api, [id], labelled('Reset to defaults'), () =>
+          defaultRecipe(d.exif!, lensfun()),
+        );
+        return afterEdit(api, [id], editResult(outcome));
       }),
     );
 

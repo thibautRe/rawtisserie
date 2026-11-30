@@ -453,6 +453,8 @@ export interface InspectViewRequest {
   overlay?: InspectOverlay;
   /** The focus map over it, as the loupe shows it: sharp edges tinted green. */
   focus?: boolean;
+  /** The recipe of this history step rather than the current one (0: the original). */
+  step?: number;
 }
 
 /** An area of the frame, in fractions of its width (x) and height (y). */
@@ -516,6 +518,24 @@ export interface AreaSharpness {
 export interface VersionSharpness {
   revision: number;
   areas: AreaSharpness[];
+}
+
+/** The final image in an area (the 8-bit render, as displayed): its tones and what's clipped. */
+export interface OutputAreaMeasures {
+  name?: string;
+  /** Lightness of the pixels (luma of the encoded sRGB), 0 (black) … 100 (white): percentiles. */
+  luma: MeasureStats;
+  /** The share of pixels with a channel at white (clipped highlights) and with all at black (crushed shadows). */
+  clipped: number;
+  crushed: number;
+  /** The share of pixels in each tenth of the luma range, darkest first. */
+  histogram: number[];
+}
+
+/** What `POST /api/versions/:id/output` gives. */
+export interface OutputMeasures {
+  revision: number;
+  areas: OutputAreaMeasures[];
 }
 
 /** What `POST /api/versions/:id/measure` gives. */

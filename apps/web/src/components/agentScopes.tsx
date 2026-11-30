@@ -16,7 +16,7 @@ export const SCOPE_TEXT: Record<(typeof AGENT_SCOPES)[number], { label: string; 
   edit: {
     label: 'Edit',
     detail:
-      'Apply presets, styles and LUTs, set modules and mask them, auto-tune, copy edits between photos, save presets and styles, make new versions',
+      'Apply presets, styles and LUTs, set modules and mask them, crop, auto-tune, copy edits between photos, save presets and styles, make new versions',
   },
   delete: {
     label: 'Delete',
