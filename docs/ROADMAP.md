@@ -592,7 +592,10 @@ next (2026-11-30: `curate` create_tag, create_collection, move_collection; `dele
 merge_collections, delete_collection), and `edit` create_version (a copy, or from the
 original); then (2026-11-30) `edit` copy_edits (the developer's copy and paste, through
 `styleFromRecipe`), auto_tune (marks the instance; the render worker resolves it),
-save_preset, save_style, rename_preset, `read` list_luts, `delete` delete_preset. They call the routes in-process as the token's
+save_preset, save_style, rename_preset, `read` list_luts, `delete` delete_preset; and for
+culling, `read` sharpness (8.9's focus map by area, cell by cell: the share of edges in
+focus and their blur, which rank a burst's shots well but judge one alone only roughly)
+and view_photo's focus overlay (`/api/versions/:id/sharpness`, `/view` with `focus`). They call the routes in-process as the token's
 user (`app.inject` with a one-time pass, `asUser`). Module descriptions answered the open
 question cheaply: `describe_module` serves `ModuleParams`' own declarations and comments
 from `params.ts` (with the types and constants they name), so they can't drift.

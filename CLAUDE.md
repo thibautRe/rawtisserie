@@ -157,7 +157,8 @@ documentation site) are in docs/guide/.
   conversion both ways there. What they see and measure comes from the zoom worker
   (`/api/versions/:id/view`: the developer's mask overlays, `MaskView`;
   `/api/versions/:id/measure`: `Developer::mask_measures`, which must measure as
-  `MaskStage` does).
+  `MaskStage` does; `/sharpness` and `/view`'s `focus`: the focus map, whose overlay
+  curve `FOCUS_ALPHA` the loupe shares).
   Clients sign in with OAuth 2.1 (`apps/server/src/oauth/`, our own authorization
   server): a connection is an `access_tokens` row with a `client_id`, an hour's access
   token (`tokenAccess` checks `expires_at`) and a rotated refresh token. Its endpoints use

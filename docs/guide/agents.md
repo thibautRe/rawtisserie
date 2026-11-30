@@ -66,6 +66,15 @@ instances (Other instances, Receiving) can't be used by agents, nor the other wa
 - Retouching and crops are done in the app; exports and imports stay in the app too.
 - An agent's requests are limited to 120 a minute per token.
 
+## Culling
+
+An agent can tell which shots are sharp, from the same focus map the loupe shows (F):
+it measures how blurred the edges are in areas it names (the faces, the subject) on
+several photos at once, and can look at a photo with the sharp edges tinted green. It's
+best at comparing the shots of a burst on the same subject; noise makes a few sharp
+edges anywhere, so it judges one photo alone less surely. "Flag the soft shots of this
+burst, keep the sharpest" is the kind of thing it does well.
+
 ## Masks
 
 An agent can make local edits ("brighten the face", "darken the sky"): it adds a module

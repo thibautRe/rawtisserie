@@ -10,6 +10,7 @@ import {
   type Target as ApiTarget,
   type VersionListRequest,
   type VersionFrame,
+  type VersionSharpness,
   type VersionPage,
   type ZoomInfo,
 } from '@rawtisserie/api';
@@ -21,6 +22,8 @@ import {
   AUTO_RECIPE_LABEL,
   AUTO_RECIPE_LABELS,
   defaultRecipe,
+  focusCells,
+  focusView,
   normalizeEditParams,
   originalRecipe,
 } from '@rawtisserie/pipeline';
@@ -38,6 +41,7 @@ import { ZoomError, type ZoomRenderer } from '../render/zoom.ts';
 import { ZOOM_TILE } from '../render/zoomTypes.ts';
 import sharp from 'sharp';
 import { gridSvg } from './grid.ts';
+import { paintFocus, sharpnessOf } from './sharpness.ts';
 import { storage } from '../storage/index.ts';
 import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow, versionDetailDto, versionDto } from './dto.ts';
 import { type SkipKind, ingestFile, versionFor } from './ingest.ts';
@@ -681,11 +685,26 @@ export async function photoRoutes(
     part: z.enum(['mask', 'luminance', 'saturation', 'hue', 'red', 'green', 'blue']),
     values: z.boolean(),
   });
+  /**
+   * A version's focus map on its frame (roadmap 8.9), measured now if it never was (then
+   * stored, as the loupe's levels do); null if the photo has none.
+   */
+  const focusOnFrame = async (source: Awaited<ReturnType<typeof zoomSource>>, reply: FastifyReply) => {
+    const { levels, focus, measured } = await zoom.levels(source, clientGone(reply)).catch((err) => {
+      throw zoomFailed(err);
+    });
+    if (measured) await storeFocus(source.photoId, source.storageKey, measured);
+    if (!focus) return null;
+    const { width, height } = levels[0]!;
+    return { view: focusView(focus.map, await focusCells(focus.map), focus.mapping, width, height), width, height };
+  };
+
   const InspectView = z.object({
     size: z.number().int().min(64).max(2048),
     region: Rect.refine(([x0, y0, x1, y1]) => x1 > x0 && y1 > y0, 'An empty region').optional(),
     overlay: InspectOverlay.optional(),
     grid: z.boolean().optional(),
+    focus: z.boolean().optional(),
   }) satisfies z.ZodType<InspectViewRequest & { grid?: boolean }>;
 
   /**
@@ -703,6 +722,10 @@ export async function photoRoutes(
       .catch((err) => {
         throw zoomFailed(err);
       });
+    if (body.focus) {
+      const focus = await focusOnFrame(source, reply);
+      if (focus) paintFocus(rgba, width, height, focus.view, region ?? [0, 0, 1, 1]);
+    }
     let image = sharp(Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength), {
       raw: { width, height, channels: 4 },
     });
@@ -723,6 +746,21 @@ export async function photoRoutes(
     instance: z.string().max(100),
     areas: z.array(Area).max(10),
   }) satisfies z.ZodType<MaskMeasureRequest>;
+
+  const SharpnessRequest = z.object({ areas: z.array(Area).max(10).default([]) });
+
+  /** How sharp areas of a version's frame are (its focus map): the whole frame if none. */
+  app.post('/api/versions/:id/sharpness', inspectConfig, async (request, reply) => {
+    const { id } = Id.parse(request.params);
+    const { areas } = SharpnessRequest.parse(request.body ?? {});
+    const source = await zoomSource(currentUser(request).id, id);
+    const focus = await focusOnFrame(source, reply);
+    if (!focus) throw notFound('No focus map for this photo');
+    return {
+      revision: source.revision,
+      areas: sharpnessOf(focus.view, areas, focus.width / focus.height),
+    } satisfies VersionSharpness;
+  });
 
   /** What a maskable instance's mask ranges measure on its input, in areas of the frame. */
   app.post('/api/versions/:id/measure', inspectConfig, async (request, reply) => {

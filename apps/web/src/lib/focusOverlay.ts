@@ -4,28 +4,17 @@
  * at `MAX_BLUR`). `examples/focus.rs` draws the same.
  */
 import {
-  BLUR_SCALE,
+  FOCUS_ALPHA as ALPHA,
+  FOCUS_TINT,
   type FocusMap,
   type FocusView,
   focusCells,
   focusView,
-  MAX_BLUR,
-  NO_EDGE,
   type SensorMapping,
 } from '@rawtisserie/pipeline';
 import { useEffect, useState } from 'react';
 
-/** The tint, in sRGB. */
-export const FOCUS_TINT = [90, 255, 120] as const;
-/** Edges this sharp (σ, sensor pixels) or sharper are fully opaque. */
-const OPAQUE = 0.5;
-
-/** Opacity (0…255) by cell value. */
-const ALPHA = Uint8ClampedArray.from({ length: 256 }, (_, v) => {
-  if (v === NO_EDGE) return 0;
-  const t = Math.min(1, Math.max(0, 1 - (v / BLUR_SCALE - OPAQUE) / (MAX_BLUR - OPAQUE)));
-  return Math.round(255 * t * t * t);
-});
+export { FOCUS_TINT };
 
 /** The overlay's pixels (`width × height`, RGBA). */
 export function focusOverlayPixels(view: FocusView): Uint8ClampedArray<ArrayBuffer> {

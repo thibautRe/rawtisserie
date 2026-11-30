@@ -11,6 +11,7 @@ import type {
   PhotoDetail,
   TokenScope,
   VersionFrame,
+  VersionSharpness,
 } from '@rawtisserie/api';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import {
@@ -401,7 +402,13 @@ async function image(api: Api, id: string, size: number) {
 async function inspectView(
   api: Api,
   id: string,
-  view: { size?: number; region?: [number, number, number, number]; overlay?: InspectOverlay; grid?: boolean },
+  view: {
+    size?: number;
+    region?: [number, number, number, number];
+    overlay?: InspectOverlay;
+    grid?: boolean;
+    focus?: boolean;
+  },
 ) {
   const res = await api.bytes(`/api/versions/${id}/view`, { size: 1024, ...view });
   if (!res) throw new ApiError(404, 'Photo not found');
@@ -717,24 +724,28 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
           'A version as it looks with its edits, as a JPEG image. Plain, its library preview. With region, grid or ' +
           'show, rendered for the purpose (slower the first time for a photo, which is decoded): region zooms into ' +
           'part of the frame (up to 100 %), grid draws lines labelled in fractions of the whole frame (the positions ' +
-          'set_mask and measure_photo take), show paints a mask or what its ranges measure.',
+          'set_mask and measure_photo take), show paints a mask or what its ranges measure, focus tints sharp edges.',
         inputSchema: z.object({
           id: Uuid,
           size: z.number().int().min(256).max(2048).optional().describe('Long side in pixels, 1024 by default'),
           region: Region.optional(),
           grid: z.boolean().optional(),
           show: Show.optional(),
+          focus: z
+            .boolean()
+            .optional()
+            .describe("Tint the sharp edges green, as the loupe's focus overlay does: where the photo is in focus"),
         }),
         annotations: read,
       },
-      handle(async ({ id, size, region, grid, show }) => {
-        if (region || grid || show) {
+      handle(async ({ id, size, region, grid, show, focus }) => {
+        if (region || grid || show || focus) {
           const overlay = show && {
             instance: maskable(await currentRecipe(api, id), show.module).id,
             part: show.part ?? 'mask',
             values: !!show.values,
           };
-          return { content: [await inspectView(api, id, { size: size ?? 1024, region, grid, overlay })] };
+          return { content: [await inspectView(api, id, { size: size ?? 1024, region, grid, overlay, focus })] };
         }
         const p = await entry(api, id);
         const shown = await image(api, id, size ?? 1024);
@@ -776,6 +787,51 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
             'luminance and channels: EV from middle grey; saturation: 0 grey, skin ≈ 0.5–0.7, blue sky ≈ 1; hue: ' +
             'degrees, of the saturated pixels only (p5 above p95 wraps through 0)',
           areas: measured.areas,
+        });
+      }),
+    );
+
+    server.registerTool(
+      'sharpness',
+      {
+        title: 'How sharp photos are',
+        description:
+          'Where photos are in focus and how sharp, from the focus map the loupe shows (measured once per photo, ' +
+          'from its edges): for each photo, in each area (the whole frame if none; name the subject, the eyes…), ' +
+          'the blur of its sharpest edges and where they are. To cull: compare the shots of a burst on the subject. ' +
+          'Slow the first time for a photo (it is decoded), at most 30 photos.',
+        inputSchema: z.object({
+          ids: z.array(Uuid).min(1).max(30),
+          areas: z
+            .array(MeasureArea)
+            .max(10)
+            .optional()
+            .describe('Rectangles, ellipses or polygons in fractions of the frame (view_photo with grid), named'),
+        }),
+        annotations: read,
+      },
+      handle(async ({ ids, areas }) => {
+        const photos = [];
+        for (const id of ids) {
+          try {
+            const [p, s] = await Promise.all([
+              entry(api, id),
+              api.post<VersionSharpness>(`/api/versions/${id}/sharpness`, { areas: areas ?? [] }),
+            ]);
+            photos.push({ id, filename: p.filename, areas: s.areas });
+          } catch (err) {
+            if (!(err instanceof ApiError)) throw err;
+            photos.push({ id, error: err.message });
+          }
+        }
+        return json({
+          units:
+            'Blur is σ of the edges in sensor pixels, motion and focus alike (at 100 %: about 1 or less is sharp). ' +
+            "inFocus: the share of the area's edges that sharp; p25 and median: their blur. Higher inFocus and lower " +
+            'p25 is sharper. Noise makes a few sharp edges anywhere, so compare shots of the same subject (a burst) ' +
+            'rather than judge one alone; as a rough guide, inFocus 0.2 or more with p25 near 1 is a sharp face, ' +
+            'about 0.1 with p25 near 2 a soft one. edges: how many were measured (few: say less).',
+          photos,
         });
       }),
     );

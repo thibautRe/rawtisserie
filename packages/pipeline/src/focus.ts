@@ -17,6 +17,22 @@ export const BLUR_SCALE = 10;
 /** Edges blurred this much or more aren't kept (Rust's `MAX_BLUR`). */
 export const MAX_BLUR = 5;
 
+/** The overlay's tint (sRGB): sharp edges, over a photo (the loupe, the developer, agents' views). */
+export const FOCUS_TINT = [90, 255, 120] as const;
+/** Edges this sharp (σ, sensor pixels) or sharper are fully opaque. */
+const OPAQUE = 0.5;
+
+/**
+ * How opaque the overlay is (0…255) on a cell of value `v`: more the sharper its edge,
+ * dropping fast with the blur (cubically, clear at `MAX_BLUR`). `examples/focus.rs`
+ * draws the same.
+ */
+export const FOCUS_ALPHA: Uint8ClampedArray = Uint8ClampedArray.from({ length: 256 }, (_, v) => {
+  if (v === NO_EDGE) return 0;
+  const t = Math.min(1, Math.max(0, 1 - (v / BLUR_SCALE - OPAQUE) / (MAX_BLUR - OPAQUE)));
+  return Math.round(255 * t * t * t);
+});
+
 /** The edges of a photo and how blurred they are, by cell, in the sensor frame. */
 export interface FocusMap {
   version: number;

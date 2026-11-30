@@ -451,6 +451,8 @@ export interface InspectViewRequest {
   /** Only this part of the frame, `[x0, y0, x1, y1]` in fractions of it (rendered up to 100 %). */
   region?: [number, number, number, number];
   overlay?: InspectOverlay;
+  /** The focus map over it, as the loupe shows it: sharp edges tinted green. */
+  focus?: boolean;
 }
 
 /** An area of the frame, in fractions of its width (x) and height (y). */
@@ -494,6 +496,26 @@ export interface MaskAreaMeasures {
   blue: MeasureStats | null;
   /** The instance's mask there, if it has one: its mean, and the share at 0.5 or more. */
   mask?: { mean: number; covered: number };
+}
+
+/** How sharp an area of a photo is (its focus map, roadmap 8.9), for agents culling (8.17). */
+export interface AreaSharpness {
+  name?: string;
+  /** How many edges were measured in it (cells of 2 sensor pixels): few, and the rest says little. */
+  edges: number;
+  /** The share of its edges in focus (σ ≤ 1 sensor pixel). */
+  inFocus: number | null;
+  /** The blur (σ, sensor pixels) of its edges: the 25th percentile and the median. */
+  p25: number | null;
+  median: number | null;
+  /** Where its sharpest edges are (the centre of its sharpest tenth), in fractions of the frame. */
+  sharpestAt: [number, number] | null;
+}
+
+/** What `POST /api/versions/:id/sharpness` gives: by area, the whole frame if none. */
+export interface VersionSharpness {
+  revision: number;
+  areas: AreaSharpness[];
 }
 
 /** What `POST /api/versions/:id/measure` gives. */
