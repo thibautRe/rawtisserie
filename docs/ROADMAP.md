@@ -589,7 +589,8 @@ view_photo (JPEG ~1024 px), list_tags, list_collections, list_presets, describe_
 apply_preset, apply_style, set_module, undo, redo; `delete` trash_photos, list_trash,
 restore_photos, delete_tag, merge_tags; managing tags and collections themselves came
 next (2026-11-30: `curate` create_tag, create_collection, move_collection; `delete`
-merge_collections, delete_collection). They call the routes in-process as the token's
+merge_collections, delete_collection), and `edit` create_version (a copy, or from the
+original). They call the routes in-process as the token's
 user (`app.inject` with a one-time pass, `asUser`). Module descriptions answered the open
 question cheaply: `describe_module` serves `ModuleParams`' own declarations and comments
 from `params.ts` (with the types and constants they name), so they can't drift.

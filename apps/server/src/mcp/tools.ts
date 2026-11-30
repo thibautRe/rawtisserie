@@ -1271,6 +1271,33 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
     );
 
     server.registerTool(
+      'create_version',
+      {
+        title: 'Create a version',
+        description:
+          "Make another version of a photo, next to this one (as the developer's Versions menu does): a copy of " +
+          'it with its edits, or with fromOriginal a fresh start from the default recipe. It keeps the curation ' +
+          '(rating, flag, label, tags, title). Answers the new version (its id is what edits take), rendered.',
+        inputSchema: z.object({
+          id: Uuid.describe('A version of the photo'),
+          fromOriginal: z.boolean().optional().describe('Start from the original rather than copy its edits'),
+          name: z.string().max(200).optional().describe('The new version\'s name ("Black and white")'),
+        }),
+        annotations: { destructiveHint: false, openWorldHint: false },
+      },
+      handle(async ({ id, fromOriginal, name }) => {
+        const made = await api.post<PhotoDetail>(`/api/versions/${id}/duplicate`, { fromOriginal: !!fromOriginal });
+        if (name) await api.patch(`/api/versions/${made.id}`, { versionName: name });
+        return afterEdit(api, [made.id], {
+          id: made.id,
+          version: `${made.versions.find((v) => v.id === made.id)?.index} of ${made.versions.length}`,
+          ...(name && { name }),
+          from: fromOriginal ? 'the original' : 'a copy of its edits',
+        });
+      }),
+    );
+
+    server.registerTool(
       'undo',
       {
         title: 'Undo',

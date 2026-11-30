@@ -39,7 +39,8 @@ What an agent may do:
   photos into collections; creating, renaming and moving tags and collections (a tag
   moved to `People|Alice` takes the tags under it along).
 - **Edit**: apply presets and styles, set a module's parameters, switch modules on and
-  off, mask them, undo and redo.
+  off, mask them, undo and redo; make another version of a photo (a copy of its edits,
+  or a fresh start) to try something without touching the first.
 - **Delete** (never ticked for you): move photos to the trash and back, delete and merge
   tags and collections (a deleted collection's photos stay in the library, in no
   collection). No photo is ever deleted for good through an agent: emptying the trash
