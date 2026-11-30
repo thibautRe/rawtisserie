@@ -75,7 +75,7 @@ each time.
   at the pointer, and drag to pan.
 - Distraction-free: hold `H` (or the status bar's eye button) to hide everything but the
   image, which stays where it is; a short press keeps it hidden until pressed again.
-- Scopes: waveform, RGB parade and vectorscope.
+- Scopes: waveform (the channels or luminance), RGB parade and vectorscope.
 - A colour picker that follows the pointer, with pins to keep samples in place.
 - Every change goes into the history, saved as you work, and any entry can be gone back to.
   Its menu compresses it to one entry per module, or resets it to the photo as imported.

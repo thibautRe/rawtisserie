@@ -648,9 +648,10 @@ export function DeveloperView({
             width: Math.round(scopeWidth * scopeDpr),
             height: Math.round(scopeCssHeight * scopeDpr),
             zoom: scopes.mode === 'vectorscope' ? scopes.zoom : 1,
+            luma: scopes.mode === 'waveform' && scopes.luma,
           }
         : null,
-    [scopes.open, scopes.mode, scopes.zoom, scopeWidth, scopeCssHeight, scopeDpr],
+    [scopes.open, scopes.mode, scopes.zoom, scopes.luma, scopeWidth, scopeCssHeight, scopeDpr],
   );
   // Not while cropping or placing guides, which show the whole uncropped image.
   const comparison = compareOn && !framing;

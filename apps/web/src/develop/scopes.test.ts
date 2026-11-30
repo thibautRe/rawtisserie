@@ -107,3 +107,17 @@ test('vectorscope zoom: twice as far from the centre, saturated colours left out
   );
   assert.ok(!red.some((v, i) => i % 4 === 0 && v > 18), 'beyond the edge');
 });
+
+test('luma waveform: grey traces at each column’s luma', () => {
+  // Pure green on the left (luma 182), pure blue on the right (luma 18).
+  const img = image(20, 10, (x) => (x < 10 ? [0, 255, 0] : [0, 0, 255]));
+  const W = 20;
+  const H = 256;
+  const out = computeScope(img, 20, 10, { mode: 'waveform', width: W, height: H, luma: true });
+  const row = (v: number) => Math.round(((255 - v) * (H - 1)) / 255);
+  assert.ok(lit(out, W, 2, row(182)));
+  assert.ok(lit(out, W, 15, row(18)));
+  assert.ok(!lit(out, W, 2, row(255)), 'no channel traces');
+  const [r, g, b] = pixel(out, W, 2, row(182));
+  assert.ok(r === g && g === b, 'grey');
+});

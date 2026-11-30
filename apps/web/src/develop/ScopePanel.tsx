@@ -1,8 +1,8 @@
-import { Box, Button, HStack, Heading, IconButton } from '@chakra-ui/react';
+import { Box, Button, ButtonGroup, HStack, Heading, IconButton } from '@chakra-ui/react';
 import { Activity, ChevronDown, ChevronRight, Columns3, Crosshair, type LucideIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { marked, useSamples } from './picker.ts';
-import { SCOPE_MODES, SKIN_TONE_ANGLE, type ScopeMode, VECTORSCOPE_ZOOMS, vectorscopePoint } from './scopes.ts';
+import { SCOPE_MODES, SKIN_TONE_ANGLE, type ScopeMode, VECTORSCOPE_ZOOMS, lumaOf, vectorscopePoint } from './scopes.ts';
 
 /** Scope settings; display options, not part of the recipe. */
 export interface ScopeSettings {
@@ -10,9 +10,11 @@ export interface ScopeSettings {
   mode: ScopeMode;
   /** Vectorscope magnification (`VECTORSCOPE_ZOOMS`). */
   zoom: number;
+  /** The waveform shows luma rather than the channels. */
+  luma: boolean;
 }
 
-const DEFAULT_SCOPE: ScopeSettings = { open: true, mode: 'waveform', zoom: 1 };
+const DEFAULT_SCOPE: ScopeSettings = { open: true, mode: 'waveform', zoom: 1, luma: false };
 
 /** Scope settings, remembered across sessions. */
 export function useScopeSettings() {
@@ -20,6 +22,7 @@ export function useScopeSettings() {
     try {
       const saved = { ...DEFAULT_SCOPE, ...JSON.parse(localStorage.getItem('developer.scope') ?? '{}') };
       if (!SCOPE_MODES.includes(saved.mode)) return DEFAULT_SCOPE;
+      saved.luma = saved.luma === true;
       return VECTORSCOPE_ZOOMS.includes(saved.zoom) ? saved : { ...saved, zoom: 1 };
     } catch {
       return DEFAULT_SCOPE;
@@ -157,7 +160,23 @@ export const ScopePanel = memo(function ScopePanel({ settings, onChange, width, 
             </Heading>
           </button>
         </HStack>
-        <HStack gap="0">
+        <HStack gap="2">
+          {/* Options of the scope shown, apart from the group choosing it. */}
+          {open && mode === 'waveform' && (
+            <Button
+              size="2xs"
+              variant="ghost"
+              px="1"
+              minW="0"
+              fontFamily="numeric"
+              aria-label="Luminance"
+              aria-pressed={settings.luma}
+              title={settings.luma ? 'Show each channel' : 'Show luminance only'}
+              onClick={() => onChange({ luma: !settings.luma })}
+            >
+              {settings.luma ? 'Y' : 'RGB'}
+            </Button>
+          )}
           {open && mode === 'vectorscope' && (
             <Button
               size="2xs"
@@ -172,19 +191,24 @@ export const ScopePanel = memo(function ScopePanel({ settings, onChange, width, 
               {zoom}×
             </Button>
           )}
-          {MODES.map(({ mode: m, label, icon: Icon }) => (
-            <IconButton
-              key={m}
-              aria-label={label}
-              aria-pressed={open && mode === m}
-              title={label}
-              size="2xs"
-              variant={open && mode === m ? 'subtle' : 'ghost'}
-              onClick={() => onChange({ mode: m, open: true })}
-            >
-              <Icon />
-            </IconButton>
-          ))}
+          <ButtonGroup size="2xs" variant="outline" attached>
+            {MODES.map(({ mode: m, label, icon: Icon }) => {
+              const on = open && mode === m;
+              return (
+                <IconButton
+                  key={m}
+                  aria-label={label}
+                  aria-pressed={on}
+                  title={label}
+                  variant={on ? 'solid' : 'outline'}
+                  colorPalette={on ? 'orange' : 'gray'}
+                  onClick={() => onChange({ mode: m, open: true })}
+                >
+                  <Icon />
+                </IconButton>
+              );
+            })}
+          </ButtonGroup>
         </HStack>
       </HStack>
       {open && width > 0 && (
@@ -215,7 +239,7 @@ export const ScopePanel = memo(function ScopePanel({ settings, onChange, width, 
               data-scope-view
               style={{ width: '100%', height: '100%', display: 'block' }}
             />
-            <ScopeMarker mode={mode} width={width} height={height} zoom={zoom} />
+            <ScopeMarker mode={mode} width={width} height={height} zoom={zoom} luma={settings.luma} />
             <svg
               width={width}
               height={height}
@@ -263,7 +287,19 @@ function PinLabel({ x, y, pin }: { x: number; y: number; pin: number }) {
  * colour on the vectorscope. Reads the sample store itself, so the memoised panel around
  * it doesn't render again.
  */
-function ScopeMarker({ mode, width, height, zoom }: { mode: ScopeMode; width: number; height: number; zoom: number }) {
+function ScopeMarker({
+  mode,
+  width,
+  height,
+  zoom,
+  luma,
+}: {
+  mode: ScopeMode;
+  width: number;
+  height: number;
+  zoom: number;
+  luma: boolean;
+}) {
   const all = marked(useSamples());
   if (!all.length) return null;
   const marks = all.map(({ value: sample, pin }, n) => {
@@ -287,7 +323,7 @@ function ScopeMarker({ mode, width, height, zoom }: { mode: ScopeMode; width: nu
     const half = pin ? 3.5 : 5;
     return (
       <g key={n}>
-        {[r, g, b].map((v, k) => {
+        {(mode === 'waveform' && luma ? [lumaOf(r, g, b)] : [r, g, b]).map((v, k, levels) => {
           const x = (mode === 'parade' ? k * w : 0) + sample.at[0] * w;
           const y = level(v);
           return (
@@ -296,7 +332,14 @@ function ScopeMarker({ mode, width, height, zoom }: { mode: ScopeMode; width: nu
                 <line x1={x} x2={x} y1={0} y2={height} stroke="white" strokeOpacity={0.25} strokeDasharray="2 3" />
               )}
               <line x1={x - half} x2={x + half} y1={y} y2={y} stroke="black" strokeOpacity={0.6} strokeWidth={3.5} />
-              <line x1={x - half} x2={x + half} y1={y} y2={y} stroke={CHANNEL_COLORS[k]} strokeWidth={1.5} />
+              <line
+                x1={x - half}
+                x2={x + half}
+                y1={y}
+                y2={y}
+                stroke={levels.length === 1 ? 'white' : CHANNEL_COLORS[k]}
+                strokeWidth={1.5}
+              />
               {pin && (mode === 'parade' || k === 0) && <PinLabel x={x + 5} y={Math.max(9, y - 3)} pin={pin} />}
             </g>
           );

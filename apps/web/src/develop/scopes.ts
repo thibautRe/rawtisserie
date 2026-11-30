@@ -1,5 +1,5 @@
 /**
- * Video scopes of a render: waveform (RGB overlay), RGB parade and vectorscope.
+ * Video scopes of a render: waveform (RGB overlay, or luma), RGB parade and vectorscope.
  *
  * They are computed in the pipeline worker from the display-referred RGBA8 render
  * (before clipping indicators are painted), and drawn to a small RGBA8 image that
@@ -19,6 +19,8 @@ export interface ScopeRequest {
   height: number;
   /** Vectorscope magnification (default 1): 2 spreads out the low-saturation centre. */
   zoom?: number;
+  /** Waveform: luma (BT.709, of the encoded values) in grey rather than the channels overlaid. */
+  luma?: boolean;
 }
 
 /** The vectorscope's zoom levels. */
@@ -46,6 +48,9 @@ export const SKIN_TONE_ANGLE = 123;
  * Where an encoded colour (`r`, `g`, `b` in 0..1) lands on a vectorscope of `size`
  * at `zoom`: Cb to the right, Cr up, the centre for neutral colours.
  */
+/** Luma of an encoded colour (BT.709 weights, as the waveform's), in the values' range. */
+export const lumaOf = (r: number, g: number, b: number) => KR * r + KG * g + KB * b;
+
 export function vectorscopePoint(r: number, g: number, b: number, size: number, zoom = 1): [number, number] {
   const y = KR * r + KG * g + KB * b;
   const cb = (b - y) / (2 * (1 - KB));
@@ -96,6 +101,7 @@ export function computeScope(
   }
   if (width < 1 || height < 1 || req.width < 3 || req.height < 2) return out;
   if (req.mode === 'vectorscope') vectorscope(data, width, height, req, out);
+  else if (req.mode === 'waveform' && req.luma) lumaWaveform(data, width, height, req, out);
   else waveform(data, width, height, req, out, req.mode === 'parade');
   return out;
 }
@@ -145,6 +151,38 @@ function waveform(
     out[o] = BG + span * Math.min(1, (r + 0.15 * b) / 1.15);
     out[o + 1] = BG + span * Math.min(1, (g + 0.3 * b) / 1.3);
     out[o + 2] = BG + span * b;
+  }
+}
+
+/** The waveform of luma alone, in grey. */
+function lumaWaveform(
+  data: ArrayLike<number>,
+  width: number,
+  height: number,
+  { width: W, height: H }: ScopeRequest,
+  out: Uint8ClampedArray,
+) {
+  const step = sampleStep(width, height);
+  const colOf = new Int32Array(width);
+  for (let x = 0; x < width; x++) colOf[x] = Math.min(W - 1, Math.floor((x * W) / width));
+  const rowOf = new Int32Array(256);
+  for (let v = 0; v < 256; v++) rowOf[v] = Math.round(((255 - v) * (H - 1)) / 255) * W;
+  const counts = new Uint32Array(W * H);
+  for (let y = 0; y < height; y += step) {
+    const row = y * width * 4;
+    for (let x = 0; x < width; x += step) {
+      const i = row + x * 4;
+      const luma = Math.round(KR * data[i]! + KG * data[i + 1]! + KB * data[i + 2]!);
+      counts[rowOf[luma]! + colOf[x]!]!++;
+    }
+  }
+  const lut = brightnessLut([counts]);
+  const span = 255 - BG;
+  for (let p = 0; p < W * H; p++) {
+    const v = lut[counts[p]!]!;
+    if (v === 0) continue;
+    const o = p * 4;
+    out[o] = out[o + 1] = out[o + 2] = BG + span * v;
   }
 }
 
