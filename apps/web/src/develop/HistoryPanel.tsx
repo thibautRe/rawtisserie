@@ -186,7 +186,17 @@ export const HistoryPanel = memo(function HistoryPanel({
   );
   return (
     <Stack gap="0" h={open ? 'full' : undefined}>
-      <HStack justify="space-between" px="3" h="10" gap="1" flexShrink={0} borderBottomWidth={open ? '1px' : undefined}>
+      {/* The border is always there (transparent while folded): one only while open would
+          take a pixel from the header's height and move its content. */}
+      <HStack
+        justify="space-between"
+        px="3"
+        h="10"
+        gap="1"
+        flexShrink={0}
+        borderBottomWidth="1px"
+        borderColor={open ? undefined : 'transparent'}
+      >
         <HStack
           asChild
           gap="1"
