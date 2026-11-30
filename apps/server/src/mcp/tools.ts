@@ -128,7 +128,7 @@ const Target = z
   .refine((t) => !!t.ids !== !!t.filters, 'Give either ids or filters');
 type Target = z.infer<typeof Target>;
 
-const SORTS = ['capturedDesc', 'capturedAsc', 'importedDesc', 'ratingDesc', 'filename'] as const;
+const SORTS = ['capturedDesc', 'capturedAsc', 'importedDesc', 'editedDesc', 'ratingDesc', 'filename'] as const;
 
 /** A position in the frame: fractions of its width and height (a little beyond it is allowed, for shapes). */
 const FramePoint = z.tuple([z.number().min(-1).max(2), z.number().min(-1).max(2)]);
@@ -654,7 +654,10 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
           'Answers the total and a page of them.',
         inputSchema: z.object({
           filters: Filters.optional(),
-          sort: z.enum(SORTS).optional().describe('Newest captured first by default'),
+          sort: z
+            .enum(SORTS)
+            .optional()
+            .describe('Newest captured first by default; editedDesc: most recently edited first (unedited last)'),
           limit: z.number().int().min(1).max(100).optional().describe('Default 50'),
           offset: z.number().int().min(0).optional(),
         }),

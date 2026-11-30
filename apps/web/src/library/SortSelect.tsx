@@ -6,6 +6,7 @@ const SORTS = [
   { value: 'capturedDesc', label: 'Newest first' },
   { value: 'capturedAsc', label: 'Oldest first' },
   { value: 'importedDesc', label: 'Recently imported' },
+  { value: 'editedDesc', label: 'Recently edited' },
   { value: 'ratingDesc', label: 'Highest rated' },
   { value: 'filename', label: 'Filename' },
 ];

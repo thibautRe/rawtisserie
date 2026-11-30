@@ -103,6 +103,9 @@ export const SORTS = {
   capturedAsc: sql`p.captured_at ASC NULLS LAST, p.original_filename, p.id, v.position, v.id`,
   importedDesc: sql`p.created_at DESC, p.original_filename DESC, p.id, v.position, v.id`,
   ratingDesc: sql`v.rating DESC, p.captured_at DESC NULLS LAST, p.original_filename DESC, p.id, v.position, v.id`,
+  // The last change to the history, of the versions that are edited (`edited_at` also
+  // moves when the developer writes a new photo's automatic entry); the others last.
+  editedDesc: sql`CASE WHEN v.edited THEN v.edited_at END DESC NULLS LAST, p.captured_at DESC NULLS LAST, p.original_filename DESC, p.id, v.position, v.id`,
   filename: sql`p.original_filename, p.id, v.position, v.id`,
 } as const;
 
