@@ -32,6 +32,7 @@ import type { RenderQueue } from '../render/queue.ts';
 import { instanceId } from './instance.ts';
 import { Hello, PROTOCOL, type ReceivedStatus, SentPreset, SentVersion } from './protocol.ts';
 import { tokenUser } from './tokens.ts';
+import { notForAgents } from '../mcp/exposure.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -53,125 +54,145 @@ export async function receiveRoutes(app: FastifyInstance, { renderQueue }: { ren
       return reply.code(401).send({ error: 'This access token isn’t valid (revoked, or not for transfers?)' });
   });
 
-  app.get('/api/transfer/hello', async (request): Promise<Hello> => {
-    const user = userOf(request);
-    return {
-      protocol: PROTOCOL,
-      instance: await instanceId(),
-      editParamsVersion: EDIT_PARAMS_VERSION,
-      account: { displayName: user.displayName, email: user.email },
-    };
-  });
+  app.get(
+    '/api/transfer/hello',
+    { config: { mcp: notForAgents('for other instances, with transfer tokens') } },
+    async (request): Promise<Hello> => {
+      const user = userOf(request);
+      return {
+        protocol: PROTOCOL,
+        instance: await instanceId(),
+        editParamsVersion: EDIT_PARAMS_VERSION,
+        account: { displayName: user.displayName, email: user.email },
+      };
+    },
+  );
 
   /** Which of these originals the user has here (in the library or the trash). */
-  app.post('/api/transfer/check', async (request) => {
-    const { hashes } = z.object({ hashes: z.array(Sha256).min(1).max(1000) }).parse(request.body);
-    const rows = (await db.query(sql`
+  app.post(
+    '/api/transfer/check',
+    { config: { mcp: notForAgents('for other instances, with transfer tokens') } },
+    async (request) => {
+      const { hashes } = z.object({ hashes: z.array(Sha256).min(1).max(1000) }).parse(request.body);
+      const rows = (await db.query(sql`
       SELECT sha256 FROM photos WHERE owner_id = ${userOf(request).id} AND sha256 = ANY(${hashes})`)) as {
-      sha256: string;
-    }[];
-    return { have: rows.map((r) => r.sha256) };
-  });
+        sha256: string;
+      }[];
+      return { have: rows.map((r) => r.sha256) };
+    },
+  );
 
   /**
    * A version (multipart: `meta`, a `SentVersion`, then its original as `file` if the
    * user doesn't have it here; without it, 409 `needOriginal`).
    */
-  app.post('/api/transfer/versions', async (request, reply) => {
-    const user = userOf(request);
-    let meta: SentVersion | null = null;
-    let versionId: string | null = null;
-    let status: ReceivedStatus = 'updated';
-    for await (const part of request.parts()) {
-      if (part.type === 'field') {
-        // Parsed already when sent as JSON (`content-type: application/json`).
-        if (part.fieldname === 'meta')
-          meta = SentVersion.parse(typeof part.value === 'string' ? JSON.parse(part.value) : part.value);
-        continue;
+  app.post(
+    '/api/transfer/versions',
+    { config: { mcp: notForAgents('for other instances, with transfer tokens') } },
+    async (request, reply) => {
+      const user = userOf(request);
+      let meta: SentVersion | null = null;
+      let versionId: string | null = null;
+      let status: ReceivedStatus = 'updated';
+      for await (const part of request.parts()) {
+        if (part.type === 'field') {
+          // Parsed already when sent as JSON (`content-type: application/json`).
+          if (part.fieldname === 'meta')
+            meta = SentVersion.parse(typeof part.value === 'string' ? JSON.parse(part.value) : part.value);
+          continue;
+        }
+        if (!meta || versionId) {
+          part.file.resume();
+          continue;
+        }
+        checkRecipes(meta);
+        // The original: only stored if it's still needed (another transfer may have brought it).
+        ({ versionId, status } = await findOrCreate(user.id, meta, part.file));
       }
-      if (!meta || versionId) {
-        part.file.resume();
-        continue;
-      }
+      if (!meta) throw badRequest('Expected the version’s `meta` first');
       checkRecipes(meta);
-      // The original: only stored if it's still needed (another transfer may have brought it).
-      ({ versionId, status } = await findOrCreate(user.id, meta, part.file));
-    }
-    if (!meta) throw badRequest('Expected the version’s `meta` first');
-    checkRecipes(meta);
-    await db.query(sql`
+      await db.query(sql`
       INSERT INTO imports (owner_id, id, source) VALUES (${user.id}, ${meta.importId}, ${meta.origin.label})
       ON CONFLICT DO NOTHING`);
-    if (!versionId) {
-      try {
-        ({ versionId, status } = await findOrCreate(user.id, meta, null));
-      } catch (err) {
-        if (err instanceof NeedOriginal) return reply.code(409).send({ error: err.message, needOriginal: true });
-        throw err;
+      if (!versionId) {
+        try {
+          ({ versionId, status } = await findOrCreate(user.id, meta, null));
+        } catch (err) {
+          if (err instanceof NeedOriginal) return reply.code(409).send({ error: err.message, needOriginal: true });
+          throw err;
+        }
       }
-    }
-    await update(user.id, versionId, meta, status === 'created');
-    renderQueue.enqueue(versionId);
-    return reply.code(status === 'created' ? 201 : 200).send({ status, versionId });
-  });
+      await update(user.id, versionId, meta, status === 'created');
+      renderQueue.enqueue(versionId);
+      return reply.code(status === 'created' ? 201 : 200).send({ status, versionId });
+    },
+  );
 
   /** A LUT, packed (`?name=`). A name taken by another LUT gets a number. */
-  app.post('/api/transfer/luts', async (request) => {
-    const { name } = z.object({ name: z.string().trim().min(1).max(80) }).parse(request.query);
-    const user = userOf(request);
-    for (let n = 1; ; n++) {
-      try {
-        const lut = await addLut(user.id, n === 1 ? name : `${name} (${n})`, request.body);
-        // Edits imported here from another application may be waiting for it.
-        const lutRef = { id: lut.lut_id, name: lut.name };
-        for (const id of await resolveImportedLuts(db, user.id, lutRef)) renderQueue.enqueue(id);
-        return { lutId: lut.lut_id };
-      } catch (err) {
-        if (!(err instanceof HttpError && err.statusCode === 409) || n >= 20) throw err;
+  app.post(
+    '/api/transfer/luts',
+    { config: { mcp: notForAgents('for other instances, with transfer tokens') } },
+    async (request) => {
+      const { name } = z.object({ name: z.string().trim().min(1).max(80) }).parse(request.query);
+      const user = userOf(request);
+      for (let n = 1; ; n++) {
+        try {
+          const lut = await addLut(user.id, n === 1 ? name : `${name} (${n})`, request.body);
+          // Edits imported here from another application may be waiting for it.
+          const lutRef = { id: lut.lut_id, name: lut.name };
+          for (const id of await resolveImportedLuts(db, user.id, lutRef)) renderQueue.enqueue(id);
+          return { lutId: lut.lut_id };
+        } catch (err) {
+          if (!(err instanceof HttpError && err.statusCode === 409) || n >= 20) throw err;
+        }
       }
-    }
-  });
+    },
+  );
 
   /**
    * A module preset or a style: updates the copy sent before, else is saved like one
    * made here (replacing one of the same name).
    */
-  app.put('/api/transfer/presets', async (request) => {
-    const input = SentPreset.parse(request.body);
-    const user = userOf(request);
-    let moduleKind: ModuleKind | null = null;
-    if (input.kind === 'module') {
-      const kind = z
-        .enum(MODULE_KINDS)
-        .refine((k) => PRESET_KINDS.includes(k))
-        .safeParse(input.moduleKind);
-      if (!kind.success) throw badRequest(`No presets for module “${input.moduleKind}”`);
-      moduleKind = kind.data;
-    }
-    const payload = JSON.stringify(
-      moduleKind ? normalizeModulePreset(moduleKind, input.payload) : normalizeStyle(input.payload),
-    );
-    const { instance, id } = input.origin;
-    const updated = await db
-      .query(
-        sql`
+  app.put(
+    '/api/transfer/presets',
+    { config: { mcp: notForAgents('for other instances, with transfer tokens') } },
+    async (request) => {
+      const input = SentPreset.parse(request.body);
+      const user = userOf(request);
+      let moduleKind: ModuleKind | null = null;
+      if (input.kind === 'module') {
+        const kind = z
+          .enum(MODULE_KINDS)
+          .refine((k) => PRESET_KINDS.includes(k))
+          .safeParse(input.moduleKind);
+        if (!kind.success) throw badRequest(`No presets for module “${input.moduleKind}”`);
+        moduleKind = kind.data;
+      }
+      const payload = JSON.stringify(
+        moduleKind ? normalizeModulePreset(moduleKind, input.payload) : normalizeStyle(input.payload),
+      );
+      const { instance, id } = input.origin;
+      const updated = await db
+        .query(
+          sql`
           UPDATE presets SET name = ${input.name}, payload = ${payload}::jsonb, updated_at = now()
           WHERE owner_id = ${user.id} AND origin_instance = ${instance} AND origin_preset = ${id}
           RETURNING id`,
-      )
-      .catch((err: { code?: string }) => {
-        throw err.code === '23505' ? conflict(`There is already a preset named “${input.name}”`) : err;
-      });
-    if (updated.length) return { status: 'updated' };
-    await checkPresetCount(user.id, input.kind, moduleKind, input.name);
-    await db.query(sql`
+        )
+        .catch((err: { code?: string }) => {
+          throw err.code === '23505' ? conflict(`There is already a preset named “${input.name}”`) : err;
+        });
+      if (updated.length) return { status: 'updated' };
+      await checkPresetCount(user.id, input.kind, moduleKind, input.name);
+      await db.query(sql`
       INSERT INTO presets (owner_id, kind, module_kind, name, payload, origin_instance, origin_preset)
       VALUES (${user.id}, ${input.kind}, ${moduleKind}, ${input.name}, ${payload}::jsonb, ${instance}, ${id})
       ON CONFLICT (owner_id, kind, module_kind, name)
       DO UPDATE SET payload = excluded.payload, origin_instance = excluded.origin_instance,
         origin_preset = excluded.origin_preset, updated_at = now()`);
-    return { status: 'created' };
-  });
+      return { status: 'created' };
+    },
+  );
 }
 
 /** Recipes this instance can't read yet (sent by a newer one) are refused, not guessed at. */

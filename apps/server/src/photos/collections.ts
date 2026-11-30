@@ -15,6 +15,7 @@ import { badRequest, conflict, notFound } from '../errors.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
 import { VERSIONS_FROM } from './dto.ts';
 import { Target, targetClause } from './query.ts';
+import { agents } from '../mcp/exposure.ts';
 
 type Queryable = Pick<Transaction, 'query'>;
 
@@ -163,7 +164,7 @@ export async function collectionRoutes(app: FastifyInstance) {
    * Every collection of the user's, with its photos in the library (not those under it)
    * and their latest capture time (else when it was made): the tree is built by the app.
    */
-  app.get('/api/collections', async (request) => {
+  app.get('/api/collections', { config: { mcp: agents('list_collections') } }, async (request) => {
     const user = currentUser(request);
     return db.query(sql`
       SELECT c.id, c.parent_id AS "parentId", c.name, c.created_at AS "createdAt",
@@ -177,7 +178,7 @@ export async function collectionRoutes(app: FastifyInstance) {
   });
 
   /** A new collection, at the top or under `parentId`. */
-  app.post('/api/collections', async (request, reply) => {
+  app.post('/api/collections', { config: { mcp: agents('create_collection') } }, async (request, reply) => {
     const user = currentUser(request);
     const { name, parentId } = z
       .object({ name: CollectionName, parentId: z.uuid().nullable().default(null) })
@@ -195,7 +196,7 @@ export async function collectionRoutes(app: FastifyInstance) {
   });
 
   /** Rename it, or move it under another one (`parentId`, null for the top). */
-  app.patch('/api/collections/:id', async (request) => {
+  app.patch('/api/collections/:id', { config: { mcp: agents('move_collection') } }, async (request) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);
     const patch = z
@@ -215,7 +216,7 @@ export async function collectionRoutes(app: FastifyInstance) {
   });
 
   /** Merge it into another: its photos and the collections under it go there, and it's gone. */
-  app.post('/api/collections/:id/merge', async (request) => {
+  app.post('/api/collections/:id/merge', { config: { mcp: agents('merge_collections') } }, async (request) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);
     const { into } = z.object({ into: z.uuid() }).parse(request.body);
@@ -234,7 +235,7 @@ export async function collectionRoutes(app: FastifyInstance) {
   });
 
   /** Delete it and those under it: their photos stay in the library, in no collection. */
-  app.delete('/api/collections/:id', async (request, reply) => {
+  app.delete('/api/collections/:id', { config: { mcp: agents('delete_collection') } }, async (request, reply) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);
     const [gone] = await db.query(sql`DELETE FROM collections WHERE owner_id = ${user.id} AND id = ${id} RETURNING id`);
@@ -246,7 +247,7 @@ export async function collectionRoutes(app: FastifyInstance) {
    * Put the photos of some versions (a `Target`) in a collection (`collectionId`, null for
    * none). Answers how many photos changed.
    */
-  app.post('/api/versions/collection', async (request) => {
+  app.post('/api/versions/collection', { config: { mcp: agents('move_to_collection') } }, async (request) => {
     const user = currentUser(request);
     const { collectionId, ...target } = z.object({ collectionId: z.uuid().nullable() }).and(Target).parse(request.body);
     if (collectionId && !(await collectionPath(db, user.id, collectionId))) throw notFound('Collection not found');

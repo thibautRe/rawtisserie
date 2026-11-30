@@ -14,6 +14,7 @@ import type FilterPresets from '../__generated__/filter_presets.ts';
 import { normalizeFilterQuery } from './query.ts';
 import { SEPARATOR } from './tags.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
+import { agents } from '../mcp/exposure.ts';
 
 const Id = z.object({ id: z.uuid() });
 const Name = z.string().trim().min(1).max(200);
@@ -60,7 +61,7 @@ export function renameInQuery(query: string, from: string, to: string | null): s
 export async function filterPresetRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireUser);
 
-  app.get('/api/filter-presets', async (request) => {
+  app.get('/api/filter-presets', { config: { mcp: agents('list_saved_searches') } }, async (request) => {
     const rows = (await db.query(
       sql`SELECT * FROM filter_presets WHERE owner_id = ${currentUser(request).id} ORDER BY lower(name), name`,
     )) as FilterPresets[];
@@ -68,7 +69,7 @@ export async function filterPresetRoutes(app: FastifyInstance) {
   });
 
   /** Saving under a name the user already has replaces that preset. */
-  app.post('/api/filter-presets', async (request, reply) => {
+  app.post('/api/filter-presets', { config: { mcp: agents('save_search') } }, async (request, reply) => {
     const user = currentUser(request);
     const input = z.object({ name: Name, query: z.string().max(20_000) }).parse(request.body);
     const query = normalizeFilterQuery(input.query);
@@ -85,7 +86,7 @@ export async function filterPresetRoutes(app: FastifyInstance) {
     return reply.code(201).send(dto(row!));
   });
 
-  app.patch('/api/filter-presets/:id', async (request) => {
+  app.patch('/api/filter-presets/:id', { config: { mcp: agents('rename_saved_search') } }, async (request) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);
     const { name } = z.object({ name: Name }).parse(request.body);
@@ -102,7 +103,7 @@ export async function filterPresetRoutes(app: FastifyInstance) {
     return dto(row);
   });
 
-  app.delete('/api/filter-presets/:id', async (request) => {
+  app.delete('/api/filter-presets/:id', { config: { mcp: agents('delete_saved_search') } }, async (request) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);
     const deleted = await db.query(

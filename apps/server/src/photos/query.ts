@@ -1,5 +1,7 @@
 /** Library filtering: query-string → SQL conditions over `versions v JOIN photos p` (trash left out). */
 import {
+  FLAG_FILTERS,
+  type LibrarySort,
   FORMAT_GROUPS,
   FORMAT_SPELLINGS,
   IMAGE_FORMATS,
@@ -17,7 +19,7 @@ const list = z.preprocess(
   z.array(z.string()).optional(),
 );
 const num = z.coerce.number().optional();
-const FLAGS = ['picked', 'rejected', 'unflagged'] as const;
+const FLAGS = FLAG_FILTERS;
 /** The flags to show (any combination; none: all). `notRejected`, from older links: picked or unflagged. */
 const flags = z.preprocess(
   (v) =>
@@ -34,63 +36,76 @@ export const TOP_LEVEL = '|';
 export const NO_COLLECTION = 'none';
 
 export const PhotoFilters = z.object({
-  q: z.string().trim().optional(),
-  camera: list,
-  lens: list,
+  q: z.string().trim().optional().describe('Words in the file name, title, description, camera, lens or tags'),
+  camera: list.describe('Camera models, any of them (as library_overview lists them)'),
+  lens: list.describe('Lenses, any of them'),
   /** File formats (`fileFormat`'s names) or their groups (`raw`, `image`): any of them. */
-  format: list,
+  format: list.describe('File formats ("ARW", "JPEG"…) or their groups ("raw", "image"), any of them'),
   /**
    * Tags a version must have (it or one under it: `People` finds `People|Alice`). They
    * go in groups by parent: all of a group's, unless its parent is in `tagAny` (any of
    * them; `TOP_LEVEL` for the top-level tags); every group must match.
    */
-  tag: list,
+  tag: list.describe(
+    'Tags it must have (a tag finds those under it: "People" finds "People|Alice"). In groups by parent: all of ' +
+      "a group's, unless its parent is in tagAny",
+  ),
   /**
    * Tags it must not have, nor any under them, except under the tags it must have:
    * `tag=People|Alice&notTag=People` is Alice and nobody else.
    */
-  notTag: list,
-  tagAny: list,
-  /** Only versions without any tag. */
-  untagged: z.enum(['true']).optional(),
-  ratingMin: z.coerce.number().int().min(0).max(5).optional(),
-  /** Any of these ratings (0: none). */
-  rating: z.preprocess(
-    (v) => (v === undefined || v === '' ? undefined : [v].flat()),
-    z.array(z.coerce.number().int().min(0).max(5)).max(6).optional(),
+  notTag: list.describe(
+    'Tags it must not have, nor any under them, except under the tags it must have ("People|Alice" with notTag ' +
+      '"People": Alice and nobody else)',
   ),
-  flag: flags,
-  colorLabel: list,
-  isoMin: num,
-  isoMax: num,
-  focalMin: num,
-  focalMax: num,
-  apertureMin: num,
-  apertureMax: num,
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
-  edited: z.enum(['true', 'false']).optional(),
+  tagAny: list.describe(
+    'Parents whose tags in tag are alternatives (any of them rather than all); "|" for the top-level tags',
+  ),
+  /** Only versions without any tag. */
+  untagged: z.enum(['true']).optional().describe('Only versions without any tag'),
+  ratingMin: z.coerce.number().int().min(0).max(5).optional().describe('At least this rating'),
+  /** Any of these ratings (0: none). */
+  rating: z
+    .preprocess(
+      (v) => (v === undefined || v === '' ? undefined : [v].flat()),
+      z.array(z.coerce.number().int().min(0).max(5)).max(6).optional(),
+    )
+    .describe('Any of these ratings (0: unrated)'),
+  flag: flags.describe('Any of these flags: picked, rejected, unflagged'),
+  colorLabel: list.describe('Any of these colour labels'),
+  isoMin: num.describe('ISO at least'),
+  isoMax: num.describe('ISO at most'),
+  focalMin: num.describe('Focal length at least, mm'),
+  focalMax: num.describe('Focal length at most, mm'),
+  apertureMin: num.describe('f-number at least'),
+  apertureMax: num.describe('f-number at most'),
+  from: z.coerce.date().optional().describe('Captured at or after (ISO date or date-time)'),
+  to: z.coerce.date().optional().describe('Captured at or before (ISO date or date-time)'),
+  edited: z.enum(['true', 'false']).optional().describe('Edited or not'),
   /**
    * Photos in any of these collections (or under one), `none` for those in none
    * (`collections.ts`).
    */
-  collection: z.preprocess(
-    (v) => (v === undefined || v === '' ? undefined : [v].flat()),
-    z
-      .array(z.union([z.uuid(), z.literal(NO_COLLECTION)]))
-      .max(500)
-      .optional(),
-  ),
+  collection: z
+    .preprocess(
+      (v) => (v === undefined || v === '' ? undefined : [v].flat()),
+      z
+        .array(z.union([z.uuid(), z.literal(NO_COLLECTION)]))
+        .max(500)
+        .optional(),
+    )
+    .describe('In any of these collections, each with those under it; "none" for photos in none'),
   /** Only these versions ("Show only these": a set of photos picked in the library). */
-  id: z.preprocess(
-    (v) => (v === undefined || v === '' ? undefined : [v].flat()),
-    z.array(z.uuid()).max(MAX_FILTER_IDS).optional(),
-  ),
+  id: z
+    .preprocess(
+      (v) => (v === undefined || v === '' ? undefined : [v].flat()),
+      z.array(z.uuid()).max(MAX_FILTER_IDS).optional(),
+    )
+    .describe('Only these versions, by id'),
   /** The versions some imports created (`versions.import_id`). */
-  import: z.preprocess(
-    (v) => (v === undefined || v === '' ? undefined : [v].flat()),
-    z.array(z.uuid()).max(100).optional(),
-  ),
+  import: z
+    .preprocess((v) => (v === undefined || v === '' ? undefined : [v].flat()), z.array(z.uuid()).max(100).optional())
+    .describe('Only the versions these imports created'),
 });
 export type PhotoFilters = z.infer<typeof PhotoFilters>;
 
@@ -98,7 +113,7 @@ export type PhotoFilters = z.infer<typeof PhotoFilters>;
  * Capture times tie within a burst: many cameras (Sony's) record whole seconds only. The
  * file name's counter orders those, in the same direction as the date.
  */
-export const SORTS = {
+export const SORTS: Record<LibrarySort, SQLQuery> = {
   capturedDesc: sql`p.captured_at DESC NULLS LAST, p.original_filename DESC, p.id, v.position, v.id`,
   capturedAsc: sql`p.captured_at ASC NULLS LAST, p.original_filename, p.id, v.position, v.id`,
   importedDesc: sql`p.created_at DESC, p.original_filename DESC, p.id, v.position, v.id`,
@@ -107,7 +122,7 @@ export const SORTS = {
   // moves when the developer writes a new photo's automatic entry); the others last.
   editedDesc: sql`CASE WHEN v.edited THEN v.edited_at END DESC NULLS LAST, p.captured_at DESC NULLS LAST, p.original_filename DESC, p.id, v.position, v.id`,
   filename: sql`p.original_filename, p.id, v.position, v.id`,
-} as const;
+};
 
 export const PhotoListQuery = PhotoFilters.extend({
   sort: z.enum(Object.keys(SORTS) as [keyof typeof SORTS]).default('capturedDesc'),

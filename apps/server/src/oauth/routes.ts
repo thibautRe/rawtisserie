@@ -29,6 +29,7 @@ import { db, sql } from '../db.ts';
 import { MAX_COUNT, RATE_LIMITS } from '../limits.ts';
 import { MCP_PATH } from '../mcp/routes.ts';
 import { RegistrationError, findClient, redirectHost, redirectMatches, registerClient } from './clients.ts';
+import { notForAgents } from '../mcp/exposure.ts';
 
 const ACCESS_TTL_S = 3600;
 const REFRESH_TTL_DAYS = 90;
@@ -189,20 +190,24 @@ export async function oauthRoutes(app: FastifyInstance) {
 
   // ── The user's consent (the app's page `/oauth/authorize` calls these, signed in) ──
 
-  app.get('/api/oauth/authorize', { preHandler: requireUser }, async (request): Promise<OAuthRequestInfo> => {
-    const params = Params.parse(request.query);
-    const checked = await checkRequest(params, originOf(request));
-    if ('kind' in checked) return checked;
-    const { host, loopback } = redirectHost(checked.redirectUri);
-    return {
-      kind: 'ask',
-      client: checked.client.name,
-      clientHost: checked.client.host,
-      redirectHost: host,
-      loopback,
-      requested: checked.scopes,
-    };
-  });
+  app.get(
+    '/api/oauth/authorize',
+    { config: { mcp: notForAgents('the consent page: the user’s own answer') }, preHandler: requireUser },
+    async (request): Promise<OAuthRequestInfo> => {
+      const params = Params.parse(request.query);
+      const checked = await checkRequest(params, originOf(request));
+      if ('kind' in checked) return checked;
+      const { host, loopback } = redirectHost(checked.redirectUri);
+      return {
+        kind: 'ask',
+        client: checked.client.name,
+        clientHost: checked.client.host,
+        redirectHost: host,
+        loopback,
+        requested: checked.scopes,
+      };
+    },
+  );
 
   const Decision = z.object({
     params: Params,
@@ -211,27 +216,32 @@ export async function oauthRoutes(app: FastifyInstance) {
     name: z.string().trim().min(1).max(100),
   }) satisfies z.ZodType<OAuthDecision, unknown>;
 
-  app.post('/api/oauth/authorize', { preHandler: requireUser }, async (request): Promise<{ to: string }> => {
-    const { params, approve, scopes, name } = Decision.parse(request.body);
-    const origin = originOf(request);
-    const checked = await checkRequest(params, origin);
-    if ('kind' in checked) {
-      if (checked.kind === 'redirect') return { to: checked.to };
-      throw Object.assign(new Error(checked.message), { statusCode: 400 });
-    }
-    if (!approve) return { to: errorRedirect(checked.redirectUri, checked.state, 'access_denied', 'The user said no') };
-    const granted = AGENT_SCOPES.filter((s) => s === 'read' || scopes.includes(s));
-    const code = secret();
-    await db.query(sql`
+  app.post(
+    '/api/oauth/authorize',
+    { config: { mcp: notForAgents('the consent page: the user’s own answer') }, preHandler: requireUser },
+    async (request): Promise<{ to: string }> => {
+      const { params, approve, scopes, name } = Decision.parse(request.body);
+      const origin = originOf(request);
+      const checked = await checkRequest(params, origin);
+      if ('kind' in checked) {
+        if (checked.kind === 'redirect') return { to: checked.to };
+        throw Object.assign(new Error(checked.message), { statusCode: 400 });
+      }
+      if (!approve)
+        return { to: errorRedirect(checked.redirectUri, checked.state, 'access_denied', 'The user said no') };
+      const granted = AGENT_SCOPES.filter((s) => s === 'read' || scopes.includes(s));
+      const code = secret();
+      await db.query(sql`
       INSERT INTO oauth_codes (code_hash, client_id, owner_id, redirect_uri, code_challenge, scopes, token_name, expires_at)
       VALUES (${hash(code)}, ${checked.clientId}, ${currentUser(request).id}, ${checked.redirectUri},
         ${checked.challenge}, ${granted}, ${name}, now() + ${CODE_TTL_S} * interval '1 second')`);
-    const url = new URL(checked.redirectUri);
-    url.searchParams.set('code', code);
-    if (checked.state !== undefined) url.searchParams.set('state', checked.state);
-    url.searchParams.set('iss', origin);
-    return { to: url.toString() };
-  });
+      const url = new URL(checked.redirectUri);
+      url.searchParams.set('code', code);
+      if (checked.state !== undefined) url.searchParams.set('state', checked.state);
+      url.searchParams.set('iss', origin);
+      return { to: url.toString() };
+    },
+  );
 
   // ── Tokens ──
 

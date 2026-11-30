@@ -35,9 +35,10 @@ What an agent may do:
 
 - **Read** (always): search the library, see photos, their metadata, tags, collections,
   presets and edits.
-- **Curate**: ratings, flags, colour labels, tags, titles and descriptions; sorting
-  photos into collections; creating, renaming and moving tags and collections (a tag
-  moved to `People|Alice` takes the tags under it along).
+- **Curate**: ratings, flags, colour labels, tags, titles and descriptions, corrections of
+  a photo's metadata (capture time, camera, lens, GPS…); sorting photos into collections;
+  creating, renaming and moving tags and collections (a tag moved to `People|Alice` takes
+  the tags under it along); saved searches; the order of a photo's versions.
 - **Edit**: apply presets, styles and LUTs, set a module's parameters, switch modules on
   and off, mask them, auto-tune filmic and the tone curve, undo and redo; copy a photo's
   edits to others (as copy and paste does: not its crop, retouching or lens correction

@@ -26,6 +26,7 @@ import { instanceId } from './instance.ts';
 import type { SentPreset, SentVersion } from './protocol.ts';
 import { type Remote, RemoteError, hello, normalizeUrl, remoteError, remoteFetch } from './remote.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
+import { notForAgents } from '../mcp/exposure.ts';
 
 const Id = z.object({ id: z.uuid() });
 /** Uploading an original can take a while. */
@@ -51,95 +52,123 @@ const remoteDto = (r: RemoteRow): RemoteInstance => ({
 export async function sendRoutes(app: FastifyInstance, { runner }: { runner: TransferRunner }) {
   app.addHook('preHandler', requireUser);
 
-  app.get('/api/instances', async (request) => {
-    const rows = (await db.query(sql`
+  app.get(
+    '/api/instances',
+    { config: { mcp: notForAgents('connecting and sending to other instances is the user’s') } },
+    async (request) => {
+      const rows = (await db.query(sql`
       SELECT * FROM remote_instances WHERE owner_id = ${currentUser(request).id} ORDER BY created_at`)) as RemoteRow[];
-    return { instances: rows.map(remoteDto) };
-  });
+      return { instances: rows.map(remoteDto) };
+    },
+  );
 
   /** Connect an instance: its address and a token made there, checked by asking it. */
-  app.post('/api/instances', async (request, reply) => {
-    const input = z.object({ url: z.string().min(1).max(500), token: z.string().trim().min(1).max(200) });
-    const { url: given, token } = input.parse(request.body);
-    const url = normalizeUrl(given);
-    const [mine] = (await db.query(sql`
+  app.post(
+    '/api/instances',
+    { config: { mcp: notForAgents('connecting and sending to other instances is the user’s') } },
+    async (request, reply) => {
+      const input = z.object({ url: z.string().min(1).max(500), token: z.string().trim().min(1).max(200) });
+      const { url: given, token } = input.parse(request.body);
+      const url = normalizeUrl(given);
+      const [mine] = (await db.query(sql`
       SELECT count(*)::int AS n FROM remote_instances WHERE owner_id = ${currentUser(request).id} AND url <> ${url}`)) as {
-      n: number;
-    }[];
-    checkCount(mine!.n, MAX_COUNT.instances, 'connected instances');
-    const there = await hello({ url, token });
-    if (there.instance === (await instanceId())) throw badRequest('That’s this instance');
-    const account = `${there.account.displayName} <${there.account.email}>`;
-    const [row] = (await db.query(sql`
+        n: number;
+      }[];
+      checkCount(mine!.n, MAX_COUNT.instances, 'connected instances');
+      const there = await hello({ url, token });
+      if (there.instance === (await instanceId())) throw badRequest('That’s this instance');
+      const account = `${there.account.displayName} <${there.account.email}>`;
+      const [row] = (await db.query(sql`
       INSERT INTO remote_instances (owner_id, url, token, remote_id, remote_account)
       VALUES (${currentUser(request).id}, ${url}, ${token}, ${there.instance}, ${account})
       ON CONFLICT (owner_id, url) DO UPDATE SET token = excluded.token, remote_id = excluded.remote_id,
         remote_account = excluded.remote_account
       RETURNING *`)) as RemoteRow[];
-    return reply.code(201).send(remoteDto(row!));
-  });
+      return reply.code(201).send(remoteDto(row!));
+    },
+  );
 
-  app.delete('/api/instances/:id', async (request) => {
-    const { id } = Id.parse(request.params);
-    const gone = await db.query(sql`
+  app.delete(
+    '/api/instances/:id',
+    { config: { mcp: notForAgents('connecting and sending to other instances is the user’s') } },
+    async (request) => {
+      const { id } = Id.parse(request.params);
+      const gone = await db.query(sql`
       DELETE FROM remote_instances WHERE id = ${id} AND owner_id = ${currentUser(request).id} RETURNING id`);
-    if (!gone.length) throw notFound('Instance not found');
-    return { ok: true };
-  });
+      if (!gone.length) throw notFound('Instance not found');
+      return { ok: true };
+    },
+  );
 
   /** Send versions (a `Target`: ids or a filter), or everything, to an instance: a transfer, run here. */
-  app.post('/api/instances/:id/send', async (request, reply) => {
-    const { id } = Id.parse(request.params);
-    const user = currentUser(request);
-    const body = z.union([Target, z.object({ everything: z.literal(true) })]).parse(request.body);
-    const [remote] = await db.query(sql`
+  app.post(
+    '/api/instances/:id/send',
+    { config: { mcp: notForAgents('connecting and sending to other instances is the user’s') } },
+    async (request, reply) => {
+      const { id } = Id.parse(request.params);
+      const user = currentUser(request);
+      const body = z.union([Target, z.object({ everything: z.literal(true) })]).parse(request.body);
+      const [remote] = await db.query(sql`
       SELECT id FROM remote_instances WHERE id = ${id} AND owner_id = ${user.id}`);
-    if (!remote) throw notFound('Instance not found');
-    const everything = 'everything' in body;
-    const transferId = await db.tx(async (tx) => {
-      const [t] = (await tx.query(sql`
+      if (!remote) throw notFound('Instance not found');
+      const everything = 'everything' in body;
+      const transferId = await db.tx(async (tx) => {
+        const [t] = (await tx.query(sql`
         INSERT INTO transfers (owner_id, remote_id, everything, origin_label)
         VALUES (${user.id}, ${id}, ${everything}, ${request.host})
         RETURNING id`)) as { id: string }[];
-      // In the library's order of files, versions of a file together: its original goes once.
-      await tx.query(sql`
+        // In the library's order of files, versions of a file together: its original goes once.
+        await tx.query(sql`
         INSERT INTO transfer_items (transfer_id, version_id, position)
         SELECT ${t!.id}, v.id, row_number() OVER (ORDER BY p.created_at, p.id, v.position, v.id)
         FROM versions v JOIN photos p ON p.id = v.photo_id
         WHERE ${'everything' in body ? sql`p.owner_id = ${user.id} AND v.trashed_at IS NULL` : targetClause(user.id, body)}`);
-      return t!.id;
-    });
-    runner.kick();
-    return reply.code(201).send(await transferDto(user.id, transferId));
-  });
+        return t!.id;
+      });
+      runner.kick();
+      return reply.code(201).send(await transferDto(user.id, transferId));
+    },
+  );
 
-  app.get('/api/transfers/:id', async (request) => {
-    const { id } = Id.parse(request.params);
-    return transferDto(currentUser(request).id, id);
-  });
+  app.get(
+    '/api/transfers/:id',
+    { config: { mcp: notForAgents('connecting and sending to other instances is the user’s') } },
+    async (request) => {
+      const { id } = Id.parse(request.params);
+      return transferDto(currentUser(request).id, id);
+    },
+  );
 
   /** Send the failed versions again. */
-  app.post('/api/transfers/:id/retry', async (request) => {
-    const { id } = Id.parse(request.params);
-    const user = currentUser(request);
-    const updated = await db.query(sql`
+  app.post(
+    '/api/transfers/:id/retry',
+    { config: { mcp: notForAgents('connecting and sending to other instances is the user’s') } },
+    async (request) => {
+      const { id } = Id.parse(request.params);
+      const user = currentUser(request);
+      const updated = await db.query(sql`
       UPDATE transfers SET status = 'running', error = NULL, finished_at = NULL
       WHERE id = ${id} AND owner_id = ${user.id} AND status <> 'running' RETURNING id`);
-    if (!updated.length) throw notFound('Transfer not found (or still running)');
-    await db.query(sql`
+      if (!updated.length) throw notFound('Transfer not found (or still running)');
+      await db.query(sql`
       UPDATE transfer_items SET status = 'waiting', error = NULL WHERE transfer_id = ${id} AND status = 'failed'`);
-    runner.kick();
-    return transferDto(user.id, id);
-  });
+      runner.kick();
+      return transferDto(user.id, id);
+    },
+  );
 
-  app.post('/api/transfers/:id/cancel', async (request) => {
-    const { id } = Id.parse(request.params);
-    const user = currentUser(request);
-    await db.query(sql`
+  app.post(
+    '/api/transfers/:id/cancel',
+    { config: { mcp: notForAgents('connecting and sending to other instances is the user’s') } },
+    async (request) => {
+      const { id } = Id.parse(request.params);
+      const user = currentUser(request);
+      await db.query(sql`
       UPDATE transfers SET status = 'cancelled', finished_at = now()
       WHERE id = ${id} AND owner_id = ${user.id} AND status = 'running'`);
-    return transferDto(user.id, id);
-  });
+      return transferDto(user.id, id);
+    },
+  );
 }
 
 async function transferDto(ownerId: string, id: string): Promise<Transfer> {

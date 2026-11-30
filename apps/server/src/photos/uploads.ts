@@ -31,6 +31,7 @@ import { type SkipKind, UNSUPPORTED, ingestReceived, isSupportedName, versionFor
 import { CollectionPath, collectionAt } from './collections.ts';
 import { Tag } from './tags.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
+import { notForAgents } from '../mcp/exposure.ts';
 
 /** The most a chunk may hold (the app sends 8 MiB). */
 export const MAX_CHUNK = 16 * 1024 * 1024;
@@ -131,7 +132,12 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
   // Chunks are read as a stream, counted as they come (`MAX_CHUNK`).
   app.addContentTypeParser('application/octet-stream', (_req, payload, done) => done(null, payload));
   // Not the API's limit: an import's requests come as fast as the files are read.
-  const limited = { config: { rateLimit: RATE_LIMITS.uploads } };
+  const limited = {
+    config: {
+      rateLimit: RATE_LIMITS.uploads,
+      mcp: notForAgents('imports are files, sent from the browser, not tool calls'),
+    },
+  };
 
   const find = async (ownerId: string, id: string): Promise<Uploads> => {
     const row = z.uuid().safeParse(id).success ? await uploads(db).findOne({ id, owner_id: ownerId }) : null;
@@ -328,17 +334,21 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
   });
 
   /** Give up on it. */
-  app.delete('/api/uploads/:id', async (request, reply) => {
-    try {
-      const row = await find(currentUser(request).id, (request.params as { id: string }).id);
-      if (writing.has(row.id)) throw new UploadError(409, 'A chunk is being written');
-      await uploads(db).delete({ id: row.id });
-      await rm(fileOf(row.id), { force: true });
-      return reply.code(204).send();
-    } catch (err) {
-      return fail(err, reply);
-    }
-  });
+  app.delete(
+    '/api/uploads/:id',
+    { config: { mcp: notForAgents('imports are files, sent from the browser, not tool calls') } },
+    async (request, reply) => {
+      try {
+        const row = await find(currentUser(request).id, (request.params as { id: string }).id);
+        if (writing.has(row.id)) throw new UploadError(409, 'A chunk is being written');
+        await uploads(db).delete({ id: row.id });
+        await rm(fileOf(row.id), { force: true });
+        return reply.code(204).send();
+      } catch (err) {
+        return fail(err, reply);
+      }
+    },
+  );
 }
 
 /**

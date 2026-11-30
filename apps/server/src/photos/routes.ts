@@ -70,6 +70,7 @@ import { storeFocus } from './focus.ts';
 import { RENDER_FORMATS, RENDER_SIZES, originalKey, renderKey, type RenderFormat, type RenderSize } from './storage.ts';
 import { TAG_LEVELS, Tag } from './tags.ts';
 import { MAX_COUNT, RATE_LIMITS, checkCount } from '../limits.ts';
+import { type McpExposure, agents, notForAgents } from '../mcp/exposure.ts';
 
 const Id = z.object({ id: z.uuid() });
 export const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
@@ -87,26 +88,26 @@ const nullableText = (max: number) =>
  */
 export const VersionPatch = z
   .object({
-    versionName: nullableText(200),
+    versionName: nullableText(200).describe("The version's name, among the photo's versions"),
     title: nullableText(500),
     description: nullableText(10_000),
-    rating: z.number().int().min(0).max(5),
-    flag: z.enum(['picked', 'rejected']).nullable(),
+    rating: z.number().int().min(0).max(5).describe('0: unrated'),
+    flag: z.enum(['picked', 'rejected']).nullable().describe('null: unflagged'),
     colorLabel: z.enum(COLOR_LABELS).nullable(),
-    tags: z.array(Tag).max(100),
-    cameraMake: nullableText(200),
-    cameraModel: nullableText(200),
-    lens: nullableText(200),
-    iso: z.number().int().positive().nullable(),
-    exposureTime: z.number().positive().nullable(),
-    fNumber: z.number().positive().nullable(),
-    focalLength: z.number().positive().nullable(),
-    exposureBias: z.number().nullable(),
-    capturedAt: z.coerce.date().nullable(),
-    gpsLatitude: z.number().min(-90).max(90).nullable(),
-    gpsLongitude: z.number().min(-180).max(180).nullable(),
-    artist: nullableText(200),
-    copyright: nullableText(500),
+    tags: z.array(Tag).max(100).describe('All its tags (replacing them): paths, levels separated by "|"'),
+    cameraMake: nullableText(200).describe("A correction of the photo's metadata (every version's)"),
+    cameraModel: nullableText(200).describe('A correction of the metadata'),
+    lens: nullableText(200).describe('A correction of the metadata'),
+    iso: z.number().int().positive().nullable().describe('A correction of the metadata'),
+    exposureTime: z.number().positive().nullable().describe('Seconds; a correction of the metadata'),
+    fNumber: z.number().positive().nullable().describe('A correction of the metadata'),
+    focalLength: z.number().positive().nullable().describe('mm; a correction of the metadata'),
+    exposureBias: z.number().nullable().describe('EV; a correction of the metadata'),
+    capturedAt: z.coerce.date().nullable().describe('ISO date-time; a correction of the metadata'),
+    gpsLatitude: z.number().min(-90).max(90).nullable().describe('A correction of the metadata'),
+    gpsLongitude: z.number().min(-180).max(180).nullable().describe('A correction of the metadata'),
+    artist: nullableText(200).describe('A correction of the metadata'),
+    copyright: nullableText(500).describe('A correction of the metadata'),
   })
   .partial()
   .strict();
@@ -151,14 +152,13 @@ export function toColumns<T>(patch: VersionPatch, fields: Partial<Record<keyof V
 }
 
 /** A change to the curation of the versions of a `Target` (ids, or what a filter matches). */
-const Bulk = z
-  .object({
-    patch: VersionPatch.pick({ rating: true, flag: true, colorLabel: true }).extend({
-      addTags: z.array(Tag).optional(),
-      removeTags: z.array(Tag).optional(),
-    }),
-  })
-  .and(Target);
+/** What a bulk change sets on each version (agents' `curate_photos` takes the same). */
+export const BulkPatchFields = VersionPatch.pick({ rating: true, flag: true, colorLabel: true }).extend({
+  addTags: z.array(Tag).optional().describe('Tags to add: paths, levels separated by "|"'),
+  removeTags: z.array(Tag).optional().describe('Tags to remove'),
+});
+
+const Bulk = z.object({ patch: BulkPatchFields }).and(Target);
 type _SentBulk = Fits<{ patch: BulkPatch } & ApiTarget, z.input<typeof Bulk>>;
 type _BulkFields = Fits<keyof z.input<typeof Bulk>['patch'], keyof BulkPatch>;
 
@@ -261,19 +261,29 @@ export async function photoRoutes(
     };
   };
 
-  app.get('/api/versions', async (request) => listPage(currentUser(request).id, PhotoListQuery.parse(request.query)));
+  app.get('/api/versions', { config: { mcp: agents('search_photos') } }, async (request) =>
+    listPage(currentUser(request).id, PhotoListQuery.parse(request.query)),
+  );
 
   /**
    * The same, keeping versions changed since the filters were applied (`keep`, too many
    * for an address): the library lists them until its filters are applied again.
    */
-  app.post('/api/versions/list', async (request) => {
-    const { query, keep } = ListRequest.parse(request.body);
-    return listPage(currentUser(request).id, parseListQuery(query), keep);
-  });
+  app.post(
+    '/api/versions/list',
+    {
+      config: {
+        mcp: notForAgents('the library’s paging, keeping changed photos listed: agents search with search_photos'),
+      },
+    },
+    async (request) => {
+      const { query, keep } = ListRequest.parse(request.body);
+      return listPage(currentUser(request).id, parseListQuery(query), keep);
+    },
+  );
 
   /** Distinct values (with counts) to populate the filter sidebar. */
-  app.get('/api/versions/facets', async (request): Promise<Facets> => {
+  app.get('/api/versions/facets', { config: { mcp: agents('library_overview') } }, async (request): Promise<Facets> => {
     const user = currentUser(request);
     const filters = PhotoFilters.parse(request.query);
     const where = whereClause(user.id, filters);
@@ -319,7 +329,7 @@ export async function photoRoutes(
     return { cameras, lenses, formats, tags, ratings, ranges: ranges[0], imports, collections };
   });
 
-  app.get('/api/versions/:id', async (request) => {
+  app.get('/api/versions/:id', { config: { mcp: agents('get_photo') } }, async (request) => {
     const { id } = Id.parse(request.params);
     return versionDetail(currentUser(request).id, id);
   });
@@ -328,12 +338,16 @@ export async function photoRoutes(
    * A version's history revision, cheaply: the developer asks it every few seconds to
    * follow edits made elsewhere (an agent's, another tab's) and reloads when it moved.
    */
-  app.get('/api/versions/:id/revision', async (request): Promise<{ revision: number }> => {
-    const { id } = Id.parse(request.params);
-    return { revision: (await findVersion(currentUser(request).id, id)).revision };
-  });
+  app.get(
+    '/api/versions/:id/revision',
+    { config: { mcp: notForAgents('the developer following edits made elsewhere') } },
+    async (request): Promise<{ revision: number }> => {
+      const { id } = Id.parse(request.params);
+      return { revision: (await findVersion(currentUser(request).id, id)).revision };
+    },
+  );
 
-  app.patch('/api/versions/:id', async (request) => {
+  app.patch('/api/versions/:id', { config: { mcp: agents('set_photo_details') } }, async (request) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);
     const patch = VersionPatch.parse(request.body);
@@ -354,7 +368,7 @@ export async function photoRoutes(
    * Rate, flag, label or tag a selection. Versions picked by id come back changed; for a
    * filter (it may be thousands), only how many changed.
    */
-  app.post('/api/versions/bulk', async (request) => {
+  app.post('/api/versions/bulk', { config: { mcp: agents('curate_photos') } }, async (request) => {
     const user = currentUser(request);
     const { patch, ...target } = Bulk.parse(request.body);
     const { addTags, removeTags, ...simple } = patch;
@@ -377,7 +391,7 @@ export async function photoRoutes(
   });
 
   /** Move versions (a `Target`) to the trash (`trash.ts`): restorable for `TRASH_DAYS`. */
-  app.post('/api/versions/delete', async (request) => {
+  app.post('/api/versions/delete', { config: { mcp: agents('trash_photos') } }, async (request) => {
     const user = currentUser(request);
     const target = Target.parse(request.body);
     const trashed = await db.query(sql`
@@ -392,29 +406,33 @@ export async function photoRoutes(
    * what the browser does one photo at a time over a selection by filter (roadmap 8.13:
    * presets and styles, pasted settings, duplicates).
    */
-  app.post('/api/versions/ids', async (request) => {
-    const user = currentUser(request);
-    const { filter, except, keep } = z
-      .object({
-        filter: z.string().max(20_000),
-        except: z.array(z.uuid()).max(5000).default([]),
-        keep: Kept.optional(),
-      })
-      .parse(request.body);
-    const query = parseLibraryQuery(filter);
-    const rows = await db.query(sql`
+  app.post(
+    '/api/versions/ids',
+    { config: { mcp: agents('apply_preset', 'apply_style', 'copy_edits', 'auto_tune') } },
+    async (request) => {
+      const user = currentUser(request);
+      const { filter, except, keep } = z
+        .object({
+          filter: z.string().max(20_000),
+          except: z.array(z.uuid()).max(5000).default([]),
+          keep: Kept.optional(),
+        })
+        .parse(request.body);
+      const query = parseLibraryQuery(filter);
+      const rows = await db.query(sql`
       SELECT v.id FROM ${VERSIONS_FROM}
       WHERE ${listClause(user.id, query, keep)} AND v.id <> ALL(${except}::uuid[])
       ORDER BY ${SORTS[query.sort]}`);
-    return { ids: rows.map((r) => r.id as string) };
-  });
+      return { ids: rows.map((r) => r.id as string) };
+    },
+  );
 
   /**
    * Duplicate a version, right after it among its photo's versions. The copy keeps the
    * curation (rating, flag, labels, tags, title, description) and, unless `fromOriginal`,
    * the whole history, undone entries included.
    */
-  app.post('/api/versions/:id/duplicate', async (request, reply) => {
+  app.post('/api/versions/:id/duplicate', { config: { mcp: agents('create_version') } }, async (request, reply) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);
     const { fromOriginal } = Duplicate.parse(request.body ?? {});
@@ -468,7 +486,7 @@ export async function photoRoutes(
   });
 
   /** Move a version to `position` (0-based) among its photo's versions. */
-  app.post('/api/versions/:id/move', async (request) => {
+  app.post('/api/versions/:id/move', { config: { mcp: agents('move_version') } }, async (request) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);
     const { position } = z.object({ position: z.number().int().min(0) }).parse(request.body);
@@ -492,7 +510,7 @@ export async function photoRoutes(
    * sends everything it has queued at once, so a batch also works with `keepalive`
    * while the page unloads. Previews are re-rendered in the background.
    */
-  app.post('/api/versions/:id/history', async (request) => {
+  app.post('/api/versions/:id/history', { config: { mcp: agents('undo', 'redo') } }, async (request) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);
     const change = HistoryChange.parse(request.body);
@@ -508,102 +526,144 @@ export async function photoRoutes(
    * `notReady` instead: their starting recipe (lens correction) isn't known, and the
    * render queue only records it while their history is empty.
    */
-  app.post('/api/versions/recipes', async (request) => {
-    const user = currentUser(request);
-    const { ids } = Ids.parse(request.body);
-    const rows = (await db.query(sql`
+  app.post(
+    '/api/versions/recipes',
+    {
+      config: {
+        mcp: agents(
+          'set_module',
+          'set_mask',
+          'apply_preset',
+          'apply_style',
+          'copy_edits',
+          'auto_tune',
+          'set_crop',
+          'reset_edits',
+        ),
+      },
+    },
+    async (request) => {
+      const user = currentUser(request);
+      const { ids } = Ids.parse(request.body);
+      const rows = (await db.query(sql`
       SELECT v.id, v.history_end, v.revision, v.render_status, h.recipe, p.exif, v.imported_edits IS NOT NULL AS imports,
         NOT EXISTS (SELECT 1 FROM history_entries e WHERE e.version_id = v.id) AS no_history
       FROM ${VERSIONS_FROM}
       LEFT JOIN history_entries h ON h.version_id = v.id AND h.seq = v.history_end
       WHERE v.id = ANY(${ids}) AND p.owner_id = ${user.id} AND v.trashed_at IS NULL`)) as (Pick<
-      Versions,
-      'id' | 'history_end' | 'revision' | 'render_status'
-    > &
-      Pick<HistoryEntries, 'recipe'> &
-      Pick<Photos, 'exif'> & { no_history: boolean; imports: boolean })[];
-    // Without history, a version starts from the recipe for its file, which needs its
-    // metadata: not known yet for a new upload. Undone to the original, it's the default.
-    // Nor, for one imported with edits from another application, until its first render
-    // records the import (`startingHistory`).
-    const notReady = (r: (typeof rows)[number]) =>
-      r.no_history && (r.imports || (!r.exif && r.render_status === 'pending'));
-    return {
-      versions: rows
-        .filter((r) => !notReady(r))
-        .map((r) => ({
-          id: r.id,
-          historyEnd: r.history_end,
-          revision: r.revision,
-          recipe: r.recipe
-            ? normalizeEditParams(r.recipe)
-            : r.no_history
-              ? defaultRecipe(r.exif ?? {}, lensfun())
-              : originalRecipe(r.exif),
-          // What the recipe may hold (`forPhoto`).
-          imageFormat: r.exif?.imageFormat ?? null,
-        })),
-      notReady: rows.filter(notReady).map((r) => r.id),
-    };
-  });
+        Versions,
+        'id' | 'history_end' | 'revision' | 'render_status'
+      > &
+        Pick<HistoryEntries, 'recipe'> &
+        Pick<Photos, 'exif'> & { no_history: boolean; imports: boolean })[];
+      // Without history, a version starts from the recipe for its file, which needs its
+      // metadata: not known yet for a new upload. Undone to the original, it's the default.
+      // Nor, for one imported with edits from another application, until its first render
+      // records the import (`startingHistory`).
+      const notReady = (r: (typeof rows)[number]) =>
+        r.no_history && (r.imports || (!r.exif && r.render_status === 'pending'));
+      return {
+        versions: rows
+          .filter((r) => !notReady(r))
+          .map((r) => ({
+            id: r.id,
+            historyEnd: r.history_end,
+            revision: r.revision,
+            recipe: r.recipe
+              ? normalizeEditParams(r.recipe)
+              : r.no_history
+                ? defaultRecipe(r.exif ?? {}, lensfun())
+                : originalRecipe(r.exif),
+            // What the recipe may hold (`forPhoto`).
+            imageFormat: r.exif?.imageFormat ?? null,
+          })),
+        notReady: rows.filter(notReady).map((r) => r.id),
+      };
+    },
+  );
 
   /**
    * History changes to several versions, in one transaction. A version that changed
    * since the client read it (`baseRevision`) is left alone and listed in `conflicts`,
    * so the client can read it again and retry; the others are applied.
    */
-  app.post('/api/versions/history', async (request) => {
-    const user = currentUser(request);
-    const { changes } = BatchHistoryChange.parse(request.body);
-    const { applied, conflicts } = await db.tx(async (tx) => {
-      const applied: { id: string; historyEnd: number; revision: number }[] = [];
-      const conflicts: string[] = [];
-      // In a fixed order, so concurrent batches lock rows the same way.
-      for (const change of changes.toSorted((a, b) => a.id.localeCompare(b.id))) {
-        const result = await applyHistoryChange(tx, user.id, change.id, change, { skipConflicts: true });
-        if (result) applied.push({ id: change.id, ...result });
-        else conflicts.push(change.id);
-      }
+  app.post(
+    '/api/versions/history',
+    {
+      config: {
+        mcp: agents(
+          'set_module',
+          'set_mask',
+          'apply_preset',
+          'apply_style',
+          'copy_edits',
+          'auto_tune',
+          'set_crop',
+          'reset_edits',
+        ),
+      },
+    },
+    async (request) => {
+      const user = currentUser(request);
+      const { changes } = BatchHistoryChange.parse(request.body);
+      const { applied, conflicts } = await db.tx(async (tx) => {
+        const applied: { id: string; historyEnd: number; revision: number }[] = [];
+        const conflicts: string[] = [];
+        // In a fixed order, so concurrent batches lock rows the same way.
+        for (const change of changes.toSorted((a, b) => a.id.localeCompare(b.id))) {
+          const result = await applyHistoryChange(tx, user.id, change.id, change, { skipConflicts: true });
+          if (result) applied.push({ id: change.id, ...result });
+          else conflicts.push(change.id);
+        }
+        return { applied, conflicts };
+      });
+      for (const { id } of applied) renderQueue.enqueue(id);
       return { applied, conflicts };
-    });
-    for (const { id } of applied) renderQueue.enqueue(id);
-    return { applied, conflicts };
-  });
+    },
+  );
 
-  app.post('/api/versions/:id/rerender', async (request) => {
-    const user = currentUser(request);
-    const { id } = Id.parse(request.params);
-    await findVersion(user.id, id);
-    await versions(db).update({ id }, { render_status: 'pending', render_error: null });
-    renderQueue.enqueue(id);
-    return { ok: true };
-  });
+  app.post(
+    '/api/versions/:id/rerender',
+    { config: { mcp: notForAgents('a failed render is retried by the queue itself') } },
+    async (request) => {
+      const user = currentUser(request);
+      const { id } = Id.parse(request.params);
+      await findVersion(user.id, id);
+      await versions(db).update({ id }, { render_status: 'pending', render_error: null });
+      renderQueue.enqueue(id);
+      return { ok: true };
+    },
+  );
 
   // Files, asked for by the hundred when the grid scrolls: not rate limited.
-  app.get('/api/versions/:id/render/:size', { config: { rateLimit: false } }, async (request, reply) => {
-    const { id, size } = Id.extend({ size: z.enum(Object.keys(RENDER_SIZES) as [RenderSize]) }).parse(request.params);
-    // Also for the trash page's thumbnails.
-    const version = await findVersion(currentUser(request).id, id, { inTrash: true });
-    // In the format recorded, or the other one: a render that just changed format deletes
-    // the old files right after recording the new one, and this may have read either.
-    const formats = [version.render_format, ...(Object.keys(RENDER_FORMATS) as RenderFormat[])];
-    let found: { file: Readable; format: RenderFormat } | null = null;
-    for (const format of new Set(formats)) {
-      const file = await storage.get(renderKey(version.id, size, format));
-      if (file) {
-        found = { file, format };
-        break;
+  app.get(
+    '/api/versions/:id/render/:size',
+    { config: { mcp: agents('view_photo'), rateLimit: false } },
+    async (request, reply) => {
+      const { id, size } = Id.extend({ size: z.enum(Object.keys(RENDER_SIZES) as [RenderSize]) }).parse(request.params);
+      // Also for the trash page's thumbnails.
+      const version = await findVersion(currentUser(request).id, id, { inTrash: true });
+      // In the format recorded, or the other one: a render that just changed format deletes
+      // the old files right after recording the new one, and this may have read either.
+      const formats = [version.render_format, ...(Object.keys(RENDER_FORMATS) as RenderFormat[])];
+      let found: { file: Readable; format: RenderFormat } | null = null;
+      for (const format of new Set(formats)) {
+        const file = await storage.get(renderKey(version.id, size, format));
+        if (file) {
+          found = { file, format };
+          break;
+        }
       }
-    }
-    if (!found) throw notFound('Not rendered yet');
-    const versioned =
-      (request.query as Record<string, string>).v === String(version.render_version) &&
-      found.format === version.render_format;
-    return reply
-      .header('content-type', RENDER_FORMATS[found.format].mimeType)
-      .header('cache-control', versioned ? 'private, max-age=31536000, immutable' : 'private, no-cache')
-      .send(found.file);
-  });
+      if (!found) throw notFound('Not rendered yet');
+      const versioned =
+        (request.query as Record<string, string>).v === String(version.render_version) &&
+        found.format === version.render_format;
+      return reply
+        .header('content-type', RENDER_FORMATS[found.format].mimeType)
+        .header('cache-control', versioned ? 'private, max-age=31536000, immutable' : 'private, no-cache')
+        .send(found.file);
+    },
+  );
 
   // ── Zoomed-in views (culling loupe) ──────────────────────────────────────
 
@@ -632,20 +692,29 @@ export async function photoRoutes(
    * The zoom levels of a version's current recipe (level 0 is 100 %, each next one half
    * of it), and the key its tiles are cached under (the history revision).
    */
-  app.get('/api/versions/:id/zoom', async (request, reply) => {
-    const { id } = Id.parse(request.params);
-    const source = await zoomSource(currentUser(request).id, id);
-    const { levels, focus, measured } = await zoom.levels(source, clientGone(reply)).catch((err) => {
-      throw zoomFailed(err);
-    });
-    if (measured) await storeFocus(source.photoId, source.storageKey, measured);
-    return { key: String(source.revision), tileSize: ZOOM_TILE, levels, focus } satisfies ZoomInfo;
-  });
+  app.get(
+    '/api/versions/:id/zoom',
+    { config: { mcp: notForAgents('the loupe’s tiles: agents zoom with view_photo’s region') } },
+    async (request, reply) => {
+      const { id } = Id.parse(request.params);
+      const source = await zoomSource(currentUser(request).id, id);
+      const { levels, focus, measured } = await zoom.levels(source, clientGone(reply)).catch((err) => {
+        throw zoomFailed(err);
+      });
+      if (measured) await storeFocus(source.photoId, source.storageKey, measured);
+      return { key: String(source.revision), tileSize: ZOOM_TILE, levels, focus } satisfies ZoomInfo;
+    },
+  );
 
   /** One tile of a zoom level (`ZOOM_TILE` square, smaller at the right and bottom edges). */
   app.get(
     '/api/versions/:id/zoom/:level/:col/:row',
-    { config: { rateLimit: RATE_LIMITS.zoomTiles } },
+    {
+      config: {
+        mcp: notForAgents('the loupe’s tiles: agents zoom with view_photo’s region'),
+        rateLimit: RATE_LIMITS.zoomTiles,
+      },
+    },
     async (request, reply) => {
       const { id, level, col, row } = Id.extend({
         level: z.coerce.number().int().min(0).max(8),
@@ -671,17 +740,22 @@ export async function photoRoutes(
   const Fraction = z.number().min(0).max(1);
   const Point = z.tuple([Fraction, Fraction]);
   const Rect = z.tuple([Fraction, Fraction, Fraction, Fraction]);
-  const inspectConfig = { config: { rateLimit: RATE_LIMITS.inspect } };
+  /** The inspecting routes' options: their rate limit, and the tools that use them. */
+  const inspectConfig = (mcp: McpExposure) => ({ config: { rateLimit: RATE_LIMITS.inspect, mcp } });
 
   /** The current recipe's frame at full size, and how it maps onto the sensor (where shapes live). */
-  app.get('/api/versions/:id/frame', inspectConfig, async (request, reply) => {
-    const { id } = Id.parse(request.params);
-    const source = await zoomSource(currentUser(request).id, id);
-    const frame = await zoom.frame(source, clientGone(reply)).catch((err) => {
-      throw zoomFailed(err);
-    });
-    return { revision: source.revision, ...frame } satisfies VersionFrame;
-  });
+  app.get(
+    '/api/versions/:id/frame',
+    inspectConfig(agents('set_mask', 'get_mask', 'set_crop')),
+    async (request, reply) => {
+      const { id } = Id.parse(request.params);
+      const source = await zoomSource(currentUser(request).id, id);
+      const frame = await zoom.frame(source, clientGone(reply)).catch((err) => {
+        throw zoomFailed(err);
+      });
+      return { revision: source.revision, ...frame } satisfies VersionFrame;
+    },
+  );
 
   const InspectOverlay = z.object({
     instance: z.string().max(100),
@@ -734,7 +808,7 @@ export async function photoRoutes(
    * it), of a region if asked (up to 100 %), with the mask overlay and a grid of the
    * frame's fractions if asked.
    */
-  app.post('/api/versions/:id/view', inspectConfig, async (request, reply) => {
+  app.post('/api/versions/:id/view', inspectConfig(agents('view_photo')), async (request, reply) => {
     const { id } = Id.parse(request.params);
     const body = InspectView.parse(request.body);
     const current = await zoomSource(currentUser(request).id, id);
@@ -773,7 +847,7 @@ export async function photoRoutes(
   const OutputRequest = z.object({ areas: z.array(Area).max(10).default([]) });
 
   /** The final image's tones and clipping (its render, as displayed), in areas of the frame. */
-  app.post('/api/versions/:id/output', inspectConfig, async (request, reply) => {
+  app.post('/api/versions/:id/output', inspectConfig(agents('measure_photo')), async (request, reply) => {
     const { id } = Id.parse(request.params);
     const { areas } = OutputRequest.parse(request.body ?? {});
     const source = await zoomSource(currentUser(request).id, id);
@@ -786,7 +860,7 @@ export async function photoRoutes(
   const SharpnessRequest = z.object({ areas: z.array(Area).max(10).default([]) });
 
   /** How sharp areas of a version's frame are (its focus map): the whole frame if none. */
-  app.post('/api/versions/:id/sharpness', inspectConfig, async (request, reply) => {
+  app.post('/api/versions/:id/sharpness', inspectConfig(agents('sharpness')), async (request, reply) => {
     const { id } = Id.parse(request.params);
     const { areas } = SharpnessRequest.parse(request.body ?? {});
     const source = await zoomSource(currentUser(request).id, id);
@@ -799,7 +873,7 @@ export async function photoRoutes(
   });
 
   /** What a maskable instance's mask ranges measure on its input, in areas of the frame. */
-  app.post('/api/versions/:id/measure', inspectConfig, async (request, reply) => {
+  app.post('/api/versions/:id/measure', inspectConfig(agents('measure_photo')), async (request, reply) => {
     const { id } = Id.parse(request.params);
     const { instance, areas } = MeasureRequest.parse(request.body);
     const source = await zoomSource(currentUser(request).id, id);
@@ -818,36 +892,39 @@ export async function photoRoutes(
    * and a file deleted for good is only known by its hash). An import asks before
    * sending them; the upload checks again.
    */
-  app.post('/api/photos/check', async (request) => {
-    const { hashes = [], files = [] } = z
-      .object({
-        hashes: z.array(Sha256).max(1000).optional(),
-        files: z
-          .array(z.object({ name: z.string().max(1000), size: z.number().int().min(0), modified: z.number().int() }))
-          .max(5000)
-          .optional(),
-      })
-      .refine((b) => b.hashes?.length || b.files?.length, 'Nothing to check')
-      .parse(request.body);
-    const user = currentUser(request);
-    const rows = hashes.length
-      ? ((await db.query(sql`
+  app.post(
+    '/api/photos/check',
+    { config: { mcp: notForAgents('imports are files, sent from the browser, not tool calls') } },
+    async (request) => {
+      const { hashes = [], files = [] } = z
+        .object({
+          hashes: z.array(Sha256).max(1000).optional(),
+          files: z
+            .array(z.object({ name: z.string().max(1000), size: z.number().int().min(0), modified: z.number().int() }))
+            .max(5000)
+            .optional(),
+        })
+        .refine((b) => b.hashes?.length || b.files?.length, 'Nothing to check')
+        .parse(request.body);
+      const user = currentUser(request);
+      const rows = hashes.length
+        ? ((await db.query(sql`
           SELECT p.sha256, p.original_filename AS filename,
             EXISTS (SELECT 1 FROM versions v WHERE v.photo_id = p.id AND v.trashed_at IS NULL) AS in_library
           FROM photos p WHERE p.owner_id = ${user.id} AND p.sha256 = ANY(${hashes})`)) as {
-          sha256: string;
-          filename: string;
-          in_library: boolean;
-        }[])
-      : [];
-    const deleted = hashes.length
-      ? ((await db.query(sql`
+            sha256: string;
+            filename: string;
+            in_library: boolean;
+          }[])
+        : [];
+      const deleted = hashes.length
+        ? ((await db.query(sql`
           SELECT sha256 FROM deleted_originals WHERE owner_id = ${user.id} AND sha256 = ANY(${hashes})`)) as {
-          sha256: string;
-        }[])
-      : [];
-    const byName = files.length
-      ? ((await db.query(sql`
+            sha256: string;
+          }[])
+        : [];
+      const byName = files.length
+        ? ((await db.query(sql`
           SELECT DISTINCT ON (f.i) f.i,
             EXISTS (SELECT 1 FROM versions v WHERE v.photo_id = p.id AND v.trashed_at IS NULL) AS in_library
           FROM jsonb_to_recordset(${JSON.stringify(files.map((f, i) => ({ ...f, i })))}::jsonb)
@@ -855,72 +932,95 @@ export async function photoRoutes(
           JOIN photos p ON p.owner_id = ${user.id} AND p.original_filename = f.name AND p.file_size = f.size
             AND p.file_modified_at = 'epoch'::timestamptz + f.modified * interval '1 millisecond'
           ORDER BY f.i, in_library DESC`)) as { i: number; in_library: boolean }[])
-      : [];
-    const known = new Set(rows.map((r) => r.sha256));
-    return {
-      files: [
-        ...rows.map((r) => ({
-          sha256: r.sha256,
-          status: r.in_library ? ('library' as const) : ('trash' as const),
-          filename: r.filename,
-        })),
-        ...deleted.filter((d) => !known.has(d.sha256)).map((d) => ({ sha256: d.sha256, status: 'deleted' as const })),
-      ],
-      /** By index in `files`: those found. */
-      named: byName.map((r) => ({ index: r.i, status: r.in_library ? ('library' as const) : ('trash' as const) })),
-    };
-  });
+        : [];
+      const known = new Set(rows.map((r) => r.sha256));
+      return {
+        files: [
+          ...rows.map((r) => ({
+            sha256: r.sha256,
+            status: r.in_library ? ('library' as const) : ('trash' as const),
+            filename: r.filename,
+          })),
+          ...deleted.filter((d) => !known.has(d.sha256)).map((d) => ({ sha256: d.sha256, status: 'deleted' as const })),
+        ],
+        /** By index in `files`: those found. */
+        named: byName.map((r) => ({ index: r.i, status: r.in_library ? ('library' as const) : ('trash' as const) })),
+      };
+    },
+  );
 
   /**
    * Upload one or more RAW files (multipart/form-data, field name `files`). Each gets one
    * version, marked with `import` (the client's id for this import) when given. A file
    * deleted before (for good, or only in the trash) is skipped unless `allowDeleted`.
    */
-  app.post('/api/photos', async (request, reply) => {
-    const user = currentUser(request);
-    const query = z
-      .object({
-        import: z.uuid().optional(),
-        allowDeleted: z.enum(['true', 'false']).optional(),
-        /** The file's modification time (ms since the epoch), as the browser saw it. */
-        modified: z.coerce.number().int().optional(),
-      })
-      .parse(request.query);
-    const importId = query.import ?? null;
-    // When it began, for the library's list of imports (its versions are counted there).
-    if (importId)
-      await db.query(sql`INSERT INTO imports (owner_id, id) VALUES (${user.id}, ${importId}) ON CONFLICT DO NOTHING`);
-    const created: Photo[] = [];
-    const skipped: { filename: string; kind: SkipKind; reason: string }[] = [];
+  app.post(
+    '/api/photos',
+    { config: { mcp: notForAgents('imports are files, sent from the browser, not tool calls') } },
+    async (request, reply) => {
+      const user = currentUser(request);
+      const query = z
+        .object({
+          import: z.uuid().optional(),
+          allowDeleted: z.enum(['true', 'false']).optional(),
+          /** The file's modification time (ms since the epoch), as the browser saw it. */
+          modified: z.coerce.number().int().optional(),
+        })
+        .parse(request.query);
+      const importId = query.import ?? null;
+      // When it began, for the library's list of imports (its versions are counted there).
+      if (importId)
+        await db.query(sql`INSERT INTO imports (owner_id, id) VALUES (${user.id}, ${importId}) ON CONFLICT DO NOTHING`);
+      const created: Photo[] = [];
+      const skipped: { filename: string; kind: SkipKind; reason: string }[] = [];
 
-    for await (const part of request.files()) {
-      const filename = path.basename(part.filename || 'unnamed');
-      const result = await ingestFile(user.id, filename, part.file, {
-        allowDeleted: query.allowDeleted === 'true',
-        version: { import_id: importId },
-        modifiedAt: query.modified === undefined ? null : new Date(query.modified),
-      });
-      const taken = await versionFor(result, filename, { import_id: importId });
-      if ('skipped' in taken) {
-        skipped.push(taken.skipped);
-        continue;
+      for await (const part of request.files()) {
+        const filename = path.basename(part.filename || 'unnamed');
+        const result = await ingestFile(user.id, filename, part.file, {
+          allowDeleted: query.allowDeleted === 'true',
+          version: { import_id: importId },
+          modifiedAt: query.modified === undefined ? null : new Date(query.modified),
+        });
+        const taken = await versionFor(result, filename, { import_id: importId });
+        if ('skipped' in taken) {
+          skipped.push(taken.skipped);
+          continue;
+        }
+        created.push(versionDto(await findVersion(user.id, taken.versionId)));
+        renderQueue.enqueue(taken.versionId);
       }
-      created.push(versionDto(await findVersion(user.id, taken.versionId)));
-      renderQueue.enqueue(taken.versionId);
-    }
-    return reply.code(created.length ? 201 : 200).send({ created, skipped });
-  });
+      return reply.code(created.length ? 201 : 200).send({ created, skipped });
+    },
+  );
 
-  app.get('/api/photos/:id/original', { config: { rateLimit: false } }, async (request, reply) => {
-    const { id } = Id.parse(request.params);
-    return sendOriginal(reply, await photos(db).findOne({ id, owner_id: currentUser(request).id }));
-  });
+  app.get(
+    '/api/photos/:id/original',
+    {
+      config: {
+        mcp: notForAgents('original files, for the browser’s developer: agents see renders'),
+        rateLimit: false,
+      },
+    },
+    async (request, reply) => {
+      const { id } = Id.parse(request.params);
+      return sendOriginal(reply, await photos(db).findOne({ id, owner_id: currentUser(request).id }));
+    },
+  );
 
   // By its hash: what multiple exposures refer to another photo by.
-  app.get('/api/originals/:sha256', { config: { rateLimit: false } }, async (request, reply) => {
-    const sha256 = Sha256.parse((request.params as { sha256: string }).sha256);
-    return sendOriginal(reply, await photos(db).findOne({ sha256, owner_id: currentUser(request).id }));
-  });
+  app.get(
+    '/api/originals/:sha256',
+    {
+      config: {
+        mcp: notForAgents('original files, for the browser’s developer: agents see renders'),
+        rateLimit: false,
+      },
+    },
+    async (request, reply) => {
+      const sha256 = Sha256.parse((request.params as { sha256: string }).sha256);
+      return sendOriginal(reply, await photos(db).findOne({ sha256, owner_id: currentUser(request).id }));
+    },
+  );
 
   async function sendOriginal(reply: FastifyReply, photo: Photos | null) {
     if (!photo) throw notFound('Photo not found');

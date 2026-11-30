@@ -13,6 +13,7 @@ import { badRequest, notFound } from '../errors.ts';
 import type Invitations from '../__generated__/invitations.ts';
 import { invitationStatus, newInvitationCode } from './invitations.ts';
 import { storageUsage } from './quota.ts';
+import { notForAgents } from '../mcp/exposure.ts';
 
 const Id = z.object({ id: z.uuid() });
 /** Bytes, or null for unlimited. */
@@ -81,8 +82,10 @@ const INVITATIONS = sql`
 
 export async function accountRoutes(app: FastifyInstance, { renderQueue }: { renderQueue: RenderQueue }) {
   /** The user's original files against their quota. */
-  app.get('/api/account/storage', { preHandler: requireUser }, async (request) =>
-    storageUsage(db, currentUser(request).id),
+  app.get(
+    '/api/account/storage',
+    { config: { mcp: notForAgents("the user's account and storage, in the settings") }, preHandler: requireUser },
+    async (request) => storageUsage(db, currentUser(request).id),
   );
 
   // ── Admin ─────────────────────────────────────────────────────────────────
@@ -91,9 +94,12 @@ export async function accountRoutes(app: FastifyInstance, { renderQueue }: { ren
    * The instance at a glance, for the admin overview. "Recent" is the last 30 days; the
    * render queue's history (`render_stats`, per hour) is summed over 24 hours and 7 days.
    */
-  app.get('/api/admin/stats', { preHandler: requireAdmin }, async (): Promise<AdminStats> => {
-    await renderQueue.flushStats();
-    const [queue] = (await db.query(sql`
+  app.get(
+    '/api/admin/stats',
+    { config: { mcp: notForAgents('administration, not library work') }, preHandler: requireAdmin },
+    async (): Promise<AdminStats> => {
+      await renderQueue.flushStats();
+      const [queue] = (await db.query(sql`
       SELECT
         coalesce(max(peak_pending) FILTER (WHERE hour > now() - interval '24 hours'), 0)::int AS peak_day,
         coalesce(max(peak_pending), 0)::int AS peak_week,
@@ -105,16 +111,16 @@ export async function accountRoutes(app: FastifyInstance, { renderQueue }: { ren
         coalesce(sum(failures) FILTER (WHERE hour > now() - interval '24 hours'), 0)::int AS failures_day,
         coalesce(sum(render_ms) FILTER (WHERE hour > now() - interval '24 hours'), 0)::bigint AS render_ms_day
       FROM render_stats WHERE hour > now() - interval '7 days'`)) as {
-      peak_day: number;
-      peak_week: number;
-      peak_day_at: Date | null;
-      wait_day: number;
-      wait_week: number;
-      renders_day: number;
-      failures_day: number;
-      render_ms_day: number;
-    }[];
-    const [row] = await db.query(sql`
+        peak_day: number;
+        peak_week: number;
+        peak_day_at: Date | null;
+        wait_day: number;
+        wait_week: number;
+        renders_day: number;
+        failures_day: number;
+        render_ms_day: number;
+      }[];
+      const [row] = await db.query(sql`
       SELECT
         (SELECT count(*) FROM users)::int AS users,
         (SELECT count(*) FROM users WHERE is_admin)::int AS admins,
@@ -134,92 +140,117 @@ export async function accountRoutes(app: FastifyInstance, { renderQueue }: { ren
         (SELECT count(*) FROM versions WHERE render_status = 'failed')::int AS renders_failed,
         (SELECT count(*) FROM invitations WHERE revoked_at IS NULL AND uses < max_uses
           AND (expires_at IS NULL OR expires_at > now()))::int AS invitations_active`);
-    return {
-      users: { total: row.users, admins: row.admins, recent: row.users_recent, invited: row.users_invited },
-      photos: { total: row.photos, recent: row.photos_recent, versions: row.versions, trashed: row.versions_trashed },
-      storage: {
-        used: row.storage_used,
-        trash: row.storage_trash,
-        allocated: row.quota_allocated,
-        unlimitedUsers: row.users_unlimited,
-      },
-      renders: {
-        pending: row.renders_pending,
-        failed: row.renders_failed,
-        oldestWaitMs: renderQueue.oldestWaitMs(),
-        day: {
-          peakPending: queue!.peak_day,
-          peakAt: queue!.peak_day_at?.toISOString() ?? null,
-          maxWaitMs: queue!.wait_day,
-          renders: queue!.renders_day,
-          failures: queue!.failures_day,
-          averageMs: queue!.renders_day ? Math.round(queue!.render_ms_day / queue!.renders_day) : null,
+      return {
+        users: { total: row.users, admins: row.admins, recent: row.users_recent, invited: row.users_invited },
+        photos: { total: row.photos, recent: row.photos_recent, versions: row.versions, trashed: row.versions_trashed },
+        storage: {
+          used: row.storage_used,
+          trash: row.storage_trash,
+          allocated: row.quota_allocated,
+          unlimitedUsers: row.users_unlimited,
         },
-        week: { peakPending: queue!.peak_week, maxWaitMs: queue!.wait_week },
-      },
-      invitations: { active: row.invitations_active },
-      instance: {
-        storage: config.s3 ? `S3 bucket ${config.s3.bucket}` : 'Local disk',
-        signup: config.allowSignup ? 'open' : 'invitation',
-        defaultStorageQuota: config.defaultStorageQuota,
-      },
-    };
-  });
+        renders: {
+          pending: row.renders_pending,
+          failed: row.renders_failed,
+          oldestWaitMs: renderQueue.oldestWaitMs(),
+          day: {
+            peakPending: queue!.peak_day,
+            peakAt: queue!.peak_day_at?.toISOString() ?? null,
+            maxWaitMs: queue!.wait_day,
+            renders: queue!.renders_day,
+            failures: queue!.failures_day,
+            averageMs: queue!.renders_day ? Math.round(queue!.render_ms_day / queue!.renders_day) : null,
+          },
+          week: { peakPending: queue!.peak_week, maxWaitMs: queue!.wait_week },
+        },
+        invitations: { active: row.invitations_active },
+        instance: {
+          storage: config.s3 ? `S3 bucket ${config.s3.bucket}` : 'Local disk',
+          signup: config.allowSignup ? 'open' : 'invitation',
+          defaultStorageQuota: config.defaultStorageQuota,
+        },
+      };
+    },
+  );
 
-  app.get('/api/admin/users', { preHandler: requireAdmin }, async () => {
-    const rows = (await db.query(sql`${ADMIN_USERS} ORDER BY u.created_at`)) as AdminUserRow[];
-    return { users: rows.map(adminUserDto) };
-  });
+  app.get(
+    '/api/admin/users',
+    { config: { mcp: notForAgents('administration, not library work') }, preHandler: requireAdmin },
+    async () => {
+      const rows = (await db.query(sql`${ADMIN_USERS} ORDER BY u.created_at`)) as AdminUserRow[];
+      return { users: rows.map(adminUserDto) };
+    },
+  );
 
   /** Change a user's quota (lowering it below their usage deletes nothing) or admin rights. */
-  app.patch('/api/admin/users/:id', { preHandler: requireAdmin }, async (request) => {
-    const { id } = Id.parse(request.params);
-    const patch = UserPatch.parse(request.body);
-    if (patch.isAdmin === false && id === currentUser(request).id) {
-      throw badRequest('You can’t remove your own admin rights');
-    }
-    const updated = await db.query(sql`
+  app.patch(
+    '/api/admin/users/:id',
+    { config: { mcp: notForAgents('administration, not library work') }, preHandler: requireAdmin },
+    async (request) => {
+      const { id } = Id.parse(request.params);
+      const patch = UserPatch.parse(request.body);
+      if (patch.isAdmin === false && id === currentUser(request).id) {
+        throw badRequest('You can’t remove your own admin rights');
+      }
+      const updated = await db.query(sql`
       UPDATE users SET
         storage_quota = ${patch.storageQuota !== undefined ? sql`${patch.storageQuota}` : sql`storage_quota`},
         is_admin = ${patch.isAdmin !== undefined ? sql`${patch.isAdmin}` : sql`is_admin`}
       WHERE id = ${id} RETURNING id`);
-    if (!updated.length) throw notFound('User not found');
-    const [row] = (await db.query(sql`${ADMIN_USERS} WHERE u.id = ${id}`)) as AdminUserRow[];
-    return { user: adminUserDto(row!) };
-  });
+      if (!updated.length) throw notFound('User not found');
+      const [row] = (await db.query(sql`${ADMIN_USERS} WHERE u.id = ${id}`)) as AdminUserRow[];
+      return { user: adminUserDto(row!) };
+    },
+  );
 
-  app.get('/api/admin/invitations', { preHandler: requireAdmin }, async () => {
-    const rows = await db.query(sql`${INVITATIONS} ORDER BY i.created_at DESC`);
-    return { invitations: rows.map(invitationDto) };
-  });
+  app.get(
+    '/api/admin/invitations',
+    { config: { mcp: notForAgents('administration, not library work') }, preHandler: requireAdmin },
+    async () => {
+      const rows = await db.query(sql`${INVITATIONS} ORDER BY i.created_at DESC`);
+      return { invitations: rows.map(invitationDto) };
+    },
+  );
 
-  app.post('/api/admin/invitations', { preHandler: requireAdmin }, async (request, reply) => {
-    const body = NewInvitation.parse(request.body);
-    const [created] = await db.query(sql`
+  app.post(
+    '/api/admin/invitations',
+    { config: { mcp: notForAgents('administration, not library work') }, preHandler: requireAdmin },
+    async (request, reply) => {
+      const body = NewInvitation.parse(request.body);
+      const [created] = await db.query(sql`
       INSERT INTO invitations (code, label, max_uses, storage_quota, expires_at, created_by)
       VALUES (${newInvitationCode()}, ${body.label || null}, ${body.maxUses}, ${body.storageQuota},
         ${body.expiresAt ? new Date(body.expiresAt) : null}, ${currentUser(request).id})
       RETURNING id`);
-    const [row] = await db.query(sql`${INVITATIONS} WHERE i.id = ${created.id}`);
-    return reply.code(201).send({ invitation: invitationDto(row) });
-  });
+      const [row] = await db.query(sql`${INVITATIONS} WHERE i.id = ${created.id}`);
+      return reply.code(201).send({ invitation: invitationDto(row) });
+    },
+  );
 
   /** Undo a revocation: the link works again, while it has uses left and hasn't expired. */
-  app.post('/api/admin/invitations/:id/reactivate', { preHandler: requireAdmin }, async (request) => {
-    const { id } = Id.parse(request.params);
-    const updated = await db.query(sql`UPDATE invitations SET revoked_at = NULL WHERE id = ${id} RETURNING id`);
-    if (!updated.length) throw notFound('Invitation not found');
-    const [row] = await db.query(sql`${INVITATIONS} WHERE i.id = ${id}`);
-    return { invitation: invitationDto(row) };
-  });
+  app.post(
+    '/api/admin/invitations/:id/reactivate',
+    { config: { mcp: notForAgents('administration, not library work') }, preHandler: requireAdmin },
+    async (request) => {
+      const { id } = Id.parse(request.params);
+      const updated = await db.query(sql`UPDATE invitations SET revoked_at = NULL WHERE id = ${id} RETURNING id`);
+      if (!updated.length) throw notFound('Invitation not found');
+      const [row] = await db.query(sql`${INVITATIONS} WHERE i.id = ${id}`);
+      return { invitation: invitationDto(row) };
+    },
+  );
 
   /** Stop an invitation from creating more accounts (those it created stay); reversible. */
-  app.post('/api/admin/invitations/:id/revoke', { preHandler: requireAdmin }, async (request) => {
-    const { id } = Id.parse(request.params);
-    const updated = await db.query(sql`
+  app.post(
+    '/api/admin/invitations/:id/revoke',
+    { config: { mcp: notForAgents('administration, not library work') }, preHandler: requireAdmin },
+    async (request) => {
+      const { id } = Id.parse(request.params);
+      const updated = await db.query(sql`
       UPDATE invitations SET revoked_at = coalesce(revoked_at, now()) WHERE id = ${id} RETURNING id`);
-    if (!updated.length) throw notFound('Invitation not found');
-    const [row] = await db.query(sql`${INVITATIONS} WHERE i.id = ${id}`);
-    return { invitation: invitationDto(row) };
-  });
+      if (!updated.length) throw notFound('Invitation not found');
+      const [row] = await db.query(sql`${INVITATIONS} WHERE i.id = ${id}`);
+      return { invitation: invitationDto(row) };
+    },
+  );
 }

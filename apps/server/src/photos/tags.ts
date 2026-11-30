@@ -12,6 +12,7 @@ import { VERSIONS_FROM } from './dto.ts';
 import { followTagRename } from './filterPresets.ts';
 import { PhotoFilters, whereClause } from './query.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
+import { agents, notForAgents } from '../mcp/exposure.ts';
 
 export const SEPARATOR = '|';
 
@@ -85,7 +86,7 @@ export async function tagRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireUser);
 
   /** Every tag in the user's library, most used first (then those of the tag manager no photo has): for completing tags as they're typed. */
-  app.get('/api/tags', async (request) => {
+  app.get('/api/tags', { config: { mcp: agents('list_tags') } }, async (request) => {
     const user = currentUser(request);
     const where = whereClause(user.id, PhotoFilters.parse({}));
     return db.query(sql`
@@ -99,7 +100,7 @@ export async function tagRoutes(app: FastifyInstance) {
    * For the tag manager: every level of every tag with the photos under it (in the
    * library, and only in the trash), and the user's own tags with their shortcuts.
    */
-  app.get('/api/tags/manage', async (request) => {
+  app.get('/api/tags/manage', { config: { mcp: agents('list_tags') } }, async (request) => {
     const user = currentUser(request);
     const [levels, own] = await Promise.all([
       db.query(sql`
@@ -114,7 +115,7 @@ export async function tagRoutes(app: FastifyInstance) {
   });
 
   /** A tag no photo has yet (to give it a shortcut, or to have it completed). */
-  app.post('/api/tags', async (request) => {
+  app.post('/api/tags', { config: { mcp: agents('create_tag') } }, async (request) => {
     const { tag } = z.object({ tag: Tag }).parse(request.body);
     const user = currentUser(request);
     await checkUserTags(user.id, tag);
@@ -124,7 +125,7 @@ export async function tagRoutes(app: FastifyInstance) {
   });
 
   /** Rename (or move, or merge) `from` and the tags under it to `to`. Answers how many versions changed. */
-  app.post('/api/tags/rename', async (request) => {
+  app.post('/api/tags/rename', { config: { mcp: agents('rename_tag', 'merge_tags') } }, async (request) => {
     const { from, to } = z.object({ from: Tag, to: Tag }).parse(request.body);
     if (from === to) throw badRequest('That’s its name already');
     if (to.startsWith(`${from}${SEPARATOR}`)) throw badRequest('A tag can’t go under itself');
@@ -154,7 +155,7 @@ export async function tagRoutes(app: FastifyInstance) {
   });
 
   /** Delete `tag` and the tags under it, from every version. Answers how many versions changed. */
-  app.post('/api/tags/delete', async (request) => {
+  app.post('/api/tags/delete', { config: { mcp: agents('delete_tag') } }, async (request) => {
     const { tag } = z.object({ tag: Tag }).parse(request.body);
     const user = currentUser(request);
     const changed = await db.tx(async (tx) => {
@@ -175,13 +176,17 @@ export async function tagRoutes(app: FastifyInstance) {
   });
 
   /** Set (or, with null, remove) the shortcut toggling `tag`. */
-  app.put('/api/tags/shortcut', async (request) => {
-    const { tag, shortcut } = z.object({ tag: Tag, shortcut: Shortcut.nullable() }).parse(request.body);
-    const user = currentUser(request);
-    await checkUserTags(user.id, tag);
-    await db.query(sql`
+  app.put(
+    '/api/tags/shortcut',
+    { config: { mcp: notForAgents('keyboard shortcuts are the user’s') } },
+    async (request) => {
+      const { tag, shortcut } = z.object({ tag: Tag, shortcut: Shortcut.nullable() }).parse(request.body);
+      const user = currentUser(request);
+      await checkUserTags(user.id, tag);
+      await db.query(sql`
       INSERT INTO user_tags (owner_id, tag, shortcut) VALUES (${user.id}, ${tag}, ${shortcut && JSON.stringify(shortcut)}::jsonb)
       ON CONFLICT (owner_id, tag) DO UPDATE SET shortcut = EXCLUDED.shortcut`);
-    return { tag, shortcut };
-  });
+      return { tag, shortcut };
+    },
+  );
 }

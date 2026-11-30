@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /**
  * Comparing what an agent sent with what the recipe kept (`normalize`), and history
  * labels that fit: small helpers of the edit tools.
@@ -88,4 +90,45 @@ export function cropTo(
   const x = Math.max(0, r.x);
   const y = Math.max(0, r.y);
   return { x: round(x), y: round(y), width: round(Math.min(1 - x, r.width)), height: round(Math.min(1 - y, r.height)) };
+}
+
+/**
+ * A JSON Schema of `schema`'s input, as the MCP SDK sends clients a tool's (it throws for
+ * what JSON can't describe: dates, transforms of some kinds).
+ */
+export const inputJsonSchema = (schema: z.ZodType) =>
+  (schema as unknown as { '~standard': { jsonSchema: { input: (o: object) => unknown } } })[
+    '~standard'
+  ].jsonSchema.input({
+    target: 'draft-2020-12',
+  });
+
+/** A field's description, looking inside the wrappers (`.optional()`, `.partial()`) that don't keep it. */
+function descriptionOf(field: z.ZodType): string | undefined {
+  let at: unknown = field;
+  for (let i = 0; i < 4 && at; i++) {
+    const s = at as { description?: string; unwrap?: () => unknown };
+    if (s.description) return s.description;
+    at = typeof s.unwrap === 'function' ? s.unwrap() : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * A route schema's fields as a tool's input (agents give what the app's routes take): each
+ * as it is when JSON Schema can describe it, else as text (null too if it takes null),
+ * with its description. The route checks them again, so nothing is lost.
+ */
+export function agentFields(shape: Record<string, z.ZodType>): Record<string, z.ZodType> {
+  return Object.fromEntries(
+    Object.entries(shape).map(([key, field]) => {
+      try {
+        inputJsonSchema(field);
+        return [key, field];
+      } catch {
+        const text = field.safeParse(null).success ? z.string().nullable() : z.string();
+        return [key, (field.isOptional() ? text.optional() : text).describe(descriptionOf(field) ?? key)];
+      }
+    }),
+  );
 }

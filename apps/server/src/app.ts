@@ -28,6 +28,7 @@ import { RenderQueue } from './render/queue.ts';
 import { ZoomRenderer } from './render/zoom.ts';
 import { keepAssets } from './webAssets.ts';
 import { oauthRoutes } from './oauth/routes.ts';
+import { notForAgents, requireMcpExposure } from './mcp/exposure.ts';
 
 export async function buildApp() {
   const app = Fastify({
@@ -36,6 +37,8 @@ export async function buildApp() {
     // Behind a proxy (Caddy in `deploy/`): the client's address from X-Forwarded-For.
     trustProxy: config.trustProxy,
   });
+  // Every /api/ route says whether agents can do what it does (roadmap 8.17): before any.
+  requireMcpExposure(app);
   const renderQueue = new RenderQueue(app.log);
   const zoom = new ZoomRenderer(app.log);
 
@@ -88,7 +91,7 @@ export async function buildApp() {
   await app.register(mcpRoutes);
   await app.register(oauthRoutes);
 
-  app.get('/api/health', async () => ({ ok: true }));
+  app.get('/api/health', { config: { mcp: notForAgents('the server’s health check') } }, async () => ({ ok: true }));
 
   // In production, serve the built web app (with client-side routing fallback).
   if (existsSync(config.webDistDir)) {

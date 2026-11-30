@@ -10,6 +10,7 @@ import { resolveImportedLuts } from './storage.ts';
 import type { RenderQueue } from '../render/queue.ts';
 import { MAX_COUNT, MAX_LUT_BYTES, checkCount } from '../limits.ts';
 import { formatBytes } from '../accounts/quota.ts';
+import { agents, notForAgents } from '../mcp/exposure.ts';
 
 const Id = z.object({ id: z.uuid() });
 const LutId = z.object({ lutId: z.string().regex(LUT_ID) });
@@ -114,7 +115,7 @@ export async function lutRoutes(app: FastifyInstance, { renderQueue }: { renderQ
   initPipeline();
   acceptPackedLuts(app);
 
-  app.get('/api/luts', { preHandler: requireUser }, async (request) => {
+  app.get('/api/luts', { config: { mcp: agents('list_luts') }, preHandler: requireUser }, async (request) => {
     const rows = (await db.query(sql`
       SELECT u.id, u.lut_id, u.name, l.size, l.bit_depth, u.created_at
       FROM user_luts u JOIN luts l ON l.id = u.lut_id
@@ -128,15 +129,19 @@ export async function lutRoutes(app: FastifyInstance, { renderQueue }: { renderQ
    * which decodes the file anyway), `?name=` its name. Adding one the user already has
    * (even removed) brings it back under the new name.
    */
-  app.post('/api/luts', { preHandler: requireUser }, async (request, reply) => {
-    const { name } = z.object({ name: Name }).parse(request.query);
-    const user = currentUser(request);
-    const row = await addLut(user.id, name, request.body);
-    await resolveImported(user.id, row);
-    return reply.code(201).send(lutDto(row));
-  });
+  app.post(
+    '/api/luts',
+    { config: { mcp: notForAgents('LUT files are added in the app') }, preHandler: requireUser },
+    async (request, reply) => {
+      const { name } = z.object({ name: Name }).parse(request.query);
+      const user = currentUser(request);
+      const row = await addLut(user.id, name, request.body);
+      await resolveImported(user.id, row);
+      return reply.code(201).send(lutDto(row));
+    },
+  );
 
-  app.patch('/api/luts/:id', { preHandler: requireUser }, async (request) => {
+  app.patch('/api/luts/:id', { config: { mcp: agents('rename_lut') }, preHandler: requireUser }, async (request) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);
     const { name } = z.object({ name: Name }).parse(request.body);
@@ -155,7 +160,7 @@ export async function lutRoutes(app: FastifyInstance, { renderQueue }: { renderQ
   });
 
   /** Remove a LUT from the user's list. Recipes that use it keep rendering. */
-  app.delete('/api/luts/:id', { preHandler: requireUser }, async (request) => {
+  app.delete('/api/luts/:id', { config: { mcp: agents('delete_lut') }, preHandler: requireUser }, async (request) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);
     const hidden = await db.query(sql`
@@ -167,20 +172,24 @@ export async function lutRoutes(app: FastifyInstance, { renderQueue }: { renderQ
   });
 
   /** A LUT's table, packed: built-in ones for anyone, others for users who have them. */
-  app.get('/api/luts/:lutId/data', async (request, reply) => {
-    const { lutId } = LutId.parse(request.params);
-    const builtin = isBuiltinLut(lutId);
-    if (!builtin) {
-      if (!request.user) return reply.code(401).send({ error: 'Authentication required' });
-      const owned = await db.query(sql`
+  app.get(
+    '/api/luts/:lutId/data',
+    { config: { mcp: notForAgents('LUT tables, for the browser’s renderers') } },
+    async (request, reply) => {
+      const { lutId } = LutId.parse(request.params);
+      const builtin = isBuiltinLut(lutId);
+      if (!builtin) {
+        if (!request.user) return reply.code(401).send({ error: 'Authentication required' });
+        const owned = await db.query(sql`
         SELECT 1 FROM user_luts WHERE owner_id = ${request.user.id} AND lut_id = ${lutId} LIMIT 1`);
-      if (!owned.length) throw notFound('LUT not found');
-    }
-    const file = await streamLut(lutId);
-    if (!file) throw notFound('LUT not found');
-    return reply
-      .header('content-type', 'application/octet-stream')
-      .header('cache-control', `${builtin ? 'public' : 'private'}, max-age=31536000, immutable`)
-      .send(file);
-  });
+        if (!owned.length) throw notFound('LUT not found');
+      }
+      const file = await streamLut(lutId);
+      if (!file) throw notFound('LUT not found');
+      return reply
+        .header('content-type', 'application/octet-stream')
+        .header('cache-control', `${builtin ? 'public' : 'private'}, max-age=31536000, immutable`)
+        .send(file);
+    },
+  );
 }

@@ -149,7 +149,15 @@ documentation site) are in docs/guide/.
   other instances only, `tokenUser(request, scope)`). Its tools never query the database:
   they call the app's routes in-process as the token's user (`Api`, `app.inject` with an
   `asUser` pass), so a route's checks and limits apply to them too; a new tool wraps a
-  route. Its scope decides whether it's registered. `describe_module` reads
+  route. Its scope decides whether it's registered. Parity with the app: every `/api/`
+  route says in its config whether agents get it (`config: { mcp: agents('tool', …) }`,
+  or `notForAgents('why')`: `mcp/exposure.ts`), or the server won't start; `parity.test.ts`
+  checks the tools named exist and every tool has a route. Tools take the routes' own
+  schemas (`PhotoFilters`, `LIBRARY_SORTS`, `VersionPatch`, `BulkPatchFields`: a new
+  filter, sort or field reaches agents unchanged; `agentFields` makes what JSON Schema
+  can't describe text, and every tool's schema is checked as clients get it). What only
+  the browser does over general routes (copy and paste through the history route) has no
+  route to declare: give it a tool, or note why not, as you build it. `describe_module` reads
   `ModuleParams` from `params.ts` (`mcp/modules.ts`): keep each parameter's comment
   saying its meaning, unit and range, as agents edit from it. Agents mask in the frame
   they see (fractions of it), converted to sensor shapes by `mcp/masks.ts` through the

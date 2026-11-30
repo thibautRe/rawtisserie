@@ -3,16 +3,21 @@
  * Each goes through the app's routes as the token's user (`Api`): the same queries,
  * checks and limits as the app's requests. Results are JSON text (and images, as JPEG).
  */
-import type {
-  Facets,
-  InspectOverlay,
-  MaskMeasures,
-  OutputMeasures,
-  Photo,
-  PhotoDetail,
-  TokenScope,
-  VersionFrame,
-  VersionSharpness,
+import {
+  COLOR_LABELS,
+  FLAG_FILTERS,
+  LIBRARY_SORTS,
+  type FilterPreset,
+  type LibrarySort,
+  type Facets,
+  type InspectOverlay,
+  type MaskMeasures,
+  type OutputMeasures,
+  type Photo,
+  type PhotoDetail,
+  type TokenScope,
+  type VersionFrame,
+  type VersionSharpness,
 } from '@rawtisserie/api';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import {
@@ -59,7 +64,9 @@ import { z } from 'zod';
 import { type Api, ApiError, queryString } from './api.ts';
 import { type AgentShape, toAgentShape, toRecipeShape } from './masks.ts';
 import { describeModule } from './modules.ts';
-import { agentLabel, cropTo, difference } from './values.ts';
+import { PhotoFilters } from '../photos/query.ts';
+import { BulkPatchFields, VersionPatch } from '../photos/routes.ts';
+import { agentFields, agentLabel, cropTo, difference } from './values.ts';
 
 export const INSTRUCTIONS = `RAWtisserie is a photo library and RAW developer. Its library lists versions of photos
 (a photo can have several versions, each with its own curation and edits); a version's id is what tools take as "id".
@@ -83,42 +90,62 @@ a change with view_photo's compare.`;
 const Uuid = z.uuid();
 const Ids = z.array(Uuid).min(1).max(500);
 
+/**
+ * How agents give each of the library's filters (`PhotoFilters`, under the library's own
+ * names), as JSON rather than the query string's text. A filter the library gains
+ * reaches agents without a change here (as text or a list, with its description); give
+ * it a type here if it's a number or a choice.
+ */
+const AGENT_FILTER_TYPES: { [K in keyof PhotoFilters]?: z.ZodType } = {
+  q: z.string(),
+  camera: z.array(z.string()),
+  lens: z.array(z.string()),
+  format: z.array(z.string()),
+  tag: z.array(z.string()),
+  notTag: z.array(z.string()),
+  tagAny: z.array(z.string()),
+  untagged: z.literal(true),
+  ratingMin: z.number().int().min(0).max(5),
+  rating: z.array(z.number().int().min(0).max(5)),
+  flag: z.array(z.enum(FLAG_FILTERS)),
+  colorLabel: z.array(z.enum(COLOR_LABELS)),
+  isoMin: z.number(),
+  isoMax: z.number(),
+  focalMin: z.number(),
+  focalMax: z.number(),
+  apertureMin: z.number(),
+  apertureMax: z.number(),
+  from: z.string(),
+  to: z.string(),
+  edited: z.boolean(),
+  // By path too, unlike the library's: agents name collections.
+  collection: z.array(z.string()),
+  id: z.array(Uuid),
+  import: z.array(Uuid),
+};
+/** Where agents give something else than the library takes. */
+const AGENT_FILTER_NOTES: { [K in keyof PhotoFilters]?: string } = {
+  collection: 'Collections by path ("2024|Japan") or id, each with those under it; "none" for photos in none',
+};
+const anyFilter = z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))]);
+
 const Filters = z
   .object({
-    text: z.string().optional().describe('Words in the file name, title, description, camera, lens or tags'),
-    tags: z
-      .array(z.string())
+    ...Object.fromEntries(
+      Object.entries(PhotoFilters.shape).map(([key, schema]) => [
+        key,
+        (AGENT_FILTER_TYPES[key as keyof PhotoFilters] ?? anyFilter)
+          .optional()
+          .describe(AGENT_FILTER_NOTES[key as keyof PhotoFilters] ?? schema.description ?? key),
+      ]),
+    ),
+    savedSearch: z
+      .string()
       .optional()
-      .describe('Tags it must have; a tag also finds those under it ("People" finds "People|Alice")'),
-    tagsMatch: z
-      .enum(['all', 'any'])
-      .optional()
-      .describe('Whether it must have all of `tags` (the default) or any of them'),
-    notTags: z.array(z.string()).optional().describe('Tags (and those under them) it must not have'),
-    untagged: z.boolean().optional().describe('Only photos without any tag'),
-    ratingMin: z.number().int().min(0).max(5).optional(),
-    ratings: z.array(z.number().int().min(0).max(5)).optional().describe('Any of these ratings (0: unrated)'),
-    flags: z.array(z.enum(['picked', 'rejected', 'unflagged'])).optional(),
-    colorLabels: z.array(z.enum(['red', 'yellow', 'green', 'blue', 'purple'])).optional(),
-    cameras: z.array(z.string()).optional().describe('Camera models, as library_overview lists them'),
-    lenses: z.array(z.string()).optional(),
-    formats: z.array(z.string()).optional().describe('File formats ("ARW", "JPEG"…) or "raw" / "image"'),
-    from: z.string().optional().describe('Captured at or after (ISO date or date-time)'),
-    to: z.string().optional().describe('Captured at or before (ISO date or date-time)'),
-    edited: z.boolean().optional(),
-    collections: z
-      .array(z.string())
-      .optional()
-      .describe('Collections by path ("2024|Japan") or id, each with those under it; "none" for photos in none'),
-    isoMin: z.number().optional(),
-    isoMax: z.number().optional(),
-    focalMin: z.number().optional().describe('mm'),
-    focalMax: z.number().optional(),
-    apertureMin: z.number().optional().describe('f-number'),
-    apertureMax: z.number().optional(),
+      .describe("One of the user's saved searches (list_saved_searches), by name: its filters, and those given here"),
   })
-  .describe('Filters as in the library: every one given must match');
-type Filters = z.infer<typeof Filters>;
+  .describe("Filters as in the library's sidebar, under its names: every one given must match");
+type Filters = { [key: string]: unknown; savedSearch?: string };
 
 const Target = z
   .object({
@@ -128,7 +155,7 @@ const Target = z
   .refine((t) => !!t.ids !== !!t.filters, 'Give either ids or filters');
 type Target = z.infer<typeof Target>;
 
-const SORTS = ['capturedDesc', 'capturedAsc', 'importedDesc', 'editedDesc', 'ratingDesc', 'filename'] as const;
+const SORTS = LIBRARY_SORTS.map((s) => s.value) as [LibrarySort, ...LibrarySort[]];
 
 /** A position in the frame: fractions of its width and height (a little beyond it is allowed, for shapes). */
 const FramePoint = z.tuple([z.number().min(-1).max(2), z.number().min(-1).max(2)]);
@@ -317,33 +344,39 @@ async function collectionAt(api: Api, ref: string): Promise<string> {
   return parentId!;
 }
 
-/** The library's query string for `filters`. */
+/** The library's query string for `filters` (a saved search's, with the others given). */
 async function filterQuery(api: Api, f: Filters): Promise<string> {
-  const parentOf = (tag: string) => (tag.includes('|') ? tag.slice(0, tag.lastIndexOf('|')) : '|');
-  return queryString({
-    q: f.text,
-    tag: f.tags,
-    tagAny: f.tagsMatch === 'any' ? [...new Set((f.tags ?? []).map(parentOf))] : undefined,
-    notTag: f.notTags,
-    untagged: f.untagged ? 'true' : undefined,
-    ratingMin: f.ratingMin,
-    rating: f.ratings,
-    flag: f.flags,
-    colorLabel: f.colorLabels,
-    camera: f.cameras,
-    lens: f.lenses,
-    format: f.formats,
-    from: f.from,
-    to: f.to,
-    edited: f.edited === undefined ? undefined : String(f.edited),
-    collection: f.collections && (await collectionIds(api, f.collections)),
-    isoMin: f.isoMin,
-    isoMax: f.isoMax,
-    focalMin: f.focalMin,
-    focalMax: f.focalMax,
-    apertureMin: f.apertureMin,
-    apertureMax: f.apertureMax,
-  });
+  const params = new URLSearchParams(f.savedSearch ? (await savedSearch(api, f.savedSearch)).query : '');
+  for (const [key, value] of Object.entries(f)) {
+    if (key === 'savedSearch' || value === undefined) continue;
+    params.delete(key);
+    const values = key === 'collection' ? await collectionIds(api, value as string[]) : [value].flat();
+    for (const v of values) params.append(key, String(v));
+  }
+  return params.toString();
+}
+
+/** One of the user's saved searches, by name or id. */
+async function savedSearch(api: Api, ref: string): Promise<FilterPreset> {
+  const { presets } = await api.get<{ presets: FilterPreset[] }>('/api/filter-presets');
+  const found = presets.find((p) => p.id === ref || p.name.toLowerCase() === ref.toLowerCase());
+  if (!found) throw new ApiError(404, `No saved search “${ref}” (list_saved_searches lists them)`);
+  return found;
+}
+
+/** One of the user's LUTs, by name or id (its table's or its own). */
+async function ownLut(api: Api, ref: string): Promise<UserLut> {
+  const { luts } = await api.get<{ luts: UserLut[] }>('/api/luts');
+  const found = luts.filter((l) => l.id === ref || l.lutId === ref || l.name.toLowerCase() === ref.toLowerCase());
+  if (!found.length)
+    throw new ApiError(
+      404,
+      BUILTIN_LUTS.some((l) => l.id === ref || l.name === ref)
+        ? `“${ref}” is built in: it can't change`
+        : `No LUT “${ref}” of yours (list_luts)`,
+    );
+  if (found.length > 1) throw new ApiError(400, `Several LUTs are called “${ref}”: give the id`);
+  return found[0]!;
 }
 
 /** The routes' `Target`. */
@@ -657,7 +690,7 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
           sort: z
             .enum(SORTS)
             .optional()
-            .describe('Newest captured first by default; editedDesc: most recently edited first (unedited last)'),
+            .describe(LIBRARY_SORTS.map((s) => `${s.value}: ${s.description}`).join('; ')),
           limit: z.number().int().min(1).max(100).optional().describe('Default 50'),
           offset: z.number().int().min(0).optional(),
         }),
@@ -1021,6 +1054,32 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
     );
 
     server.registerTool(
+      'list_saved_searches',
+      {
+        title: 'List saved searches',
+        description:
+          "The user's saved searches (the library's saved filters), by name: give one as filters.savedSearch.",
+        inputSchema: z.object({}),
+        annotations: read,
+      },
+      handle(async () => {
+        const { presets } = await api.get<{ presets: FilterPreset[] }>('/api/filter-presets');
+        return json(
+          presets.map((p) => {
+            const params = new URLSearchParams(p.query);
+            const filters = Object.fromEntries(
+              [...new Set(params.keys())].map((k) => [
+                k,
+                params.getAll(k).length > 1 ? params.getAll(k) : params.get(k),
+              ]),
+            );
+            return { id: p.id, name: p.name, filters };
+          }),
+        );
+      }),
+    );
+
+    server.registerTool(
       'describe_module',
       {
         title: 'Describe a module',
@@ -1054,14 +1113,7 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         description:
           'Set the rating, flag or colour label of photos, and add or remove tags, by ids or by filters (every ' +
           'photo they match). Answers how many changed.',
-        inputSchema: z.object({
-          target: Target,
-          rating: z.number().int().min(0).max(5).optional().describe('0 clears it'),
-          flag: z.enum(['picked', 'rejected']).nullable().optional().describe('null unflags'),
-          colorLabel: z.enum(['red', 'yellow', 'green', 'blue', 'purple']).nullable().optional(),
-          addTags: z.array(z.string()).optional().describe('Paths, levels separated by "|"'),
-          removeTags: z.array(z.string()).optional(),
-        }),
+        inputSchema: z.object({ target: Target, ...agentFields(BulkPatchFields.partial().shape) }),
         annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       handle(async ({ target, ...patch }) => {
@@ -1074,16 +1126,14 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
     );
 
     server.registerTool(
-      'set_photo_text',
+      'set_photo_details',
       {
-        title: 'Title and describe a photo',
-        description: 'Set the title, description or version name of one version (null clears).',
-        inputSchema: z.object({
-          id: Uuid,
-          title: z.string().max(500).nullable().optional(),
-          description: z.string().max(10_000).nullable().optional(),
-          versionName: z.string().max(200).nullable().optional(),
-        }),
+        title: "Set a photo's details",
+        description:
+          'Set the details of one version, as its info panel does: title, description, version name, rating, flag, ' +
+          'colour label, all its tags, and corrections of the metadata (capture time, camera, lens, exposure, GPS, ' +
+          "artist, copyright: the photo's, every version's). Only the fields given change; null clears one.",
+        inputSchema: z.object({ id: Uuid, ...agentFields(VersionPatch.partial().shape) }),
         annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       handle(async ({ id, ...patch }) => json(brief(await api.patch<PhotoDetail>(`/api/versions/${id}`, patch)))),
@@ -1129,6 +1179,66 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         if ([...levels.map((l) => l.value), ...own.map((o) => o.tag)].includes(to))
           return refused(`“${to}” exists: renaming onto it merges them (merge_tags)`);
         return json(await api.post('/api/tags/rename', { from, to }));
+      }),
+    );
+
+    server.registerTool(
+      'save_search',
+      {
+        title: 'Save a search',
+        description:
+          "Save filters under a name, as the library's saved filters: the user finds it in the sidebar. A search " +
+          'with that name is replaced only with replace.',
+        inputSchema: z.object({
+          name: z.string().trim().min(1).max(200),
+          filters: Filters,
+          replace: z.boolean().optional(),
+        }),
+        annotations: { destructiveHint: false, openWorldHint: false },
+      },
+      handle(async ({ name, filters, replace }) => {
+        const { presets } = await api.get<{ presets: FilterPreset[] }>('/api/filter-presets');
+        const same = presets.find((p) => p.name === name);
+        if (same && !replace) throw new ApiError(409, `There is a saved search “${name}”: replace it?`);
+        const saved = await api.post<FilterPreset>('/api/filter-presets', {
+          name,
+          query: await filterQuery(api, filters),
+        });
+        return json({ id: saved.id, name: saved.name, replaced: !!same });
+      }),
+    );
+
+    server.registerTool(
+      'rename_saved_search',
+      {
+        title: 'Rename a saved search',
+        description: "Rename one of the user's saved searches.",
+        inputSchema: z.object({
+          search: z.string().describe('Its name or id'),
+          name: z.string().trim().min(1).max(200),
+        }),
+        annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      handle(async ({ search, name }) => {
+        const found = await savedSearch(api, search);
+        await api.patch(`/api/filter-presets/${found.id}`, { name });
+        return json({ id: found.id, was: found.name, name });
+      }),
+    );
+
+    server.registerTool(
+      'move_version',
+      {
+        title: 'Reorder a version',
+        description:
+          "Move a version among its photo's versions (get_photo lists them in order): to position 1 for the first.",
+        inputSchema: z.object({ id: Uuid, position: z.number().int().min(1) }),
+        annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      handle(async ({ id, position }) => {
+        await api.post(`/api/versions/${id}/move`, { position: position - 1 });
+        const d = await api.get<PhotoDetail>(`/api/versions/${id}`);
+        return json({ versions: d.versions.map((v) => ({ id: v.id, name: v.name, index: v.index })) });
       }),
     );
 
@@ -1666,6 +1776,21 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
     );
 
     server.registerTool(
+      'rename_lut',
+      {
+        title: 'Rename a LUT',
+        description: "Rename one of the user's LUTs (list_luts; built-in ones can't change). Recipes using it keep it.",
+        inputSchema: z.object({ lut: z.string().describe('Its name or id'), name: z.string().trim().min(1).max(200) }),
+        annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      handle(async ({ lut, name }) => {
+        const found = await ownLut(api, lut);
+        await api.patch(`/api/luts/${found.id}`, { name });
+        return json({ id: found.lutId, was: found.name, name });
+      }),
+    );
+
+    server.registerTool(
       'set_crop',
       {
         title: 'Crop a photo',
@@ -1892,6 +2017,37 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         const [source, target] = [await findCollection(api, from), await findCollection(api, into)];
         await api.post(`/api/collections/${source.found.id}/merge`, { into: target.found.id });
         return json({ merged: source.found.path, into: target.found.path });
+      }),
+    );
+
+    server.registerTool(
+      'delete_saved_search',
+      {
+        title: 'Delete a saved search',
+        description: "Delete one of the user's saved searches (the photos stay as they are).",
+        inputSchema: z.object({ search: z.string().describe('Its name or id') }),
+        annotations: { destructiveHint: true, openWorldHint: false },
+      },
+      handle(async ({ search }) => {
+        const found = await savedSearch(api, search);
+        await api.delete(`/api/filter-presets/${found.id}`);
+        return json({ deleted: found.name });
+      }),
+    );
+
+    server.registerTool(
+      'delete_lut',
+      {
+        title: 'Remove a LUT',
+        description:
+          "Remove one of the user's LUTs from their list (list_luts). Recipes that use it keep rendering with it.",
+        inputSchema: z.object({ lut: z.string().describe('Its name or id') }),
+        annotations: { destructiveHint: true, openWorldHint: false },
+      },
+      handle(async ({ lut }) => {
+        const found = await ownLut(api, lut);
+        await api.delete(`/api/luts/${found.id}`);
+        return json({ removed: found.name });
       }),
     );
 

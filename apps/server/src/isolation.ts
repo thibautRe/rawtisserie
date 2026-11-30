@@ -9,6 +9,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { RATE_LIMITS } from './limits.ts';
+import { notForAgents } from './mcp/exposure.ts';
 
 export const REPORT_PATH = '/api/reports';
 const ENDPOINT = 'isolation';
@@ -65,7 +66,10 @@ export async function isolationReports(app: FastifyInstance) {
   /** Log what isolation would block. Public (reports come without credentials), so keep it terse. */
   app.post(
     REPORT_PATH,
-    { bodyLimit: 64 * 1024, config: { rateLimit: RATE_LIMITS.reports } },
+    {
+      bodyLimit: 64 * 1024,
+      config: { rateLimit: RATE_LIMITS.reports, mcp: notForAgents('browsers’ reports, from anyone') },
+    },
     async (request, reply) => {
       const reports = Array.isArray(request.body) ? request.body.slice(0, MAX_REPORTS) : [];
       for (const report of reports as { type?: unknown; url?: unknown; body?: Record<string, unknown> }[]) {

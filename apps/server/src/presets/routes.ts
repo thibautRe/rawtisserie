@@ -13,6 +13,7 @@ import { db, presets, sql } from '../db.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
 import type Presets from '../__generated__/presets.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
+import { agents } from '../mcp/exposure.ts';
 
 const Id = z.object({ id: z.uuid() });
 const UNIQUE_VIOLATION = '23505';
@@ -58,7 +59,7 @@ export async function checkPresetCount(userId: string, kind: string, moduleKind:
 export async function presetRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireUser);
 
-  app.get('/api/presets', async (request) => {
+  app.get('/api/presets', { config: { mcp: agents('list_presets') } }, async (request) => {
     const rows = await presets(db)
       .find({ owner_id: currentUser(request).id })
       .orderByAsc('name')
@@ -66,7 +67,7 @@ export async function presetRoutes(app: FastifyInstance) {
     return { presets: rows.map(presetDto) };
   });
 
-  app.post('/api/presets', async (request, reply) => {
+  app.post('/api/presets', { config: { mcp: agents('save_preset', 'save_style') } }, async (request, reply) => {
     const user = currentUser(request);
     const input = PresetInput.parse(request.body);
     const moduleKind: ModuleKind | null = input.type === 'module' ? input.moduleKind : null;
@@ -83,7 +84,7 @@ export async function presetRoutes(app: FastifyInstance) {
     return reply.code(201).send(presetDto(row!));
   });
 
-  app.patch('/api/presets/:id', async (request) => {
+  app.patch('/api/presets/:id', { config: { mcp: agents('rename_preset') } }, async (request) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);
     const { name } = z.object({ name: z.string().trim().min(1).max(200) }).parse(request.body);
@@ -102,7 +103,7 @@ export async function presetRoutes(app: FastifyInstance) {
     return presetDto(row);
   });
 
-  app.delete('/api/presets/:id', async (request) => {
+  app.delete('/api/presets/:id', { config: { mcp: agents('delete_preset') } }, async (request) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);
     const deleted = await db.query(sql`DELETE FROM presets WHERE id = ${id} AND owner_id = ${user.id} RETURNING id`);

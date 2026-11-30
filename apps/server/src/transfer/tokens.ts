@@ -14,6 +14,7 @@ import { db, sql } from '../db.ts';
 import type Users from '../__generated__/users.ts';
 import { notFound } from '../errors.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
+import { notForAgents } from '../mcp/exposure.ts';
 
 /** What tokens start with, so they're recognisable (in a password manager, a leak scan). */
 const PREFIX = 'rtt_';
@@ -65,63 +66,75 @@ const Id = z.object({ id: z.uuid() });
 export async function tokenRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireUser);
 
-  app.get('/api/access-tokens', async (request): Promise<{ tokens: AccessToken[] }> => {
-    const rows = (await db.query(sql`
+  app.get(
+    '/api/access-tokens',
+    { config: { mcp: notForAgents('tokens are the user’s to give') } },
+    async (request): Promise<{ tokens: AccessToken[] }> => {
+      const rows = (await db.query(sql`
       SELECT t.id, t.name, t.scopes, t.created_at, t.last_used_at, c.name AS client
       FROM access_tokens t LEFT JOIN oauth_clients c ON c.id = t.client_id
       WHERE t.owner_id = ${currentUser(request).id} ORDER BY t.created_at DESC`)) as {
-      id: string;
-      name: string;
-      scopes: TokenScope[];
-      created_at: Date;
-      last_used_at: Date | null;
-      client: string | null;
-    }[];
-    return {
-      tokens: rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        scopes: r.scopes,
-        createdAt: r.created_at.toISOString(),
-        lastUsedAt: r.last_used_at?.toISOString() ?? null,
-        ...(r.client && { client: r.client }),
-      })),
-    };
-  });
+        id: string;
+        name: string;
+        scopes: TokenScope[];
+        created_at: Date;
+        last_used_at: Date | null;
+        client: string | null;
+      }[];
+      return {
+        tokens: rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          scopes: r.scopes,
+          createdAt: r.created_at.toISOString(),
+          lastUsedAt: r.last_used_at?.toISOString() ?? null,
+          ...(r.client && { client: r.client }),
+        })),
+      };
+    },
+  );
 
   /** A new token: the only time it's shown. */
-  app.post('/api/access-tokens', async (request, reply) => {
-    const { name, scopes } = z
-      .object({
-        name: z.string().trim().min(1).max(100),
-        // Tokens made before scopes were all for transfers.
-        scopes: Scopes.default(['transfer']),
-      })
-      .parse(request.body);
-    const [mine] = (await db.query(sql`
+  app.post(
+    '/api/access-tokens',
+    { config: { mcp: notForAgents('tokens are the user’s to give') } },
+    async (request, reply) => {
+      const { name, scopes } = z
+        .object({
+          name: z.string().trim().min(1).max(100),
+          // Tokens made before scopes were all for transfers.
+          scopes: Scopes.default(['transfer']),
+        })
+        .parse(request.body);
+      const [mine] = (await db.query(sql`
       SELECT count(*)::int AS n FROM access_tokens WHERE owner_id = ${currentUser(request).id}`)) as { n: number }[];
-    checkCount(mine!.n, MAX_COUNT.accessTokens, 'access tokens');
-    const token = PREFIX + randomBytes(32).toString('base64url');
-    const [row] = (await db.query(sql`
+      checkCount(mine!.n, MAX_COUNT.accessTokens, 'access tokens');
+      const token = PREFIX + randomBytes(32).toString('base64url');
+      const [row] = (await db.query(sql`
       INSERT INTO access_tokens (owner_id, name, token_hash, scopes)
       VALUES (${currentUser(request).id}, ${name}, ${hash(token)}, ${scopes})
       RETURNING id, created_at`)) as { id: string; created_at: Date }[];
-    const created: AccessToken = {
-      id: row!.id,
-      name,
-      scopes,
-      token,
-      createdAt: row!.created_at.toISOString(),
-      lastUsedAt: null,
-    };
-    return reply.code(201).send(created);
-  });
+      const created: AccessToken = {
+        id: row!.id,
+        name,
+        scopes,
+        token,
+        createdAt: row!.created_at.toISOString(),
+        lastUsedAt: null,
+      };
+      return reply.code(201).send(created);
+    },
+  );
 
-  app.delete('/api/access-tokens/:id', async (request) => {
-    const { id } = Id.parse(request.params);
-    const gone = await db.query(sql`
+  app.delete(
+    '/api/access-tokens/:id',
+    { config: { mcp: notForAgents('tokens are the user’s to give') } },
+    async (request) => {
+      const { id } = Id.parse(request.params);
+      const gone = await db.query(sql`
       DELETE FROM access_tokens WHERE id = ${id} AND owner_id = ${currentUser(request).id} RETURNING id`);
-    if (!gone.length) throw notFound('Token not found');
-    return { ok: true };
-  });
+      if (!gone.length) throw notFound('Token not found');
+      return { ok: true };
+    },
+  );
 }

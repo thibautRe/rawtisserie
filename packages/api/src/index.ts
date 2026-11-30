@@ -75,6 +75,27 @@ export interface Invitation {
 
 export type Flag = 'picked' | 'rejected';
 export const COLOR_LABELS = ['red', 'yellow', 'green', 'blue', 'purple'] as const;
+
+/** The flags a filter shows (any combination; none: all). */
+export const FLAG_FILTERS = ['picked', 'rejected', 'unflagged'] as const;
+
+/**
+ * The library's sorts: the web's sort menu, the server's order (`SORTS` in
+ * `photos/query.ts`, one for each) and agents' `search_photos` all read this list.
+ */
+export const LIBRARY_SORTS = [
+  { value: 'capturedDesc', label: 'Newest first', description: 'Most recently captured first (the default)' },
+  { value: 'capturedAsc', label: 'Oldest first', description: 'Earliest captured first' },
+  { value: 'importedDesc', label: 'Recently imported', description: 'Most recently imported first' },
+  {
+    value: 'editedDesc',
+    label: 'Recently edited',
+    description: 'Most recently edited first, unedited ones after them',
+  },
+  { value: 'ratingDesc', label: 'Highest rated', description: 'Highest rating first, then newest captured' },
+  { value: 'filename', label: 'Filename', description: 'By file name' },
+] as const;
+export type LibrarySort = (typeof LIBRARY_SORTS)[number]['value'];
 export type ColorLabel = (typeof COLOR_LABELS)[number];
 
 /**

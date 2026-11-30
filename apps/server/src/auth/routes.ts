@@ -16,6 +16,7 @@ import {
   toSessionUser,
 } from './sessions.ts';
 import { RATE_LIMITS } from '../limits.ts';
+import { notForAgents } from '../mcp/exposure.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -103,67 +104,90 @@ async function startSession(reply: FastifyReply, userId: string) {
 }
 
 export async function authRoutes(app: FastifyInstance) {
-  app.get('/api/auth/config', async () => ({ allowSignup: config.allowSignup }));
+  app.get(
+    '/api/auth/config',
+    { config: { mcp: notForAgents('signing in and the account are the user’s') } },
+    async () => ({ allowSignup: config.allowSignup }),
+  );
 
-  app.get('/api/auth/me', async (request, reply) => {
-    if (!request.user) return reply.code(401).send({ error: 'Not logged in' });
-    return { user: request.user };
-  });
+  app.get(
+    '/api/auth/me',
+    { config: { mcp: notForAgents('signing in and the account are the user’s') } },
+    async (request, reply) => {
+      if (!request.user) return reply.code(401).send({ error: 'Not logged in' });
+      return { user: request.user };
+    },
+  );
 
   /** Whether an invitation can be used, and the storage it gives (bytes, null: unlimited). */
-  app.get('/api/auth/invitations/:code', { config: { rateLimit: RATE_LIMITS.invitation } }, async (request, reply) => {
-    const { code } = z.object({ code: z.string().min(1).max(100) }).parse(request.params);
-    const invitation = await findInvitation(db, code);
-    const problem = invitationProblem(invitation);
-    if (problem) return reply.code(404).send({ error: problem });
-    return { storageQuota: invitation!.storage_quota };
-  });
+  app.get(
+    '/api/auth/invitations/:code',
+    { config: { mcp: notForAgents('signing in and the account are the user’s'), rateLimit: RATE_LIMITS.invitation } },
+    async (request, reply) => {
+      const { code } = z.object({ code: z.string().min(1).max(100) }).parse(request.params);
+      const invitation = await findInvitation(db, code);
+      const problem = invitationProblem(invitation);
+      if (problem) return reply.code(404).send({ error: problem });
+      return { storageQuota: invitation!.storage_quota };
+    },
+  );
 
-  app.post('/api/auth/signup', { config: { rateLimit: RATE_LIMITS.signup } }, async (request, reply) => {
-    const body = Signup.parse(request.body);
-    if (!body.invitation && !config.allowSignup) {
-      return reply.code(403).send({ error: 'Sign-up needs an invitation' });
-    }
-    if (await findUserByEmail(body.email)) {
-      return reply.code(409).send({ error: 'An account with this email already exists' });
-    }
-    const passwordHash = await hashPassword(body.password);
-    const result = await db.tx(async (tx) => {
-      let quota = config.defaultStorageQuota;
-      let invitationId: string | null = null;
-      if (body.invitation) {
-        const claimed = await claimInvitation(tx, body.invitation);
-        if ('error' in claimed) return claimed;
-        quota = claimed.invitation.storage_quota;
-        invitationId = claimed.invitation.id;
+  app.post(
+    '/api/auth/signup',
+    { config: { mcp: notForAgents('signing in and the account are the user’s'), rateLimit: RATE_LIMITS.signup } },
+    async (request, reply) => {
+      const body = Signup.parse(request.body);
+      if (!body.invitation && !config.allowSignup) {
+        return reply.code(403).send({ error: 'Sign-up needs an invitation' });
       }
-      const [user] = await users(tx).insert({
-        email: body.email,
-        display_name: body.displayName,
-        password_hash: passwordHash,
-        storage_quota: quota,
-        invitation_id: invitationId,
+      if (await findUserByEmail(body.email)) {
+        return reply.code(409).send({ error: 'An account with this email already exists' });
+      }
+      const passwordHash = await hashPassword(body.password);
+      const result = await db.tx(async (tx) => {
+        let quota = config.defaultStorageQuota;
+        let invitationId: string | null = null;
+        if (body.invitation) {
+          const claimed = await claimInvitation(tx, body.invitation);
+          if ('error' in claimed) return claimed;
+          quota = claimed.invitation.storage_quota;
+          invitationId = claimed.invitation.id;
+        }
+        const [user] = await users(tx).insert({
+          email: body.email,
+          display_name: body.displayName,
+          password_hash: passwordHash,
+          storage_quota: quota,
+          invitation_id: invitationId,
+        });
+        return { user: user! };
       });
-      return { user: user! };
-    });
-    if ('error' in result) return reply.code(403).send({ error: result.error });
-    await startSession(reply, result.user.id);
-    return { user: toSessionUser(result.user) };
-  });
+      if ('error' in result) return reply.code(403).send({ error: result.error });
+      await startSession(reply, result.user.id);
+      return { user: toSessionUser(result.user) };
+    },
+  );
 
-  app.post('/api/auth/login', { config: { rateLimit: RATE_LIMITS.login } }, async (request, reply) => {
-    const body = Credentials.parse(request.body);
-    const user = await findUserByEmail(body.email);
-    const ok = await verifyPassword(body.password, user?.password_hash ?? dummyHash);
-    if (!user || !ok) return reply.code(401).send({ error: 'Invalid email or password' });
-    await startSession(reply, user.id);
-    return { user: toSessionUser(user) };
-  });
+  app.post(
+    '/api/auth/login',
+    { config: { mcp: notForAgents('signing in and the account are the user’s'), rateLimit: RATE_LIMITS.login } },
+    async (request, reply) => {
+      const body = Credentials.parse(request.body);
+      const user = await findUserByEmail(body.email);
+      const ok = await verifyPassword(body.password, user?.password_hash ?? dummyHash);
+      if (!user || !ok) return reply.code(401).send({ error: 'Invalid email or password' });
+      await startSession(reply, user.id);
+      return { user: toSessionUser(user) };
+    },
+  );
 
   /** Change the user's password; their other sessions are signed out. */
   app.post(
     '/api/auth/password',
-    { preHandler: requireUser, config: { rateLimit: RATE_LIMITS.passwordChange } },
+    {
+      preHandler: requireUser,
+      config: { mcp: notForAgents('signing in and the account are the user’s'), rateLimit: RATE_LIMITS.passwordChange },
+    },
     async (request, reply) => {
       const { currentPassword, newPassword } = PasswordChange.parse(request.body);
       const user = (await users(db).findOne({ id: currentUser(request).id }))!;
@@ -176,10 +200,14 @@ export async function authRoutes(app: FastifyInstance) {
     },
   );
 
-  app.post('/api/auth/logout', async (request, reply) => {
-    const token = request.cookies[SESSION_COOKIE];
-    if (token) await deleteSession(token);
-    reply.clearCookie(SESSION_COOKIE, { path: '/' });
-    return { ok: true };
-  });
+  app.post(
+    '/api/auth/logout',
+    { config: { mcp: notForAgents('signing in and the account are the user’s') } },
+    async (request, reply) => {
+      const token = request.cookies[SESSION_COOKIE];
+      if (token) await deleteSession(token);
+      reply.clearCookie(SESSION_COOKIE, { path: '/' });
+      return { ok: true };
+    },
+  );
 }

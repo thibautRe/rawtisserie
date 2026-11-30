@@ -615,7 +615,11 @@ and view_photo's focus overlay (`/api/versions/:id/sharpness`, `/view` with `foc
 then, from an agent's feedback (2026-11-30): set_crop (in the frame the agent sees, to an
 aspect ratio), reset_edits, view_photo's step and compare (before and after),
 measure_photo without a module (the final image's lightness, histogram and clipping:
-`/api/versions/:id/output`) or of a kind the photo hasn't got yet. They call the routes in-process as the token's
+`/api/versions/:id/output`) or of a kind the photo hasn't got yet. Parity (2026-11-30):
+every `/api/` route declares in its config whether agents get it and through which tools
+(`mcp/exposure.ts`, checked as the server starts), and tools take the routes' schemas
+(filters, sorts, details), which brought saved searches, version order, LUT names,
+metadata corrections (`set_photo_details`) and the `import` filter to agents. They call the routes in-process as the token's
 user (`app.inject` with a one-time pass, `asUser`). Module descriptions answered the open
 question cheaply: `describe_module` serves `ModuleParams`' own declarations and comments
 from `params.ts` (with the types and constants they name), so they can't drift.

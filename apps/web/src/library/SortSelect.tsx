@@ -1,15 +1,10 @@
 import { NativeSelect } from '@chakra-ui/react';
 import { HEADER_SIZE } from '../lib/headerSize.ts';
+import { LIBRARY_SORTS } from '@rawtisserie/api';
 import type { LibrarySearch } from './useLibrarySearch.ts';
 
-const SORTS = [
-  { value: 'capturedDesc', label: 'Newest first' },
-  { value: 'capturedAsc', label: 'Oldest first' },
-  { value: 'importedDesc', label: 'Recently imported' },
-  { value: 'editedDesc', label: 'Recently edited' },
-  { value: 'ratingDesc', label: 'Highest rated' },
-  { value: 'filename', label: 'Filename' },
-];
+/** The sorts, as the server has them (`LIBRARY_SORTS`). */
+const SORTS = LIBRARY_SORTS;
 
 /** The library's sort, kept with its filters (`sort`; none: newest first). */
 export function SortSelect({ search }: { search: LibrarySearch }) {

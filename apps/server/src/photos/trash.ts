@@ -17,6 +17,7 @@ import type { TrashPage } from '@rawtisserie/api';
 import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow, versionDto } from './dto.ts';
 import { deleteFocus } from './focus.ts';
 import { deleteOriginal, deleteRenders } from './storage.ts';
+import { agents, notForAgents } from '../mcp/exposure.ts';
 
 export const TRASH_DAYS = 30;
 const DAY = 86_400_000;
@@ -91,7 +92,7 @@ export async function trashRoutes(app: FastifyInstance) {
    * versions is left in the library, so deleting all of its trashed ones deletes the
    * original. `bytes`: the originals emptying the trash would free.
    */
-  app.get('/api/trash', async (request): Promise<TrashPage> => {
+  app.get('/api/trash', { config: { mcp: agents('list_trash') } }, async (request): Promise<TrashPage> => {
     const owner = sql`p.owner_id = ${currentUser(request).id}`;
     const { limit, offset } = Page.parse(request.query);
     const [rows, [summary]] = await Promise.all([
@@ -130,7 +131,7 @@ export async function trashRoutes(app: FastifyInstance) {
   });
 
   /** Put versions back in the library, as they were. */
-  app.post('/api/trash/restore', async (request) => {
+  app.post('/api/trash/restore', { config: { mcp: agents('restore_photos') } }, async (request) => {
     const { ids } = Ids.parse(request.body);
     const restored = await db.query(sql`
       UPDATE versions v SET trashed_at = NULL, updated_at = now()
@@ -140,13 +141,21 @@ export async function trashRoutes(app: FastifyInstance) {
     return { restored: restored.map((r) => r.id as string) };
   });
 
-  app.post('/api/trash/delete', async (request) => {
-    const { ids } = Ids.parse(request.body);
-    const where = sql`p.owner_id = ${currentUser(request).id} AND v.id = ANY(${ids})`;
-    return { deleted: await deleteForever(where, request.log) };
-  });
+  app.post(
+    '/api/trash/delete',
+    { config: { mcp: notForAgents('deleting for good stays in the app') } },
+    async (request) => {
+      const { ids } = Ids.parse(request.body);
+      const where = sql`p.owner_id = ${currentUser(request).id} AND v.id = ANY(${ids})`;
+      return { deleted: await deleteForever(where, request.log) };
+    },
+  );
 
-  app.post('/api/trash/empty', async (request) => ({
-    deleted: await deleteForever(sql`p.owner_id = ${currentUser(request).id}`, request.log),
-  }));
+  app.post(
+    '/api/trash/empty',
+    { config: { mcp: notForAgents('deleting for good stays in the app') } },
+    async (request) => ({
+      deleted: await deleteForever(sql`p.owner_id = ${currentUser(request).id}`, request.log),
+    }),
+  );
 }
