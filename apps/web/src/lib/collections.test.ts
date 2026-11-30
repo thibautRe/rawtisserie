@@ -10,7 +10,7 @@ import {
   normalizeCollectionName,
 } from './collections.ts';
 
-const c = (id: string, parentId: string | null, name: string, photos: number, latest: string): Collection => ({
+const c = (id: string, parentId: string | null, name: string, photos: number, latest: string | null): Collection => ({
   id,
   parentId,
   name,
@@ -43,6 +43,38 @@ test('a tree, newest first at each level, with totals of what is under', () => {
   const counted = collectionTree(LIST, new Map([['a', 1]]));
   assert.equal(counted[0]!.total, 1);
   assert.equal(counted[1]!.total, 0);
+});
+
+test('collections sort by their photos’ capture times, not by when they were made', () => {
+  const made = (
+    id: string,
+    parentId: string | null,
+    name: string,
+    photos: number,
+    latest: string | null,
+    at: string,
+  ) => ({
+    ...c(id, parentId, name, photos, latest ?? ''),
+    latest,
+    createdAt: at,
+  });
+  const tree = collectionTree([
+    // Year folders, made by imports: 2022's last, but its photos are the oldest.
+    made('y22', null, '2022', 0, null, '2026-11-30'),
+    made('d22', 'y22', '2022-05-01', 10, '2022-05-01', '2026-11-30'),
+    made('y26', null, '2026', 0, null, '2026-11-01'),
+    made('d26', 'y26', '2026-10-12', 10, '2026-10-12', '2026-11-01'),
+    made('y24', null, '2024', 0, null, '2026-11-02'),
+    made('d24', 'y24', '2024-07-01', 10, '2024-07-01', '2026-11-02'),
+    // Photos without capture times (an iPhone dump): after the dated ones.
+    made('dump', null, 'Phone dump', 30, null, '2026-11-29'),
+    // Just made, nothing in it yet: by when it was made.
+    made('new', null, 'Trip', 0, null, '2026-12-01'),
+  ]);
+  assert.deepEqual(
+    tree.map((n) => n.name),
+    ['Trip', '2026', '2024', '2022', 'Phone dump'],
+  );
 });
 
 test('paths, ancestry and search', () => {

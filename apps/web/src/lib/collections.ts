@@ -17,21 +17,29 @@ export interface Collection {
   createdAt: string;
   /** Its own photos in the library (not those under it). */
   photos: number;
-  /** Its newest photo's capture time, else when it was made. */
-  latest: string;
+  /** Its newest photo's capture time; null if none of its photos has one (or it has none). */
+  latest: string | null;
 }
 
 export interface CollectionNode extends Collection {
   children: CollectionNode[];
+  /** The newest capture time of its photos and those under it, if any has one. */
+  captured: string | null;
   /** Its photos and those under it. */
   total: number;
-  /** Its newest photo's or newest under it's. */
-  newest: string;
+  /**
+   * When it sorts: the newest capture time of its photos and those under it; for an empty
+   * one, when it was made (one just made comes first); null for photos without capture
+   * times only (they go after the dated ones).
+   */
+  newest: string | null;
 }
 
-/** Newest first (the recent ones are the ones looked for), then by name. */
+/** Newest first (the recent ones are the ones looked for), undated ones after, then by name. */
 const byRecent = (a: CollectionNode, b: CollectionNode) =>
-  b.newest.localeCompare(a.newest) || a.name.localeCompare(b.name, undefined, { numeric: true });
+  (a.newest === null ? 1 : 0) - (b.newest === null ? 1 : 0) ||
+  (b.newest ?? '').localeCompare(a.newest ?? '') ||
+  a.name.localeCompare(b.name, undefined, { numeric: true });
 
 /**
  * The tree of `list`, siblings newest first. `counts` (a collection's own photos, as the
@@ -41,7 +49,14 @@ export function collectionTree(list: readonly Collection[], counts?: ReadonlyMap
   const nodes = new Map<string, CollectionNode>(
     list.map((c) => [
       c.id,
-      { ...c, photos: counts ? (counts.get(c.id) ?? 0) : c.photos, children: [], total: 0, newest: c.latest },
+      {
+        ...c,
+        photos: counts ? (counts.get(c.id) ?? 0) : c.photos,
+        children: [],
+        total: 0,
+        captured: null,
+        newest: null,
+      },
     ]),
   );
   const roots: CollectionNode[] = [];
@@ -52,7 +67,10 @@ export function collectionTree(list: readonly Collection[], counts?: ReadonlyMap
   const finish = (n: CollectionNode) => {
     for (const c of n.children) finish(c);
     n.total = n.photos + n.children.reduce((s, c) => s + c.total, 0);
-    n.newest = n.children.reduce((m, c) => (c.newest > m ? c.newest : m), n.latest);
+    // Capture times only: a parent made at the last import mustn't pass the photos under it.
+    const dated = [n.latest, ...n.children.map((c) => c.captured)].filter((d): d is string => d !== null);
+    n.captured = dated.reduce<string | null>((m, d) => (m === null || d > m ? d : m), null);
+    n.newest = n.captured ?? (n.total === 0 ? n.createdAt : null);
     n.children.sort(byRecent);
   };
   for (const r of roots) finish(r);

@@ -162,13 +162,13 @@ export async function collectionRoutes(app: FastifyInstance) {
 
   /**
    * Every collection of the user's, with its photos in the library (not those under it)
-   * and their latest capture time (else when it was made): the tree is built by the app.
+   * and their latest capture time (null if none has one): the tree is built by the app.
    */
   app.get('/api/collections', { config: { mcp: agents('list_collections') } }, async (request) => {
     const user = currentUser(request);
     return db.query(sql`
       SELECT c.id, c.parent_id AS "parentId", c.name, c.created_at AS "createdAt",
-        coalesce(s.photos, 0)::int AS photos, coalesce(s.latest, c.created_at) AS latest
+        coalesce(s.photos, 0)::int AS photos, s.latest
       FROM collections c LEFT JOIN (
         SELECT p.collection_id, count(DISTINCT p.id) AS photos, max(p.captured_at) AS latest
         FROM ${VERSIONS_FROM} WHERE p.owner_id = ${user.id} AND v.trashed_at IS NULL GROUP BY 1
@@ -192,7 +192,7 @@ export async function collectionRoutes(app: FastifyInstance) {
         RETURNING id, parent_id AS "parentId", name, created_at AS "createdAt"`)) as Record<string, unknown>[];
       return row!;
     });
-    return reply.code(201).send({ ...made, photos: 0, latest: made.createdAt });
+    return reply.code(201).send({ ...made, photos: 0, latest: null });
   });
 
   /** Rename it, or move it under another one (`parentId`, null for the top). */
