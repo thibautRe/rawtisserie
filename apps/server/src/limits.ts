@@ -33,6 +33,8 @@ export const RATE_LIMITS = {
   reports: { max: 60, timeWindow: MINUTE, keyGenerator: byAddress },
   /** Server-rendered loupe tiles: each one is work for the zoom worker. */
   zoomTiles: { max: 600, timeWindow: MINUTE },
+  /** Views and measures of a photo for agents (roadmap 8.17), each a render by the zoom worker. */
+  inspect: { max: 120, timeWindow: MINUTE },
   /**
    * Each of the chunked upload's routes (`photos/uploads.ts`), apart from the rest: an
    * import to a server next door sends files as fast as a card reads (a RAW file is six

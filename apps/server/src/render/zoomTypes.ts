@@ -1,4 +1,5 @@
 import type { EditParams, FocusMap, SensorMapping } from '@rawtisserie/pipeline';
+import type { InspectOverlay, MaskAreaMeasures, MaskMeasureArea } from '@rawtisserie/api';
 import type { ExposureSource } from './source.ts';
 
 /** Side of a zoom tile, in pixels of its level. */
@@ -25,8 +26,23 @@ export interface ZoomSource {
 /** Size of each zoom level: level `n` is the image fitted in its full size / 2ⁿ. */
 export type ZoomLevels = { width: number; height: number }[];
 
-/** What the worker is asked: the levels' sizes, or one tile. */
-export type ZoomJob = { kind: 'levels' } | { kind: 'tile'; level: number; col: number; row: number; quality: number };
+/**
+ * What the worker is asked: the levels' sizes, or one tile; for agents (roadmap 8.17),
+ * the frame and its mapping, a view (with the mask overlay), or a mask's measures.
+ */
+export type ZoomJob =
+  | { kind: 'levels' }
+  | { kind: 'tile'; level: number; col: number; row: number; quality: number }
+  | { kind: 'frame' }
+  | {
+      kind: 'view';
+      /** Long side of the image. */
+      size: number;
+      /** Fractions of the frame, `[x0, y0, x1, y1]`. */
+      region: [number, number, number, number] | null;
+      overlay: InspectOverlay | null;
+    }
+  | { kind: 'measure'; size: number; instance: string; areas: MaskMeasureArea[] };
 
 export type ZoomRequest = ZoomJob & { jobId: number; source: ZoomSource };
 
@@ -41,4 +57,8 @@ export type ZoomResponse =
       measured: FocusMap | null;
     }
   | { jobId: number; ok: true; jpeg: Uint8Array }
+  | { jobId: number; ok: true; frame: { width: number; height: number; mapping: SensorMapping } }
+  /** RGBA8 pixels. */
+  | { jobId: number; ok: true; rgba: Uint8Array; width: number; height: number }
+  | { jobId: number; ok: true; areas: MaskAreaMeasures[] }
   | { jobId: number; ok: false; error: string; notFound?: boolean };

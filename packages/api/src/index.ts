@@ -388,3 +388,81 @@ export interface ZoomInfo {
    */
   focus: { map: FocusMap; mapping: SensorMapping } | null;
 }
+
+// ── Inspecting a version (roadmap 8.17: what agents see of a photo to mask it) ──
+
+/** What `GET /api/versions/:id/frame` gives: the current recipe's frame and how it maps onto the sensor. */
+export interface VersionFrame {
+  /** The history revision it was read at. */
+  revision: number;
+  /** The output frame at full size (oriented, straightened, cropped), in pixels. */
+  width: number;
+  height: number;
+  mapping: SensorMapping;
+}
+
+/** What the mask overlay shows (as `MaskView` in the developer), of instance `instance`. */
+export interface InspectOverlay {
+  instance: string;
+  part: 'mask' | 'luminance' | 'saturation' | 'hue' | 'red' | 'green' | 'blue';
+  /** The values the part measures on the module's input, rather than where it applies. */
+  values: boolean;
+}
+
+/** `POST /api/versions/:id/view`'s body: a render of the current recipe, as JPEG. */
+export interface InspectViewRequest {
+  /** Long side of the image, in pixels. */
+  size: number;
+  /** Only this part of the frame, `[x0, y0, x1, y1]` in fractions of it (rendered up to 100 %). */
+  region?: [number, number, number, number];
+  overlay?: InspectOverlay;
+}
+
+/** An area of the frame, in fractions of its width (x) and height (y). */
+export type MaskMeasureArea = { name?: string } & (
+  | { rect: [number, number, number, number] }
+  /** `size`: the ellipse's width and height in fractions of the frame's; `rotation`: degrees, clockwise. */
+  | { ellipse: { center: [number, number]; size: [number, number]; rotation?: number } }
+  | { polygon: [number, number][] }
+);
+
+/** `POST /api/versions/:id/measure`'s body. */
+export interface MaskMeasureRequest {
+  /** A module instance of a maskable kind: measured on its input. */
+  instance: string;
+  /** None: the whole frame. */
+  areas: MaskMeasureArea[];
+}
+
+export interface MeasureStats {
+  p5: number;
+  p25: number;
+  median: number;
+  p75: number;
+  p95: number;
+}
+
+/** What a mask's ranges measure in an area, in their units (`Mask` in `params.ts`). */
+export interface MaskAreaMeasures {
+  name?: string;
+  pixels: number;
+  /** EV relative to middle grey. */
+  luminance: MeasureStats | null;
+  saturation: MeasureStats | null;
+  /** Degrees, around the circle (p5 may be above p95: the range wraps through 0°). */
+  hue: MeasureStats | null;
+  /** The share of the area saturated enough to have a hue. */
+  saturatedShare: number;
+  /** EV relative to middle grey, per channel of the working space. */
+  red: MeasureStats | null;
+  green: MeasureStats | null;
+  blue: MeasureStats | null;
+  /** The instance's mask there, if it has one: its mean, and the share at 0.5 or more. */
+  mask?: { mean: number; covered: number };
+}
+
+/** What `POST /api/versions/:id/measure` gives. */
+export interface MaskMeasures {
+  revision: number;
+  areas: MaskAreaMeasures[];
+}

@@ -25,9 +25,9 @@ export class Api {
     this.user = user;
   }
 
-  /** The response's bytes (renders), or null when the route answers 404. */
-  async bytes(url: string): Promise<{ body: Buffer; type: string } | null> {
-    const res = await this.inject('GET', url);
+  /** The response's bytes (renders; a POST with `body`), or null when the route answers 404. */
+  async bytes(url: string, body?: unknown): Promise<{ body: Buffer; type: string } | null> {
+    const res = await this.inject(body === undefined ? 'GET' : 'POST', url, body);
     if (res.statusCode === 404) return null;
     if (res.statusCode >= 400) throw failure(res.statusCode, res.body);
     return { body: res.rawPayload, type: String(res.headers['content-type'] ?? '') };

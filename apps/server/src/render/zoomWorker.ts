@@ -18,6 +18,7 @@ import { Developer, initPipeline, lensfun } from '@rawtisserie/pipeline/node';
 import { readLut } from '../luts/files.ts';
 import { storage } from '../storage/index.ts';
 import { loadExposures } from './exposures.ts';
+import { measureAreas } from './measure.ts';
 import { ZOOM_TILE, type ZoomLevels, type ZoomRequest, type ZoomResponse, type ZoomSource } from './zoomTypes.ts';
 
 initPipeline();
@@ -88,6 +89,44 @@ function levels(dev: Developer, params: string): ZoomLevels {
   return out;
 }
 
+/** `full` fitted within `size` on its long side (never above it). */
+function fitted(full: { width: number; height: number }, size: number) {
+  const k = Math.min(1, size / Math.max(full.width, full.height));
+  return { width: Math.max(1, Math.round(full.width * k)), height: Math.max(1, Math.round(full.height * k)) };
+}
+
+/**
+ * A render of the frame (or of its `region`, as close to 100 % as `size` allows), with
+ * the mask overlay asked for, as RGBA8.
+ */
+function view(dev: Developer, params: string, full: { width: number; height: number }, job: ViewJob) {
+  const [x0, y0, x1, y1] = job.region ?? [0, 0, 1, 1];
+  const [rw, rh] = [Math.max(x1 - x0, 1e-3), Math.max(y1 - y0, 1e-3)];
+  // The frame's size at which the region's long side is `size`.
+  const { width, height } = fitted(full, job.size / Math.max(rw, rh));
+  const [w = 0, h = 0] = dev.outputSize(params, width, height);
+  const region = job.region
+    ? (() => {
+        const px = Math.max(0, Math.min(w - 1, Math.floor(x0 * w)));
+        const py = Math.max(0, Math.min(h - 1, Math.floor(y0 * h)));
+        return Uint32Array.from([
+          px,
+          py,
+          Math.max(1, Math.min(w - px, Math.ceil(x1 * w) - px)),
+          Math.max(1, Math.min(h - py, Math.ceil(y1 * h) - py)),
+        ]);
+      })()
+    : undefined;
+  const overlays = job.overlay
+    ? { mask: job.overlay.instance, maskView: { part: job.overlay.part, values: job.overlay.values } }
+    : {};
+  const img = dev.render(params, w, h, JSON.stringify(overlays), region);
+  const rgba = img.takeData();
+  return { rgba, width: img.width, height: img.height };
+}
+
+type ViewJob = Extract<ZoomRequest, { kind: 'view' }>;
+
 parentPort!.on('message', async (req: ZoomRequest) => {
   let res: ZoomResponse;
   try {
@@ -100,6 +139,20 @@ parentPort!.on('message', async (req: ZoomRequest) => {
       if (!map && current) map = current.focus ??= measured = JSON.parse(dev.focusMap()) as FocusMap;
       const focus = map ? { map, mapping: JSON.parse(dev.sensorMapping(params)) as SensorMapping } : null;
       res = { jobId: req.jobId, ok: true, levels: all, focus, measured };
+    } else if (req.kind === 'frame') {
+      const mapping = JSON.parse(dev.sensorMapping(params)) as SensorMapping;
+      res = { jobId: req.jobId, ok: true, frame: { ...all[0]!, mapping } };
+    } else if (req.kind === 'view') {
+      res = { jobId: req.jobId, ok: true, ...view(dev, params, all[0]!, req) };
+    } else if (req.kind === 'measure') {
+      const { width, height } = fitted(all[0]!, req.size);
+      const [w = 0, h = 0] = dev.outputSize(params, width, height);
+      const values = dev.maskMeasures(params, width, height, req.instance);
+      if (!values) {
+        res = { jobId: req.jobId, ok: false, error: 'No maskable module with that id', notFound: true };
+      } else {
+        res = { jobId: req.jobId, ok: true, areas: measureAreas(values, w, h, req.areas) };
+      }
     } else {
       const level = all[req.level];
       const x = req.col * ZOOM_TILE;
@@ -115,5 +168,6 @@ parentPort!.on('message', async (req: ZoomRequest) => {
   } catch (err) {
     res = { jobId: req.jobId, ok: false, error: err instanceof Error ? err.message : String(err) };
   }
-  parentPort!.postMessage(res, 'jpeg' in res ? [res.jpeg.buffer as ArrayBuffer] : []);
+  const transfer = 'jpeg' in res ? [res.jpeg.buffer] : 'rgba' in res ? [res.rgba.buffer] : [];
+  parentPort!.postMessage(res, transfer as ArrayBuffer[]);
 });

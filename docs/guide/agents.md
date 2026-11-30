@@ -13,7 +13,7 @@ Desktop, and others.
      collections, presets and edits.
    - **Curate**: ratings, flags, colour labels, tags, titles and descriptions, collections.
    - **Edit**: apply presets and styles, set a module's parameters, switch modules on and
-     off, undo and redo.
+     off, mask them, undo and redo.
    - **Delete**: move photos to the trash and back, delete and merge tags. Nothing is
      ever deleted for good through an agent: emptying the trash stays in the app.
 2. Copy the token (it's shown once). For Claude Code, the dialog gives the command:
@@ -39,5 +39,26 @@ instances, Receiving) can't be used by agents, nor the other way round.
 - A photo open in the developer doesn't follow an agent's edits yet: its next change is
   refused (the version changed elsewhere) until you reload it. Neither side's edits are
   lost.
-- Masks, retouching and crops are drawn in the app; exports and imports stay in the app too.
+- Retouching and crops are done in the app; exports and imports stay in the app too.
 - An agent's requests are limited to 120 a minute per token.
+
+## Masks
+
+An agent can make local edits ("brighten the face", "darken the sky"): it adds a module
+instance and masks it, as you would in the developer.
+
+- It places shapes (ellipses, gradients, polygons) where it sees the subject. To place
+  them it looks at the photo with a grid labelled in fractions of the frame, zoomed in on
+  a region if needed. Shapes are stored on the sensor like yours, so they follow a crop
+  or rotation made later.
+- It picks the ranges (luminance, saturation, hue, colour channels) from the module's
+  input, as "Show the module input" lets you see it. It can look at those views, or
+  measure areas it names (the face, the wall behind it) to find the values that tell
+  them apart.
+- Edge-aware feathering makes a rough shape follow the subject's edges, and a mask can
+  reuse another instance's mask, inverted or not, as the developer's can.
+- After each change it sees the photo rendered and the mask in yellow, and corrects it.
+  Its masks are ordinary masks: open the photo in the developer to adjust them by hand.
+
+Brush strokes are painted in the app only: an agent keeps the ones it finds, but doesn't
+paint new ones.

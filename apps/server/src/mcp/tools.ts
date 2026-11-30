@@ -3,18 +3,30 @@
  * Each goes through the app's routes as the token's user (`Api`): the same queries,
  * checks and limits as the app's requests. Results are JSON text (and images, as JPEG).
  */
-import type { Facets, Photo, PhotoDetail, TokenScope } from '@rawtisserie/api';
+import type {
+  Facets,
+  InspectOverlay,
+  MaskMeasures,
+  Photo,
+  PhotoDetail,
+  TokenScope,
+  VersionFrame,
+} from '@rawtisserie/api';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import {
   BUILTIN_PRESETS,
+  BLEND_MODES,
   BUILTIN_STYLES,
+  type DrawnShape,
   type EditParams,
   MASKABLE_KINDS,
   MODULE_KINDS,
   MODULE_TITLES,
+  type Mask,
   type ModuleInstance,
   type ModuleKind,
   type Preset,
+  SHAPE_OPS,
   SINGLE_INSTANCE_KINDS,
   addInstance,
   applyPresetToRecipe,
@@ -22,12 +34,18 @@ import {
   canAppendPreset,
   defaultModuleParams,
   forPhoto,
+  freshShapeId,
   normalizeEditParams,
+  rasterSources,
+  removeMask,
+  sortedShapes,
   updateInstance,
+  updateMask,
 } from '@rawtisserie/pipeline';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { type Api, ApiError, queryString } from './api.ts';
+import { type AgentShape, toAgentShape, toRecipeShape } from './masks.ts';
 import { describeModule } from './modules.ts';
 
 export const INSTRUCTIONS = `RAWtisserie is a photo library and RAW developer. Its library lists versions of photos
@@ -37,7 +55,12 @@ Tags are paths whose levels are separated by "|" ("People|Alice"); collections a
 Edits are a recipe: a list of module instances (exposure, filmic, colour balance…), each with parameters. Every edit
 is a history entry the user can undo in the app. Read describe_module before setting a module's parameters.
 Actions on many photos can take a filter instead of ids: they then apply to every photo it matches, so check the count
-with search_photos first.`;
+with search_photos first.
+Local edits use masks (set_mask): shapes placed in the frame you see (fractions of its width and height: view_photo with
+grid shows them, and a region zooms in), and ranges of luminance, saturation, hue or colour channels measured on the
+module's input. Measure an area with measure_photo, or look at a channel with view_photo's show, to choose the ranges;
+edge-aware feathering makes a rough shape follow the subject's edges. Check the mask with view_photo's show before
+judging the edit.`;
 
 // ── Inputs ──────────────────────────────────────────────────────────────────
 
@@ -90,6 +113,122 @@ const Target = z
 type Target = z.infer<typeof Target>;
 
 const SORTS = ['capturedDesc', 'capturedAsc', 'importedDesc', 'ratingDesc', 'filename'] as const;
+
+/** A position in the frame: fractions of its width and height (a little beyond it is allowed, for shapes). */
+const FramePoint = z.tuple([z.number().min(-1).max(2), z.number().min(-1).max(2)]);
+const Region = z
+  .tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1)])
+  .refine(([x0, y0, x1, y1]) => x1 > x0 && y1 > y0, 'x1 > x0 and y1 > y0')
+  .describe('[x0, y0, x1, y1] in fractions of the frame');
+
+const MASK_PARTS = ['mask', 'luminance', 'saturation', 'hue', 'red', 'green', 'blue'] as const;
+
+const Show = z
+  .object({
+    module: z.string().describe('A module instance id (get_photo), of a maskable kind'),
+    part: z
+      .enum(MASK_PARTS)
+      .optional()
+      .describe('The whole mask (the default), or one of its ranges alone; with values, what that range measures'),
+    values: z
+      .boolean()
+      .optional()
+      .describe("The values the part measures on the module's input, instead of where the mask applies"),
+  })
+  .describe(
+    'Paint the mask over the photo, as the app does: where it applies in yellow; or with values, what a range ' +
+      'measures on the module\'s input (the app\'s "show the module input"): luminance and each channel from black ' +
+      "(−8 EV) to white or the channel's colour (+3 EV), saturation from grey (0) through rust (0.9) to red-orange " +
+      '(2 and above), hue in its own colour, fading to grey where there is none',
+  );
+
+const Range = z
+  .tuple([z.number(), z.number(), z.number(), z.number()])
+  .nullable()
+  .describe('[a, b, c, d]: 0 below a, rising to 1 at b, 1 up to c, falling to 0 at d; null selects everything');
+const HueRange = z
+  .tuple([
+    z.number().min(0).max(360),
+    z.number().min(0).max(360),
+    z.number().min(0).max(360),
+    z.number().min(0).max(360),
+  ])
+  .nullable()
+  .describe(
+    'Degrees [a, b, c, d] going round from a, so it may wrap through 0 (reds: [340, 355, 15, 30]); red ≈ 12, ' +
+      'yellow ≈ 86, green ≈ 128, cyan ≈ 200, blue ≈ 266, magenta ≈ 320',
+  );
+
+const ShapeOpInput = z
+  .enum(SHAPE_OPS)
+  .optional()
+  .describe('How it combines with the shapes before it: union (the default), intersection, difference, exclusion');
+const Feather = z
+  .number()
+  .min(0)
+  .max(1)
+  .optional()
+  .describe("How far it fades out beyond its edge, in fractions of the frame's shorter side");
+const Opacity = z.number().min(0).max(1).optional();
+const ShapeInput = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('ellipse'),
+    center: FramePoint,
+    size: z
+      .tuple([z.number().min(0).max(3), z.number().min(0).max(3)])
+      .describe("Width and height, in fractions of the frame's width and height (before rotation)"),
+    rotation: z.number().optional().describe('Degrees, clockwise'),
+    feather: Feather,
+    opacity: Opacity,
+    op: ShapeOpInput,
+  }),
+  z.object({
+    type: z.literal('gradient'),
+    from: FramePoint.describe('0 here and behind'),
+    to: FramePoint.describe('1 here and beyond'),
+    opacity: Opacity,
+    op: ShapeOpInput,
+  }),
+  z.object({
+    type: z.literal('polygon'),
+    points: z.array(FramePoint).min(3).max(200).describe('Around the area, in order'),
+    smooth: z.boolean().optional().describe('Smooth curves through the points (the default), or straight sides'),
+    feather: Feather,
+    opacity: Opacity,
+    op: ShapeOpInput,
+  }),
+  z.object({
+    type: z.literal('mask'),
+    module: z.string().describe("An earlier instance's id (of a maskable kind): its mask as it applies it"),
+    invert: z.boolean().optional(),
+    opacity: Opacity,
+    op: ShapeOpInput,
+  }),
+  z.object({
+    type: z.literal('existing'),
+    shape: z.string().describe('A shape of the mask already, by its id (get_mask): kept as it is'),
+    op: ShapeOpInput,
+  }),
+]);
+
+const MeasureArea = z.union([
+  z.object({ name: z.string().max(100).optional(), rect: Region }),
+  z.object({
+    name: z.string().max(100).optional(),
+    ellipse: z.object({
+      center: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]),
+      size: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]),
+      rotation: z.number().optional(),
+    }),
+  }),
+  z.object({
+    name: z.string().max(100).optional(),
+    polygon: z
+      .array(z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]))
+      .min(3)
+      .max(200),
+  }),
+]);
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -228,6 +367,48 @@ async function image(api: Api, id: string, size: number) {
   return { type: 'image' as const, data: jpeg.toString('base64'), mimeType: 'image/jpeg' };
 }
 
+/** A render of the current recipe by the zoom worker (a region, a mask overlay, a grid), as JPEG. */
+async function inspectView(
+  api: Api,
+  id: string,
+  view: { size?: number; region?: [number, number, number, number]; overlay?: InspectOverlay; grid?: boolean },
+) {
+  const res = await api.bytes(`/api/versions/${id}/view`, { size: 1024, ...view });
+  if (!res) throw new ApiError(404, 'Photo not found');
+  return { type: 'image' as const, data: res.body.toString('base64'), mimeType: 'image/jpeg' };
+}
+
+/** The instance `module` names, which must be of a maskable kind. */
+function maskable(recipe: EditParams, module: string): ModuleInstance {
+  const m =
+    recipe.modules.find((x) => x.id === module) ??
+    ((MODULE_KINDS as readonly string[]).includes(module) ? recipe.modules.find((x) => x.kind === module) : undefined);
+  if (!m) throw new ApiError(404, `No module “${module}” in this photo's recipe (get_photo lists them)`);
+  if (!MASKABLE_KINDS.includes(m.kind)) throw new ApiError(400, `${MODULE_TITLES[m.kind]} can't be masked`);
+  return m;
+}
+
+/** The current recipe of a version (its history's current entry). */
+async function currentRecipe(api: Api, id: string): Promise<EditParams> {
+  const d = await api.get<PhotoDetail>(`/api/versions/${id}`);
+  if (!d.editParams)
+    throw new ApiError(
+      409,
+      'No recipe yet: the version shows its original, or its first render (which makes it) is still running. ' +
+        'set_module or set_mask start editing it',
+    );
+  return d.editParams;
+}
+
+/** A mask's settings as an agent reads them, its shapes by id and type (get_mask places them). */
+function maskBrief(mask: Mask, recipe: EditParams) {
+  const { drawn, ...rest } = mask;
+  return {
+    ...rest,
+    shapes: drawn.map((d) => ({ shape: d.shape, op: d.op, type: recipe.shapes?.[d.shape]?.type ?? 'missing' })),
+  };
+}
+
 const RENDER_WAIT_MS = 90_000;
 
 /** Wait for a version's render after an edit; its library entry once it's done (or still pending). */
@@ -350,6 +531,28 @@ function findPreset(all: Preset[], ref: string, type: Preset['type'], kind?: Mod
   return named[0]!;
 }
 
+/**
+ * The instance `module` names in `recipe` (an instance id, or a kind: its first
+ * instance, which editing adds if missing), or a new one of its kind after the others.
+ */
+function resolveInstance(recipe: EditParams, module: string, newInstance?: boolean) {
+  const byKind = (MODULE_KINDS as readonly string[]).includes(module);
+  const kind = byKind ? (module as ModuleKind) : recipe.modules.find((m) => m.id === module)?.kind;
+  if (!kind) throw new ApiError(404, `No module “${module}” in this photo's recipe (get_photo lists them)`);
+  let instanceId = byKind ? (recipe.modules.find((m) => m.kind === kind)?.id ?? kind) : module;
+  let next = recipe;
+  if (newInstance) {
+    if (SINGLE_INSTANCE_KINDS.includes(kind))
+      throw new ApiError(400, `${MODULE_TITLES[kind]} has one instance at most`);
+    const last = recipe.modules.filter((m) => m.kind === kind).at(-1);
+    if (last) {
+      next = addInstance(recipe, last.id);
+      instanceId = next.modules.find((m) => m.kind === kind && !recipe.modules.includes(m))!.id;
+    }
+  }
+  return { kind, instanceId, recipe: next };
+}
+
 /** An instance as an agent reads it. */
 function instanceBrief(m: ModuleInstance, recipe: EditParams) {
   const same = recipe.modules.filter((o) => o.kind === m.kind);
@@ -360,7 +563,7 @@ function instanceBrief(m: ModuleInstance, recipe: EditParams) {
       MODULE_TITLES[m.kind] + (same.length > 1 ? ` ${same.indexOf(m) + 1}` : '') + (m.label ? ` (${m.label})` : ''),
     enabled: m.enabled,
     params: m.params,
-    ...(m.mask && { masked: true }),
+    ...(m.mask && { mask: maskBrief(m.mask, recipe) }),
     ...(m.autoTune && { autoTunePending: true }),
   };
 }
@@ -467,14 +670,29 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
       'view_photo',
       {
         title: 'View a photo',
-        description: 'A version as it looks with its edits (its preview), as a JPEG image.',
+        description:
+          'A version as it looks with its edits, as a JPEG image. Plain, its library preview. With region, grid or ' +
+          'show, rendered for the purpose (slower the first time for a photo, which is decoded): region zooms into ' +
+          'part of the frame (up to 100 %), grid draws lines labelled in fractions of the whole frame (the positions ' +
+          'set_mask and measure_photo take), show paints a mask or what its ranges measure.',
         inputSchema: z.object({
           id: Uuid,
           size: z.number().int().min(256).max(2048).optional().describe('Long side in pixels, 1024 by default'),
+          region: Region.optional(),
+          grid: z.boolean().optional(),
+          show: Show.optional(),
         }),
         annotations: read,
       },
-      handle(async ({ id, size }) => {
+      handle(async ({ id, size, region, grid, show }) => {
+        if (region || grid || show) {
+          const overlay = show && {
+            instance: maskable(await currentRecipe(api, id), show.module).id,
+            part: show.part ?? 'mask',
+            values: !!show.values,
+          };
+          return { content: [await inspectView(api, id, { size: size ?? 1024, region, grid, overlay })] };
+        }
         const p = await entry(api, id);
         const shown = await image(api, id, size ?? 1024);
         if (!shown)
@@ -484,6 +702,62 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
               : 'Not rendered yet: try again soon',
           );
         return { content: [shown] };
+      }),
+    );
+
+    server.registerTool(
+      'measure_photo',
+      {
+        title: 'Measure areas of a photo',
+        description:
+          "What a module instance's mask ranges would measure in areas of the frame, on the module's input: " +
+          'percentiles (p5…p95) of luminance, saturation, hue and each channel, in the units set_mask takes, and how ' +
+          'much of each area its mask covers now. Measure the area to select and one to leave out, then choose ' +
+          'ranges that separate them. The instance must exist (set_module adds one).',
+        inputSchema: z.object({
+          id: Uuid,
+          module: z.string().describe('A module instance id (get_photo), or a kind: its first instance'),
+          areas: z
+            .array(MeasureArea)
+            .max(10)
+            .optional()
+            .describe('Rectangles, ellipses or polygons, in fractions of the frame, named; none: the whole frame'),
+        }),
+        annotations: read,
+      },
+      handle(async ({ id, module, areas }) => {
+        const instance = maskable(await currentRecipe(api, id), module).id;
+        const measured = await api.post<MaskMeasures>(`/api/versions/${id}/measure`, { instance, areas: areas ?? [] });
+        return json({
+          units:
+            'luminance and channels: EV from middle grey; saturation: 0 grey, skin ≈ 0.5–0.7, blue sky ≈ 1; hue: ' +
+            'degrees, of the saturated pixels only (p5 above p95 wraps through 0)',
+          areas: measured.areas,
+        });
+      }),
+    );
+
+    server.registerTool(
+      'get_mask',
+      {
+        title: "Read a module's mask",
+        description:
+          "A module instance's mask, with its shapes placed in the frame as set_mask takes them (fractions of the " +
+          "frame), so it can be given back changed. The photo's frame size says what the feather's pixels are.",
+        inputSchema: z.object({ id: Uuid, module: z.string().describe('A module instance id (get_photo), or a kind') }),
+        annotations: read,
+      },
+      handle(async ({ id, module }) => {
+        const recipe = await currentRecipe(api, id);
+        const m = maskable(recipe, module);
+        if (!m.mask) return json({ module: m.id, mask: null });
+        const frame = await api.get<VersionFrame>(`/api/versions/${id}/frame`);
+        const { drawn, ...rest } = m.mask;
+        const shapes = drawn.flatMap((d) => {
+          const shape = recipe.shapes?.[d.shape];
+          return shape ? [toAgentShape(frame, d.shape, d.op, shape)] : [];
+        });
+        return json({ module: m.id, frame: { width: frame.width, height: frame.height }, mask: { ...rest, shapes } });
       }),
     );
 
@@ -569,7 +843,7 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
             text:
               `${MODULE_TITLES[kind]} (${kind})` +
               (SINGLE_INSTANCE_KINDS.includes(kind) ? ', one instance at most' : ', may have several instances') +
-              (MASKABLE_KINDS.includes(kind) ? ', maskable (masks are drawn in the app)' : '') +
+              (MASKABLE_KINDS.includes(kind) ? ', maskable (set_mask)' : '') +
               `.\n\n${describeModule(kind)}\n\nDefaults: ${JSON.stringify(defaultModuleParams[kind])}`,
           },
         ],
@@ -764,31 +1038,14 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         annotations: { destructiveHint: false, openWorldHint: false },
       },
       handle(async ({ id, module, newInstance, enabled, params }) => {
-        const kindOf = (r: EditParams) =>
-          (MODULE_KINDS as readonly string[]).includes(module)
-            ? (module as ModuleKind)
-            : r.modules.find((m) => m.id === module)?.kind;
         let label = '';
         const outcome = await editRecipes(
           api,
           [id],
           () => label,
           (recipe) => {
-            const kind = kindOf(recipe);
-            if (!kind) throw new ApiError(404, `No module “${module}” in this photo's recipe (get_photo lists them)`);
-            let next = recipe;
-            let instanceId = (MODULE_KINDS as readonly string[]).includes(module)
-              ? (recipe.modules.find((m) => m.kind === kind)?.id ?? kind)
-              : module;
-            if (newInstance) {
-              const last = recipe.modules.filter((m) => m.kind === kind).at(-1);
-              if (SINGLE_INSTANCE_KINDS.includes(kind))
-                throw new ApiError(400, `${MODULE_TITLES[kind]} has one instance at most`);
-              if (last) {
-                next = addInstance(recipe, last.id);
-                instanceId = next.modules.find((m) => m.kind === kind && !recipe.modules.includes(m))!.id;
-              }
-            }
+            const { kind, instanceId, recipe: next0 } = resolveInstance(recipe, module, newInstance);
+            let next = next0;
             const known = Object.keys(defaultModuleParams[kind]);
             const unknown = Object.keys(params ?? {}).filter((k) => !known.includes(k));
             if (unknown.length)
@@ -822,6 +1079,131 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
           },
         );
         return afterEdit(api, [id], editResult(outcome));
+      }),
+    );
+
+    server.registerTool(
+      'set_mask',
+      {
+        title: "Set a module's mask",
+        description:
+          'Make a module instance apply only somewhere: its mask is the shapes (combined in order) times the ranges ' +
+          "measured on the module's input, feathered, inverted if asked, times opacity. Only the fields given change; " +
+          'shapes, if given, replace the shapes (keep one with {type: "existing"}); clear removes the mask. For a ' +
+          "local edit, mask a new instance (newInstance) rather than the photo's own. A new history entry; answers " +
+          'the photo rendered and the mask (yellow where it applies).',
+        inputSchema: z.object({
+          id: Uuid.describe('The photo (version)'),
+          module: z.string().describe('An instance id from get_photo, or a module kind (its first instance)'),
+          newInstance: z.boolean().optional().describe('Add a new instance of the kind after the others, and mask it'),
+          params: z
+            .record(z.string(), z.unknown())
+            .optional()
+            .describe("The instance's parameters to set too (as set_module)"),
+          clear: z.boolean().optional().describe('Remove the mask: the instance applies everywhere'),
+          shapes: z.array(ShapeInput).max(20).optional(),
+          luminance: Range.optional().describe('EV from middle grey'),
+          saturation: Range.optional().describe('0 grey, skin ≈ 0.5–0.7, blue sky ≈ 1'),
+          hue: HueRange.optional(),
+          red: Range.optional().describe('EV from middle grey'),
+          green: Range.optional(),
+          blue: Range.optional(),
+          feather: z
+            .number()
+            .min(0)
+            .max(500)
+            .optional()
+            .describe("Softens the whole mask's edges, in full-resolution pixels (get_mask gives the frame's size)"),
+          edgeAware: z.boolean().optional().describe("The feathering follows the image's edges (snaps to the subject)"),
+          invert: z.boolean().optional(),
+          opacity: z.number().min(0).max(1).optional(),
+          blend: z.enum(BLEND_MODES).optional(),
+          enabled: z.boolean().optional().describe('The mask on or off (off: the instance applies everywhere)'),
+        }),
+        annotations: { destructiveHint: false, openWorldHint: false },
+      },
+      handle(async ({ id, module, newInstance, params, clear, shapes, ...fields }) => {
+        const placed = shapes?.some((sh) => sh.type !== 'existing' && sh.type !== 'mask');
+        const frame = placed ? await api.get<VersionFrame>(`/api/versions/${id}/frame`) : null;
+        let label = '';
+        let masked = '';
+        const outcome = await editRecipes(
+          api,
+          [id],
+          () => label,
+          (recipe) => {
+            const resolved = resolveInstance(recipe, module, newInstance);
+            const { kind, instanceId } = resolved;
+            if (!MASKABLE_KINDS.includes(kind)) throw new ApiError(400, `${MODULE_TITLES[kind]} can't be masked`);
+            masked = instanceId;
+            let next = resolved.recipe;
+            const what: string[] = [];
+            if (params) {
+              const known = Object.keys(defaultModuleParams[kind]);
+              const unknown = Object.keys(params).filter((k) => !known.includes(k));
+              if (unknown.length)
+                throw new ApiError(400, `${MODULE_TITLES[kind]} has no parameter ${unknown.join(', ')}`);
+              next = updateInstance(next, kind, instanceId, { enabled: true, params: params as never });
+              what.push(...Object.entries(params).map(([k, v]) => `${k} ${short(v)}`));
+            }
+            if (clear) {
+              next = removeMask(next, instanceId);
+              what.push('mask removed');
+            } else {
+              const patch: Partial<Mask> = {};
+              for (const [key, value] of Object.entries(fields)) {
+                if (value === undefined) continue;
+                (patch as Record<string, unknown>)[key] = value;
+                what.push(`${key} ${short(value)}`);
+              }
+              if (shapes) {
+                const current = next.modules.find((m) => m.id === instanceId)?.mask;
+                const all = { ...next.shapes };
+                const drawn: DrawnShape[] = [];
+                for (const sh of shapes) {
+                  if (sh.type === 'existing') {
+                    const was = current?.drawn.find((d) => d.shape === sh.shape);
+                    if (!was) throw new ApiError(404, `No shape “${sh.shape}” in this mask (get_mask lists them)`);
+                    drawn.push({ shape: sh.shape, op: sh.op ?? was.op });
+                    continue;
+                  }
+                  if (sh.type === 'mask' && !rasterSources(next, instanceId).some((m) => m.id === sh.module))
+                    throw new ApiError(
+                      400,
+                      `“${sh.module}” isn't an earlier instance of a maskable kind: a mask can only reuse those`,
+                    );
+                  const shapeId = freshShapeId(Object.keys(all));
+                  all[shapeId] = toRecipeShape(frame!, sh as Exclude<AgentShape, { type: 'existing' }>);
+                  drawn.push({ shape: shapeId, op: sh.op ?? 'union' });
+                }
+                next = { ...next, shapes: sortedShapes(all) };
+                patch.drawn = drawn;
+                what.push(`${shapes.length} shape${shapes.length === 1 ? '' : 's'}`);
+              }
+              next = updateMask(next, kind, instanceId, patch);
+            }
+            const normalized = normalizeEditParams(next);
+            const set = normalized.modules.find((m) => m.id === instanceId);
+            const problems: string[] = [];
+            for (const [key, value] of Object.entries(params ?? {})) {
+              const kept = (set?.params as Record<string, unknown> | undefined)?.[key];
+              if (JSON.stringify(kept) !== JSON.stringify(value))
+                problems.push(`${key}: ${short(value)} isn't valid (describe_module ${kind})`);
+            }
+            if (!clear && !set?.mask) problems.push(`${MODULE_TITLES[kind]} can't be masked here`);
+            if (problems.length) throw new ApiError(400, problems.join('\n'));
+            label = labelled(
+              `${MODULE_TITLES[kind]}${newInstance ? ' (new instance)' : ''}: ${what.join(', ') || 'mask'}`,
+            );
+            return normalized;
+          },
+        );
+        const result = await afterEdit(api, [id], { ...editResult(outcome), module: masked });
+        if (clear || !outcome.edited.length) return result;
+        const overlay = await inspectView(api, id, { overlay: { instance: masked, part: 'mask', values: false } })
+          .then((img) => [{ type: 'text' as const, text: 'The mask (yellow where it applies):' }, img])
+          .catch(() => []);
+        return { ...result, content: [...result.content, ...overlay] };
       }),
     );
 

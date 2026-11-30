@@ -494,6 +494,17 @@ impl Developer {
         Ok(())
     }
 
+    /// What instance `id`'s mask ranges measure on its input, over a render of these
+    /// parameters within these bounds: 7 values per pixel (luminance, saturation, hue,
+    /// red, green, blue, the mask or NaN; see `Developer::mask_measures`), or undefined
+    /// if the instance isn't of a maskable kind. Agents read them (roadmap 8.17).
+    #[wasm_bindgen(js_name = maskMeasures)]
+    pub fn mask_measures(&mut self, params_json: &str, max_width: u32, max_height: u32, id: &str) -> Result<Option<Vec<f32>>, JsError> {
+        let params = EditParams::from_json(params_json).map_err(js_err)?;
+        let measures = self.inner.mask_measures(&params, id, RenderSize::fit(max_width, max_height));
+        Ok(measures.map(|m| m.into_iter().flatten().collect()))
+    }
+
     /// Final-quality render within `max_width × max_height` (or only `region` of it, as
     /// for `render`), as RGBA8 pixels (sRGB, opaque): the library's renders, encoded by
     /// the server (AVIF, roadmap 7.11).

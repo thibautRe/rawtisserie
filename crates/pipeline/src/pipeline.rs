@@ -1216,6 +1216,25 @@ impl Developer {
         Some(input.iter().enumerate().map(|(k, px)| stage.eval(*px, if stage.drawn { plane.map_or(0.0, |q| q.alpha[k]) } else { 1.0 })).collect())
     }
 
+    /// What instance `id`'s mask ranges measure on its input over a render of `params`
+    /// within `size` (the values its "show the module input" views paint), per pixel:
+    /// luminance (EV relative to middle grey), saturation, hue (degrees), red, green and
+    /// blue (EV), and the mask as the instance applies it (NaN without one). `None` unless
+    /// the instance is of a maskable kind.
+    pub fn mask_measures(&mut self, params: &EditParams, id: &str, size: RenderSize) -> Option<Vec<[f32; 7]>> {
+        self.sync_source(params);
+        let input = self.module_input(params, id, size)?;
+        let mask = self.mask_values(params, id, size);
+        let stage = MaskStage::parametric(&params::Mask::default());
+        let ev = |v: f32| (v.max(1e-9) / crate::color::MIDDLE_GREY).log2();
+        let measures = input.iter().enumerate().map(|(k, c)| {
+            let (s, h) = stage.saturation_hue(*c);
+            let m = mask.as_ref().map_or(f32::NAN, |m| m[k]);
+            [ev(crate::color::luminance(*c)), s, h, ev(c[0]), ev(c[1]), ev(c[2]), m]
+        });
+        Some(measures.collect())
+    }
+
     /// Run the geometry stage for `key`, from the whole base or from a patch, retouched
     /// with `stamps` (whose key `key` has).
     fn geometry_stage(&mut self, key: &GeometryKey, patch: bool, stamps: &[Stamp], layer: Option<&Layer>) -> Image {

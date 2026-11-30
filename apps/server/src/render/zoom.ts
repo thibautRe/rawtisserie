@@ -10,6 +10,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { readFocus } from '../photos/focus.ts';
 import type { RenderSource } from './source.ts';
 import type { FocusMap, SensorMapping } from '@rawtisserie/pipeline';
+import type { InspectOverlay, MaskAreaMeasures, MaskMeasureArea } from '@rawtisserie/api';
 import type { ZoomJob, ZoomLevels, ZoomRequest, ZoomResponse, ZoomSource } from './zoomTypes.ts';
 
 const IDLE_MS = 2 * 60_000;
@@ -62,6 +63,39 @@ export class ZoomRenderer {
     const res = await this.run({ kind: 'tile', level, col, row, quality: 90 }, source, signal);
     if (!('jpeg' in res)) throw new Error('Unexpected zoom response');
     return res.jpeg;
+  }
+
+  /** The current recipe's frame at full size, and how it maps onto the sensor (roadmap 8.17). */
+  async frame(source: RenderSource, signal?: AbortSignal) {
+    const res = await this.run({ kind: 'frame' }, source, signal);
+    if (!('frame' in res)) throw new Error('Unexpected zoom response');
+    return res.frame;
+  }
+
+  /** A render within `size` (of `region` only, in fractions of the frame), with a mask overlay, as RGBA8. */
+  async view(
+    source: RenderSource,
+    size: number,
+    region: [number, number, number, number] | null,
+    overlay: InspectOverlay | null,
+    signal?: AbortSignal,
+  ) {
+    const res = await this.run({ kind: 'view', size, region, overlay }, source, signal);
+    if (!('rgba' in res)) throw new Error('Unexpected zoom response');
+    return { rgba: res.rgba, width: res.width, height: res.height };
+  }
+
+  /** What instance `instance`'s mask ranges measure in each area, on a render within `size`. */
+  async measure(
+    source: RenderSource,
+    size: number,
+    instance: string,
+    areas: MaskMeasureArea[],
+    signal?: AbortSignal,
+  ): Promise<MaskAreaMeasures[]> {
+    const res = await this.run({ kind: 'measure', size, instance, areas }, source, signal);
+    if (!('areas' in res)) throw new Error('Unexpected zoom response');
+    return res.areas;
   }
 
   async stop() {

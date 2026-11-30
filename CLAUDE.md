@@ -151,7 +151,13 @@ documentation site) are in docs/guide/.
   `asUser` pass), so a route's checks and limits apply to them too; a new tool wraps a
   route. Its scope decides whether it's registered. `describe_module` reads
   `ModuleParams` from `params.ts` (`mcp/modules.ts`): keep each parameter's comment
-  saying its meaning, unit and range, as agents edit from it.
+  saying its meaning, unit and range, as agents edit from it. Agents mask in the frame
+  they see (fractions of it), converted to sensor shapes by `mcp/masks.ts` through the
+  recipe's `SensorMapping` (`GET /api/versions/:id/frame`); a new shape type gets a
+  conversion both ways there. What they see and measure comes from the zoom worker
+  (`/api/versions/:id/view`: the developer's mask overlays, `MaskView`;
+  `/api/versions/:id/measure`: `Developer::mask_measures`, which must measure as
+  `MaskStage` does).
 - Storage quotas count original files only (`accounts/quota.ts`); anything new that
   stores user files must decide whether it counts, and check `fits` before storing.
   Admin-only routes use `requireAdmin` (and the page checks `isAdmin` too).

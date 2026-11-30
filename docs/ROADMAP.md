@@ -15,7 +15,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
                  ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules
                  ├─▶ M5 Compare ............ developer done; the library later
-                 └─▶ M8 Library workflow ... done, but 8.17 MCP phases 2–3, 8.15 phase 2
+                 └─▶ M8 Library workflow ... done, but 8.17 MCP phase 2 (OAuth), 8.15 phase 2
 M6 Cloud processing ── independent; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11 done; the rest before opening sign-ups
 M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, spinner, landing page, /develop page to do
@@ -38,10 +38,10 @@ Left for 1.0, in this order:
 5. ~~[8.9 focus areas](#89-focus-areas-ml-before-10--10-part-done)~~ (moved into 1.0 on 2026-11-24):
    done 2026-11-25 (the sharpness map, its overlay in the loupe and the developer, 100 %
    crops in detail modules' preset previews); the AF point and sorting later.
-6. **[8.17 an MCP server](#817-mcp-server-the-library-for-agents-l-before-10--phase-1-done)** (added
+6. **[8.17 an MCP server](#817-mcp-server-the-library-for-agents-l-before-10--phases-1-and-3-done)** (added
    2026-11-30): agents search, curate and edit the library with scoped tokens (phase 1
-   done 2026-11-30); phase 2 next (OAuth for claude.ai's connectors, the developer
-   following an agent's edits); phase 3, agents drawing masks, not decided for 1.0.
+   done 2026-11-30) and mask their edits (phase 3, done 2026-11-30); phase 2 next (OAuth
+   for claude.ai's connectors, the developer following an agent's edits).
 
 Done for 1.0: raw denoise (3.5), lensfun (3.6), diffuse and sharpen (3.7), perspective
 (3.8), tone curve and tone equalizer (4.6, 4.10), colour balance RGB (4.7), 3D LUTs
@@ -49,7 +49,7 @@ Done for 1.0: raw denoise (3.5), lensfun (3.6), diffuse and sharpen (3.7), persp
 (8.1–8.5, 8.11), the library on phones (10.1).
 
 Not decided for 1.0: M6 cloud processing, the rest of M7 (7.1, needed for a hosted
-launch, is done), 4.2's auto-apply rules, 8.17 phase 3 (agents drawing masks).
+launch, is done), 4.2's auto-apply rules.
 
 ## After 1.0
 
@@ -160,8 +160,8 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
   it), the "visualise spots" view, and copying spots to other photos.
 - [4.5 Masks](ROADMAP-ARCHIVE.md#45-masks-xl--done).
   Not done yet: picking a range from the image (eyedropper), raster masks (painted
-  bitmaps, AI segmentation), and mask presets on their own. Agents drawing masks
-  through MCP: 8.17 phase 3.
+  bitmaps, AI segmentation), and mask presets on their own. Agents draw masks through
+  MCP (8.17 phase 3).
 - [4.6 Tone curve](ROADMAP-ARCHIVE.md#46-tone-curve-m--done).
   Not done: a histogram before the instance has been created (the wand creates it),
   picking a node from the image, and a local (edge-preserving) variant like the tone
@@ -576,7 +576,7 @@ sensor frame.
   with a licence we can ship), and whether the maker notes' AF point and detected
   subject (Sony's eye AF) are enough on their own for some cameras.
 
-### 8.17 MCP server: the library for agents (L, before 1.0) — phase 1 done
+### 8.17 MCP server: the library for agents (L, before 1.0) — phases 1 and 3 done
 
 Let an agent (Claude Code, Claude Desktop, any MCP client) search, curate and edit a
 user's library, as the user, through a [Model Context Protocol](https://modelcontextprotocol.io)
@@ -604,35 +604,23 @@ from `params.ts` (with the types and constants they name), so they can't drift.
   or an event stream later), reload the history and say who changed it. Small; it
   matters as soon as people edit with an agent beside the app.
 
-**Phase 3: agents draw masks (M–L, 1.0 not decided).** Today agents can't mask:
-`set_module` leaves an instance's `mask` alone and the tool says "masks are drawn in
-the app". So "brighten the face", "darken the sky", "warm the subject" can't be done,
-and those are what people would ask an agent for first. An agent that sees the photo is
-also a way to "AI masks" without shipping a segmentation model (8.16), for the users who
-have one.
-
-- **Shapes in the view's frame:** the agent places ellipses, gradients and paths in
-  fractions of the image `view_photo` returned (what it sees, after crop and
-  perspective); the tool maps them to sensor coordinates through the recipe's
-  `SensorMapping` (`fromSensor`/`toSensor`) and stores them as the recipe's `shapes`,
-  so they follow later crops. Brushes probably not (strokes are a poor fit for a model).
-- **Precision from the image, not the coordinates:** a vision model places a shape
-  roughly (a box, an ellipse, a coarse polygon around the subject). Edge-aware feather
-  (`edgeAware`) and ranges (hue, saturation, luminance, all documented in `Mask`'s
-  comments, so `describe_module` can serve them) snap it to the subject: a sky by its
-  hue under a gradient, a face by skin saturation inside an ellipse.
-- **Tools:** set or clear an instance's mask (drawn shapes, ranges, feather, invert,
-  opacity, blend), and add a new instance of a kind for a local edit (a second
-  exposure, masked). Both through the history routes like `set_module`.
-- **Seeing the mask:** the loop is what makes it work. A `view_mask` that returns the
-  mask as a grey image, or tinted over the render as the developer's overlay, so the
-  agent checks and corrects it. The server doesn't render masks alone today (the render
-  worker renders recipes); it needs a mask render in the worker, from wasm.
-- **Open questions:** whether coordinates are precise enough without help (a grid drawn
-  over `view_photo`, or a 100 % crop of the region); raster shapes (4.15) as another way:
-  an agent with its own segmentation (a local SAM, say) uploads a bitmap mask, which
-  needs bitmap masks first (4.5's "later"); and how this meets 8.16, whose detected
-  subjects and faces could be shapes an agent picks from rather than draws.
+**Phase 3 done: agents draw masks** (2026-11-30, done before phase 2: local edits are
+what people ask an agent for first). `set_mask` takes shapes in the frame the agent sees
+(ellipses, gradients, polygons in fractions of it; another instance's mask; shapes kept
+by id), converted to sensor shapes through the recipe's `SensorMapping` (`mcp/masks.ts`,
+both ways: `get_mask` gives them back as placed), and the ranges, feather, edge-aware,
+invert, opacity and blend; with `newInstance` it masks a new instance for a local edit.
+It answers the render and the mask in yellow. To choose, `view_photo` gets a grid
+labelled in fractions of the frame, regions (up to 100 %) and the developer's mask
+overlays, "show the module input" views included (`show`: a part, its values); and
+`measure_photo` gives percentiles of what each range measures in named areas
+(`Developer::mask_measures`), so ranges come from numbers rather than from reading
+colours. All of it is rendered by the zoom worker (`/api/versions/:id/frame`, `/view`,
+`/measure`). Tried on a portrait: the face measured hue 26–36 against 42 for the shirt and
+wall; an ellipse with that hue range and edge-aware feathering selected the face and
+little else. Not done: brushes (agents keep the ones they find), and where this meets
+8.16: detected subjects and faces could be shapes an agent picks rather than draws (some
+overlap between the two is fine for now, decided 2026-11-30).
 
 **Decided** (2026-11-30):
 

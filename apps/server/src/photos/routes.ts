@@ -2,10 +2,14 @@ import {
   type BulkPatch,
   COLOR_LABELS,
   type Facets,
+  type InspectViewRequest,
+  type MaskMeasureRequest,
+  type MaskMeasures,
   type Photo,
   type PhotoPatch,
   type Target as ApiTarget,
   type VersionListRequest,
+  type VersionFrame,
   type VersionPage,
   type ZoomInfo,
 } from '@rawtisserie/api';
@@ -32,6 +36,8 @@ import type { RenderQueue } from '../render/queue.ts';
 import { renderSource } from '../render/source.ts';
 import { ZoomError, type ZoomRenderer } from '../render/zoom.ts';
 import { ZOOM_TILE } from '../render/zoomTypes.ts';
+import sharp from 'sharp';
+import { gridSvg } from './grid.ts';
 import { storage } from '../storage/index.ts';
 import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow, versionDetailDto, versionDto } from './dto.ts';
 import { type SkipKind, ingestFile, versionFor } from './ingest.ts';
@@ -641,6 +647,84 @@ export async function photoRoutes(
         .send(Buffer.from(jpeg.buffer, jpeg.byteOffset, jpeg.byteLength));
     },
   );
+
+  // ── Inspecting a version (roadmap 8.17: what agents see to mask it) ──────
+  // Renders of the current recipe by the zoom worker (which keeps the photo decoded),
+  // in its frame: what the MCP server's mask tools read and draw in.
+
+  const Fraction = z.number().min(0).max(1);
+  const Point = z.tuple([Fraction, Fraction]);
+  const Rect = z.tuple([Fraction, Fraction, Fraction, Fraction]);
+  const inspectConfig = { config: { rateLimit: RATE_LIMITS.inspect } };
+
+  /** The current recipe's frame at full size, and how it maps onto the sensor (where shapes live). */
+  app.get('/api/versions/:id/frame', inspectConfig, async (request, reply) => {
+    const { id } = Id.parse(request.params);
+    const source = await zoomSource(currentUser(request).id, id);
+    const frame = await zoom.frame(source, clientGone(reply)).catch((err) => {
+      throw zoomFailed(err);
+    });
+    return { revision: source.revision, ...frame } satisfies VersionFrame;
+  });
+
+  const InspectOverlay = z.object({
+    instance: z.string().max(100),
+    part: z.enum(['mask', 'luminance', 'saturation', 'hue', 'red', 'green', 'blue']),
+    values: z.boolean(),
+  });
+  const InspectView = z.object({
+    size: z.number().int().min(64).max(2048),
+    region: Rect.refine(([x0, y0, x1, y1]) => x1 > x0 && y1 > y0, 'An empty region').optional(),
+    overlay: InspectOverlay.optional(),
+    grid: z.boolean().optional(),
+  }) satisfies z.ZodType<InspectViewRequest & { grid?: boolean }>;
+
+  /**
+   * A render of the current recipe as JPEG (interactive quality, as the developer shows
+   * it), of a region if asked (up to 100 %), with the mask overlay and a grid of the
+   * frame's fractions if asked.
+   */
+  app.post('/api/versions/:id/view', inspectConfig, async (request, reply) => {
+    const { id } = Id.parse(request.params);
+    const body = InspectView.parse(request.body);
+    const source = await zoomSource(currentUser(request).id, id);
+    const region = body.region ?? null;
+    const { rgba, width, height } = await zoom
+      .view(source, body.size, region, body.overlay ?? null, clientGone(reply))
+      .catch((err) => {
+        throw zoomFailed(err);
+      });
+    let image = sharp(Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength), {
+      raw: { width, height, channels: 4 },
+    });
+    if (body.grid) image = image.composite([{ input: Buffer.from(gridSvg(width, height, region ?? [0, 0, 1, 1])) }]);
+    const jpeg = await image.removeAlpha().jpeg({ quality: 85 }).toBuffer();
+    return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, no-cache').send(jpeg);
+  });
+
+  const Area = z.union([
+    z.object({ name: z.string().max(100).optional(), rect: Rect }),
+    z.object({
+      name: z.string().max(100).optional(),
+      ellipse: z.object({ center: Point, size: z.tuple([Fraction, Fraction]), rotation: z.number().optional() }),
+    }),
+    z.object({ name: z.string().max(100).optional(), polygon: z.array(Point).min(3).max(200) }),
+  ]);
+  const MeasureRequest = z.object({
+    instance: z.string().max(100),
+    areas: z.array(Area).max(10),
+  }) satisfies z.ZodType<MaskMeasureRequest>;
+
+  /** What a maskable instance's mask ranges measure on its input, in areas of the frame. */
+  app.post('/api/versions/:id/measure', inspectConfig, async (request, reply) => {
+    const { id } = Id.parse(request.params);
+    const { instance, areas } = MeasureRequest.parse(request.body);
+    const source = await zoomSource(currentUser(request).id, id);
+    const measured = await zoom.measure(source, 1024, instance, areas, clientGone(reply)).catch((err) => {
+      throw zoomFailed(err);
+    });
+    return { revision: source.revision, areas: measured } satisfies MaskMeasures;
+  });
 
   // ── Photos (original files) ───────────────────────────────────────────────
 
