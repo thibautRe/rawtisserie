@@ -18,7 +18,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  └─▶ M8 Library workflow ... done, but 8.15 phase 2 (8.9's 1.0 part done)
 M6 Cloud processing ── independent; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11 done; the rest before opening sign-ups
-M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, spinner, /develop page to do
+M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, spinner, landing page, /develop page to do
 M10 Responsive ─────── library on phones done; the developer after M6
 ```
 
@@ -32,8 +32,9 @@ Left for 1.0, in this order:
 2. **[2.6 keyboard-driven, stepped editing](#26-keyboard-driven-stepped-editing-ml-before-10-needs-a-prototype)**:
    needs a prototype before it's planned.
 3. ~~4.16 a photo picker for multiple exposure~~: done (2026-11-22).
-4. **[M9 branding](#m9--branding-m-before-10--started)**: logo, spinner, the `/develop`
-   landing page, a theme check. Can go in any time before launch.
+4. **[M9 branding](#m9--branding-ml-before-10--started)**: logo, spinner, the landing
+   page at `rawtisserie.com` (the largest part), the `/develop` page, a theme check. Can go
+   in any time before launch.
 5. ~~[8.9 focus areas](#89-focus-areas-ml-before-10--10-part-done)~~ (moved into 1.0 on 2026-11-24):
    done 2026-11-25 (the sharpness map, its overlay in the loupe and the developer, 100 %
    crops in detail modules' preset previews); the AF point and sorting later.
@@ -571,7 +572,7 @@ sensor frame.
 
 ---
 
-## M9 — Branding (M, before 1.0) — started
+## M9 — Branding (M–L, before 1.0) — started
 
 - **Logo:** a mark and wordmark for the 🍗 name. Favicon, app icons and an OpenGraph
   image. Being tried in the app since 2026-11-25 (`components/Logo.tsx`, the favicon, the
@@ -592,6 +593,18 @@ sensor frame.
   (Golos Text, Schibsted Grotesk and Atkinson Hyperlegible Next were the runners-up).
 - **Spinner:** a branded loading indicator instead of the default one. Reuse it for
   long loads (RAW decode, first render) with a progress hint.
+- **Landing page (L, before 1.0):** `rawtisserie.com` (production since 2026-11-30) is
+  both the project's front page and the app: signed out, `/` shows a landing page (what
+  RAWtisserie is, screenshots, the public developer to try, sign-up or the hosted plans,
+  self-hosting, a link to the docs); signed in, the library as today. Decided 2026-11-30
+  against putting the app on `app.rawtisserie.com`: on one origin the server sees the
+  session cookie and picks the page, and moving the app again later would sign everyone
+  out once more. Still to decide: built into the web app as a route, or a prebuilt static
+  bundle the server (or Caddy) serves to signed-out visitors (SEO, deploys independent
+  of the app); its own headers if it embeds anything third-party, since the app's
+  cross-origin isolation (COOP/COEP) would block it; whether self-hosted instances show it
+  (probably not: a setting, the sign-in page otherwise). The docs site (`docs/guide/`)
+  can go on a subdomain (`docs.rawtisserie.com`) any time.
 - **`/develop` page:** the public developer is the front door. Give it a proper landing
   state (drop zone, short pitch, sample RAWs to try, link to sign up) and polish its
   empty and loading states.
