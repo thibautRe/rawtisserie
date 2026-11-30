@@ -13,7 +13,8 @@ import {
 } from '@chakra-ui/react';
 import { Ban, Copy, FileImage, FolderMinus, Image, SlidersHorizontal, Tags, Trash2 } from 'lucide-react';
 import { IMPORT_APP_NAMES, type ImportApp } from '@rawtisserie/pipeline';
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
+import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { formatBytes } from '../lib/format.ts';
 import type { CaptureTime } from './captureTime.ts';
 import type { FileTags } from './fileTags.ts';
@@ -82,7 +83,8 @@ export function reviewCounts(picked: Picked, known: Known, fileTags: ReadonlyMap
  * Before anything is sent: how many RAW files and images were found, how many the
  * library or the trash has already (by name, size and date), and how many are new. JPEGs next to
  * their RAW files are left out unless asked for. Open while `review` is non-null; the
- * last one stays while it closes.
+ * last one stays while it closes. Closing it while it's still looking through the files
+ * (a large folder takes minutes) asks first.
  */
 export function ImportReview({
   review,
@@ -102,6 +104,8 @@ export function ImportReview({
   const shown = useRef(review);
   if (review) shown.current = review;
   const r = shown.current;
+  const [stopping, setStopping] = useState(false);
+  const requestClose = () => (review?.phase === 'scanning' ? setStopping(true) : onClose());
   const label = r?.phase === 'ready' ? r.picked.label : (r?.label ?? null);
   const picked = r?.phase === 'ready' ? reviewedFiles(r) : null;
   const counts = r?.phase === 'ready' ? reviewCounts(picked!, r.known) : null;
@@ -112,39 +116,54 @@ export function ImportReview({
       : 'Import';
 
   return (
-    <Dialog.Root open={!!review} onOpenChange={(e) => !e.open && onClose()} size="md" scrollBehavior="inside">
-      <Portal>
-        <Dialog.Backdrop />
-        <Dialog.Positioner>
-          <Dialog.Content data-import-review={r?.phase}>
-            <Dialog.Header>
-              <Dialog.Title>{title}</Dialog.Title>
-            </Dialog.Header>
-            <Dialog.Body>
-              <ReviewBody
-                review={r}
-                onIncludePairs={onIncludePairs}
-                onImportEdits={onImportEdits}
-                onSorting={onSorting}
-              />
-            </Dialog.Body>
-            <Dialog.Footer>
-              <Dialog.ActionTrigger asChild>
-                <Button variant="outline">{counts && !counts.fresh.length ? 'Close' : 'Cancel'}</Button>
-              </Dialog.ActionTrigger>
-              {(!counts || counts.fresh.length > 0) && (
-                <Button colorPalette="orange" disabled={!counts} onClick={onImport}>
-                  Import {counts ? plural(counts.fresh.length, 'photo') : ''}
-                </Button>
-              )}
-            </Dialog.Footer>
-            <Dialog.CloseTrigger asChild>
-              <CloseButton size="sm" />
-            </Dialog.CloseTrigger>
-          </Dialog.Content>
-        </Dialog.Positioner>
-      </Portal>
-    </Dialog.Root>
+    <>
+      <Dialog.Root open={!!review} onOpenChange={(e) => !e.open && requestClose()} size="md" scrollBehavior="inside">
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content data-import-review={r?.phase}>
+              <Dialog.Header>
+                <Dialog.Title>{title}</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <ReviewBody
+                  review={r}
+                  onIncludePairs={onIncludePairs}
+                  onImportEdits={onImportEdits}
+                  onSorting={onSorting}
+                />
+              </Dialog.Body>
+              <Dialog.Footer>
+                <Dialog.ActionTrigger asChild>
+                  <Button variant="outline">{counts && !counts.fresh.length ? 'Close' : 'Cancel'}</Button>
+                </Dialog.ActionTrigger>
+                {(!counts || counts.fresh.length > 0) && (
+                  <Button colorPalette="orange" disabled={!counts} onClick={onImport}>
+                    Import {counts ? plural(counts.fresh.length, 'photo') : ''}
+                  </Button>
+                )}
+              </Dialog.Footer>
+              <Dialog.CloseTrigger asChild>
+                <CloseButton size="sm" />
+              </Dialog.CloseTrigger>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
+      <ConfirmDialog
+        text={
+          stopping && review?.phase === 'scanning'
+            ? { title: 'Stop this import?', body: 'What has been looked through so far will be lost.' }
+            : null
+        }
+        confirm="Stop"
+        onConfirm={() => {
+          setStopping(false);
+          onClose();
+        }}
+        onClose={() => setStopping(false)}
+      />
+    </>
   );
 }
 

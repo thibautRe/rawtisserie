@@ -4,6 +4,7 @@ import { type NavigateFunction, useNavigate } from 'react-router';
 import { api } from '../api/client.ts';
 import type { StorageUsage } from '@rawtisserie/api';
 import { toaster } from '../components/toaster.tsx';
+import { useLeaveWarning } from '../lib/useLeaveWarning.ts';
 import { ImportSummary, InterruptedImport } from './ImportToast.tsx';
 import { forgetImport, interruptedImports, isPending, matchFiles, startSaving } from './importQueue.ts';
 import {
@@ -75,6 +76,8 @@ export function useImporter() {
     [qc, navigate],
   );
   const [review, setReview] = useState<Review | null>(null);
+  // Reloading or closing the tab during a review loses it (looking through a large folder takes minutes).
+  useLeaveWarning(review !== null);
   // The latest pick wins: an earlier one still being looked through is dropped (and
   // stops reading its files).
   const latest = useRef(0);
