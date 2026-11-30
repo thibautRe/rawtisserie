@@ -15,11 +15,13 @@ export const SCOPE_TEXT: Record<(typeof AGENT_SCOPES)[number], { label: string; 
   },
   edit: {
     label: 'Edit',
-    detail: 'Apply presets and styles, set modules and mask them, undo and redo, make new versions of a photo',
+    detail:
+      'Apply presets, styles and LUTs, set modules and mask them, auto-tune, copy edits between photos, save presets and styles, make new versions',
   },
   delete: {
     label: 'Delete',
-    detail: 'Move photos to the trash and back, delete and merge tags and collections. Never deletes photos for good.',
+    detail:
+      'Move photos to the trash and back, delete and merge tags and collections, delete presets and styles. Never deletes photos for good.',
   },
 };
 

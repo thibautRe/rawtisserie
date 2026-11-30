@@ -38,11 +38,14 @@ What an agent may do:
 - **Curate**: ratings, flags, colour labels, tags, titles and descriptions; sorting
   photos into collections; creating, renaming and moving tags and collections (a tag
   moved to `People|Alice` takes the tags under it along).
-- **Edit**: apply presets and styles, set a module's parameters, switch modules on and
-  off, mask them, undo and redo; make another version of a photo (a copy of its edits,
-  or a fresh start) to try something without touching the first.
+- **Edit**: apply presets, styles and LUTs, set a module's parameters, switch modules on
+  and off, mask them, auto-tune filmic and the tone curve, undo and redo; copy a photo's
+  edits to others (as copy and paste does: not its crop, retouching or lens correction
+  unless asked); save presets and styles from a photo and rename them; make another
+  version of a photo (a copy of its edits, or a fresh start) to try something without
+  touching the first.
 - **Delete** (never ticked for you): move photos to the trash and back, delete and merge
-  tags and collections (a deleted collection's photos stay in the library, in no
+  tags and collections, delete presets and styles (a deleted collection's photos stay in the library, in no
   collection). No photo is ever deleted for good through an agent: emptying the trash
   stays in the app.
 

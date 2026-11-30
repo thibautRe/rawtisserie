@@ -14,6 +14,8 @@ import type {
 } from '@rawtisserie/api';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import {
+  AUTO_TUNE_KINDS,
+  BUILTIN_LUTS,
   BUILTIN_PRESETS,
   BLEND_MODES,
   BUILTIN_STYLES,
@@ -21,10 +23,14 @@ import {
   type EditParams,
   MASKABLE_KINDS,
   MODULE_KINDS,
+  COPY_EXCLUDED,
   MODULE_TITLES,
   type Mask,
   type ModuleInstance,
   type ModuleKind,
+  type UserLut,
+  PRESET_GROUPS,
+  PRESET_KINDS,
   type Preset,
   SHAPE_OPS,
   SINGLE_INSTANCE_KINDS,
@@ -35,10 +41,12 @@ import {
   defaultModuleParams,
   forPhoto,
   freshShapeId,
+  modulePresetPayload,
   normalizeEditParams,
   rasterSources,
   removeMask,
   sortedShapes,
+  styleFromRecipe,
   updateInstance,
   updateMask,
 } from '@rawtisserie/pipeline';
@@ -575,6 +583,19 @@ function resolveInstance(recipe: EditParams, module: string, newInstance?: boole
   return { kind, instanceId, recipe: next };
 }
 
+/**
+ * The instances of `recipe` that `refs` name (instance ids, or kinds: all their
+ * instances), in pipeline order; by default the enabled ones but those that belong to
+ * their image (`COPY_EXCLUDED`: crop, retouch, lens), as the developer's copy does.
+ */
+function pickInstances(recipe: EditParams, refs: string[] | undefined): ModuleInstance[] {
+  if (!refs?.length) return recipe.modules.filter((m) => m.enabled && !COPY_EXCLUDED.includes(m.kind));
+  for (const ref of refs)
+    if (!recipe.modules.some((m) => m.id === ref || m.kind === ref))
+      throw new ApiError(404, `No module “${ref}” in this photo's recipe (get_photo lists them)`);
+  return recipe.modules.filter((m) => refs.includes(m.id) || refs.includes(m.kind));
+}
+
 /** An instance as an agent reads it. */
 function instanceBrief(m: ModuleInstance, recipe: EditParams) {
   const same = recipe.modules.filter((o) => o.kind === m.kind);
@@ -844,6 +865,32 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
               builtIn: p.builtIn,
               modules: p.type === 'style' ? p.payload.modules.map((m) => m.kind) : [],
             })),
+        });
+      }),
+    );
+
+    server.registerTool(
+      'list_luts',
+      {
+        title: 'List LUTs',
+        description:
+          "Creative LUTs (3D colour tables) for the lut module: the user's own and the built-in ones. Set one with " +
+          'set_module, module "lut" (newInstance for another), params {lut: {id, name}}.',
+        inputSchema: z.object({}),
+        annotations: read,
+      },
+      handle(async () => {
+        const { luts } = await api.get<{ luts: UserLut[] }>('/api/luts');
+        return json({
+          luts: [
+            ...luts.map((l) => ({ id: l.lutId, name: l.name, builtIn: false })),
+            ...BUILTIN_LUTS.filter((l) => !l.retired).map((l) => ({
+              id: l.id,
+              name: l.name,
+              description: l.description,
+              builtIn: true,
+            })),
+          ],
         });
       }),
     );
@@ -1271,6 +1318,225 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
     );
 
     server.registerTool(
+      'copy_edits',
+      {
+        title: 'Copy edits to other photos',
+        description:
+          "Copy a photo's edits onto others, as the developer's copy and paste does: its module instances (by " +
+          'default the enabled ones but crop, retouch and lens, which belong to their image), with their masks. ' +
+          "Each replaces the target's instance of its kind (its first one with the first…), or with append is " +
+          `added after them. A new history entry on each; at most ${MAX_EDITED} photos.`,
+        inputSchema: z.object({
+          from: Uuid.describe('The photo (version) to copy from'),
+          target: Target,
+          modules: z
+            .array(z.string())
+            .optional()
+            .describe('Instance ids (get_photo) or kinds (all their instances) to copy; default as described'),
+          append: z.boolean().optional(),
+        }),
+        annotations: { destructiveHint: false, openWorldHint: false },
+      },
+      handle(async ({ from, target, modules, append }) => {
+        const [source, recipe] = await Promise.all([entry(api, from), currentRecipe(api, from)]);
+        const picked = pickInstances(recipe, modules);
+        if (!picked.length) throw new ApiError(400, 'Nothing to copy: no enabled module but crop, retouch and lens');
+        const style = styleFromRecipe(
+          recipe,
+          picked.map((m) => m.id),
+        );
+        const ids = (await targetIds(api, target, MAX_EDITED)).filter((id) => id !== from);
+        const label = labelled(`Paste from ${source.filename.replace(/\.[^.]+$/, '')}${append ? ' (appended)' : ''}`);
+        const outcome = await editRecipes(api, ids, label, (r) => applyStyle(r, style, !!append));
+        return afterEdit(api, ids, {
+          ...editResult(outcome),
+          copied: picked.map((m) => m.id),
+        });
+      }),
+    );
+
+    server.registerTool(
+      'auto_tune',
+      {
+        title: 'Auto-tune',
+        description:
+          "Run a module's auto-tune, as the developer's wand does: filmic's white and black exposures (and " +
+          'dynamic range) measured from the photo, or the tone curve fitted to it. A new history entry on each ' +
+          `photo; at most ${MAX_EDITED}. With one photo, answers the values it found, rendered.`,
+        inputSchema: z.object({
+          target: Target,
+          modules: z
+            .array(z.enum(AUTO_TUNE_KINDS as unknown as ['filmic', 'toneCurve']))
+            .min(1)
+            .optional()
+            .describe('filmic (the default), toneCurve, or both'),
+        }),
+        annotations: { destructiveHint: false, openWorldHint: false },
+      },
+      handle(async ({ target, modules }) => {
+        const kinds = modules ?? ['filmic'];
+        const ids = await targetIds(api, target, MAX_EDITED);
+        const label = labelled(`Auto-tune: ${kinds.map((k) => MODULE_TITLES[k]).join(', ')}`);
+        const outcome = await editRecipes(api, ids, label, (recipe) => {
+          let next = recipe;
+          for (const kind of kinds) {
+            const id = next.modules.find((m) => m.kind === kind)?.id ?? kind;
+            next = updateInstance(next, kind, id, { enabled: true });
+            // Resolved by the render worker, which writes the entry back (`autoTune.ts`).
+            next = { ...next, modules: next.modules.map((m) => (m.id === id ? { ...m, autoTune: true as const } : m)) };
+          }
+          return next;
+        });
+        const result = await afterEdit(api, ids, editResult(outcome));
+        if (ids.length !== 1 || !outcome.edited.length) return result;
+        const tuned = (await currentRecipe(api, ids[0]!)).modules.filter((m) => (kinds as string[]).includes(m.kind));
+        const found = {
+          type: 'text' as const,
+          text: JSON.stringify({
+            tuned: tuned.map((m) => ({ id: m.id, ...(m.autoTune && { pending: true }), params: m.params })),
+          }),
+        };
+        return { ...result, content: [found, ...result.content] };
+      }),
+    );
+
+    /** A preset or style of the user's by id or name: built-in ones can't change. */
+    const ownPreset = async (ref: string, type?: Preset['type']) => {
+      const all = (await api.get<{ presets: Preset[] }>('/api/presets')).presets;
+      const named = all.filter(
+        (p) => (p.id === ref || p.name.toLowerCase() === ref.toLowerCase()) && (!type || p.type === type),
+      );
+      if (!named.length) {
+        const builtIn = [...BUILTIN_PRESETS, ...BUILTIN_STYLES].some((p) => p.id === ref || p.name === ref);
+        throw new ApiError(
+          404,
+          builtIn ? `“${ref}” is built in: it can't change` : `No preset or style “${ref}” of yours`,
+        );
+      }
+      if (named.length > 1)
+        throw new ApiError(400, `Several are called “${ref}”: give the id (${named.map((p) => p.id).join(', ')})`);
+      return { preset: named[0]!, all };
+    };
+
+    server.registerTool(
+      'save_preset',
+      {
+        title: 'Save a module preset',
+        description:
+          "Save one module instance of a photo as a preset of the user's (list_presets; apply_preset applies it), " +
+          'as the developer does: all its parameters, or some groups of them; with its mask if asked; marked to ' +
+          'auto-tune if asked (filmic, tone curve). A preset of that module with that name is replaced only with replace.',
+        inputSchema: z.object({
+          id: Uuid.describe('The photo (version)'),
+          module: z.string().describe('An instance id (get_photo), or a kind: its first instance'),
+          name: z.string().trim().min(1).max(200),
+          groups: z
+            .array(z.string())
+            .optional()
+            .describe('Only these groups of parameters, for modules that have them (the error lists them)'),
+          includeMask: z.boolean().optional(),
+          autoTune: z.boolean().optional(),
+          replace: z.boolean().optional(),
+        }),
+        annotations: { destructiveHint: false, openWorldHint: false },
+      },
+      handle(async ({ id, module, name, groups, includeMask, autoTune, replace }) => {
+        const recipe = await currentRecipe(api, id);
+        const m = recipe.modules.find((x) => x.id === module) ?? recipe.modules.find((x) => x.kind === module);
+        if (!m) throw new ApiError(404, `No module “${module}” in this photo's recipe (get_photo lists them)`);
+        if (!PRESET_KINDS.includes(m.kind)) throw new ApiError(400, `${MODULE_TITLES[m.kind]} has no presets`);
+        const defined = Object.keys(PRESET_GROUPS[m.kind] ?? {});
+        const unknown = (groups ?? []).filter((g) => !defined.includes(g));
+        if (unknown.length)
+          throw new ApiError(
+            400,
+            defined.length
+              ? `${MODULE_TITLES[m.kind]}'s groups are ${defined.join(', ')}`
+              : `${MODULE_TITLES[m.kind]} has no groups: its presets hold all its parameters`,
+          );
+        if (autoTune && !AUTO_TUNE_KINDS.includes(m.kind))
+          throw new ApiError(400, `${MODULE_TITLES[m.kind]} has no auto-tune`);
+        const { presets } = await api.get<{ presets: Preset[] }>('/api/presets');
+        const same = presets.find((p) => p.type === 'module' && p.moduleKind === m.kind && p.name === name);
+        if (same && !replace)
+          throw new ApiError(409, `There is a ${MODULE_TITLES[m.kind]} preset “${name}”: replace it?`);
+        const payload = modulePresetPayload(
+          m.kind,
+          m.params as never,
+          recipe.shapes,
+          groups?.length ? groups : undefined,
+          includeMask ? (m.mask ?? undefined) : undefined,
+          !!autoTune,
+        );
+        const saved = await api.post<Preset>('/api/presets', { type: 'module', moduleKind: m.kind, name, payload });
+        return json({
+          id: saved.id,
+          name: saved.name,
+          module: m.kind,
+          replaced: !!same,
+          params: Object.keys(payload.params),
+        });
+      }),
+    );
+
+    server.registerTool(
+      'save_style',
+      {
+        title: 'Save a style',
+        description:
+          "Save some of a photo's module instances as a style of the user's (list_presets; apply_style applies it): " +
+          'by default the enabled ones but crop, retouch and lens, with their masks. A style with that name is ' +
+          'replaced only with replace.',
+        inputSchema: z.object({
+          id: Uuid.describe('The photo (version)'),
+          name: z.string().trim().min(1).max(200),
+          modules: z.array(z.string()).optional().describe('Instance ids (get_photo) or kinds to include'),
+          autoTune: z
+            .array(z.string())
+            .optional()
+            .describe('Instances (filmic, tone curve) to auto-tune on each photo the style is applied to'),
+          replace: z.boolean().optional(),
+        }),
+        annotations: { destructiveHint: false, openWorldHint: false },
+      },
+      handle(async ({ id, name, modules, autoTune, replace }) => {
+        const recipe = await currentRecipe(api, id);
+        const picked = pickInstances(recipe, modules);
+        if (!picked.length) throw new ApiError(400, 'Nothing to save: no enabled module but crop, retouch and lens');
+        const tuned = picked.filter((m) => autoTune?.includes(m.id) || autoTune?.includes(m.kind));
+        const { presets } = await api.get<{ presets: Preset[] }>('/api/presets');
+        const same = presets.find((p) => p.type === 'style' && p.name === name);
+        if (same && !replace) throw new ApiError(409, `There is a style “${name}”: replace it?`);
+        const payload = styleFromRecipe(
+          recipe,
+          picked.map((m) => m.id),
+          { autoTune: Object.fromEntries(tuned.map((m) => [m.id, true])) },
+        );
+        const saved = await api.post<Preset>('/api/presets', { type: 'style', name, payload });
+        return json({ id: saved.id, name: saved.name, modules: picked.map((m) => m.id), replaced: !!same });
+      }),
+    );
+
+    server.registerTool(
+      'rename_preset',
+      {
+        title: 'Rename a preset or style',
+        description: "Rename one of the user's presets or styles (built-in ones can't change).",
+        inputSchema: z.object({
+          preset: z.string().describe('Its id or name'),
+          type: z.enum(['module', 'style']).optional().describe('When a preset and a style share the name'),
+          name: z.string().trim().min(1).max(200),
+        }),
+        annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      handle(async ({ preset: ref, type, name }) => {
+        const { preset } = await ownPreset(ref, type);
+        await api.patch(`/api/presets/${preset.id}`, { name });
+        return json({ id: preset.id, was: preset.name, name });
+      }),
+    );
+
+    server.registerTool(
       'create_version',
       {
         title: 'Create a version',
@@ -1422,6 +1688,32 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         const [source, target] = [await findCollection(api, from), await findCollection(api, into)];
         await api.post(`/api/collections/${source.found.id}/merge`, { into: target.found.id });
         return json({ merged: source.found.path, into: target.found.path });
+      }),
+    );
+
+    server.registerTool(
+      'delete_preset',
+      {
+        title: 'Delete a preset or style',
+        description: "Delete one of the user's presets or styles. Photos it was applied to keep their edits.",
+        inputSchema: z.object({
+          preset: z.string().describe('Its id or name'),
+          type: z.enum(['module', 'style']).optional(),
+        }),
+        annotations: { destructiveHint: true, openWorldHint: false },
+      },
+      handle(async ({ preset: ref, type }) => {
+        const all = (await api.get<{ presets: Preset[] }>('/api/presets')).presets;
+        const named = all.filter(
+          (p) => (p.id === ref || p.name.toLowerCase() === ref.toLowerCase()) && (!type || p.type === type),
+        );
+        if (named.length !== 1)
+          throw new ApiError(
+            named.length ? 400 : 404,
+            named.length ? `Several are called “${ref}”: give the id` : `No preset or style “${ref}” of yours`,
+          );
+        await api.delete(`/api/presets/${named[0]!.id}`);
+        return json({ deleted: named[0]!.name, type: named[0]!.type });
       }),
     );
 

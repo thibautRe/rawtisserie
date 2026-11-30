@@ -443,6 +443,12 @@ export function applyModulePreset<K extends ModuleKind>(
   return withUsedShapes(Object.keys(shapes).length ? { ...next, shapes } : next);
 }
 
+/**
+ * Kinds not copied from one photo to another unless picked (the developer's copy and
+ * paste, agents' `copy_edits`): they belong to the image they were made for.
+ */
+export const COPY_EXCLUDED: readonly ModuleKind[] = ['geometry', 'retouch', 'lens'];
+
 /** Whether a preset of `kind` may go onto a new instance (its kind takes more than one). */
 export const canAppendPreset = (kind: ModuleKind) => !SINGLE_INSTANCE_KINDS.includes(kind);
 

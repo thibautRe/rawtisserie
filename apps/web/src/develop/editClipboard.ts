@@ -4,6 +4,7 @@
  * applies it like a style (`applyStyle`): each instance by its mode, or all appended.
  */
 import {
+  COPY_EXCLUDED,
   type EditParams,
   type ModuleKind,
   type StyleMode,
@@ -26,8 +27,7 @@ export interface EditClipboard {
 const KEY = 'edit.clipboard';
 const PICK_KEY = 'edit.copyPick';
 
-/** Kinds not copied unless picked: they belong to the image they were made for. */
-export const COPY_EXCLUDED: readonly ModuleKind[] = ['geometry', 'retouch', 'lens'];
+export { COPY_EXCLUDED } from '@rawtisserie/pipeline';
 
 const listeners = new Set<() => void>();
 let cached: { raw: string | null; value: EditClipboard | null } = { raw: null, value: null };
