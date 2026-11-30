@@ -1,10 +1,16 @@
 # HTTPS for the server, with certificates from Let's Encrypt (or ZeroSSL), renewed
-# automatically. DOMAIN comes from .env.
+# automatically. DOMAIN and REDIRECT_DOMAINS come from .env.
 #
 # No request body limit here: the server enforces its own (400 MB per upload). Caddy
 # sets X-Forwarded-For/-Proto/-Host, which the server reads.
 
-{$DOMAIN} {
+# REDIRECT_DOMAINS (space-separated, may be empty) get certificates too, and send
+# everything to DOMAIN: www, or a former name. 308 keeps the method, but browsers
+# won't follow it cross-site for the app's own POSTs: open tabs there need a reload.
+{$DOMAIN} {$REDIRECT_DOMAINS} {
+	@elsewhere not host {$DOMAIN}
+	redir @elsewhere https://{$DOMAIN}{uri} 308
+
 	encode zstd gzip
 	reverse_proxy app:4000
 }

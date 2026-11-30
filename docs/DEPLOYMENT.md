@@ -250,7 +250,11 @@ a tab older than that fails clearly rather than running HTML as a script. Revali
 used to be `max-age=0`, fetched by every worker) left Firefox with corrupted cache
 entries (`NS_ERROR_FILE_CORRUPTED`) behind Caddy's zstd compression.
 
-**Proxy:** `deploy/Caddyfile`. Caddy sets `X-Forwarded-*`, which the server reads, and
+**Proxy:** `deploy/Caddyfile`. Production is `rawtisserie.com` (since 2026-11-30);
+`REDIRECT_DOMAINS` sends `www.rawtisserie.com` and the former
+`rawtisserie.thibaut.re` there. Session cookies are per host, so a change of `DOMAIN`
+signs everyone out, and instances that connected to this one must be added again with
+the new address (transfers don't follow redirects). Caddy sets `X-Forwarded-*`, which the server reads, and
 has no request body limit: the server enforces its own (400 MB per file, 16 MiB per
 chunk). A proxy with a default limit (nginx: 1 MB) would break uploads.
 
