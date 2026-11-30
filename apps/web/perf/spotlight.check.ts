@@ -217,6 +217,15 @@ test('every slider of the catalogue is where it says: the spotlight focuses each
   assert.deepEqual(wrong, []);
 });
 
+test('Ctrl/⌘+P and Ctrl/⌘+K open it too, and the browser doesn’t print', async () => {
+  for (const key of ['ControlOrMeta+KeyP', 'ControlOrMeta+KeyK']) {
+    await page.keyboard.press(key);
+    await spotlight().waitFor();
+    await page.keyboard.press('Escape');
+    await spotlight().waitFor({ state: 'detached' });
+  }
+});
+
 test('Ctrl+Space from a focused menu button: the query has the focus, and the button does nothing', async () => {
   // A menu's trigger, as Styles is (the public developer has none).
   await page.getByRole('button', { name: 'Compare options' }).focus();

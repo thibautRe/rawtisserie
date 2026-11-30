@@ -87,7 +87,7 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 ### 2.6 Keyboard-driven, stepped editing (M–L, before 1.0, needs a prototype)
 
 > **Prototype** 2026-11-22: a spotlight (`develop/Spotlight.tsx`, matching in
-> `spotlight.ts`, `npm run test:spotlight`). Ctrl+Space, then letters that abbreviate a
+> `spotlight.ts`, `npm run test:spotlight`). Ctrl/⌘+P or Ctrl/⌘+K (Ctrl+Space too), then letters that abbreviate a
 > module, a tab or a control as prefixes of their words in order, any word skipped
 > ("filcon": Filmic › Contrast, "cbm": Color balance › Mixer, "temp": calibration's
 > Temperature). The right panel shows only that module on those tabs (`ModulePanel`'s

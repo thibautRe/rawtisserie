@@ -31,12 +31,13 @@ export function useSpotlightPanel() {
     setOpen(false);
   });
 
-  // Ctrl+Space, from anywhere but a dialog: taken before anything else sees it (a focused
-  // button would act on Space, a menu's trigger open it and take the focus). Open
-  // already, it puts the focus back in the query.
+  // Ctrl/⌘+P or Ctrl/⌘+K, as in editors, or Ctrl+Space, from anywhere but a dialog: taken
+  // before anything else sees it (a focused button would act on Space, a menu's trigger
+  // open it and take the focus; the browser would print). Open already, it puts the
+  // focus back in the query.
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.metaKey || e.altKey || e.code !== 'Space') return;
+      if (!isSpotlightKey(e)) return;
       if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="alertdialog"]')) return;
       e.preventDefault();
       e.stopPropagation();
@@ -86,4 +87,11 @@ export function useSpotlightPanel() {
   });
 
   return { open, show, onClose, focus, setFocus, aside, panel, above, below, onScroll };
+}
+
+/** What opens the spotlight: Ctrl/⌘+P, Ctrl/⌘+K (by physical key) or Ctrl+Space. */
+export function isSpotlightKey(e: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'code'>) {
+  if (e.altKey || e.shiftKey) return false;
+  if (e.code === 'Space') return e.ctrlKey && !e.metaKey;
+  return (e.code === 'KeyP' || e.code === 'KeyK') && e.ctrlKey !== e.metaKey;
 }

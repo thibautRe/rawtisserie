@@ -13,7 +13,8 @@ where the photo is in focus · `I` hides the details · `C` compares its photos 
 pastes copied settings onto the photo (with Shift, appending every module) · `D`/Enter
 develops · Esc, Space or `E` closes.
 
-**Developer**: Ctrl/⌘+Z undo · Ctrl/⌘+Shift+Z redo · Ctrl/⌘+S save · Ctrl/⌘+B
+**Developer**: Ctrl/⌘+P or Ctrl/⌘+K opens the spotlight (type a few letters of a module or a slider, Enter goes there, ↑/↓ another match, Esc closes) ·
+Ctrl/⌘+Z undo · Ctrl/⌘+Shift+Z redo · Ctrl/⌘+S save · Ctrl/⌘+B
 colour-assessment frame · `F` shows where the photo is in focus · hold `\` to compare with the unedited image · hold `H` to hide
 everything but the image (a short press keeps it hidden until `H` or Esc) · `C` crop
 (Enter applies, Esc cancels) · retouch and masks: Delete removes the selected spot or

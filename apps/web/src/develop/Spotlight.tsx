@@ -1,5 +1,5 @@
 /**
- * The spotlight (roadmap 2.6, a prototype): Ctrl+Space, then a few letters naming a
+ * The spotlight (roadmap 2.6, a prototype): Ctrl/⌘+P or Ctrl/⌘+K (Ctrl+Space too), then a few letters naming a
  * module, a tab or a control ("filcon": Filmic › Contrast, "cbm": Color balance › Mixer,
  * "temp": a Temperature slider). It sits at the top of the right panel, which shows only
  * the module named meanwhile (`ModulePanel`'s `only`), on the tabs named. Enter closes
@@ -10,7 +10,7 @@
  * (buttons, selects) are found in the page: those of every module as the panel shows them
  * when it opens, then those of each module it shows (`seen`, kept for the tab's session).
  */
-import { HStack, Input, Kbd, Stack, Text } from '@chakra-ui/react';
+import { HStack, Input, Stack, Text } from '@chakra-ui/react';
 import { type EditParams, MODULE_KINDS, type ModuleKind, hasKind } from '@rawtisserie/pipeline';
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { MODULE_TITLES, instanceTitle } from './changes.ts';
@@ -278,10 +278,6 @@ export function Spotlight({
           </Text>
         )
       )}
-      <Text textStyle="2xs" color="fg.subtle">
-        <Kbd size="sm">Enter</Kbd> focuses it · <Kbd size="sm">Esc</Kbd> closes · <Kbd size="sm">↑</Kbd>
-        <Kbd size="sm">↓</Kbd> another match
-      </Text>
     </Stack>
   );
 }
