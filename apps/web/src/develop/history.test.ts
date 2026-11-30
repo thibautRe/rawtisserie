@@ -145,3 +145,22 @@ test('a labelled change (a preset, a style) gets its own entry', () => {
     ['Exposure: ev 1', 'Exposure: preset Bright', 'Exposure: ev 1.4'],
   );
 });
+
+test("taking the server's history (edited elsewhere) reports no change to save", () => {
+  const { s, ops } = store();
+  s.commit(exposure(defaultEditParams, 0.5), 0);
+  ops.length = 0;
+  const first = s.getState().entries[0]!;
+  const elsewhere = {
+    label: 'Exposure: ev 1.5 (Claude)',
+    recipe: exposure(defaultEditParams, 1.5),
+    createdAt: new Date(1000).toISOString(),
+  };
+  s.replace({ entries: [first, elsewhere], end: 2 });
+  assert.deepEqual(ops, []);
+  assert.equal(s.getState().end, 2);
+  assert.equal(s.getState().live, elsewhere.recipe);
+  // What's done next doesn't coalesce with an entry made elsewhere: a new one.
+  s.commit(exposure(s.committed, 1.7), 2000);
+  assert.equal(s.getState().entries.length, 3);
+});

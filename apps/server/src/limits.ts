@@ -33,6 +33,14 @@ export const RATE_LIMITS = {
   reports: { max: 60, timeWindow: MINUTE, keyGenerator: byAddress },
   /** Server-rendered loupe tiles: each one is work for the zoom worker. */
   zoomTiles: { max: 600, timeWindow: MINUTE },
+  /** OAuth's token and revocation endpoints (`oauth/`): applications, signed out, by address. */
+  oauth: { max: 120, timeWindow: MINUTE, keyGenerator: byAddress },
+  /**
+   * Applications registering themselves (RFC 7591), signed out: each is a row until swept.
+   * claude.ai registers from a few addresses for all its users, when it does (it prefers
+   * its metadata document), hence not fewer.
+   */
+  oauthRegister: { max: 120, timeWindow: HOUR, keyGenerator: byAddress },
   /** Views and measures of a photo for agents (roadmap 8.17), each a render by the zoom worker. */
   inspect: { max: 120, timeWindow: MINUTE },
   /**
@@ -82,7 +90,8 @@ export async function rateLimits(app: FastifyInstance) {
     hook: 'preHandler',
     keyGenerator: byUser,
     // Only the API: the web app's files are static.
-    allowList: (request) => !request.url.startsWith('/api/') && !request.url.startsWith('/mcp'),
+    allowList: (request) =>
+      !request.url.startsWith('/api/') && !request.url.startsWith('/mcp') && !request.url.startsWith('/oauth/'),
   });
 }
 

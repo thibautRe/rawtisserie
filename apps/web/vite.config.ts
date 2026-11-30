@@ -20,6 +20,10 @@ export default defineConfig({
       '/api': { target: 'http://127.0.0.1:4000', xfwd: true },
       // The MCP server (roadmap 8.17), so the setup Settings shows works in development too.
       '/mcp': { target: 'http://127.0.0.1:4000', xfwd: true },
+      // Its sign-in (OAuth): discovery and the application's endpoints. `/oauth/authorize`
+      // is the app's own page.
+      '/.well-known': { target: 'http://127.0.0.1:4000', xfwd: true },
+      '^/oauth/(token|register|revoke)': { target: 'http://127.0.0.1:4000', xfwd: true },
     },
   },
   preview: { headers: ISOLATION_REPORT_ONLY_HEADERS },

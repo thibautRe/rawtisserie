@@ -22,6 +22,11 @@ export const router = createBrowserRouter([
         children: [
           { path: '/', element: <LibraryPage /> },
           { path: '/versions/:id/develop', element: <LibraryDevelopPage /> },
+          // An application (an MCP client: claude.ai's connectors) signing in as the user.
+          {
+            path: '/oauth/authorize',
+            lazy: async () => ({ Component: (await import('./pages/OAuthPage.tsx')).OAuthPage }),
+          },
           // The tag manager was there, then in the settings: tags are managed from the library's filters.
           { path: '/tags', element: <Navigate to="/" replace /> },
           { path: '/settings/tags', element: <Navigate to="/" replace /> },

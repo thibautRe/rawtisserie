@@ -27,6 +27,7 @@ import { presetRoutes } from './presets/routes.ts';
 import { RenderQueue } from './render/queue.ts';
 import { ZoomRenderer } from './render/zoom.ts';
 import { keepAssets } from './webAssets.ts';
+import { oauthRoutes } from './oauth/routes.ts';
 
 export async function buildApp() {
   const app = Fastify({
@@ -52,6 +53,8 @@ export async function buildApp() {
   // a CORS preflight, which this server never grants.)
   app.addHook('onRequest', async (request, reply) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return;
+    // OAuth's endpoints for applications use no cookie: nothing for another site to ride on.
+    if (/^\/oauth\/(token|register|revoke)(\?|$)/.test(request.url)) return;
     const origin = request.headers.origin;
     const hosts = [request.headers.host, request.headers['x-forwarded-host']].flat();
     if (origin && !hosts.includes(new URL(origin).host)) {
@@ -83,6 +86,7 @@ export async function buildApp() {
   await app.register(denoiseRoutes);
   await app.register(accountRoutes, { renderQueue });
   await app.register(mcpRoutes);
+  await app.register(oauthRoutes);
 
   app.get('/api/health', async () => ({ ok: true }));
 
@@ -108,6 +112,8 @@ export async function buildApp() {
       // Not index.html for a file that isn't there (asked for by a page from a build gone
       // for KEEP_DAYS): a 404 fails clearly.
       if (request.method === 'GET' && !request.url.startsWith('/api/') && !request.url.startsWith('/assets/')) {
+        // Never in a frame: a page could hide its buttons under its own (the OAuth consent page's).
+        reply.header('x-frame-options', 'DENY').header('content-security-policy', "frame-ancestors 'none'");
         return reply.sendFile('index.html', config.webDistDir);
       }
       return reply.code(404).send({ error: 'Not found' });

@@ -8,28 +8,45 @@ Desktop, and others.
 
 ## Connecting
 
-1. In **Settings → Agents**, make a token for the agent. Tick what it may do:
-   - **Read** (always): search the library, see photos, their metadata, tags,
-     collections, presets and edits.
-   - **Curate**: ratings, flags, colour labels, tags, titles and descriptions; sorting
-     photos into collections; creating, renaming and moving tags and collections (a tag
-     moved to `People|Alice` takes the tags under it along).
-   - **Edit**: apply presets and styles, set a module's parameters, switch modules on and
-     off, mask them, undo and redo.
-   - **Delete**: move photos to the trash and back, delete and merge tags and collections
-     (a deleted collection's photos stay in the library, in no collection). No photo is
-     ever deleted for good through an agent: emptying the trash stays in the app.
-2. Copy the token (it's shown once). For Claude Code, the dialog gives the command:
+**Claude (claude.ai, Desktop, mobile):** in Claude's **Settings → Connectors**, add a
+custom connector with the address `https://<your instance>/mcp`. Claude sends you here to
+sign in: you see who asks and where you'll be sent back, and tick what it may do (see
+below). The connection appears in RAWtisserie's **Settings → Agents**, where you revoke it.
 
-   ```sh
-   claude mcp add --transport http rawtisserie https://<your instance>/mcp \
-     --header "Authorization: Bearer rtt_…"
-   ```
+**Claude Code** signs in the same way:
 
-   Other clients take the same address and an `Authorization: Bearer` header.
+```sh
+claude mcp add --transport http rawtisserie https://<your instance>/mcp
+```
 
-Revoke a token in the same place to cut the agent off. Tokens for other instances (Other
-instances, Receiving) can't be used by agents, nor the other way round.
+then `/mcp` in Claude Code to sign in. The page warns that it sends you back to a program
+on your computer: allow it only if you just started connecting.
+
+**Any other client** that signs in with OAuth works the same way. One that doesn't takes a
+token instead: in **Settings → Agents**, make a token for the agent, tick what it may do,
+and copy it (it's shown once). The dialog gives the command for Claude Code:
+
+```sh
+claude mcp add --transport http rawtisserie https://<your instance>/mcp \
+  --header "Authorization: Bearer rtt_…"
+```
+
+What an agent may do:
+
+- **Read** (always): search the library, see photos, their metadata, tags, collections,
+  presets and edits.
+- **Curate**: ratings, flags, colour labels, tags, titles and descriptions; sorting
+  photos into collections; creating, renaming and moving tags and collections (a tag
+  moved to `People|Alice` takes the tags under it along).
+- **Edit**: apply presets and styles, set a module's parameters, switch modules on and
+  off, mask them, undo and redo.
+- **Delete** (never ticked for you): move photos to the trash and back, delete and merge
+  tags and collections (a deleted collection's photos stay in the library, in no
+  collection). No photo is ever deleted for good through an agent: emptying the trash
+  stays in the app.
+
+Revoke a connection or a token in Settings → Agents to cut the agent off. Tokens for other
+instances (Other instances, Receiving) can't be used by agents, nor the other way round.
 
 ## What it does
 
@@ -39,9 +56,9 @@ instances, Receiving) can't be used by agents, nor the other way round.
 - An action can take a filter instead of photos ("every photo tagged People|Alice rated
   3 or more"): it then applies to all the photos the filter matches, as Ctrl+A in the
   library does. Edits go to 200 photos at most at once.
-- A photo open in the developer doesn't follow an agent's edits yet: its next change is
-  refused (the version changed elsewhere) until you reload it. Neither side's edits are
-  lost.
+- A photo open in the developer follows an agent's edits: within a few seconds it takes
+  them, and says what changed. If you were changing it at the same moment, your change is
+  refused (the version changed elsewhere) until you reload. Neither side's edits are lost.
 - Retouching and crops are done in the app; exports and imports stay in the app too.
 - An agent's requests are limited to 120 a minute per token.
 

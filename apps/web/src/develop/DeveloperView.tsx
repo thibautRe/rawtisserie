@@ -102,7 +102,7 @@ import { StatusBar, useClippingSettings } from './StatusBar.tsx';
 import { FocusOverlay } from '../components/FocusOverlay.tsx';
 import { WaitSpinner } from '../components/WaitSpinner.tsx';
 import { useFocusView } from '../lib/focusOverlay.ts';
-import { type SaveFn, useAutosave } from './useAutosave.ts';
+import { type Follow, type SaveFn, useAutosave } from './useAutosave.ts';
 import { useRenderLoop } from './useRenderLoop.ts';
 import { useStableCallback } from './useStableCallback.ts';
 import { type ZoomLayout, visibleRegion } from './zoom.ts';
@@ -124,6 +124,8 @@ interface Props {
   initialHistory: HistorySnapshot;
   /** Mirror history changes on the server (library mode). */
   save?: SaveFn;
+  /** Follow the version's changes made elsewhere (an agent's edits), with `save`. */
+  follow?: Follow;
   /** The version's `revision` that `initialHistory` comes from. */
   revision?: number;
   /**
@@ -394,6 +396,7 @@ export function DeveloperView({
   original,
   initialHistory,
   save,
+  follow,
   revision = 0,
   startWith,
   importedEdits = null,
@@ -409,7 +412,7 @@ export function DeveloperView({
   const committed = history.entries[history.end - 1]?.recipe ?? original;
   /** A live change (e.g. a slider being dragged) has not been committed yet. */
   const live = params !== committed;
-  const autosave = useAutosave(store, revision, save);
+  const autosave = useAutosave(store, revision, save, follow);
   // After the autosave's effect, which listens to the store.
   useEffect(() => {
     if (startWith && store.getState().entries.length === 0) store.restore(startWith);

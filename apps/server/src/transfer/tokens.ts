@@ -29,6 +29,8 @@ export async function tokenAccess(
     UPDATE access_tokens t SET last_used_at = now()
     FROM users u
     WHERE t.token_hash = ${hash(token)} AND u.id = t.owner_id
+      -- An application's (OAuth): an hour, then renewed with its refresh token.
+      AND (t.expires_at IS NULL OR t.expires_at > now())
     RETURNING u.*, t.id AS token_id, t.name AS token_name, t.scopes`)) as (Users & {
     token_id: string;
     token_name: string;
@@ -65,13 +67,15 @@ export async function tokenRoutes(app: FastifyInstance) {
 
   app.get('/api/access-tokens', async (request): Promise<{ tokens: AccessToken[] }> => {
     const rows = (await db.query(sql`
-      SELECT id, name, scopes, created_at, last_used_at FROM access_tokens
-      WHERE owner_id = ${currentUser(request).id} ORDER BY created_at DESC`)) as {
+      SELECT t.id, t.name, t.scopes, t.created_at, t.last_used_at, c.name AS client
+      FROM access_tokens t LEFT JOIN oauth_clients c ON c.id = t.client_id
+      WHERE t.owner_id = ${currentUser(request).id} ORDER BY t.created_at DESC`)) as {
       id: string;
       name: string;
       scopes: TokenScope[];
       created_at: Date;
       last_used_at: Date | null;
+      client: string | null;
     }[];
     return {
       tokens: rows.map((r) => ({
@@ -80,6 +84,7 @@ export async function tokenRoutes(app: FastifyInstance) {
         scopes: r.scopes,
         createdAt: r.created_at.toISOString(),
         lastUsedAt: r.last_used_at?.toISOString() ?? null,
+        ...(r.client && { client: r.client }),
       })),
     };
   });

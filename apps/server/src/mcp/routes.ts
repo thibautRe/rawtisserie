@@ -11,6 +11,7 @@ import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { SessionUser } from '../auth/sessions.ts';
 import { RATE_LIMITS } from '../limits.ts';
+import { resourceMetadataUrl } from '../oauth/routes.ts';
 import { tokenAccess } from '../transfer/tokens.ts';
 import { Api } from './api.ts';
 import { INSTRUCTIONS, registerTools } from './tools.ts';
@@ -53,10 +54,17 @@ export async function mcpRoutes(app: FastifyInstance) {
     if (request.url !== MCP_PATH && !request.url.startsWith(`${MCP_PATH}?`)) return;
     const access = await tokenAccess(request);
     if (!access || !access.scopes.some((s) => (AGENT_SCOPES as readonly string[]).includes(s))) {
+      // Where to sign in (RFC 9728), and what to ask for: OAuth clients (claude.ai) follow it.
+      const presented = !!request.headers.authorization;
+      const challenge = [
+        `Bearer resource_metadata="${resourceMetadataUrl(request)}"`,
+        'scope="read curate edit"',
+        ...(presented ? ['error="invalid_token"'] : []),
+      ].join(', ');
       return reply
         .code(401)
-        .header('www-authenticate', 'Bearer realm="rawtisserie"')
-        .send({ error: 'An access token for agents is required (Settings, Agents)' });
+        .header('www-authenticate', challenge)
+        .send({ error: 'Sign in, or use an access token for agents (Settings, Agents)' });
     }
     request.agent = access;
   });

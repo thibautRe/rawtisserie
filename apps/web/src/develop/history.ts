@@ -160,6 +160,15 @@ export class HistoryStore {
     );
   }
 
+  /**
+   * Take the history as the server has it now, changed elsewhere (an agent's edits):
+   * not reported to `onOp`, since it's what the server holds already. A live change is dropped.
+   */
+  replace({ entries, end }: HistorySnapshot) {
+    this.#last = null;
+    this.#set({ entries, end, live: entries[end - 1]?.recipe ?? this.original });
+  }
+
   /** Collapse the history up to `end` into one entry per module instance (later entries are dropped). */
   compress() {
     const entries = compressHistory(this.original, this.#state.entries.slice(0, this.#state.end));

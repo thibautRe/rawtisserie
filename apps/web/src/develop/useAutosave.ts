@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HistoryWrite } from '../api/hooks.ts';
 import { toaster } from '../components/toaster.tsx';
-import type { HistoryOp, HistoryStore } from './history.ts';
+import type { HistoryOp, HistorySnapshot, HistoryStore } from './history.ts';
 import { useLeaveWarning } from '../lib/useLeaveWarning.ts';
 
 /** Save this long after the last change. */
 const DEBOUNCE_MS = 750;
+/** How often an idle developer asks whether its version changed elsewhere. */
+const FOLLOW_MS = 4000;
+
+/** How the developer follows edits made elsewhere (an agent's, another tab's): see `useAutosave`. */
+export interface Follow {
+  /** The version's revision on the server now. */
+  revision: () => Promise<number>;
+  /** Its history on the server now. */
+  reload: () => Promise<HistorySnapshot & { revision: number }>;
+}
 
 export type SaveFn = (write: HistoryWrite, options?: { keepalive?: boolean }) => Promise<number>;
 
@@ -44,8 +54,13 @@ function enqueue(queue: HistoryOp[], op: HistoryOp) {
  * Mirror the history's changes on the server: debounced, merged, and sent as one
  * batch at a time. Pending changes are flushed on unmount and with `keepalive` when
  * the page is hidden or unloaded.
+ *
+ * With `follow`, the other way too: while nothing is waiting to be saved and nothing is
+ * being dragged, a visible developer asks every few seconds whether the version changed
+ * elsewhere, and takes the server's history if so (saying what changed). A change made
+ * here meanwhile still meets a conflict, as before.
  */
-export function useAutosave(store: HistoryStore, initialRevision: number, save: SaveFn | undefined) {
+export function useAutosave(store: HistoryStore, initialRevision: number, save: SaveFn | undefined, follow?: Follow) {
   const [status, setStatus] = useState<SaveStatus>('saved');
   const s = useRef({
     queue: [] as HistoryOp[],
@@ -142,6 +157,47 @@ export function useAutosave(store: HistoryStore, initialRevision: number, save: 
       flush();
     };
   }, [s, save, flush]);
+
+  // Follow edits made elsewhere.
+  useEffect(() => {
+    if (!save || !follow) return;
+    let busy = false;
+    const idle = () =>
+      !s.inFlight &&
+      !s.queue.length &&
+      !s.conflict &&
+      document.visibilityState === 'visible' &&
+      store.getState().live === store.committed;
+    const check = async () => {
+      if (busy || !idle()) return;
+      busy = true;
+      try {
+        if ((await follow.revision()) === s.revision) return;
+        const latest = await follow.reload();
+        // Something was done here while asking: its save decides (a conflict if both changed).
+        if (!idle() || latest.revision === s.revision) return;
+        store.replace(latest);
+        s.revision = latest.revision;
+        const current = latest.entries[latest.end - 1];
+        toaster.create({
+          type: 'info',
+          title: 'Changed elsewhere',
+          description: current ? current.label : 'Back to the original',
+        });
+      } catch {
+        // Offline for now, or gone: the next check, or the next save, says so.
+      } finally {
+        busy = false;
+      }
+    };
+    const timer = window.setInterval(() => void check(), FOLLOW_MS);
+    const shown = () => document.visibilityState === 'visible' && void check();
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', shown);
+    };
+  }, [s, store, save, follow]);
 
   // Warn before leaving while changes aren't saved yet. Not after a conflict: they
   // can't be saved anyway, and the way out is the reload the toast offers.

@@ -25,7 +25,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../api/client.ts';
 import { fetchDenoised, fetchOriginal, keepDenoised, originalByHash } from '../api/originals.ts';
-import { useMe, usePhoto, useSaveHistory, type UploadResult } from '../api/hooks.ts';
+import { useFollowVersion, useMe, usePhoto, useSaveHistory, type UploadResult } from '../api/hooks.ts';
 import { AppMenu } from '../components/AppMenu.tsx';
 import { Logo } from '../components/Logo.tsx';
 import { toaster } from '../components/toaster.tsx';
@@ -340,6 +340,7 @@ function LibraryDeveloper({ id }: { id: string }) {
   const { data: photo, error: photoError } = usePhoto(id);
   const exposurePicker = useExposurePicker(photo?.collectionId ?? null);
   const save = useSaveHistory(id);
+  const follow = useFollowVersion(id);
   const navigate = useNavigate();
   const [progress, setProgress] = useState(0);
   const [loaded, setLoaded] = useState<{ url: string; metadata: PhotoMetadata } | null>(null);
@@ -458,6 +459,7 @@ function LibraryDeveloper({ id }: { id: string }) {
           end: photo.historyEnd,
         }}
         save={save}
+        follow={follow}
         revision={photo.revision}
         // No history: the server hasn't rendered it yet, and would record its automatic
         // entry (and its import) after the developer opened (the version keeps it either way).

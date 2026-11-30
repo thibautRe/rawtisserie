@@ -56,7 +56,7 @@ export function normalizeUrl(input: string): string {
 }
 
 /** Refuse addresses only the server can reach (resolved now: every request checks again). */
-async function checkAddress(url: string) {
+export async function checkAddress(url: string) {
   if (config.allowPrivateInstances) return;
   const { hostname } = new URL(url);
   const host = hostname.replace(/^\[|\]$/g, '');

@@ -158,6 +158,13 @@ documentation site) are in docs/guide/.
   (`/api/versions/:id/view`: the developer's mask overlays, `MaskView`;
   `/api/versions/:id/measure`: `Developer::mask_measures`, which must measure as
   `MaskStage` does).
+  Clients sign in with OAuth 2.1 (`apps/server/src/oauth/`, our own authorization
+  server): a connection is an `access_tokens` row with a `client_id`, an hour's access
+  token (`tokenAccess` checks `expires_at`) and a rotated refresh token. Its endpoints use
+  no cookie, so they're exempt from the cross-origin check in `app.ts`; the consent page
+  is the app's `/oauth/authorize`. The developer follows edits made elsewhere
+  (`useAutosave`'s `follow`): a new way to change a version's history must bump its
+  `revision`, or an open developer won't see it.
 - Storage quotas count original files only (`accounts/quota.ts`); anything new that
   stores user files must decide whether it counts, and check `fits` before storing.
   Admin-only routes use `requireAdmin` (and the page checks `isAdmin` too).

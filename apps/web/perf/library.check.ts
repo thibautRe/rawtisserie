@@ -385,6 +385,15 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
       });
     const zoomed = /^\/api\/versions\/(v\d+)\/zoom$/.exec(path)?.[1];
     if (zoomed && zoomInfos[zoomed]) return (zoomHeld ?? Promise.resolve()).then(() => json(zoomInfos[zoomed]!));
+    // The developer's saves, and what it asks to follow edits made elsewhere (8.17).
+    const revisionOf = /^\/api\/versions\/(v\d+)\/revision$/.exec(path)?.[1];
+    if (revisionOf) return json({ revision: patched.get(revisionOf)?.revision ?? 0 });
+    const saving = /^\/api\/versions\/(v\d+)\/history$/.exec(path)?.[1];
+    const saved = PHOTOS.find((p) => p.id === saving);
+    if (saved && method === 'POST') {
+      patched.set(saved.id, { ...patched.get(saved.id), revision: (patched.get(saved.id)?.revision ?? 0) + 1 });
+      return json({ ...detail(saved), ...patched.get(saved.id) });
+    }
     const version = /^\/api\/versions\/(v\d+)$/.exec(path)?.[1];
     const p = PHOTOS.find((p) => p.id === version);
     if (p && method === 'PATCH') patched.set(p.id, { ...patched.get(p.id), ...route.request().postDataJSON() });
@@ -1042,6 +1051,38 @@ test('a multiple exposure blends in a photo picked from the library (4.16)', { s
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await dialog.waitFor({ state: 'detached' });
 });
+
+test(
+  "the developer follows an agent's edits while it has nothing to save (8.17)",
+  { skip: !existsSync(RAW) },
+  async () => {
+    await open('/');
+    await cards().first().waitFor();
+    originals = { p1: RAW };
+    await page.goto(`${URL_}/versions/v1/develop`);
+    await page.locator('canvas').first().waitFor({ timeout: 120_000 });
+    // Its automatic first entry, saved.
+    const saves = () => sent.filter((x) => x.path === '/api/versions/v1/history');
+    await page.waitForFunction(() => !document.title.startsWith('•'), null, { timeout: 30_000 }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 2000));
+    const last = saves().at(-1)?.body as {
+      ops: { entries?: { recipe: { modules: { kind: string; params: object }[] } }[] }[];
+    };
+    const recipe = structuredClone(last.ops.flatMap((o) => o.entries ?? []).at(-1)!.recipe);
+    for (const m of recipe.modules) if (m.kind === 'exposure') m.params = { ...m.params, ev: 1.5 };
+    // An agent edits the photo on the server.
+    const revision = (patched.get('v1')?.revision ?? 0) + 1;
+    const entry = { seq: 1, label: 'Exposure: ev 1.5 (Claude)', recipe, createdAt: new Date().toISOString() };
+    patched.set('v1', { ...patched.get('v1'), revision, historyEnd: 1, history: [entry], editParams: recipe } as never);
+    await page.getByText('Changed elsewhere').waitFor({ timeout: 15_000 });
+    await page.getByText('Exposure: ev 1.5 (Claude)').first().waitFor();
+    assert.match((await page.locator('[data-instance^="exposure"]').first().textContent()) ?? '', /1\.50/);
+    // Nothing was sent back: it's what the server has.
+    const before = saves().length;
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(saves().length, before);
+  },
+);
 
 test(
   "a new style auto-tunes filmic and fits the tones' curve on each photo, unless unticked",

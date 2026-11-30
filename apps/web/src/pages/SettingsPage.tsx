@@ -2,7 +2,6 @@ import {
   Box,
   Button,
   Card,
-  Checkbox,
   Code,
   CloseButton,
   Dialog,
@@ -32,7 +31,8 @@ import {
   useStorage,
   useTrashSummary,
 } from '../api/hooks.ts';
-import { AGENT_SCOPES, type AccessToken, type RemoteInstance, type TokenScope } from '@rawtisserie/api';
+import { type AccessToken, type RemoteInstance, type TokenScope } from '@rawtisserie/api';
+import { SCOPE_TEXT, ScopeChecklist } from '../components/agentScopes.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { hostOf, startTransfer } from '../components/transfer.tsx';
 import { TabbedPage } from '../components/PageLayout.tsx';
@@ -513,24 +513,6 @@ function ReceivingPart() {
   );
 }
 
-/** What each agent scope allows, as the dialog offers it. */
-const SCOPE_TEXT: Record<(typeof AGENT_SCOPES)[number], { label: string; detail: string }> = {
-  read: { label: 'Read', detail: 'Search the library, see photos, their metadata and edits' },
-  curate: {
-    label: 'Curate',
-    detail:
-      'Rate, flag, label, tag and title photos, sort them into collections, and rename or reorganise tags and collections',
-  },
-  edit: {
-    label: 'Edit',
-    detail: 'Apply presets and styles, set modules and mask them, undo and redo (each a history entry)',
-  },
-  delete: {
-    label: 'Delete',
-    detail: 'Move photos to the trash and back, delete and merge tags and collections. Never deletes photos for good.',
-  },
-};
-
 /** The command adding this instance's MCP server to Claude Code with `token`. */
 const claudeCodeSetup = (token: string) =>
   `claude mcp add --transport http rawtisserie ${window.location.origin}/mcp --header "Authorization: Bearer ${token}"`;
@@ -631,37 +613,7 @@ function NewTokenDialog({ open, onClose, agent }: { open: boolean; onClose: () =
                       </Field.HelperText>
                       <Field.ErrorText>{create.error?.message}</Field.ErrorText>
                     </Field.Root>
-                    {agent && (
-                      <Stack gap="2" data-token-scopes>
-                        <Text textStyle="sm" fontWeight="medium">
-                          It may
-                        </Text>
-                        {AGENT_SCOPES.map((scope) => (
-                          <Checkbox.Root
-                            key={scope}
-                            size="sm"
-                            alignItems="flex-start"
-                            checked={scopes.includes(scope)}
-                            // Every agent reads: the other scopes act on what it finds.
-                            disabled={scope === 'read'}
-                            onCheckedChange={(e) =>
-                              setScopes((s) => (e.checked ? [...s, scope] : s.filter((x) => x !== scope)))
-                            }
-                          >
-                            <Checkbox.HiddenInput />
-                            <Checkbox.Control />
-                            <Checkbox.Label>
-                              <Text as="span" fontWeight="medium">
-                                {SCOPE_TEXT[scope].label}
-                              </Text>
-                              <Text as="span" display="block" color="fg.muted" fontWeight="normal">
-                                {SCOPE_TEXT[scope].detail}
-                              </Text>
-                            </Checkbox.Label>
-                          </Checkbox.Root>
-                        ))}
-                      </Stack>
-                    )}
+                    {agent && <ScopeChecklist scopes={scopes} onChange={setScopes} />}
                   </Stack>
                 )}
               </Dialog.Body>
@@ -702,8 +654,9 @@ function AgentsSection() {
     <Section title="Agents">
       <Stack gap="3">
         <Text textStyle="sm" color="fg.muted">
-          For an AI agent (Claude Code, Claude Desktop, any MCP client) to search your library, look at photos, and
-          curate or edit them with you. Each token allows what you tick when you make it.
+          For an AI agent (Claude, Claude Code, any MCP client) to search your library, look at photos, and curate or
+          edit them with you. Add <Code>{`${location.origin}/mcp`}</Code> as a connector in Claude (Settings →
+          Connectors): you sign in here and choose what it may do. Or make a token for a client that takes one.
         </Text>
         {tokens
           ?.filter((t) => !t.scopes.includes('transfer'))
@@ -714,7 +667,8 @@ function AgentsSection() {
               title={t.name}
               detail={
                 t.scopes.map((s) => (s === 'transfer' ? s : SCOPE_TEXT[s].label)).join(', ') +
-                ` · made ${formatDateTime(t.createdAt)}` +
+                (t.client ? ` · signed in from ${t.client} ${formatDateTime(t.createdAt)}` : '') +
+                (t.client ? '' : ` · made ${formatDateTime(t.createdAt)}`) +
                 (t.lastUsedAt ? ` · last used ${formatDateTime(t.lastUsedAt)}` : ' · never used')
               }
             >
@@ -732,7 +686,9 @@ function AgentsSection() {
         text={
           revoking && {
             title: `Revoke “${revoking.name}”?`,
-            body: 'The agent using this token won’t reach your library any more. What it did stays.',
+            body: revoking.client
+              ? 'It won’t reach your library any more, until you connect it again. What it did stays.'
+              : 'The agent using this token won’t reach your library any more. What it did stays.',
           }
         }
         confirm="Revoke"

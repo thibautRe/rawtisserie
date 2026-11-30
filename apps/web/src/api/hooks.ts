@@ -15,6 +15,7 @@ import type {
   Preset,
   StylePayload,
 } from '@rawtisserie/pipeline';
+import { normalizeEditParams } from '@rawtisserie/pipeline';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { HistoryOp } from '../develop/history.ts';
 import { type BatchEdit, runBatchEdit, undoBatchEdit } from '../library/batchEdit.ts';
@@ -760,6 +761,30 @@ export function useSaveHistory(id: string) {
       refreshLibrary(qc);
       return photo.revision;
     },
+    [id, qc],
+  );
+}
+
+/**
+ * How the developer follows a version's changes made elsewhere (an agent's edits): its
+ * revision, cheaply, and its history once that moved (kept as the photo's query data).
+ */
+export function useFollowVersion(id: string) {
+  const qc = useQueryClient();
+  return useMemo(
+    () => ({
+      revision: async () => (await api.get<{ revision: number }>(`/api/versions/${id}/revision`)).revision,
+      reload: async () => {
+        const photo = await api.get<PhotoDetail>(`/api/versions/${id}`);
+        qc.setQueryData(['photo', photo.id], photo);
+        refreshLibrary(qc);
+        return {
+          entries: photo.history.map((h) => ({ ...h, recipe: normalizeEditParams(h.recipe) })),
+          end: photo.historyEnd,
+          revision: photo.revision,
+        };
+      },
+    }),
     [id, qc],
   );
 }

@@ -15,7 +15,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
                  ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules
                  ├─▶ M5 Compare ............ developer done; the library later
-                 └─▶ M8 Library workflow ... done, but 8.17 MCP phase 2 (OAuth), 8.15 phase 2
+                 └─▶ M8 Library workflow ... done, but 8.15 phase 2
 M6 Cloud processing ── independent; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11 done; the rest before opening sign-ups
 M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, spinner, landing page, /develop page to do
@@ -38,10 +38,10 @@ Left for 1.0, in this order:
 5. ~~[8.9 focus areas](#89-focus-areas-ml-before-10--10-part-done)~~ (moved into 1.0 on 2026-11-24):
    done 2026-11-25 (the sharpness map, its overlay in the loupe and the developer, 100 %
    crops in detail modules' preset previews); the AF point and sorting later.
-6. **[8.17 an MCP server](#817-mcp-server-the-library-for-agents-l-before-10--phases-1-and-3-done)** (added
-   2026-11-30): agents search, curate and edit the library with scoped tokens (phase 1
-   done 2026-11-30) and mask their edits (phase 3, done 2026-11-30); phase 2 next (OAuth
-   for claude.ai's connectors, the developer following an agent's edits).
+6. ~~[8.17 an MCP server](#817-mcp-server-the-library-for-agents-l-before-10--done)~~ (added
+   2026-11-30): done 2026-11-30. Agents search, curate, edit and mask the library, signed
+   in with OAuth (claude.ai's connectors) or a scoped token; the developer follows their
+   edits. Left: trying it from claude.ai once deployed.
 
 Done for 1.0: raw denoise (3.5), lensfun (3.6), diffuse and sharpen (3.7), perspective
 (3.8), tone curve and tone equalizer (4.6, 4.10), colour balance RGB (4.7), 3D LUTs
@@ -576,7 +576,7 @@ sensor frame.
   with a licence we can ship), and whether the maker notes' AF point and detected
   subject (Sony's eye AF) are enough on their own for some cameras.
 
-### 8.17 MCP server: the library for agents (L, before 1.0) — phases 1 and 3 done
+### 8.17 MCP server: the library for agents (L, before 1.0) — done
 
 Let an agent (Claude Code, Claude Desktop, any MCP client) search, curate and edit a
 user's library, as the user, through a [Model Context Protocol](https://modelcontextprotocol.io)
@@ -594,17 +594,26 @@ user (`app.inject` with a one-time pass, `asUser`). Module descriptions answered
 question cheaply: `describe_module` serves `ModuleParams`' own declarations and comments
 from `params.ts` (with the types and constants they name), so they can't drift.
 
-**Phase 2: claude.ai's connectors (M, before 1.0).**
+**Phase 2 done: signing in, and the developer following** (2026-11-30).
 
-- **OAuth 2.1** for claude.ai's connectors (web, mobile): authorization server metadata,
-  dynamic client registration, PKCE, and a consent page that picks the scopes as
-  Settings does. The token it issues is an agent token like the others, listed and
-  revoked in Settings → Agents. Open: our own authorization server, or a library.
-- **The developer follows an agent's edits.** A photo open in the developer while an
-  agent edits it gets a conflict on its next commit today: nothing is lost, but the user
-  must reload. It should notice the new revision (a poll on the version's `revision`,
-  or an event stream later), reload the history and say who changed it. Small; it
-  matters as soon as people edit with an agent beside the app.
+- **OAuth 2.1** (`apps/server/src/oauth/`), our own authorization server rather than a
+  library (the SDK's is Express-only): protected resource metadata (RFC 9728, `/mcp`'s
+  401 points at it), authorization server metadata (RFC 8414), client ID metadata
+  documents (claude.ai's "published identity" and Claude Code's,
+  `client_id_metadata_document_supported`) and dynamic registration (RFC 7591), public
+  clients with PKCE S256 only, loopback redirects on any port. The consent page
+  (`/oauth/authorize`, in the app, signed in) shows who asks and where it sends the user
+  back (a warning for this computer), with Settings' scope list (Delete never ticked).
+  Tokens: an hour, refreshed with a rotated refresh token (90 days), `invalid_grant` once
+  it's spent; the connection is one `access_tokens` row (`client_id`), one per
+  application and user, listed and revoked in Settings → Agents; RFC 7009 revocation.
+  Checked end to end on the dev server, with Claude Code's real metadata document.
+- **The developer follows an agent's edits** (`useAutosave`'s `follow`): idle and
+  visible, it asks `/api/versions/:id/revision` every 4 s and takes the server's history
+  when it moved (`HistoryStore.replace`, not echoed back), saying what changed. A change
+  made meanwhile still meets a conflict. `test:library` covers it.
+
+Left: trying it from claude.ai once deployed (it must reach the instance over HTTPS).
 
 **Phase 3 done: agents draw masks** (2026-11-30, done before phase 2: local edits are
 what people ask an agent for first). `set_mask` takes shapes in the frame the agent sees

@@ -4,6 +4,7 @@ import { config } from './config.ts';
 import { db } from './db.ts';
 import { collectLuts } from './luts/storage.ts';
 import { migrate } from './migrate.ts';
+import { startOAuthSweep } from './oauth/clients.ts';
 import { startTrashPurge } from './photos/trash.ts';
 import { startUploadSweep } from './photos/uploads.ts';
 
@@ -16,6 +17,7 @@ await deleteExpiredSessions();
 await collectLuts(db);
 startTrashPurge(app.log);
 startUploadSweep(app.log);
+startOAuthSweep(app.log);
 // Transfers to other instances that were running when the server stopped.
 transfers.kick();
 

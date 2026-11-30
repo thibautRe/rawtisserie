@@ -317,6 +317,41 @@ export interface AccessToken {
   lastUsedAt: string | null;
   /** Only when just made: shown once. */
   token?: string;
+  /** For a connection an application made by signing in (OAuth), its name. */
+  client?: string;
+}
+
+// ── Signing in an application (roadmap 8.17 phase 2: OAuth for MCP clients) ──
+
+/** The authorization request's parameters, as the application sent them to `/oauth/authorize`. */
+export type OAuthParams = Record<string, string>;
+
+/** What `GET /api/oauth/authorize` says of a request: what to ask the user, or where to send them. */
+export type OAuthRequestInfo =
+  | {
+      kind: 'ask';
+      /** The application's name for itself (anyone can register any name). */
+      client: string;
+      /** Known by a metadata document at this host (`claude.ai`), or registered by itself. */
+      clientHost: string | null;
+      /** Where it sends the user back: a host, or this computer (a program running on it). */
+      redirectHost: string;
+      loopback: boolean;
+      /** The scopes it asked for (`read` always among them). */
+      requested: TokenScope[];
+    }
+  /** Back to the application, with an error it reads. */
+  | { kind: 'redirect'; to: string }
+  /** Nowhere to send the user back safely: shown here. */
+  | { kind: 'error'; message: string };
+
+/** `POST /api/oauth/authorize`'s body: the user's answer. */
+export interface OAuthDecision {
+  params: OAuthParams;
+  approve: boolean;
+  scopes: TokenScope[];
+  /** What the connection is called in the settings and the history labels. */
+  name: string;
 }
 
 /** Another instance connected here, to send photos to. */

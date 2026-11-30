@@ -317,6 +317,15 @@ export async function photoRoutes(
     return versionDetail(currentUser(request).id, id);
   });
 
+  /**
+   * A version's history revision, cheaply: the developer asks it every few seconds to
+   * follow edits made elsewhere (an agent's, another tab's) and reloads when it moved.
+   */
+  app.get('/api/versions/:id/revision', async (request): Promise<{ revision: number }> => {
+    const { id } = Id.parse(request.params);
+    return { revision: (await findVersion(currentUser(request).id, id)).revision };
+  });
+
   app.patch('/api/versions/:id', async (request) => {
     const user = currentUser(request);
     const { id } = Id.parse(request.params);

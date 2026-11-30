@@ -65,8 +65,16 @@ recorded in `transfers` (the tokens of other instances are stored as given, in
 Protocol server in the same process, stateless (Streamable HTTP, a server per request),
 for an access token with agent scopes (`access_tokens.scopes`). Its tools call the app's
 own routes in-process (`app.inject`, as the token's user), so they share their checks and
-limits; `/mcp` is rate limited per token on top. Nothing to configure: the reverse proxy
-must pass `/mcp` through (`deploy/`'s sends everything) and not buffer `text/event-stream`.
+limits; `/mcp` is rate limited per token on top. Clients sign in with OAuth 2.1
+(`oauth/`): the server is its own authorization server, discovered at
+`/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server`,
+with `/oauth/register`, `/oauth/token` and `/oauth/revoke`; the consent page is the
+app's `/oauth/authorize`. Its URLs come from the request (`X-Forwarded-Proto/-Host` with
+`TRUST_PROXY`), so the proxy must set them; connections are `access_tokens` rows with a
+`client_id`, `oauth_clients` and `oauth_codes` hold the rest, swept hourly. claude.ai
+reaches it from Anthropic's addresses (160.79.104.0/21): a firewall must let them through.
+Nothing else to configure: the reverse proxy must pass `/mcp`, `/oauth/` and
+`/.well-known/` through (`deploy/`'s sends everything) and not buffer `text/event-stream`.
 
 ## Accounts
 
