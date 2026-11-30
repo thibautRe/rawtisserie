@@ -625,7 +625,9 @@ measure_photo without a module (the final image's lightness, histogram and clipp
 every `/api/` route declares in its config whether agents get it and through which tools
 (`mcp/exposure.ts`, checked as the server starts), and tools take the routes' schemas
 (filters, sorts, details), which brought saved searches, version order, LUT names,
-metadata corrections (`set_photo_details`) and the `import` filter to agents. They call the routes in-process as the token's
+metadata corrections (`set_photo_details`) and the `import` filter to agents. Renaming
+collections in bulk (2026-12-01: `rename_collections`, `POST /api/collections/rename`,
+all or nothing, with a dry run) is agents' only for now; the app may get a UI for it. They call the routes in-process as the token's
 user (`app.inject` with a one-time pass, `asUser`). Module descriptions answered the open
 question cheaply: `describe_module` serves `ModuleParams`' own declarations and comments
 from `params.ts` (with the types and constants they name), so they can't drift.

@@ -215,6 +215,67 @@ export async function collectionRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  const BatchRename = z.object({
+    renames: z
+      .array(z.object({ id: z.uuid(), name: CollectionName.optional(), parentId: z.uuid().nullable().optional() }))
+      .min(1)
+      .max(500)
+      .refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'A collection is renamed once at most'),
+    /** Check it all and answer what it would make, keeping nothing. */
+    dryRun: z.boolean().optional(),
+  });
+
+  /**
+   * Rename (or move) many collections at once, all or nothing: names are freed first, so
+   * collections can swap names; each then gets its name and place with the checks of a
+   * single rename. Answers each one's path after. Only agents ask for it, for now.
+   */
+  app.post(
+    '/api/collections/rename',
+    { config: { mcp: agents('rename_collections') } },
+    async (request): Promise<{ renamed: { id: string; was: string; path: string }[]; dryRun: boolean }> => {
+      const user = currentUser(request);
+      const { renames, dryRun = false } = BatchRename.parse(request.body);
+      const result: { id: string; was: string; path: string }[] = [];
+      const rollback = new Error('dry run');
+      try {
+        await db.tx(async (tx) => {
+          const rows = [];
+          for (const r of renames) rows.push({ r, row: await find(tx, user.id, r.id) });
+          const was = new Map<string, string>();
+          for (const { r } of rows)
+            was.set(r.id, (await collectionPath(tx, user.id, r.id))!.join(COLLECTION_SEPARATOR));
+          // Free their names (a name can't hold "|", so these never meet a real one).
+          for (const { r } of rows) await tx.query(sql`UPDATE collections SET name = ${`|${r.id}`} WHERE id = ${r.id}`);
+          for (const { r, row } of rows) {
+            const name = r.name ?? row.name;
+            const parent = r.parentId === undefined ? row.parent_id : r.parentId;
+            if (parent && parent !== row.parent_id) await checkParent(tx, user.id, r.id, parent);
+            const other = await childNamed(tx, user.id, parent, name);
+            if (other && other !== r.id) {
+              const where = parent
+                ? (await collectionPath(tx, user.id, parent))!.join(COLLECTION_SEPARATOR)
+                : 'the top';
+              throw conflict(`“${name}” is taken in ${where}: nothing was renamed`);
+            }
+            await tx.query(sql`
+              UPDATE collections SET name = ${name}, parent_id = ${parent}, updated_at = now() WHERE id = ${r.id}`);
+          }
+          for (const { r } of rows)
+            result.push({
+              id: r.id,
+              was: was.get(r.id)!,
+              path: (await collectionPath(tx, user.id, r.id))!.join(COLLECTION_SEPARATOR),
+            });
+          if (dryRun) throw rollback;
+        });
+      } catch (err) {
+        if (err !== rollback) throw err;
+      }
+      return { renamed: result, dryRun };
+    },
+  );
+
   /** Merge it into another: its photos and the collections under it go there, and it's gone. */
   app.post('/api/collections/:id/merge', { config: { mcp: agents('merge_collections') } }, async (request) => {
     const user = currentUser(request);

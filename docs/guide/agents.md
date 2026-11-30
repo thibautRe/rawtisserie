@@ -38,7 +38,9 @@ What an agent may do:
 - **Curate**: ratings, flags, colour labels, tags, titles and descriptions, corrections of
   a photo's metadata (capture time, camera, lens, GPS…); sorting photos into collections;
   creating, renaming and moving tags and collections (a tag moved to `People|Alice` takes
-  the tags under it along); saved searches; the order of a photo's versions.
+  the tags under it along); saved searches; the order of a photo's versions. Agents can also rename or move many
+  collections at once ("name every day collection of 2026 as its date and place"),
+  checking it first; only through agents for now.
 - **Edit**: apply presets, styles and LUTs, set a module's parameters, switch modules on
   and off, mask them, auto-tune filmic and the tone curve, undo and redo; copy a photo's
   edits to others (as copy and paste does: not its crop, retouching or lens correction

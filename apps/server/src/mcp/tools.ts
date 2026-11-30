@@ -1288,6 +1288,56 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
     );
 
     server.registerTool(
+      'rename_collections',
+      {
+        title: 'Rename collections in bulk',
+        description:
+          'Rename or move many collections at once (up to 500), all or nothing: work out the new names from ' +
+          'list_collections, check them with dryRun (nothing is kept), then apply. Collections may swap names; a ' +
+          'name taken among its new siblings stops the whole batch and says where. Answers each path before and after.',
+        inputSchema: z.object({
+          renames: z
+            .array(
+              z.object({
+                collection: z.string().describe('Its path ("2024|Japan") or id'),
+                name: z.string().min(1).optional().describe('Its new name ("|" is not allowed)'),
+                parent: z
+                  .string()
+                  .nullable()
+                  .optional()
+                  .describe('An existing collection to move it under, by path or id; null: the top'),
+              }),
+            )
+            .min(1)
+            .max(500),
+          dryRun: z.boolean().optional().describe('Check it and answer what it would make, changing nothing'),
+        }),
+        annotations: { destructiveHint: false, openWorldHint: false },
+      },
+      handle(async ({ renames, dryRun }) => {
+        const all = await collections(api);
+        const idOf = (ref: string) => {
+          const found = all.find((c) => c.id === ref || c.path.toLowerCase() === ref.toLowerCase());
+          if (!found) throw new ApiError(404, `No collection “${ref}” (list_collections lists them)`);
+          return found.id;
+        };
+        const body = renames.map((r) => ({
+          id: idOf(r.collection),
+          ...(r.name !== undefined && { name: r.name }),
+          ...(r.parent !== undefined && { parentId: r.parent === null ? null : idOf(r.parent) }),
+        }));
+        const result = await api.post<{ renamed: { was: string; path: string }[]; dryRun: boolean }>(
+          '/api/collections/rename',
+          { renames: body, dryRun: !!dryRun },
+        );
+        return json({
+          ...(result.dryRun && { dryRun: 'nothing was changed' }),
+          renamed: result.renamed.map((r) => ({ was: r.was, now: r.path })),
+        });
+      }),
+    );
+
+    server.registerTool(
       'create_tag',
       {
         title: 'Create a tag',
@@ -1317,7 +1367,8 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         title: 'Rename or move a collection',
         description:
           'Rename a collection, or move it (with the collections and photos under it) under another one, or to the ' +
-          'top with parent null. Names are unique among siblings: to combine two, merge_collections (delete scope).',
+          'top with parent null. Names are unique among siblings: to combine two, merge_collections (delete scope). ' +
+          'Many at once: rename_collections.',
         inputSchema: z.object({
           collection: z.string().describe('Its path ("2024|Japan") or id'),
           name: z.string().min(1).optional().describe('Its new name ("|" is not allowed in names)'),
