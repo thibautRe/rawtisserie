@@ -56,6 +56,7 @@ import { z } from 'zod';
 import { type Api, ApiError, queryString } from './api.ts';
 import { type AgentShape, toAgentShape, toRecipeShape } from './masks.ts';
 import { describeModule } from './modules.ts';
+import { agentLabel, difference } from './values.ts';
 
 export const INSTRUCTIONS = `RAWtisserie is a photo library and RAW developer. Its library lists versions of photos
 (a photo can have several versions, each with its own curation and edits); a version's id is what tools take as "id".
@@ -618,6 +619,10 @@ function instanceBrief(m: ModuleInstance, recipe: EditParams) {
   };
 }
 
+/** A parameter in a history label: its value when it's one number or word, else its name alone. */
+const changed = (key: string, value: unknown) =>
+  value === null || typeof value === 'object' ? key : `${key} ${short(value)}`;
+
 const short = (value: unknown) => {
   const text = JSON.stringify(value);
   return text.length > 40 ? `${text.slice(0, 37)}…` : text;
@@ -628,7 +633,7 @@ const short = (value: unknown) => {
 export function registerTools(server: McpServer, api: Api, scopes: readonly TokenScope[], agent: string) {
   const has = (scope: TokenScope) => scopes.includes(scope);
   /** History labels say the agent made the entry, by its token's name. */
-  const labelled = (label: string) => `${label} (${agent})`;
+  const labelled = (label: string) => agentLabel(label, agent);
   const read = { readOnlyHint: true, openWorldHint: false } as const;
 
   // read ─────────────────────────────────────────────────────────────────────
@@ -1230,13 +1235,14 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
             const problems: string[] = [];
             for (const [key, value] of Object.entries(params ?? {})) {
               const kept = (set?.params as Record<string, unknown> | undefined)?.[key];
-              if (JSON.stringify(kept) !== JSON.stringify(value))
+              const d = difference(value, kept, key);
+              if (d)
                 problems.push(
-                  `${key}: ${short(value)} isn't valid (describe_module ${kind}); it would be ${short(kept)}`,
+                  `${d.path}: ${short(d.sent)} isn't valid (describe_module ${kind}); it would be ${short(d.kept)}`,
                 );
             }
             if (problems.length) throw new ApiError(400, problems.join('\n'));
-            const what = Object.entries(params ?? {}).map(([k, v]) => `${k} ${short(v)}`);
+            const what = Object.entries(params ?? {}).map(([k, v]) => changed(k, v));
             if (enabled !== undefined) what.unshift(enabled ? 'on' : 'off');
             label = labelled(
               `${MODULE_TITLES[kind]}${newInstance ? ' (new instance)' : ''}: ${what.join(', ') || 'added'}`,
@@ -1310,7 +1316,7 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
               if (unknown.length)
                 throw new ApiError(400, `${MODULE_TITLES[kind]} has no parameter ${unknown.join(', ')}`);
               next = updateInstance(next, kind, instanceId, { enabled: true, params: params as never });
-              what.push(...Object.entries(params).map(([k, v]) => `${k} ${short(v)}`));
+              what.push(...Object.entries(params).map(([k, v]) => changed(k, v)));
             }
             if (clear) {
               next = removeMask(next, instanceId);
@@ -1320,7 +1326,7 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
               for (const [key, value] of Object.entries(fields)) {
                 if (value === undefined) continue;
                 (patch as Record<string, unknown>)[key] = value;
-                what.push(`${key} ${short(value)}`);
+                what.push(changed(key, value));
               }
               if (shapes) {
                 const current = next.modules.find((m) => m.id === instanceId)?.mask;
@@ -1353,8 +1359,11 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
             const problems: string[] = [];
             for (const [key, value] of Object.entries(params ?? {})) {
               const kept = (set?.params as Record<string, unknown> | undefined)?.[key];
-              if (JSON.stringify(kept) !== JSON.stringify(value))
-                problems.push(`${key}: ${short(value)} isn't valid (describe_module ${kind})`);
+              const d = difference(value, kept, key);
+              if (d)
+                problems.push(
+                  `${d.path}: ${short(d.sent)} isn't valid (describe_module ${kind}); it would be ${short(d.kept)}`,
+                );
             }
             if (!clear && !set?.mask) problems.push(`${MODULE_TITLES[kind]} can't be masked here`);
             if (problems.length) throw new ApiError(400, problems.join('\n'));
