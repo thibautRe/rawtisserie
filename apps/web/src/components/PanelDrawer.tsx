@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
  * A side panel (the library's filters or info, the trash's) where it is on wide screens,
  * or on phones (`narrow`) in a drawer: from the side it's docked on, or a sheet from the
  * bottom. Inside the drawer the panel's own width and border give way to the drawer's.
+ * `badge` and `actions` go in the drawer's header, after the title and before the close button.
  */
 export function PanelDrawer({
   narrow,
@@ -12,6 +13,8 @@ export function PanelDrawer({
   onClose,
   placement,
   title,
+  badge,
+  actions,
   children,
 }: {
   narrow: boolean;
@@ -20,6 +23,8 @@ export function PanelDrawer({
   placement: 'start' | 'bottom';
   /** The drawer's name, at its top. */
   title: ReactNode;
+  badge?: ReactNode;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   if (!narrow) return children;
@@ -34,10 +39,14 @@ export function PanelDrawer({
             roundedTop={placement === 'bottom' ? 'l3' : undefined}
             overflow="hidden"
           >
-            <HStack px="4" py="2" borderBottomWidth="1px" flexShrink={0}>
-              <Drawer.Title flex="1" textStyle="sm" fontWeight="semibold">
+            <HStack px="4" py="2" gap="2" borderBottomWidth="1px" flexShrink={0}>
+              <Drawer.Title textStyle="sm" fontWeight="semibold">
                 {title}
               </Drawer.Title>
+              {badge}
+              <HStack flex="1" justify="end">
+                {actions}
+              </HStack>
               <Drawer.CloseTrigger asChild position="static">
                 <CloseButton size="sm" />
               </Drawer.CloseTrigger>

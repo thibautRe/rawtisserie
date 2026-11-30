@@ -56,7 +56,7 @@ import { LibraryExportDialog } from '../export/LibraryExportDialog.tsx';
 import { type BatchEdit, fetchRecipe } from './batchEdit.ts';
 import { patchQuestion, photoCount } from './selectionText.ts';
 import { useConfirmLarge } from './useConfirmLarge.tsx';
-import { FilterSidebar } from './FilterSidebar.tsx';
+import { FilterActions, FilterCount, FilterSidebar } from './FilterSidebar.tsx';
 import { SortSelect } from './SortSelect.tsx';
 import { HEADER_SIZE } from '../lib/headerSize.ts';
 import { InfoPanel } from './InfoPanel.tsx';
@@ -604,13 +604,15 @@ export function LibraryPage() {
         onClose={() => setFiltersOpen(false)}
         placement="start"
         title="Sort and filter"
+        badge={<FilterCount search={search} />}
+        actions={<FilterActions search={search} />}
       >
         {narrow && (
           <Box px="3" pt="3" pb="1.5" bg="bg.panel">
             {sortSelect}
           </Box>
         )}
-        <FilterSidebar search={search} />
+        <FilterSidebar search={search} title={!narrow} />
       </PanelDrawer>
 
       <Flex direction="column" flex="1" minW="0">

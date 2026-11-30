@@ -25,7 +25,8 @@ function BlockTitle({ children, inButton }: { children: React.ReactNode; inButto
 /**
  * A block of a library side panel, styled like the developer's modules: an uppercase
  * title with `actions` on its right, over its content. Foldable with `open` and
- * `onOpenChange` (`badge` shows next to the title, folded or not).
+ * `onOpenChange` (`badge` shows next to the title, folded or not). `sticky`: stays at
+ * the top of the panel as the rest scrolls (not foldable).
  */
 export function PanelBlock({
   title,
@@ -33,6 +34,7 @@ export function PanelBlock({
   badge,
   open,
   onOpenChange,
+  sticky,
   children,
 }: {
   title?: React.ReactNode;
@@ -40,6 +42,7 @@ export function PanelBlock({
   badge?: React.ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  sticky?: boolean;
   /** None: a title line alone (with its actions). */
   children?: React.ReactNode;
 }) {
@@ -81,7 +84,14 @@ export function PanelBlock({
       </Collapsible.Root>
     );
   return (
-    <Stack gap="1.5" px="3" pt={title ? '2' : '3'} pb={children ? '3' : '2'} bg="bg.panel">
+    <Stack
+      gap="1.5"
+      px="3"
+      pt={title ? '2' : '3'}
+      pb={children ? '3' : '2'}
+      bg="bg.panel"
+      {...(sticky && { position: 'sticky', top: '0', zIndex: '1', flexShrink: 0 })}
+    >
       {title && (
         <HStack justify="space-between" h="6">
           <HStack gap="2">

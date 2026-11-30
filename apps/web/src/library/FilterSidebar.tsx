@@ -474,7 +474,43 @@ function SubTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
-export const FilterSidebar = memo(function FilterSidebar({ search }: { search: LibrarySearch }) {
+/** How many filters are set, next to a "Filters" title. */
+export function FilterCount({ search }: { search: LibrarySearch }) {
+  return (
+    search.activeFilterCount > 0 && (
+      <Badge size="xs" {...NUMERIC}>
+        {search.activeFilterCount}
+      </Badge>
+    )
+  );
+}
+
+/** Clearing every filter, and saved filters: on the filters' title line (the phone's drawer's header). */
+export function FilterActions({ search }: { search: LibrarySearch }) {
+  return (
+    <HStack gap="0.5">
+      {search.activeFilterCount > 0 && (
+        <Button size="2xs" variant="ghost" onClick={search.clear}>
+          Clear all
+        </Button>
+      )}
+      <FilterPresetMenu search={search} />
+    </HStack>
+  );
+}
+
+/**
+ * The filters, in blocks. The first, "Filters" with the count and `FilterActions`, stays
+ * at the top as the rest scrolls. `title: false` leaves that line out, for a container
+ * whose own header shows them (the phone's drawer).
+ */
+export const FilterSidebar = memo(function FilterSidebar({
+  search,
+  title = true,
+}: {
+  search: LibrarySearch;
+  title?: boolean;
+}) {
   const { data: facets } = useFacets(search.search);
   const p = search.params;
   const technicalFilters = TECHNICAL_FILTERS.filter((k) => p.has(k)).length;
@@ -505,43 +541,31 @@ export const FilterSidebar = memo(function FilterSidebar({ search }: { search: L
   const manageTags = useTagManagement(search);
 
   return (
-    <Stack as="aside" {...BLOCKS_PROPS} w="64" flexShrink={0} borderRightWidth="1px">
-      <PanelBlock
-        title="Filters"
-        badge={
-          search.activeFilterCount > 0 && (
-            <Badge size="xs" {...NUMERIC}>
-              {search.activeFilterCount}
-            </Badge>
-          )
-        }
-        actions={
-          <HStack gap="0.5">
-            {search.activeFilterCount > 0 && (
-              <Button size="2xs" variant="ghost" onClick={search.clear}>
-                Clear all
-              </Button>
-            )}
-            <FilterPresetMenu search={search} />
-          </HStack>
-        }
-      >
-        {chosen > 0 && (
-          <HStack gap="1" textStyle="xs" bg="orange.subtle" color="orange.fg" rounded="l2" ps="2" pe="0.5" py="0.5">
-            <Text flex="1">Only {chosen === 1 ? '1 chosen photo' : `${chosen} chosen photos`}</Text>
-            <IconButton
-              size="2xs"
-              variant="ghost"
-              color="inherit"
-              aria-label="Show all photos again"
-              title="Show all photos again (the other filters stay)"
-              onClick={() => search.setAll('id', [])}
-            >
-              <X />
-            </IconButton>
-          </HStack>
-        )}
-      </PanelBlock>
+    <Stack as="aside" {...BLOCKS_PROPS} pt={title ? '0' : undefined} w="64" flexShrink={0} borderRightWidth="1px">
+      {(title || chosen > 0) && (
+        <PanelBlock
+          title={title ? 'Filters' : undefined}
+          badge={<FilterCount search={search} />}
+          actions={<FilterActions search={search} />}
+          sticky
+        >
+          {chosen > 0 && (
+            <HStack gap="1" textStyle="xs" bg="orange.subtle" color="orange.fg" rounded="l2" ps="2" pe="0.5" py="0.5">
+              <Text flex="1">Only {chosen === 1 ? '1 chosen photo' : `${chosen} chosen photos`}</Text>
+              <IconButton
+                size="2xs"
+                variant="ghost"
+                color="inherit"
+                aria-label="Show all photos again"
+                title="Show all photos again (the other filters stay)"
+                onClick={() => search.setAll('id', [])}
+              >
+                <X />
+              </IconButton>
+            </HStack>
+          )}
+        </PanelBlock>
+      )}
 
       <PanelBlock
         title="Collections"

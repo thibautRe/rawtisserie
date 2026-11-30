@@ -21,7 +21,7 @@ import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useLibraryPhotos } from '../api/hooks.ts';
 import { PanelDrawer } from '../components/PanelDrawer.tsx';
 import { useNarrow } from '../lib/useNarrow.ts';
-import { FilterSidebar } from './FilterSidebar.tsx';
+import { FilterActions, FilterCount, FilterSidebar } from './FilterSidebar.tsx';
 import { PhotoGrid } from './PhotoGrid.tsx';
 import { SortSelect } from './SortSelect.tsx';
 import { HEADER_SIZE } from '../lib/headerSize.ts';
@@ -114,13 +114,15 @@ export function PhotoPicker({
                 onClose={() => setFiltersOpen(false)}
                 placement="start"
                 title="Sort and filter"
+                badge={<FilterCount search={search} />}
+                actions={<FilterActions search={search} />}
               >
                 {narrow && (
                   <Box px="3" pt="3" pb="1.5" bg="bg.panel">
                     <SortSelect search={search} />
                   </Box>
                 )}
-                <FilterSidebar search={search} />
+                <FilterSidebar search={search} title={!narrow} />
               </PanelDrawer>
               <Flex direction="column" flex="1" minW="0">
                 <HStack px="3" py="2" borderBottomWidth="1px" gap={{ base: '2', md: '3' }}>
