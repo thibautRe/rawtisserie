@@ -15,7 +15,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
                  ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules
                  ├─▶ M5 Compare ............ developer done; the library later
-                 └─▶ M8 Library workflow ... done, but 8.15 phase 2 (8.9's 1.0 part done)
+                 └─▶ M8 Library workflow ... done, but 8.17 MCP server (1.0), 8.15 phase 2
 M6 Cloud processing ── independent; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11 done; the rest before opening sign-ups
 M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, spinner, landing page, /develop page to do
@@ -38,6 +38,9 @@ Left for 1.0, in this order:
 5. ~~[8.9 focus areas](#89-focus-areas-ml-before-10--10-part-done)~~ (moved into 1.0 on 2026-11-24):
    done 2026-11-25 (the sharpness map, its overlay in the loupe and the developer, 100 %
    crops in detail modules' preset previews); the AF point and sorting later.
+6. **[8.17 an MCP server](#817-mcp-server-the-library-for-agents-l-before-10)** (added
+   2026-11-30): agents search, curate and edit the library with scoped tokens; OAuth for
+   claude.ai's connectors after.
 
 Done for 1.0: raw denoise (3.5), lensfun (3.6), diffuse and sharpen (3.7), perspective
 (3.8), tone curve and tone equalizer (4.6, 4.10), colour balance RGB (4.7), 3D LUTs
@@ -569,6 +572,69 @@ sensor frame.
 - **Open questions:** the models (small enough to run in the render worker and in wasm,
   with a licence we can ship), and whether the maker notes' AF point and detected
   subject (Sony's eye AF) are enough on their own for some cameras.
+
+### 8.17 MCP server: the library for agents (L, before 1.0)
+
+Let an agent (Claude Code, Claude Desktop, any MCP client) search, curate and edit a
+user's library, as the user, through a [Model Context Protocol](https://modelcontextprotocol.io)
+server built into our server. Scoped 2026-11-30.
+
+**Decided** (2026-11-30):
+
+- **Remote, in the server:** a Streamable HTTP endpoint at `/mcp` (stateless, the
+  official TypeScript SDK on Fastify), so hosted and self-hosted instances both have it
+  and nobody installs anything. Not a local stdio package.
+- **Bearer tokens first:** personal access tokens in `Authorization: Bearer`, which Claude
+  Code, Desktop's config and most clients accept. claude.ai's connectors (web, mobile)
+  need OAuth 2.1 (authorization server metadata, dynamic client registration, PKCE, a
+  consent page): phase 2.
+- **Scoped tokens:** the `access_tokens` table gets the scopes a token has, chosen when
+  it's made: `transfer` (today's tokens, migrated to it), `read`, `curate`, `edit` and
+  `delete`. `delete` is never preset and says what it allows. `tokenUser` takes the
+  scope a route needs, so the transfer routes keep refusing everything else. Settings' access tokens (made for transfers) become the place for both, with the client's setup to copy
+  (`claude mcp add --transport http rawtisserie https://…/mcp --header "Authorization: Bearer …"`).
+
+**Tools**, each a thin layer over what the routes do (the same queries and checks,
+`targetClause` for bulk actions, never a second implementation):
+
+- **`read`:** search versions with the library's filters (the query string's
+  vocabulary: tags, ratings, flags, labels, collections, dates, camera and lens,
+  text), facets (counts per tag, collection, rating…), a version's details (metadata,
+  tags, history labels, recipe summary), the tag and collection trees, presets and
+  styles. **Seeing a photo:** its render as an image the model can read: renders are
+  AVIF, which Claude doesn't take, so sharp converts it to JPEG (long edge ~1024 px)
+  per request. Later: a 100 % crop from the zoom worker, the focus map.
+- **`curate`:** rating, flag, colour label, title and description, tags added and
+  removed, moving to a collection (made if missing), on ids or a filter (`Target`).
+  Changes over `LARGE_SELECTION` aren't asked about as the app does: the tool's
+  description and its result give the count, and the client's own approval is the
+  confirmation.
+- **`edit`:** apply a preset or style (with auto-tune, as the library does), set a
+  module's parameters (validated by `normalize`, unknown or out-of-range ones refused
+  with why), enable or disable a module, undo and redo, all as history entries labelled
+  as the agent's, with `baseRevision` so an edit in the developer meanwhile is a conflict,
+  not overwritten. The tool waits for the server's render (a timeout, then "still
+  rendering") and returns it, so the agent sees what it did.
+- **`delete`:** moving to the trash and restoring, deleting and merging tags. Nothing
+  permanent: emptying the trash and deleting from it stay in the app.
+
+Also: a rate limit per token (`limits.ts`, the MCP route's own), the token count limit
+already there, `docs/guide/` gets a page on connecting a client, and `DEPLOYMENT.md` says
+`/mcp` is served.
+
+**Open questions:**
+
+- **Describing the modules to an agent:** parameter names alone aren't enough to edit
+  well. The slider ranges and labels live in the web app (`ModulePanel`,
+  `panelCatalog.ts`); a `describe_modules` tool needs them in `packages/pipeline`
+  (ranges, units, a sentence per parameter), shared by both. Probably the largest part
+  of `edit`.
+- **The developer open on the photo** while an agent edits it: today it would hit a
+  conflict on its next commit. It should notice the new revision and reload the history
+  (a poll, or an event stream later).
+- **Exports and imports** through MCP: not in the first version (exports run in the
+  browser until M6 step 1; uploads are large files, not tool calls).
+- **Phase 2's OAuth:** our own authorization server, or a library; consent per scope.
 
 ---
 
