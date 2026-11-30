@@ -26,6 +26,7 @@ import type { Collection } from '../lib/collections.ts';
 import type { Shortcut } from '../lib/keys.ts';
 import type {
   AccessToken,
+  TokenScope,
   AdminStats,
   AdminUser,
   BulkPatch,
@@ -930,7 +931,7 @@ export function useAccessTokens() {
 export function useCreateAccessToken() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (name: string) => api.post<AccessToken>('/api/access-tokens', { name }),
+    mutationFn: (token: { name: string; scopes: TokenScope[] }) => api.post<AccessToken>('/api/access-tokens', token),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['access-tokens'] }),
   });
 }

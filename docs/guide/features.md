@@ -158,5 +158,8 @@ mask.
 - **Without an account**: `/develop` opens files locally; nothing is uploaded.
 - **On a phone**: the library and settings work on small screens. The developer needs a
   larger one for now.
+- **With an agent**: an AI agent (Claude Code, any MCP client) can search, curate and
+  edit your library through its MCP server, with a token that allows what you choose. See
+  [Agents](agents.md).
 - **Self-hosting**: sign-up by invitation, storage quotas per user, and originals stored
   on disk or in an S3-compatible bucket. See [Deployment](../DEPLOYMENT.md).

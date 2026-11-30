@@ -38,6 +38,13 @@
         "typeName": "UUID"
       },
       {
+        "name": "scopes",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 1009,
+        "typeName": "TEXT[]"
+      },
+      {
         "name": "token_hash",
         "isNullable": false,
         "hasDefault": false,

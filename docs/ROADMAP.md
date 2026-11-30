@@ -15,7 +15,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
                  ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules
                  ├─▶ M5 Compare ............ developer done; the library later
-                 └─▶ M8 Library workflow ... done, but 8.17 MCP server (1.0), 8.15 phase 2
+                 └─▶ M8 Library workflow ... done, but 8.17 MCP phase 2 (OAuth), 8.15 phase 2
 M6 Cloud processing ── independent; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11 done; the rest before opening sign-ups
 M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, spinner, landing page, /develop page to do
@@ -38,9 +38,9 @@ Left for 1.0, in this order:
 5. ~~[8.9 focus areas](#89-focus-areas-ml-before-10--10-part-done)~~ (moved into 1.0 on 2026-11-24):
    done 2026-11-25 (the sharpness map, its overlay in the loupe and the developer, 100 %
    crops in detail modules' preset previews); the AF point and sorting later.
-6. **[8.17 an MCP server](#817-mcp-server-the-library-for-agents-l-before-10)** (added
-   2026-11-30): agents search, curate and edit the library with scoped tokens; OAuth for
-   claude.ai's connectors after.
+6. **[8.17 an MCP server](#817-mcp-server-the-library-for-agents-l-before-10--phase-1-done)** (added
+   2026-11-30): agents search, curate and edit the library with scoped tokens (phase 1
+   done 2026-11-30); OAuth for claude.ai's connectors after.
 
 Done for 1.0: raw denoise (3.5), lensfun (3.6), diffuse and sharpen (3.7), perspective
 (3.8), tone curve and tone equalizer (4.6, 4.10), colour balance RGB (4.7), 3D LUTs
@@ -573,11 +573,22 @@ sensor frame.
   with a licence we can ship), and whether the maker notes' AF point and detected
   subject (Sony's eye AF) are enough on their own for some cameras.
 
-### 8.17 MCP server: the library for agents (L, before 1.0)
+### 8.17 MCP server: the library for agents (L, before 1.0) — phase 1 done
 
 Let an agent (Claude Code, Claude Desktop, any MCP client) search, curate and edit a
 user's library, as the user, through a [Model Context Protocol](https://modelcontextprotocol.io)
 server built into our server. Scoped 2026-11-30.
+
+**Phase 1 done** (2026-11-30): `apps/server/src/mcp/`, Settings → Agents, guide page
+`docs/guide/agents.md`. Tools: `read` search_photos, library_overview, get_photo,
+view_photo (JPEG ~1024 px), list_tags, list_collections, list_presets, describe_module;
+`curate` curate_photos, set_photo_text, move_to_collection, rename_tag; `edit`
+apply_preset, apply_style, set_module, undo, redo; `delete` trash_photos, list_trash,
+restore_photos, delete_tag, merge_tags. They call the routes in-process as the token's
+user (`app.inject` with a one-time pass, `asUser`). Module descriptions answered the open
+question cheaply: `describe_module` serves `ModuleParams`' own declarations and comments
+from `params.ts` (with the types and constants they name), so they can't drift. Left:
+phase 2's OAuth (claude.ai connectors), the developer following an agent's edits, masks.
 
 **Decided** (2026-11-30):
 

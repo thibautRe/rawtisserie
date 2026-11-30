@@ -2,6 +2,8 @@ import {
   Box,
   Button,
   Card,
+  Checkbox,
+  Code,
   CloseButton,
   Dialog,
   Field,
@@ -15,7 +17,7 @@ import {
   Stack,
   Text,
 } from '@chakra-ui/react';
-import { ChevronRight, Copy, KeyRound, Send, Server, Trash2 } from 'lucide-react';
+import { Bot, ChevronRight, Copy, KeyRound, Send, Server, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, Outlet } from 'react-router';
 import {
@@ -30,7 +32,7 @@ import {
   useStorage,
   useTrashSummary,
 } from '../api/hooks.ts';
-import type { AccessToken, RemoteInstance } from '@rawtisserie/api';
+import { AGENT_SCOPES, type AccessToken, type RemoteInstance, type TokenScope } from '@rawtisserie/api';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { hostOf, startTransfer } from '../components/transfer.tsx';
 import { TabbedPage } from '../components/PageLayout.tsx';
@@ -58,6 +60,7 @@ export function ProfileSettings() {
       <StorageSection />
       <AccountSection />
       <InstancesSection />
+      <AgentsSection />
     </Stack>
   );
 }
@@ -468,21 +471,23 @@ function ReceivingPart() {
         <Text textStyle="sm" color="fg.muted">
           For another instance to send photos here. A token can only add to your library.
         </Text>
-        {tokens?.map((t) => (
-          <ItemRow
-            key={t.id}
-            icon={<KeyRound size={18} />}
-            title={t.name}
-            detail={
-              `Made ${formatDateTime(t.createdAt)}` +
-              (t.lastUsedAt ? ` · last used ${formatDateTime(t.lastUsedAt)}` : ' · never used')
-            }
-          >
-            <Button size="xs" variant="ghost" colorPalette="red" onClick={() => setRevoking(t)}>
-              Revoke
-            </Button>
-          </ItemRow>
-        ))}
+        {tokens
+          ?.filter((t) => t.scopes.includes('transfer'))
+          .map((t) => (
+            <ItemRow
+              key={t.id}
+              icon={<KeyRound size={18} />}
+              title={t.name}
+              detail={
+                `Made ${formatDateTime(t.createdAt)}` +
+                (t.lastUsedAt ? ` · last used ${formatDateTime(t.lastUsedAt)}` : ' · never used')
+              }
+            >
+              <Button size="xs" variant="ghost" colorPalette="red" onClick={() => setRevoking(t)}>
+                Revoke
+              </Button>
+            </ItemRow>
+          ))}
         <Button size="sm" {...SECTION_BUTTON} alignSelf="start" onClick={() => setCreating(true)}>
           New token…
         </Button>
@@ -508,17 +513,42 @@ function ReceivingPart() {
   );
 }
 
-function NewTokenDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** What each agent scope allows, as the dialog offers it. */
+const SCOPE_TEXT: Record<(typeof AGENT_SCOPES)[number], { label: string; detail: string }> = {
+  read: { label: 'Read', detail: 'Search the library, see photos, their metadata and edits' },
+  curate: { label: 'Curate', detail: 'Rate, flag, label, tag, title, and move photos between collections' },
+  edit: { label: 'Edit', detail: 'Apply presets and styles, set modules, undo and redo (each a history entry)' },
+  delete: {
+    label: 'Delete',
+    detail: 'Move photos to the trash and back, delete and merge tags. Never deletes for good.',
+  },
+};
+
+/** The command adding this instance's MCP server to Claude Code with `token`. */
+const claudeCodeSetup = (token: string) =>
+  `claude mcp add --transport http rawtisserie ${window.location.origin}/mcp --header "Authorization: Bearer ${token}"`;
+
+/** Delete is never preset: it's asked for. */
+const DEFAULT_SCOPES: TokenScope[] = ['read', 'curate', 'edit'];
+
+/** A new token: for another instance (`transfer`), or for an agent (`agent`), with the scopes picked. */
+function NewTokenDialog({ open, onClose, agent }: { open: boolean; onClose: () => void; agent?: boolean }) {
   const create = useCreateAccessToken();
   const [name, setName] = useState('');
+  const [scopes, setScopes] = useState<TokenScope[]>(DEFAULT_SCOPES);
   const [made, setMade] = useState<AccessToken | null>(null);
   const close = onClose;
   // Once it's closed, not while it closes: the first step would show again meanwhile.
   const reset = () => {
     setName('');
+    setScopes(DEFAULT_SCOPES);
     setMade(null);
     create.reset();
   };
+  const copy = (text: string, what: string) =>
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => toaster.create({ type: 'success', title: `${what} copied`, duration: 2000 }));
   return (
     <Dialog.Root open={open} onOpenChange={(e) => !e.open && close()} onExitComplete={reset} size="sm">
       <Portal>
@@ -529,39 +559,103 @@ function NewTokenDialog({ open, onClose }: { open: boolean; onClose: () => void 
               onSubmit={(e) => {
                 e.preventDefault();
                 if (made) return close();
-                create.mutate(name, { onSuccess: setMade });
+                create.mutate({ name, scopes: agent ? scopes : ['transfer'] }, { onSuccess: setMade });
               }}
             >
               <Dialog.Header>
-                <Dialog.Title>{made ? 'Your new token' : 'New access token'}</Dialog.Title>
+                <Dialog.Title>
+                  {made ? 'Your new token' : agent ? 'New token for an agent' : 'New access token'}
+                </Dialog.Title>
               </Dialog.Header>
               <Dialog.Body>
                 {made ? (
                   <Stack gap="3">
                     <Text textStyle="sm" color="fg.muted">
-                      Paste it into the other instance (Settings, Other instances). It won’t be shown again.
+                      {agent
+                        ? 'Your agent sends it in an Authorization: Bearer header. It won’t be shown again.'
+                        : 'Paste it into the other instance (Settings, Other instances). It won’t be shown again.'}
                     </Text>
                     <HStack gap="2">
                       <Input readOnly value={made.token} fontFamily="mono" onFocus={(e) => e.target.select()} />
-                      <Button
-                        variant="outline"
-                        onClick={() =>
-                          void navigator.clipboard
-                            .writeText(made.token!)
-                            .then(() => toaster.create({ type: 'success', title: 'Token copied', duration: 2000 }))
-                        }
-                      >
+                      <Button variant="outline" onClick={() => copy(made.token!, 'Token')}>
                         <Copy /> Copy
                       </Button>
                     </HStack>
+                    {agent && (
+                      <Stack gap="1.5">
+                        <Text textStyle="sm" color="fg.muted">
+                          In Claude Code, add it with:
+                        </Text>
+                        <Code
+                          display="block"
+                          whiteSpace="pre-wrap"
+                          wordBreak="break-all"
+                          p="2"
+                          textStyle="xs"
+                          data-mcp-setup
+                        >
+                          {claudeCodeSetup(made.token!)}
+                        </Code>
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          alignSelf="start"
+                          onClick={() => copy(claudeCodeSetup(made.token!), 'Command')}
+                        >
+                          <Copy /> Copy the command
+                        </Button>
+                      </Stack>
+                    )}
                   </Stack>
                 ) : (
-                  <Field.Root invalid={create.isError}>
-                    <Field.Label>Name</Field.Label>
-                    <Input autoFocus placeholder="My laptop" value={name} onChange={(e) => setName(e.target.value)} />
-                    <Field.HelperText>Where it will be used, to know which to revoke.</Field.HelperText>
-                    <Field.ErrorText>{create.error?.message}</Field.ErrorText>
-                  </Field.Root>
+                  <Stack gap="4">
+                    <Field.Root invalid={create.isError}>
+                      <Field.Label>Name</Field.Label>
+                      <Input
+                        autoFocus
+                        placeholder={agent ? 'Claude Code' : 'My laptop'}
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                      <Field.HelperText>
+                        {agent
+                          ? 'The agent’s edits say it in their history, and you know which to revoke.'
+                          : 'Where it will be used, to know which to revoke.'}
+                      </Field.HelperText>
+                      <Field.ErrorText>{create.error?.message}</Field.ErrorText>
+                    </Field.Root>
+                    {agent && (
+                      <Stack gap="2" data-token-scopes>
+                        <Text textStyle="sm" fontWeight="medium">
+                          It may
+                        </Text>
+                        {AGENT_SCOPES.map((scope) => (
+                          <Checkbox.Root
+                            key={scope}
+                            size="sm"
+                            alignItems="flex-start"
+                            checked={scopes.includes(scope)}
+                            // Every agent reads: the other scopes act on what it finds.
+                            disabled={scope === 'read'}
+                            onCheckedChange={(e) =>
+                              setScopes((s) => (e.checked ? [...s, scope] : s.filter((x) => x !== scope)))
+                            }
+                          >
+                            <Checkbox.HiddenInput />
+                            <Checkbox.Control />
+                            <Checkbox.Label>
+                              <Text as="span" fontWeight="medium">
+                                {SCOPE_TEXT[scope].label}
+                              </Text>
+                              <Text as="span" display="block" color="fg.muted" fontWeight="normal">
+                                {SCOPE_TEXT[scope].detail}
+                              </Text>
+                            </Checkbox.Label>
+                          </Checkbox.Root>
+                        ))}
+                      </Stack>
+                    )}
+                  </Stack>
                 )}
               </Dialog.Body>
               <Dialog.Footer>
@@ -588,5 +682,59 @@ function NewTokenDialog({ open, onClose }: { open: boolean; onClose: () => void 
         </Dialog.Positioner>
       </Portal>
     </Dialog.Root>
+  );
+}
+
+/** Tokens for agents (an MCP client such as Claude Code) to reach the library through `/mcp` (roadmap 8.17). */
+function AgentsSection() {
+  const { data: tokens } = useAccessTokens();
+  const revoke = useRevokeAccessToken();
+  const [creating, setCreating] = useState(false);
+  const [revoking, setRevoking] = useState<AccessToken | null>(null);
+  return (
+    <Section title="Agents">
+      <Stack gap="3">
+        <Text textStyle="sm" color="fg.muted">
+          For an AI agent (Claude Code, Claude Desktop, any MCP client) to search your library, look at photos, and
+          curate or edit them with you. Each token allows what you tick when you make it.
+        </Text>
+        {tokens
+          ?.filter((t) => !t.scopes.includes('transfer'))
+          .map((t) => (
+            <ItemRow
+              key={t.id}
+              icon={<Bot size={18} />}
+              title={t.name}
+              detail={
+                t.scopes.map((s) => (s === 'transfer' ? s : SCOPE_TEXT[s].label)).join(', ') +
+                ` · made ${formatDateTime(t.createdAt)}` +
+                (t.lastUsedAt ? ` · last used ${formatDateTime(t.lastUsedAt)}` : ' · never used')
+              }
+            >
+              <Button size="xs" variant="ghost" colorPalette="red" onClick={() => setRevoking(t)}>
+                Revoke
+              </Button>
+            </ItemRow>
+          ))}
+        <Button size="sm" {...SECTION_BUTTON} alignSelf="start" onClick={() => setCreating(true)}>
+          New token for an agent…
+        </Button>
+      </Stack>
+      <NewTokenDialog agent open={creating} onClose={() => setCreating(false)} />
+      <ConfirmDialog
+        text={
+          revoking && {
+            title: `Revoke “${revoking.name}”?`,
+            body: 'The agent using this token won’t reach your library any more. What it did stays.',
+          }
+        }
+        confirm="Revoke"
+        onConfirm={() => {
+          revoke.mutate(revoking!.id);
+          setRevoking(null);
+        }}
+        onClose={() => setRevoking(null)}
+      />
+    </Section>
   );
 }

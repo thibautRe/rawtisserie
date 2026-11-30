@@ -16,7 +16,11 @@ export default defineConfig({
   server: {
     port: 5173,
     headers: ISOLATION_REPORT_ONLY_HEADERS,
-    proxy: { '/api': { target: 'http://127.0.0.1:4000', xfwd: true } },
+    proxy: {
+      '/api': { target: 'http://127.0.0.1:4000', xfwd: true },
+      // The MCP server (roadmap 8.17), so the setup Settings shows works in development too.
+      '/mcp': { target: 'http://127.0.0.1:4000', xfwd: true },
+    },
   },
   preview: { headers: ISOLATION_REPORT_ONLY_HEADERS },
   worker: { format: 'es' },

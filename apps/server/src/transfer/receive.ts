@@ -48,8 +48,9 @@ export async function receiveRoutes(app: FastifyInstance, { renderQueue }: { ren
   acceptPackedLuts(app);
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api/transfer/')) return;
-    request.tokenUser = await tokenUser(request);
-    if (!request.tokenUser) return reply.code(401).send({ error: 'This access token isn’t valid (revoked?)' });
+    request.tokenUser = await tokenUser(request, 'transfer');
+    if (!request.tokenUser)
+      return reply.code(401).send({ error: 'This access token isn’t valid (revoked, or not for transfers?)' });
   });
 
   app.get('/api/transfer/hello', async (request): Promise<Hello> => {

@@ -33,6 +33,7 @@ import {
   MODULE_KINDS,
   PRIMARIES,
   SINGLE_INSTANCE_KINDS,
+  addInstance,
   defaultMask,
   defaultModuleParams,
   freshId,
@@ -440,6 +441,28 @@ export function applyModulePreset<K extends ModuleKind>(
     next = { ...next, modules: next.modules.map((m) => (m.id === id ? { ...m, autoTune: true as const } : m)) };
   }
   return withUsedShapes(Object.keys(shapes).length ? { ...next, shapes } : next);
+}
+
+/** Whether a preset of `kind` may go onto a new instance (its kind takes more than one). */
+export const canAppendPreset = (kind: ModuleKind) => !SINGLE_INSTANCE_KINDS.includes(kind);
+
+/**
+ * A module preset applied as the developer and the library do: to the first instance of
+ * its kind (added if there's none), or with `asNew` (Shift) onto a new instance after the
+ * last one, for kinds that take more than one (`canAppendPreset`).
+ */
+export function applyPresetToRecipe<K extends ModuleKind>(
+  recipe: EditParams,
+  kind: K,
+  payload: Pick<ModulePresetPayload<K>, 'params' | 'shapes' | 'mask' | 'autoTune'>,
+  asNew = false,
+): EditParams {
+  const all = recipe.modules.filter((m) => m.kind === kind);
+  const last = all.at(-1);
+  if (!asNew || !canAppendPreset(kind) || !last) return applyModulePreset(recipe, kind, all[0]?.id ?? kind, payload);
+  const next = addInstance(recipe, last.id);
+  const added = next.modules.find((m) => m.kind === kind && !all.some((o) => o.id === m.id));
+  return added ? applyModulePreset(next, kind, added.id, payload) : recipe;
 }
 
 /** The parameters of `groups` of `params`. */

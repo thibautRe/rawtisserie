@@ -5,3 +5,4 @@ can become a documentation site later.
 
 - [Features](features.md)
 - [Keyboard shortcuts](keyboard-shortcuts.md)
+- [Agents (MCP)](agents.md)

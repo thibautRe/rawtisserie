@@ -25,7 +25,7 @@ terminates HTTPS. It ships as a [container image](#container-image), run on a VP
                               │ HTTP :4000 (PORT)
    ┌──────────────────────────▼─────────────────────────┐
    │ Node ≥ 24, TypeScript run directly (no build step) │
-   │  Fastify: /api/… and apps/web/dist                 │
+   │  Fastify: /api/…, /mcp and apps/web/dist           │
    │  on start: migrations (MIGRATE_ON_START),          │
    │            collectLuts                             │
    │  render queue ─▶ RENDER_CONCURRENCY worker threads │  thumbnails, previews,
@@ -60,6 +60,13 @@ database, a cloud's metadata service). Sending from a laptop to a public instanc
 nothing on either side. Transfers run in the server, resume when it restarts, and are
 recorded in `transfers` (the tokens of other instances are stored as given, in
 `remote_instances`).
+
+**Agents** reach a user's library through `/mcp` (roadmap 8.17): a Model Context
+Protocol server in the same process, stateless (Streamable HTTP, a server per request),
+for an access token with agent scopes (`access_tokens.scopes`). Its tools call the app's
+own routes in-process (`app.inject`, as the token's user), so they share their checks and
+limits; `/mcp` is rate limited per token on top. Nothing to configure: the reverse proxy
+must pass `/mcp` through (`deploy/`'s sends everything) and not buffer `text/event-stream`.
 
 ## Accounts
 

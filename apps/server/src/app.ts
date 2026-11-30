@@ -13,6 +13,7 @@ import { isolationReports } from './isolation.ts';
 import { rateLimits } from './limits.ts';
 import { denoiseRoutes } from './denoise/routes.ts';
 import { lutRoutes } from './luts/routes.ts';
+import { mcpRoutes } from './mcp/routes.ts';
 import { photoRoutes } from './photos/routes.ts';
 import { collectionRoutes } from './photos/collections.ts';
 import { filterPresetRoutes } from './photos/filterPresets.ts';
@@ -81,6 +82,7 @@ export async function buildApp() {
   await app.register(lutRoutes, { renderQueue });
   await app.register(denoiseRoutes);
   await app.register(accountRoutes, { renderQueue });
+  await app.register(mcpRoutes);
 
   app.get('/api/health', async () => ({ ok: true }));
 

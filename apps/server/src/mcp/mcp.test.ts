@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { MODULE_KINDS, defaultModuleParams } from '@rawtisserie/pipeline';
+import { Scopes } from '../transfer/tokens.ts';
+import { queryString } from './api.ts';
+import { describeModule } from './modules.ts';
+
+test('every module kind is described, each of its parameters with it', () => {
+  for (const kind of MODULE_KINDS) {
+    const text = describeModule(kind);
+    assert.ok(text.startsWith(`${kind}:`) || text.includes(`\n${kind}: {`), kind);
+    for (const key of Object.keys(defaultModuleParams[kind]))
+      assert.match(text, new RegExp(`\\b${key}\\??:`), `${kind}.${key}`);
+  }
+});
+
+test('a token is for an instance or for an agent, which reads', () => {
+  assert.deepEqual(Scopes.parse(['transfer']), ['transfer']);
+  assert.deepEqual(Scopes.parse(['edit', 'read', 'edit']), ['read', 'edit']);
+  assert.equal(Scopes.safeParse(['transfer', 'read']).success, false);
+  assert.equal(Scopes.safeParse(['curate']).success, false);
+  assert.equal(Scopes.safeParse([]).success, false);
+  assert.equal(Scopes.safeParse(['admin']).success, false);
+});
+
+test('filters become the library query string, lists as repeated keys', () => {
+  assert.equal(
+    queryString({ tag: ['People|Alice', 'Cats'], ratingMin: 3, q: undefined, edited: 'true', none: [] }),
+    'tag=People%7CAlice&tag=Cats&ratingMin=3&edited=true',
+  );
+});

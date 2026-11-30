@@ -2,27 +2,13 @@ import {
   type EditParams,
   type ModuleInstance,
   type ModuleKind,
+  MODULE_TITLES,
   defaultModuleParams,
   shapeRefs,
 } from '@rawtisserie/pipeline';
 
-export const MODULE_TITLES: Record<ModuleKind, string> = {
-  rawDenoise: 'Raw denoise',
-  multipleExposure: 'Multiple exposure',
-  retouch: 'Retouch',
-  lens: 'Lens correction',
-  geometry: 'Geometry',
-  diffuse: 'Diffuse or sharpen',
-  contrastEqualizer: 'Contrast equalizer',
-  glow: 'Glow',
-  exposure: 'Exposure',
-  colorCalibration: 'Color calibration',
-  colorBalance: 'Color balance',
-  colorPrimaries: 'Color primaries',
-  toneCurve: 'Tones',
-  filmic: 'Filmic',
-  lut: 'LUT',
-};
+/** Module kinds as the app names them: shared with the server (`@rawtisserie/pipeline`). */
+export { MODULE_TITLES };
 
 export interface Change {
   /** A history label, e.g. "Exposure: ev 0.7". */

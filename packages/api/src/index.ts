@@ -297,10 +297,22 @@ export interface FilterPreset {
   query: string;
 }
 
-/** A token made here, for another instance to send photos to this one. */
+/**
+ * What an access token allows: `transfer`, another instance sending photos here; the
+ * others, an agent through `/mcp` (roadmap 8.17): `read` the library and see photos,
+ * `curate` (ratings, flags, labels, tags, collections), `edit` recipes, and `delete`
+ * (to the trash and back, tags deleted and merged). Agents' scopes go with `read`.
+ */
+export const TOKEN_SCOPES = ['transfer', 'read', 'curate', 'edit', 'delete'] as const;
+export type TokenScope = (typeof TOKEN_SCOPES)[number];
+/** The scopes for an agent (`/mcp`). */
+export const AGENT_SCOPES = ['read', 'curate', 'edit', 'delete'] as const satisfies readonly TokenScope[];
+
+/** A token made here: for another instance to send photos to this one, or for an agent. */
 export interface AccessToken {
   id: string;
   name: string;
+  scopes: TokenScope[];
   createdAt: string;
   lastUsedAt: string | null;
   /** Only when just made: shown once. */

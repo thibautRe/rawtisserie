@@ -540,6 +540,25 @@ export const MODULE_KINDS = [
   'lut',
 ] as const satisfies readonly ModuleKind[];
 
+/** Module kinds as the app names them (history labels, menus). */
+export const MODULE_TITLES: Readonly<Record<ModuleKind, string>> = {
+  rawDenoise: 'Raw denoise',
+  multipleExposure: 'Multiple exposure',
+  retouch: 'Retouch',
+  lens: 'Lens correction',
+  geometry: 'Geometry',
+  diffuse: 'Diffuse or sharpen',
+  contrastEqualizer: 'Contrast equalizer',
+  glow: 'Glow',
+  exposure: 'Exposure',
+  colorCalibration: 'Color calibration',
+  colorBalance: 'Color balance',
+  colorPrimaries: 'Color primaries',
+  toneCurve: 'Tones',
+  filmic: 'Filmic',
+  lut: 'LUT',
+};
+
 /**
  * Kinds an image that isn't a RAW file (a JPEG…, `PhotoMetadata.imageFormat`) doesn't
  * have: it's display-referred already, and its lens was corrected (or not) when it was

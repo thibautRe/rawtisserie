@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { claimInvitation, findInvitation, invitationProblem } from '../accounts/invitations.ts';
@@ -39,9 +40,32 @@ const Signup = Credentials.extend({
 // A real hash, so that unknown emails take as long as wrong passwords.
 const dummyHash = await hashPassword('not-a-real-password');
 
+/** Header of a request the server makes to itself as a user (`asUser`). */
+export const AS_USER_HEADER = 'x-rawtisserie-as-user';
+const passes = new Map<string, SessionUser>();
+
+/**
+ * A pass for one request the server makes to its own routes (`app.inject`) as `user`:
+ * the `AS_USER_HEADER` value, good once. The MCP server (`mcp/`) goes through the routes
+ * this way, so its tools do exactly what the app's requests do, checks included.
+ */
+export function asUser(user: SessionUser): string {
+  const pass = randomBytes(32).toString('base64url');
+  passes.set(pass, user);
+  // Never left behind, even when the request isn't made.
+  setTimeout(() => passes.delete(pass), 60_000).unref();
+  return pass;
+}
+
 export async function authPlugin(app: FastifyInstance) {
   app.decorateRequest('user', null);
   app.addHook('onRequest', async (request) => {
+    const pass = request.headers[AS_USER_HEADER];
+    if (typeof pass === 'string') {
+      request.user = passes.get(pass) ?? null;
+      passes.delete(pass);
+      return;
+    }
     const token = request.cookies[SESSION_COOKIE];
     request.user = token ? await getSessionUser(token) : null;
   });

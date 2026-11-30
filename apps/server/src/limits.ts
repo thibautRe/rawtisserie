@@ -39,6 +39,11 @@ export const RATE_LIMITS = {
    * requests: 20 a second at 90 MB/s). 8 MiB chunks: 400 MB/s. The app waits when told.
    */
   uploads: { max: 3000, timeWindow: MINUTE },
+  /**
+   * An agent's requests to `/mcp`, per access token (`mcp/routes.ts`): a tool call is a
+   * request, and may be several of the routes' (counted for the user as usual).
+   */
+  mcp: { max: 120, timeWindow: MINUTE },
 } as const;
 
 /** How many of each a user may keep. */
@@ -75,7 +80,7 @@ export async function rateLimits(app: FastifyInstance) {
     hook: 'preHandler',
     keyGenerator: byUser,
     // Only the API: the web app's files are static.
-    allowList: (request) => !request.url.startsWith('/api/'),
+    allowList: (request) => !request.url.startsWith('/api/') && !request.url.startsWith('/mcp'),
   });
 }
 

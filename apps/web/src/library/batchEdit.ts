@@ -8,10 +8,9 @@ import {
   type ModuleKind,
   type ModulePreset,
   type Style,
-  SINGLE_INSTANCE_KINDS,
-  addInstance,
-  applyModulePreset,
+  applyPresetToRecipe,
   applyStyle,
+  canAppendPreset as canAppendKind,
   forPhoto,
 } from '@rawtisserie/pipeline';
 import type { HistoryOp } from '../develop/history.ts';
@@ -46,20 +45,12 @@ export function presetEdit(preset: ModulePreset, asNew = false): BatchEdit {
   return {
     key: `preset:${preset.id}${append ? ':new' : ''}`,
     label: `${MODULE_TITLES[kind]}: preset ${preset.name}${append ? ' (new instance)' : ''}`,
-    apply: (recipe) => {
-      const all = recipe.modules.filter((m) => m.kind === kind);
-      const last = all.at(-1);
-      if (!append || !last) return applyModulePreset(recipe, kind, all[0]?.id ?? kind, preset.payload);
-      const next = addInstance(recipe, last.id);
-      const added = next.modules.find((m) => m.kind === kind && !all.some((o) => o.id === m.id));
-      return added ? applyModulePreset(next, kind, added.id, preset.payload) : recipe;
-    },
+    apply: (recipe) => applyPresetToRecipe(recipe, kind, preset.payload, append),
   };
 }
 
 /** Whether Shift applies `preset` as a new instance (its kind takes more than one). */
-export const canAppendPreset = (preset: Pick<ModulePreset, 'moduleKind'>) =>
-  !SINGLE_INSTANCE_KINDS.includes(preset.moduleKind);
+export const canAppendPreset = (preset: Pick<ModulePreset, 'moduleKind'>) => canAppendKind(preset.moduleKind);
 
 interface CurrentRecipe {
   id: string;

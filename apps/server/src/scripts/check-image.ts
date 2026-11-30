@@ -15,6 +15,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { COLOR_LABELS } from '@rawtisserie/api';
 import { BUILTIN_LUTS, DENOISE_MODEL_BYTES, defaultRecipe } from '@rawtisserie/pipeline';
+import { describeModule } from '../mcp/modules.ts';
 import { Developer, builtinLutUrl, initPipeline, lensfun, parseLut, readMetadata } from '@rawtisserie/pipeline/node';
 import { config } from '../config.ts';
 
@@ -50,6 +51,10 @@ ok(`lensfun (${lenses.lenses(null).length} lenses)`);
 
 for (const lut of BUILTIN_LUTS) parseLut(readFileSync(builtinLutUrl(lut.id))).free();
 ok(`built-in LUTs (${BUILTIN_LUTS.length})`);
+
+// The MCP server describes modules from the parameters' source (`mcp/modules.ts`).
+if (!describeModule('exposure').includes('ev:')) throw new Error('module descriptions: params.ts not read');
+ok('module descriptions (params.ts)');
 
 for (const [id, bytes] of Object.entries(DENOISE_MODEL_BYTES)) {
   const file = path.join(config.denoiseModelsDir, `${id}.anselnn`);

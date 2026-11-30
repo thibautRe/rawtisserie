@@ -144,6 +144,14 @@ documentation site) are in docs/guide/.
   correction) must go into `SentVersion` (and `sendVersion`/`update` on each side), or it
   won't travel; a change the other side can't read bumps `PROTOCOL`. Requests to other
   instances go through `remoteFetch`, which refuses private addresses.
+- The MCP server (roadmap 8.17, `apps/server/src/mcp/`) serves the library to agents at
+  `/mcp`, for access tokens with agent scopes (`TOKEN_SCOPES`: `transfer` tokens are for
+  other instances only, `tokenUser(request, scope)`). Its tools never query the database:
+  they call the app's routes in-process as the token's user (`Api`, `app.inject` with an
+  `asUser` pass), so a route's checks and limits apply to them too; a new tool wraps a
+  route. Its scope decides whether it's registered. `describe_module` reads
+  `ModuleParams` from `params.ts` (`mcp/modules.ts`): keep each parameter's comment
+  saying its meaning, unit and range, as agents edit from it.
 - Storage quotas count original files only (`accounts/quota.ts`); anything new that
   stores user files must decide whether it counts, and check `fits` before storing.
   Admin-only routes use `requireAdmin` (and the page checks `isAdmin` too).
