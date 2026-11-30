@@ -1191,7 +1191,11 @@ const IMPORT_TOASTS = [
     sampleRun(
       [
         ...Array(80).fill({ status: 'imported' }),
-        ...Array(3).fill({ status: 'skipped', kind: 'duplicate', reason: 'Already in your library as DSC00412.ARW' }),
+        ...Array(1200).fill({
+          status: 'skipped',
+          kind: 'duplicate',
+          reason: 'Already in your library as DSC00412.ARW',
+        }),
         { status: 'skipped', kind: 'deleted', reason: 'You deleted this file before' },
         { status: 'failed', reason: 'Upload failed: the connection was lost' },
         { status: 'skipped', kind: 'unsupported', reason: 'Not a RAW file or an image we read' },

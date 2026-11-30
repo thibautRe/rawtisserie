@@ -1,6 +1,7 @@
-import { Box, Button, CloseButton, HStack, Progress, Spinner, Stack, Text } from '@chakra-ui/react';
+import { Box, Button, CloseButton, HStack, IconButton, Progress, Spinner, Stack, Text } from '@chakra-ui/react';
 import { Ban, ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleX, CloudOff, Copy, Trash2 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
+import { VirtualList } from '../components/VirtualList.tsx';
 import { formatBytes } from '../lib/format.ts';
 import { type ImportItem, type ImportRun, summarize } from './imports.ts';
 
@@ -23,7 +24,13 @@ export function ImportSummary({ run, onShow, onRetry, onUploadDeleted, onClose }
   const s = summarize(run);
   const busy = !run.done;
   const problems = s.failed.length + s.deleted.length + s.refused.length;
-  const notImported = [...s.failed, ...s.deleted, ...s.refused, ...s.duplicates];
+  // The line whose files are listed under it, if any (one at a time).
+  const [open, setOpen] = useState<'duplicates' | 'deleted' | 'failed' | 'refused' | null>(null);
+  const details = (which: NonNullable<typeof open>, items: ImportItem[]) => ({
+    items,
+    open: open === which,
+    onToggle: () => setOpen((o) => (o === which ? null : which)),
+  });
   // Everything imported: the title says it all, with the way to see them.
   const clean = !busy && s.imported.length === s.total;
   const title = busy
@@ -81,27 +88,28 @@ export function ImportSummary({ run, onShow, onRetry, onUploadDeleted, onClose }
             </Line>
           )}
           {s.duplicates.length > 0 && (
-            <Line icon={<Copy size={14} />}>{plural(s.duplicates.length, 'file')} already in your library</Line>
+            <Line icon={<Copy size={14} />} {...details('duplicates', s.duplicates)}>
+              {plural(s.duplicates.length, 'file')} already in your library
+            </Line>
           )}
           {s.deleted.length > 0 && (
-            <Line icon={<Trash2 size={14} />}>
+            <Line icon={<Trash2 size={14} />} {...details('deleted', s.deleted)}>
               {plural(s.deleted.length, 'file')} you deleted before
               {!busy && <Action onClick={onUploadDeleted}>Upload anyway</Action>}
             </Line>
           )}
           {s.failed.length > 0 && (
-            <Line icon={<CircleX size={14} />} color="red.fg">
+            <Line icon={<CircleX size={14} />} color="red.fg" {...details('failed', s.failed)}>
               {plural(s.failed.length, 'file')} failed
               {!busy && <Action onClick={onRetry}>Retry</Action>}
             </Line>
           )}
           {s.refused.length > 0 && (
-            <Line icon={<Ban size={14} />}>
+            <Line icon={<Ban size={14} />} {...details('refused', s.refused)}>
               {plural(s.refused.length, 'file')} not imported ({refusedWhy(s.refused)})
             </Line>
           )}
         </Stack>
-        {!busy && notImported.length > 0 && <Details items={notImported} />}
       </Stack>
       {!busy && onClose && <CloseButton size="2xs" onClick={onClose} aria-label="Close" mt="-1" me="-1" />}
     </HStack>
@@ -119,16 +127,50 @@ function refusedWhy(items: ImportItem[]) {
     .join(', ');
 }
 
-function Line({ icon, color = 'fg.muted', children }: { icon: ReactNode; color?: string; children: ReactNode }) {
+/**
+ * A line of the outcome. With `items`, a chevron lists its files under it, with why. The
+ * list is shown at once rather than animated open: the toaster measures a toast when its
+ * content changes, and would miss a height that's still growing.
+ */
+function Line({
+  icon,
+  color = 'fg.muted',
+  items,
+  open = false,
+  onToggle,
+  children,
+}: {
+  icon: ReactNode;
+  color?: string;
+  items?: ImportItem[];
+  open?: boolean;
+  onToggle?: () => void;
+  children: ReactNode;
+}) {
   return (
-    <HStack gap="2" minH="6">
-      <Box color={color} flexShrink={0}>
-        {icon}
-      </Box>
-      <HStack gap="2" flex="1" justify="space-between">
-        {children}
+    <Stack gap="1">
+      <HStack gap="2" minH="6">
+        <Box color={color} flexShrink={0}>
+          {icon}
+        </Box>
+        <HStack gap="2" flex="1" justify="space-between">
+          {children}
+        </HStack>
+        {items && onToggle && (
+          <IconButton
+            size="2xs"
+            variant="ghost"
+            color="fg.muted"
+            onClick={onToggle}
+            aria-expanded={open}
+            aria-label={open ? 'Hide the files' : 'Show the files'}
+          >
+            {open ? <ChevronUp /> : <ChevronDown />}
+          </IconButton>
+        )}
       </HStack>
-    </HStack>
+      {open && items && <Files items={items} />}
+    </Stack>
   );
 }
 
@@ -140,30 +182,33 @@ function Action({ onClick, children }: { onClick: () => void; children: ReactNod
   );
 }
 
-/**
- * The files not imported, with why. Shown at once rather than animated open: the toaster
- * measures a toast when its content changes, and would miss a height that's still growing.
- */
-function Details({ items }: { items: ImportItem[] }) {
-  const [open, setOpen] = useState(false);
+/** Each file's row: its name, then why (two lines of `xs` text). */
+const FILE_ROW = 36;
+
+/** Files of a line, with why; only the rows in view are rendered (an import can have thousands). */
+function Files({ items }: { items: ImportItem[] }) {
   return (
-    <Stack gap="1">
-      <Button size="2xs" variant="ghost" color="fg.muted" alignSelf="start" px="1" onClick={() => setOpen((o) => !o)}>
-        Details {open ? <ChevronUp /> : <ChevronDown />}
-      </Button>
-      {open && (
-        <Stack gap="1" maxH="40" overflowY="auto" textStyle="xs">
-          {items.map((i) => (
-            <Box key={i.key} minW="0">
-              <Text truncate title={i.name} fontWeight="medium">
-                {i.name}
-              </Text>
-              <Text color="fg.muted">{i.reason}</Text>
-            </Box>
-          ))}
-        </Stack>
-      )}
-    </Stack>
+    <VirtualList
+      count={items.length}
+      rowHeight={FILE_ROW}
+      maxHeight={160}
+      ps="6"
+      textStyle="xs"
+      data-import-files
+      row={(n) => {
+        const i = items[n]!;
+        return (
+          <Box key={i.key} minW="0" h={`${FILE_ROW}px`}>
+            <Text truncate title={i.name} fontWeight="medium">
+              {i.name}
+            </Text>
+            <Text truncate title={i.reason} color="fg.muted">
+              {i.reason}
+            </Text>
+          </Box>
+        );
+      }}
+    />
   );
 }
 
