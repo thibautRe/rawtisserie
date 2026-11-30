@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  BUILTIN_EXPORT_PRESETS,
   DEFAULT_EXPORT_SETTINGS,
   type ExportMetadata,
   type ExportSettings,
@@ -172,4 +173,9 @@ test('file names', () => {
   assert.equal(exportFilename('{NAME} {nope}', fields, 'jpg'), 'DSC01234 {nope}.jpg');
   assert.equal(exportFilename('{lens}', fields, 'jpg'), 'DSC01234.jpg');
   assert.equal(exportFilename('../{rating}', fields, 'jpg'), 'DSC01234.jpg');
+});
+
+test('built-in export presets are valid settings, with ids of their own', () => {
+  for (const p of BUILTIN_EXPORT_PRESETS) assert.deepEqual(normalizeExportSettings(p.settings), p.settings, p.name);
+  assert.equal(new Set(BUILTIN_EXPORT_PRESETS.map((p) => p.id)).size, BUILTIN_EXPORT_PRESETS.length);
 });

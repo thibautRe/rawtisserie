@@ -21,6 +21,7 @@ import {
   DEFAULT_EXPORT_SETTINGS,
   DEFAULT_FRAME,
   EXPORT_FORMATS,
+  BUILTIN_EXPORT_PRESETS,
   type ExportPreset,
   type ExportSettings,
   FILENAME_TOKENS,
@@ -33,6 +34,7 @@ import {
   SIZE_MODES,
   exportFilename,
   frameLayout,
+  isBuiltinExportPreset,
   normalizeExportSettings,
 } from '@rawtisserie/pipeline';
 import { BookmarkPlus, Trash2 } from 'lucide-react';
@@ -140,7 +142,7 @@ export interface ExportDialogProps {
   exact?: boolean;
   /** The settings to start from when the dialog opens (the last export's). */
   initial: ExportSettings;
-  /** The user's export presets, or null without an account. */
+  /** The user's export presets, or null without an account (the built-in ones are offered either way). */
   presets: ExportPreset[] | null;
   /** What file names can refer to: the photo's, or each photo's when exporting several. */
   filenameFields: FilenameFields | readonly FilenameFields[];
@@ -240,7 +242,9 @@ export const ExportDialog = memo(function ExportDialog({
   );
   const canExport = !visibleInvalid;
   const estimate = exact && image ? estimateExportSize(settings, image) : null;
-  const preset = presets?.find((p) => p.id === presetId) ?? null;
+  // The user's presets (with an account), then the built-in ones.
+  const allPresets = [...(presets ?? []), ...BUILTIN_EXPORT_PRESETS];
+  const preset = allPresets.find((p) => p.id === presetId) ?? null;
   const modified = preset && JSON.stringify(exportSettings(preset.settings)) !== JSON.stringify(settings);
   const fields: readonly FilenameFields[] = 'filename' in filenameFields ? [filenameFields] : filenameFields;
   const count = fields.length;
@@ -271,45 +275,58 @@ export const ExportDialog = memo(function ExportDialog({
               <Dialog.Body>
                 <HStack align="start" gap="5">
                   <Stack gap="3" flex="1" minW="0">
-                    {presets && (
-                      <Stack gap="1">
-                        <HStack gap="2" align="end">
-                          <Field.Root flex="1">
-                            <Field.Label textStyle="xs">Preset{modified ? ' (modified)' : ''}</Field.Label>
-                            <NativeSelect.Root size="sm">
-                              <NativeSelect.Field
-                                value={presetId}
-                                onChange={(e) => {
-                                  const p = presets.find((x) => x.id === e.target.value);
-                                  setPresetId(e.target.value);
-                                  if (p) setSettings(exportSettings(p.settings));
-                                }}
-                              >
-                                <option value="">{presets.length ? 'Choose a preset…' : 'No presets yet'}</option>
-                                {presets.map((p) => (
+                    <Stack gap="1">
+                      <HStack gap="2" align="end">
+                        <Field.Root flex="1">
+                          <Field.Label textStyle="xs">Preset{modified ? ' (modified)' : ''}</Field.Label>
+                          <NativeSelect.Root size="sm">
+                            <NativeSelect.Field
+                              value={presetId}
+                              onChange={(e) => {
+                                const p = allPresets.find((x) => x.id === e.target.value);
+                                setPresetId(e.target.value);
+                                if (p) setSettings(exportSettings(p.settings));
+                              }}
+                            >
+                              <option value="">Choose a preset…</option>
+                              {presets && presets.length > 0 && (
+                                <optgroup label="Yours">
+                                  {presets.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.name}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
+                              <optgroup label="Built-in">
+                                {BUILTIN_EXPORT_PRESETS.map((p) => (
                                   <option key={p.id} value={p.id}>
                                     {p.name}
                                   </option>
                                 ))}
-                              </NativeSelect.Field>
-                              <NativeSelect.Indicator />
-                            </NativeSelect.Root>
-                          </Field.Root>
+                              </optgroup>
+                            </NativeSelect.Field>
+                            <NativeSelect.Indicator />
+                          </NativeSelect.Root>
+                        </Field.Root>
+                        {presets && (
                           <IconButton
                             aria-label="Save as preset"
                             title="Save as preset…"
                             size="sm"
                             variant="ghost"
-                            onClick={() => setNaming(preset?.name ?? '')}
+                            onClick={() => setNaming(preset && !isBuiltinExportPreset(preset) ? preset.name : '')}
                           >
                             <BookmarkPlus />
                           </IconButton>
+                        )}
+                        {presets && (
                           <IconButton
                             aria-label="Delete preset"
-                            title="Delete preset"
+                            title={preset && isBuiltinExportPreset(preset) ? 'Built-in presets stay' : 'Delete preset'}
                             size="sm"
                             variant="ghost"
-                            disabled={!preset}
+                            disabled={!preset || isBuiltinExportPreset(preset)}
                             onClick={() => {
                               if (!preset) return;
                               onDeletePreset(preset);
@@ -318,44 +335,44 @@ export const ExportDialog = memo(function ExportDialog({
                           >
                             <Trash2 />
                           </IconButton>
-                        </HStack>
-                        {naming !== null && (
-                          <HStack gap="2">
-                            <Input
-                              size="sm"
-                              variant="subtle"
-                              value={naming}
-                              placeholder="Preset name"
-                              maxLength={200}
-                              autoFocus
-                              aria-label="Preset name"
-                              onChange={(e) => setNaming(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  if (naming.trim()) savePreset(naming.trim());
-                                } else if (e.key === 'Escape') {
-                                  e.stopPropagation();
-                                  setNaming(null);
-                                }
-                              }}
-                            />
-                            <Button
-                              size="sm"
-                              colorPalette="orange"
-                              disabled={!naming.trim()}
-                              onClick={() => savePreset(naming.trim())}
-                            >
-                              Save
-                            </Button>
-                            <Button size="sm" variant="ghost" onClick={() => setNaming(null)}>
-                              Cancel
-                            </Button>
-                          </HStack>
                         )}
-                        <Separator mt="2" />
-                      </Stack>
-                    )}
+                      </HStack>
+                      {naming !== null && (
+                        <HStack gap="2">
+                          <Input
+                            size="sm"
+                            variant="subtle"
+                            value={naming}
+                            placeholder="Preset name"
+                            maxLength={200}
+                            autoFocus
+                            aria-label="Preset name"
+                            onChange={(e) => setNaming(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                if (naming.trim()) savePreset(naming.trim());
+                              } else if (e.key === 'Escape') {
+                                e.stopPropagation();
+                                setNaming(null);
+                              }
+                            }}
+                          />
+                          <Button
+                            size="sm"
+                            colorPalette="orange"
+                            disabled={!naming.trim()}
+                            onClick={() => savePreset(naming.trim())}
+                          >
+                            Save
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setNaming(null)}>
+                            Cancel
+                          </Button>
+                        </HStack>
+                      )}
+                      <Separator mt="2" />
+                    </Stack>
                     <HStack gap="2" align="start">
                       <Select
                         label="Format"

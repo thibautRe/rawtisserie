@@ -238,6 +238,88 @@ export interface ExportPreset {
   settings: ExportSettings;
 }
 
+/** `BUILTIN_EXPORT_PRESETS`' ids start with it (the user's are UUIDs). */
+export const BUILTIN_PRESET_PREFIX = 'builtin:';
+
+/** The usual exports' settings, from the defaults: `frameAspect` names a crop tool preset. */
+function builtin(
+  id: string,
+  name: string,
+  patch: Partial<Omit<ExportSettings, 'size' | 'frame'>> & {
+    size: Partial<ExportSettings['size']>;
+    frame?: Partial<Frame>;
+  },
+): ExportPreset {
+  const d = DEFAULT_EXPORT_SETTINGS;
+  return {
+    id: BUILTIN_PRESET_PREFIX + id,
+    name,
+    settings: { ...d, ...patch, size: { ...d.size, ...patch.size }, frame: { ...d.frame, ...patch.frame } },
+  };
+}
+
+/** For social networks: 8-bit sRGB JPEG, sharpened for the screen, without the location. */
+const SOCIAL = {
+  format: 'jpeg',
+  quality: 90,
+  depth: 8,
+  colorSpace: 'srgb',
+  sharpening: 'standard',
+  metadata: 'copyright',
+} as const;
+/**
+ * Instagram's sizes, 1080 px wide: the photo, uncropped, in a thin white frame padded
+ * to the post's aspect ratio.
+ */
+const instagram = (id: string, name: string, height: number, aspect: string) =>
+  builtin(id, name, {
+    ...SOCIAL,
+    size: { mode: 'fit', width: 1080, height },
+    framed: true,
+    frame: { size: 0.03, orientation: height > 1080 ? 'portrait' : 'auto' },
+    frameAspect: { preset: aspect, custom: '' },
+  });
+
+/** Export presets every user has, listed after their own. Never saved. */
+export const BUILTIN_EXPORT_PRESETS: readonly ExportPreset[] = [
+  instagram('instagram-portrait', 'Instagram portrait (4:5)', 1350, '5:4'),
+  instagram('instagram-square', 'Instagram square (1:1)', 1080, '1:1'),
+  instagram('instagram-story', 'Instagram story (9:16)', 1920, '16:9'),
+  builtin('web', 'Web (2048 px)', {
+    ...SOCIAL,
+    quality: 88,
+    metadata: 'noLocation',
+    size: { mode: 'longEdge', longEdge: 2048 },
+  }),
+  builtin('full-jpeg', 'Full-size JPEG', {
+    format: 'jpeg',
+    quality: 95,
+    depth: 8,
+    colorSpace: 'srgb',
+    size: { mode: 'full' },
+  }),
+  // A4 at 300 dpi (210 × 297 mm: 2480 × 3508 px), in a white border to ISO paper's ratio.
+  builtin('print-a4', 'Print A4 (300 dpi)', {
+    format: 'jpeg',
+    quality: 95,
+    depth: 8,
+    colorSpace: 'srgb',
+    sharpening: 'high',
+    size: { mode: 'longEdge', longEdge: 3508 },
+    framed: true,
+    frame: { size: 0.04 },
+    frameAspect: { preset: 'iso', custom: '' },
+  }),
+  builtin('archive-tiff', 'Archive (16-bit TIFF, Adobe RGB)', {
+    format: 'tiff',
+    depth: 16,
+    colorSpace: 'adobeRgb',
+    size: { mode: 'full' },
+  }),
+];
+
+export const isBuiltinExportPreset = (p: ExportPreset) => p.id.startsWith(BUILTIN_PRESET_PREFIX);
+
 /** What a file name pattern can refer to. */
 export interface FilenameFields {
   /** The original file's name. */

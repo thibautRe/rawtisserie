@@ -148,7 +148,7 @@ mask.
 - sRGB, Display P3, Adobe RGB or Rec.2020, with the ICC profile.
 - A chosen size, optional output sharpening, a frame (border, aspect ratio, a line
   around the photo), EXIF/XMP metadata and a file name pattern.
-- Export presets are kept per user.
+- Export presets are kept per user, next to built-in ones: Instagram portrait (4:5), square and story (9:16), web, full-size JPEG, A4 print and a 16-bit TIFF archive.
 
 ## Anywhere
 
