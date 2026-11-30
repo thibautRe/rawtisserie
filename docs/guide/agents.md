@@ -11,10 +11,13 @@ Desktop, and others.
 1. In **Settings → Agents**, make a token for the agent. Tick what it may do:
    - **Read** (always): search the library, see photos, their metadata, tags,
      collections, presets and edits.
-   - **Curate**: ratings, flags, colour labels, tags, titles and descriptions, collections.
+   - **Curate**: ratings, flags, colour labels, tags, titles and descriptions; sorting
+     photos into collections; creating, renaming and moving tags and collections (a tag
+     moved to `People|Alice` takes the tags under it along).
    - **Edit**: apply presets and styles, set a module's parameters, switch modules on and
      off, mask them, undo and redo.
-   - **Delete**: move photos to the trash and back, delete and merge tags. Nothing is
+   - **Delete**: move photos to the trash and back, delete and merge tags and collections
+     (a deleted collection's photos stay in the library, in no collection). No photo is
      ever deleted for good through an agent: emptying the trash stays in the app.
 2. Copy the token (it's shown once). For Claude Code, the dialog gives the command:
 

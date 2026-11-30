@@ -587,7 +587,9 @@ server built into our server. Scoped 2026-11-30.
 view_photo (JPEG ~1024 px), list_tags, list_collections, list_presets, describe_module;
 `curate` curate_photos, set_photo_text, move_to_collection, rename_tag; `edit`
 apply_preset, apply_style, set_module, undo, redo; `delete` trash_photos, list_trash,
-restore_photos, delete_tag, merge_tags. They call the routes in-process as the token's
+restore_photos, delete_tag, merge_tags; managing tags and collections themselves came
+next (2026-11-30: `curate` create_tag, create_collection, move_collection; `delete`
+merge_collections, delete_collection). They call the routes in-process as the token's
 user (`app.inject` with a one-time pass, `asUser`). Module descriptions answered the open
 question cheaply: `describe_module` serves `ModuleParams`' own declarations and comments
 from `params.ts` (with the types and constants they name), so they can't drift.

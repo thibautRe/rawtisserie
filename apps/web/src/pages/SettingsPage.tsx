@@ -516,11 +516,18 @@ function ReceivingPart() {
 /** What each agent scope allows, as the dialog offers it. */
 const SCOPE_TEXT: Record<(typeof AGENT_SCOPES)[number], { label: string; detail: string }> = {
   read: { label: 'Read', detail: 'Search the library, see photos, their metadata and edits' },
-  curate: { label: 'Curate', detail: 'Rate, flag, label, tag, title, and move photos between collections' },
-  edit: { label: 'Edit', detail: 'Apply presets and styles, set modules, undo and redo (each a history entry)' },
+  curate: {
+    label: 'Curate',
+    detail:
+      'Rate, flag, label, tag and title photos, sort them into collections, and rename or reorganise tags and collections',
+  },
+  edit: {
+    label: 'Edit',
+    detail: 'Apply presets and styles, set modules and mask them, undo and redo (each a history entry)',
+  },
   delete: {
     label: 'Delete',
-    detail: 'Move photos to the trash and back, delete and merge tags. Never deletes for good.',
+    detail: 'Move photos to the trash and back, delete and merge tags and collections. Never deletes photos for good.',
   },
 };
 

@@ -279,6 +279,28 @@ async function collectionIds(api: Api, refs: string[]): Promise<string[]> {
   });
 }
 
+/** The collection `ref` names (a path, "2024|Japan", or an id), which must exist. */
+async function findCollection(api: Api, ref: string) {
+  const all = await collections(api);
+  const found = all.find((c) => c.id === ref || c.path.toLowerCase() === ref.toLowerCase());
+  if (!found) throw new ApiError(404, `No collection “${ref}” (list_collections lists them)`);
+  return { found, all };
+}
+
+/** The collection at `ref` (a path or an id), its missing levels made; answers its id. */
+async function collectionAt(api: Api, ref: string): Promise<string> {
+  if (Uuid.safeParse(ref).success) return (await findCollection(api, ref)).found.id;
+  const all = await collections(api);
+  let parentId: string | null = null;
+  let path = '';
+  for (const name of ref.split('|').map((n) => n.trim())) {
+    path = path ? `${path}|${name}` : name;
+    const found = all.find((c) => c.path.toLowerCase() === path.toLowerCase());
+    parentId = found ? found.id : (await api.post<{ id: string }>('/api/collections', { name, parentId })).id;
+  }
+  return parentId!;
+}
+
 /** The library's query string for `filters`. */
 async function filterQuery(api: Api, f: Filters): Promise<string> {
   const parentOf = (tag: string) => (tag.includes('|') ? tag.slice(0, tag.lastIndexOf('|')) : '|');
@@ -906,21 +928,7 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       handle(async ({ target, collection }) => {
-        let collectionId: string | null = null;
-        if (collection !== null) {
-          if (Uuid.safeParse(collection).success) collectionId = collection;
-          else {
-            const all = await collections(api);
-            let parentId: string | null = null;
-            let path = '';
-            for (const name of collection.split('|').map((n) => n.trim())) {
-              path = path ? `${path}|${name}` : name;
-              const found = all.find((c) => c.path.toLowerCase() === path.toLowerCase());
-              parentId = found ? found.id : (await api.post<{ id: string }>('/api/collections', { name, parentId })).id;
-            }
-            collectionId = parentId;
-          }
-        }
+        const collectionId = collection === null ? null : await collectionAt(api, collection);
         return json({
           moved: (
             await api.post<{ count: number }>('/api/versions/collection', {
@@ -949,6 +957,61 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         if ([...levels.map((l) => l.value), ...own.map((o) => o.tag)].includes(to))
           return refused(`“${to}” exists: renaming onto it merges them (merge_tags)`);
         return json(await api.post('/api/tags/rename', { from, to }));
+      }),
+    );
+
+    server.registerTool(
+      'create_tag',
+      {
+        title: 'Create a tag',
+        description:
+          'Add a tag no photo has yet (a path: "People|Alice"), so that it is offered in the app; tagging a photo ' +
+          '(curate_photos) makes tags too.',
+        inputSchema: z.object({ tag: z.string() }),
+        annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      handle(async ({ tag }) => json(await api.post('/api/tags', { tag }))),
+    );
+
+    server.registerTool(
+      'create_collection',
+      {
+        title: 'Create a collection',
+        description: 'Make a collection by path ("2024|Japan"), its missing levels with it. Answers its id.',
+        inputSchema: z.object({ path: z.string().min(1) }),
+        annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      handle(async ({ path }) => json({ id: await collectionAt(api, path), path })),
+    );
+
+    server.registerTool(
+      'move_collection',
+      {
+        title: 'Rename or move a collection',
+        description:
+          'Rename a collection, or move it (with the collections and photos under it) under another one, or to the ' +
+          'top with parent null. Names are unique among siblings: to combine two, merge_collections (delete scope).',
+        inputSchema: z.object({
+          collection: z.string().describe('Its path ("2024|Japan") or id'),
+          name: z.string().min(1).optional().describe('Its new name ("|" is not allowed in names)'),
+          parent: z
+            .string()
+            .nullable()
+            .optional()
+            .describe('The collection to move it under, by path (made if missing) or id; null: the top'),
+        }),
+        annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      handle(async ({ collection, name, parent }) => {
+        if (name === undefined && parent === undefined) throw new ApiError(400, 'Give a new name, a parent, or both');
+        const { found } = await findCollection(api, collection);
+        const parentId = parent === undefined ? undefined : parent === null ? null : await collectionAt(api, parent);
+        await api.patch(`/api/collections/${found.id}`, {
+          ...(name !== undefined && { name }),
+          ...(parentId !== undefined && { parentId }),
+        });
+        const path = (await collections(api)).find((c) => c.id === found.id)?.path;
+        return json({ id: found.id, was: found.path, path });
       }),
     );
   }
@@ -1314,6 +1377,47 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
           photosChanged: (await api.post<{ versions: number }>('/api/tags/rename', { from, to: into })).versions,
         }),
       ),
+    );
+
+    server.registerTool(
+      'merge_collections',
+      {
+        title: 'Merge collections',
+        description:
+          'Merge a collection into another: its photos and the collections under it go there, and it is gone.',
+        inputSchema: z.object({
+          from: z.string().describe('Path or id'),
+          into: z.string().describe('Path or id'),
+        }),
+        annotations: { destructiveHint: true, openWorldHint: false },
+      },
+      handle(async ({ from, into }) => {
+        const [source, target] = [await findCollection(api, from), await findCollection(api, into)];
+        await api.post(`/api/collections/${source.found.id}/merge`, { into: target.found.id });
+        return json({ merged: source.found.path, into: target.found.path });
+      }),
+    );
+
+    server.registerTool(
+      'delete_collection',
+      {
+        title: 'Delete a collection',
+        description:
+          'Delete a collection and the collections under it. Their photos stay in the library, in no collection ' +
+          '(move_to_collection first to keep them sorted). Answers how many photos that leaves without one.',
+        inputSchema: z.object({ collection: z.string().describe('Path or id') }),
+        annotations: { destructiveHint: true, openWorldHint: false },
+      },
+      handle(async ({ collection }) => {
+        const { found, all } = await findCollection(api, collection);
+        const prefix = `${found.path.toLowerCase()}|`;
+        const gone = all.filter((c) => c.id === found.id || c.path.toLowerCase().startsWith(prefix));
+        await api.delete(`/api/collections/${found.id}`);
+        return json({
+          deleted: gone.map((c) => c.path),
+          photosWithoutCollection: gone.reduce((n, c) => n + c.photos, 0),
+        });
+      }),
     );
   }
 }
