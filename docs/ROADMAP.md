@@ -74,6 +74,12 @@ launch, is done), 4.2's auto-apply rules.
    - **Adjusting by hue**: calm one colour, shift another (darktable's colour equalizer);
      colour primaries covers part of it.
    - **Dehaze.**
+   - **Glow from a mask's source only**: today a glow's mask limits both where its light
+     comes from and where it lands, so it can't spill past it; a mask (or an option)
+     for the source alone would make bloom and halos around selected objects possible.
+   - **Despeckling range masks**: a range mask picks up noise (speckles where noise or
+     vignetting push saturation into the range); a minimum region size or a despeckle
+     setting would clean it in one step.
    - Already there, but not found by the agent: halation is glow's (4.12), frames are
      the export's (4.9), and a vignette is the built-in Vignette preset (an exposure
      instance, masked). No dedicated vignette module (decided 2026-11-30): the masked

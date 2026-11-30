@@ -81,6 +81,11 @@ grid shows them, and a region zooms in), and ranges of luminance, saturation, hu
 module's input. Measure an area with measure_photo, or look at a channel with view_photo's show, to choose the ranges;
 edge-aware feathering makes a rough shape follow the subject's edges. Check the mask with view_photo's show before
 judging the edit.
+Modules always run in this order, whatever their place in a list: raw denoise, multiple exposure, retouch, lens,
+geometry (crop), diffuse, contrast equalizer, glow, exposure, colour calibration (white balance, channel mixer), colour
+balance, colour primaries, tone curve, filmic (tone mapping to the display), LUT. A module's mask and measures read its
+input, what the modules before it made: before colour calibration, colours are as shot; a mask can only reuse the mask
+of a module that runs earlier. To try a look without touching a photo, duplicate it first (create_version).
 Some looks have no module of their own: a vignette is the built-in Vignette preset of exposure (list_presets), halation
 is glow with a red hue, a split-tone is colour balance's per-range mixers or tone curves. Crop with set_crop, and compare
 a change with view_photo's compare.`;
@@ -644,6 +649,37 @@ function pickInstances(recipe: EditParams, refs: string[] | undefined): ModuleIn
   return recipe.modules.filter((m) => refs.includes(m.id) || refs.includes(m.kind));
 }
 
+/** The recipe's instances in the order they run: fixed by kind (`MODULE_KINDS`), whatever their place in the list. */
+function processingOrder(recipe: EditParams): ModuleInstance[] {
+  const rank = (m: ModuleInstance) => MODULE_KINDS.indexOf(m.kind);
+  return recipe.modules
+    .map((m, i) => [m, i] as const)
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1])
+    .map(([m]) => m);
+}
+
+/**
+ * What instance `id`'s input is (what its mask and measures read): the output of the
+ * enabled instances that run before it, said in words.
+ */
+function inputOf(recipe: EditParams, id: string): string {
+  const order = processingOrder(recipe);
+  const at = order.findIndex((m) => m.id === id);
+  const kind = at >= 0 ? order[at]!.kind : (id as ModuleKind);
+  const before = (
+    at >= 0 ? order.slice(0, at) : order.filter((m) => MODULE_KINDS.indexOf(m.kind) <= MODULE_KINDS.indexOf(kind))
+  )
+    .filter((m) => m.enabled)
+    .map((m) => m.id);
+  const notes = [
+    MODULE_KINDS.indexOf(kind) <= MODULE_KINDS.indexOf('exposure') &&
+      'colours as shot, before colour calibration (white balance, channel mixer)',
+    MODULE_KINDS.indexOf(kind) < MODULE_KINDS.indexOf('filmic') &&
+      'scene-referred, before filmic maps it to the display',
+  ].filter(Boolean);
+  return `${id}'s input: the photo after ${before.join(', ') || 'none of its modules'}${notes.length ? `; ${notes.join('; ')}` : ''}`;
+}
+
 /** An instance as an agent reads it. */
 function instanceBrief(m: ModuleInstance, recipe: EditParams) {
   const same = recipe.modules.filter((o) => o.kind === m.kind);
@@ -757,8 +793,11 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
           historyAt: d.historyEnd,
           historyNote:
             d.historyEnd < d.history.length ? 'Steps after historyAt are undone (redo brings them back).' : undefined,
+          recipeOrder:
+            'Modules in the order they run (fixed by kind): each works on the output of those before it, and its ' +
+            'mask and measures read that.',
           recipe: recipe
-            ? recipe.modules.map((m) => instanceBrief(m, recipe))
+            ? processingOrder(recipe).map((m, i) => ({ runs: i + 1, ...instanceBrief(m, recipe) }))
             : 'The original (no edits yet): get it with view_photo, edits start from the default recipe.',
         });
       }),
@@ -885,6 +924,7 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
             : maskable(recipe, module).id;
         const measured = await api.post<MaskMeasures>(`/api/versions/${id}/measure`, { instance, areas: areas ?? [] });
         return json({
+          measuredOn: inputOf(recipe, instance),
           units:
             'luminance and channels: EV from middle grey; saturation: 0 grey, skin ≈ 0.5–0.7, blue sky ≈ 1; hue: ' +
             'degrees, of the saturated pixels only (p5 above p95 wraps through 0)',
@@ -958,7 +998,12 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
           const shape = recipe.shapes?.[d.shape];
           return shape ? [toAgentShape(frame, d.shape, d.op, shape)] : [];
         });
-        return json({ module: m.id, frame: { width: frame.width, height: frame.height }, mask: { ...rest, shapes } });
+        const feather = Math.round((rest.feather / Math.min(frame.width, frame.height)) * 1e4) / 1e4;
+        return json({
+          module: m.id,
+          rangesRead: inputOf(recipe, m.id),
+          mask: { ...rest, feather, shapes },
+        });
       }),
     );
 
@@ -1384,12 +1429,14 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
       },
       handle(async ({ id, module, newInstance, enabled, params }) => {
         let label = '';
+        let setId = '';
         const outcome = await editRecipes(
           api,
           [id],
           () => label,
           (recipe) => {
             const { kind, instanceId, recipe: next0 } = resolveInstance(recipe, module, newInstance);
+            setId = instanceId;
             let next = next0;
             const known = Object.keys(defaultModuleParams[kind]);
             const unknown = Object.keys(params ?? {}).filter((k) => !known.includes(k));
@@ -1424,7 +1471,7 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
             return normalized;
           },
         );
-        return afterEdit(api, [id], editResult(outcome));
+        return afterEdit(api, [id], { ...editResult(outcome), module: setId });
       }),
     );
 
@@ -1457,20 +1504,29 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
           feather: z
             .number()
             .min(0)
-            .max(500)
+            .max(0.25)
             .optional()
-            .describe("Softens the whole mask's edges, in full-resolution pixels (get_mask gives the frame's size)"),
+            .describe("Softens the whole mask's edges, in fractions of the frame's shorter side (0.02: a soft edge)"),
           edgeAware: z.boolean().optional().describe("The feathering follows the image's edges (snaps to the subject)"),
           invert: z.boolean().optional(),
           opacity: z.number().min(0).max(1).optional(),
           blend: z.enum(BLEND_MODES).optional(),
           enabled: z.boolean().optional().describe('The mask on or off (off: the instance applies everywhere)'),
+          images: z
+            .enum(['both', 'render', 'mask', 'none'])
+            .optional()
+            .describe('What to answer with: the render and the mask (the default), one, or none'),
         }),
         annotations: { destructiveHint: false, openWorldHint: false },
       },
-      handle(async ({ id, module, newInstance, params, clear, shapes, ...fields }) => {
+      handle(async ({ id, module, newInstance, params, clear, shapes, images, ...fields }) => {
         const placed = shapes?.some((sh) => sh.type !== 'existing' && sh.type !== 'mask');
-        const frame = placed ? await api.get<VersionFrame>(`/api/versions/${id}/frame`) : null;
+        const frame =
+          placed || fields.feather !== undefined ? await api.get<VersionFrame>(`/api/versions/${id}/frame`) : null;
+        // The recipe's feather is in full-resolution pixels; agents give a fraction of the frame.
+        if (fields.feather !== undefined)
+          fields.feather = Math.round(fields.feather * Math.min(frame!.width, frame!.height));
+        let measuredOn = '';
         let label = '';
         let masked = '';
         const outcome = await editRecipes(
@@ -1482,6 +1538,7 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
             const { kind, instanceId } = resolved;
             if (!MASKABLE_KINDS.includes(kind)) throw new ApiError(400, `${MODULE_TITLES[kind]} can't be masked`);
             masked = instanceId;
+            measuredOn = inputOf(resolved.recipe, instanceId);
             let next = resolved.recipe;
             const what: string[] = [];
             if (params) {
@@ -1516,7 +1573,8 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
                   if (sh.type === 'mask' && !rasterSources(next, instanceId).some((m) => m.id === sh.module))
                     throw new ApiError(
                       400,
-                      `“${sh.module}” isn't an earlier instance of a maskable kind: a mask can only reuse those`,
+                      `“${sh.module}” doesn't run before ${instanceId} (modules run in a fixed order by kind: ` +
+                        `get_photo's runs), or can't be masked: a mask can only reuse the mask of one that runs earlier`,
                     );
                   const shapeId = freshShapeId(Object.keys(all));
                   all[shapeId] = toRecipeShape(frame!, sh as Exclude<AgentShape, { type: 'existing' }>);
@@ -1547,9 +1605,15 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
             return normalized;
           },
         );
-        const result = await afterEdit(api, [id], { ...editResult(outcome), module: masked });
-        if (clear || !outcome.edited.length) return result;
-        const overlay = await inspectView(api, id, { overlay: { instance: masked, part: 'mask', values: false } })
+        const answer = images ?? 'both';
+        const outcomeOf = { ...editResult(outcome), module: masked, rangesRead: measuredOn };
+        const result =
+          answer === 'both' || answer === 'render' ? await afterEdit(api, [id], outcomeOf) : json(outcomeOf);
+        if (clear || !outcome.edited.length || answer === 'render' || answer === 'none') return result;
+        const overlay = await inspectView(api, id, {
+          size: 640,
+          overlay: { instance: masked, part: 'mask', values: false },
+        })
           .then((img) => [{ type: 'text' as const, text: 'The mask (yellow where it applies):' }, img])
           .catch(() => []);
         return { ...result, content: [...result.content, ...overlay] };
@@ -1868,9 +1932,10 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
     server.registerTool(
       'create_version',
       {
-        title: 'Create a version',
+        title: 'Duplicate a photo (create a version)',
         description:
-          "Make another version of a photo, next to this one (as the developer's Versions menu does): a copy of " +
+          "Duplicate a photo into another version, next to this one (as the developer's Versions menu does), to try " +
+          'a look without touching it: a copy of ' +
           'it with its edits, or with fromOriginal a fresh start from the default recipe. It keeps the curation ' +
           '(rating, flag, label, tags, title). Answers the new version (its id is what edits take), rendered.',
         inputSchema: z.object({
