@@ -425,7 +425,12 @@ export function LibraryPage() {
         return;
       }
       if (e.metaKey || e.ctrlKey) return;
-      if (/^[0-5]$/.test(key)) applyToSelection({ rating: Number(key) });
+      if (/^[1-5]$/.test(key)) {
+        // Again on photos that all have it: back to no rating, as for flags.
+        const rating = Number(key);
+        const all = selectedPhotos.length > 0 && selectedPhotos.every((p) => p.rating === rating);
+        applyToSelection({ rating: all ? 0 : rating });
+      } else if (key === '0') applyToSelection({ rating: 0 });
       else if (/^[6-9]$/.test(key)) {
         const label = COLOR_LABELS[Number(key) - 6]!;
         const all = selectedPhotos.length > 0 && selectedPhotos.every((p) => p.colorLabel === label);

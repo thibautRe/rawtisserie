@@ -268,7 +268,7 @@ export function Loupe({
       return;
     }
     if (!onChange && /^[0-9pxua]$/.test(key)) return;
-    if (/^[0-5]$/.test(key)) change({ rating: Number(key) });
+    if (/^[0-5]$/.test(key)) change({ rating: photo.rating === Number(key) ? 0 : Number(key) });
     else if (/^[6-9]$/.test(key)) {
       const label = COLOR_LABELS[Number(key) - 6]!;
       change({ colorLabel: photo.colorLabel === label ? null : label });
