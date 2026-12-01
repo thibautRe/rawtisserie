@@ -701,6 +701,29 @@ test("T focuses the tag input, which completes from the library's tags", async (
   await page.waitForURL((u) => u.searchParams.get('ratingMin') === '2' && !u.searchParams.has('collection'));
 });
 
+test("a filter's checkbox ticks on the click, before the library renders for it", async () => {
+  await open('/');
+  await page.locator('[data-tag="beach"]').waitFor();
+  // What a click renders at once is committed before the page's next task (the checkbox
+  // reports the change in a microtask); the address and the library follow in a
+  // transition, which React renders in later tasks.
+  const ticked = (selector: string) =>
+    page.evaluate(async (sel) => {
+      const row = document.querySelector(sel)!;
+      const control = row.querySelector<HTMLElement>('[data-part="control"]')!;
+      const before = control.getAttribute('data-state');
+      control.click();
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      return { before, after: control.getAttribute('data-state') };
+    }, selector);
+  const tag = await ticked('[data-tag="beach"]');
+  assert.deepEqual([tag.before, tag.after], ['unchecked', 'checked']);
+  await page.waitForURL(/[?&]tag=beach(&|$)/);
+  const untag = await ticked('[data-tag="beach"]');
+  assert.deepEqual([untag.before, untag.after], ['checked', 'unchecked']);
+  await page.waitForURL((u) => !u.searchParams.has('tag'));
+});
+
 test('tags are a tree: a parent picks what is under it, and `|` types a level', async () => {
   await open('/');
   await cards().first().click();

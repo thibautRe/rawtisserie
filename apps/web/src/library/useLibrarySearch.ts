@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'react-router';
 
 /**
@@ -25,8 +25,31 @@ export function countFilters(params: URLSearchParams): number {
  */
 type Update = (change: (next: URLSearchParams) => void, options?: { push?: boolean }) => void;
 
+/**
+ * Filters changed but not rendered yet: the address's change is a transition (React
+ * Router's), which commits once the whole library has rendered for it. The sidebar
+ * shows them at once from here (`usePendingSearch`), so a checkbox ticks when clicked;
+ * the rest follows the address.
+ */
+class PendingFilters {
+  private value: URLSearchParams | null = null;
+  private listeners = new Set<() => void>();
+  readonly subscribe = (l: () => void) => (this.listeners.add(l), () => this.listeners.delete(l));
+  readonly get = () => this.value;
+  set(value: URLSearchParams | null) {
+    if (value === this.value) return;
+    this.value = value;
+    for (const l of this.listeners) l();
+  }
+}
+
 /** The filters' operations, whatever keeps them (the address, or a component's state). */
-function useSearchOps(params: URLSearchParams, update: Update, current: () => URLSearchParams) {
+function useSearchOps(
+  params: URLSearchParams,
+  update: Update,
+  current: () => URLSearchParams,
+  pending: PendingFilters | null = null,
+) {
   const set = useCallback(
     (key: string, value: string | null | undefined) =>
       update((next) => {
@@ -87,10 +110,36 @@ function useSearchOps(params: URLSearchParams, update: Update, current: () => UR
       edit: update,
       clear,
       activeFilterCount,
+      /** Changes made and not rendered yet (the address's search only): `usePendingSearch`. */
+      pending,
     }),
-    [params, current, set, setAll, toggle, update, clear, activeFilterCount],
+    [params, current, set, setAll, toggle, update, clear, activeFilterCount, pending],
   );
 }
+
+/**
+ * `search` with the changes made to it and not rendered yet (`PendingFilters`): for the
+ * filters themselves, which must show a click at once. The same object while there are
+ * none. Renders again only for them, not for the library's other updates.
+ */
+export function usePendingSearch(search: LibrarySearch): LibrarySearch {
+  const store = search.pending;
+  const pending = useSyncExternalStore(store?.subscribe ?? noSubscribe, store?.get ?? noPending);
+  const shown = useMemo(
+    () =>
+      pending && pending.toString() !== search.search
+        ? { ...search, params: pending, search: pending.toString(), activeFilterCount: countFilters(pending) }
+        : search,
+    [search, pending],
+  );
+  // The same filters (the address caught up with those shown): the same object, so a
+  // memoised sidebar doesn't render them again.
+  const last = useRef(shown);
+  if (shown.search !== last.current.search || shown.pending !== last.current.pending) last.current = shown;
+  return last.current;
+}
+const noSubscribe = () => () => {};
+const noPending = () => null;
 
 /**
  * The address's parameter for the photo selected, when it's one (`/?collection=…&selected=<version id>`):
@@ -124,8 +173,13 @@ export function useLibrarySearch() {
   const addressSearch = address.toString();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const params = useMemo(() => withoutSelected(address), [addressSearch]);
+  const [pending] = useState(() => new PendingFilters());
   const update = useCallback<Update>(
-    (change, { push = false } = {}) =>
+    (change, { push = false } = {}) => {
+      // Shown by the filters now; the address (and the library) in a transition.
+      const shown = latest(new URLSearchParams());
+      change(shown);
+      pending.set(withoutSelected(shown));
       setParams(
         (prev) => {
           const next = latest(prev);
@@ -133,11 +187,16 @@ export function useLibrarySearch() {
           return next;
         },
         { replace: !push },
-      ),
-    [setParams],
+      );
+    },
+    [setParams, pending],
   );
+  // Rendered what the address has: nothing pending (changes made since are still on their way).
+  useLayoutEffect(() => {
+    if (withoutSelected(latest(params)).toString() === params.toString()) pending.set(null);
+  }, [params, pending]);
   const current = useCallback(() => withoutSelected(latest(params)), [params]);
-  return useSearchOps(params, update, current);
+  return useSearchOps(params, update, current, pending);
 }
 
 /**

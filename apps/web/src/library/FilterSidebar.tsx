@@ -26,7 +26,7 @@ import { RATINGS, clickRating, ratingAtLeast, ratingRange, ratingSet, setRatings
 import { useLibraryScope } from '../lib/libraryScope.tsx';
 import { useLibraryAccess } from '../lib/libraryAccess.tsx';
 import { ShareFiltersBar } from './ShareFiltersBar.tsx';
-import { type LibrarySearch, useEditedShare } from './useLibrarySearch.ts';
+import { type LibrarySearch, useEditedShare, usePendingSearch } from './useLibrarySearch.ts';
 
 function FacetList({ name, values, search }: { name: string; values: FacetValue[]; search: LibrarySearch }) {
   const selected = search.params.getAll(name);
@@ -478,7 +478,8 @@ function SubTitle({ children }: { children: React.ReactNode }) {
 }
 
 /** How many filters are set, next to a "Filters" title. */
-export function FilterCount({ search }: { search: LibrarySearch }) {
+export function FilterCount({ search: committed }: { search: LibrarySearch }) {
+  const search = usePendingSearch(committed);
   return (
     search.activeFilterCount > 0 && (
       <Badge size="xs" {...NUMERIC}>
@@ -489,7 +490,8 @@ export function FilterCount({ search }: { search: LibrarySearch }) {
 }
 
 /** Clearing every filter, and saved filters: on the filters' title line (the phone's drawer's header). */
-export function FilterActions({ search }: { search: LibrarySearch }) {
+export function FilterActions({ search: committed }: { search: LibrarySearch }) {
+  const search = usePendingSearch(committed);
   const shared = !!useLibraryScope().share;
   return (
     <HStack gap="0.5">
@@ -516,6 +518,12 @@ export const FilterSidebar = memo(function FilterSidebar({
   search: LibrarySearch;
   title?: boolean;
 }) {
+  // A click shows at once, before the library has rendered for it; once it has, the
+  // blocks aren't rendered again for the same filters.
+  return <FilterBlocks search={usePendingSearch(search)} title={title} />;
+});
+
+const FilterBlocks = memo(function FilterBlocks({ search, title }: { search: LibrarySearch; title: boolean }) {
   const { data: facets } = useFacets(search.search);
   const p = search.params;
   const technicalFilters = TECHNICAL_FILTERS.filter((k) => p.has(k)).length;
