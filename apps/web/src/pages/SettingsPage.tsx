@@ -46,7 +46,10 @@ import { TRASH_PATH } from '../components/trash.tsx';
 import { formatBytes, formatDateTime } from '../lib/format.ts';
 
 /** The user's own settings: their account and password, their storage, and the trash. */
-export const SETTINGS_TABS = [{ label: 'Profile', to: '/settings' }];
+export const SETTINGS_TABS = [
+  { label: 'Profile', to: '/settings' },
+  { label: 'Sharing', to: '/settings/sharing' },
+];
 
 /** The user's settings, in tabs (`Outlet`): their profile and storage. */
 export function SettingsLayout() {

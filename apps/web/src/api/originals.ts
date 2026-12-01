@@ -98,6 +98,12 @@ export function originalByHash(sha256: string): Promise<ArrayBuffer | null> {
   return fetchOriginal(`/api/originals/${encodeURIComponent(sha256)}`).catch(() => null);
 }
 
+/** `originalByHash` through a share (roadmap 8.18): the photos its multiple exposures blend in. */
+export const originalByHashAt =
+  (base: string) =>
+  (sha256: string): Promise<ArrayBuffer | null> =>
+    fetchOriginal(`${base}/originals/${encodeURIComponent(sha256)}`).catch(() => null);
+
 /** Where a denoised photo of `url` named `key` (`denoiseKeyName`) is kept in the cache. */
 function denoisedUrl(url: string, key: string): string {
   const u = new URL(url, location.href);

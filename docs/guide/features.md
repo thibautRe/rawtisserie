@@ -69,6 +69,20 @@ each time.
   RAWtisserie instance. An instance that moved to another address (or a new token from
   there) is edited from its row's menu in Settings, keeping what was sent there.
 
+### Sharing
+
+- Share a selection with other accounts of your instance, or with a link anyone can open
+  without an account (with an expiry date if you like). Select everything under filters
+  (Ctrl+A), a collection say, and the share follows them: photos added later are shared
+  too. Photos you move to the trash leave it at once.
+- People see the photos as your current edits render them, and can filter, sort and
+  look at them in the loupe, but change nothing. Their location isn't shown.
+- Give the original files, and they can also open photos in the developer and export
+  them: nothing they do there is saved. The files keep everything the camera recorded,
+  location included.
+- Settings › Sharing lists your shares (who they're for, when they last opened them,
+  links to revoke) and those shared with you.
+
 ## Developer
 
 ### The workspace

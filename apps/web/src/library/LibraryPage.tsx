@@ -39,6 +39,7 @@ import { collectionPath, displayCollection } from '../lib/collections.ts';
 import { CollectionPicker, type PickerRequest } from './CollectionPicker.tsx';
 import { COLOR_LABELS, type BulkPatch, MAX_FILTER_IDS, type Photo, type RemoteInstance } from '@rawtisserie/api';
 import { AppMenu } from '../components/AppMenu.tsx';
+import { ShareDialog, type ShareRequest } from '../components/ShareDialog.tsx';
 import { PanelDrawer } from '../components/PanelDrawer.tsx';
 import { hostOf, startTransfer } from '../components/transfer.tsx';
 import { useTrashWithUndo } from '../components/trash.tsx';
@@ -556,8 +557,22 @@ export function LibraryPage() {
       })
       .catch(failed('Could not show them'));
 
+  // ── Sharing (roadmap 8.18): the selection, or with Ctrl+A the filters themselves ──
+  const [shareRequest, setShareRequest] = useState<ShareRequest | null>(null);
+  const shareSelection = () => {
+    if (!grid.count) return;
+    const picked = search.params.getAll('collection');
+    const collection = picked.length === 1 ? latestCollections.current.find((c) => c.id === picked[0]) : undefined;
+    setShareRequest({
+      target: grid.target(),
+      count: grid.count,
+      name: collection && grid.allMatching ? collection.name : photoCount(grid.count),
+    });
+  };
+
   /** What the info panel does, on the selection. */
   const infoActions = {
+    onShare: shareSelection,
     onPatch: applyToSelection,
     onDelete: trashSelection,
     onDuplicate: duplicateSelection,
@@ -840,6 +855,7 @@ export function LibraryPage() {
         <InfoPanel selected={selectedPhotos} count={grid.count} {...infoActions} />
       </PanelDrawer>
       <CollectionPicker request={collectionPicker} onClose={() => setCollectionPicker(null)} />
+      <ShareDialog request={shareRequest} onClose={() => setShareRequest(null)} />
       <LibraryExportDialog photos={exporting} preview={exportPreview} onClose={() => setExporting(null)} />
       {copyDialog && (
         <CopyEditsDialog

@@ -23,6 +23,7 @@ import { toaster } from '../components/toaster.tsx';
 import { ApiError, api } from './client.ts';
 import { clearOriginals } from './originals.ts';
 import { mergePages } from './pages.ts';
+import { OWN_LIBRARY, scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
 import type { Collection } from '../lib/collections.ts';
 import type { Shortcut } from '../lib/keys.ts';
 import type {
@@ -171,10 +172,12 @@ export async function fetchTargetPhotos(target: Extract<Target, { filter: string
   }
 }
 
-const fetchPage = (search: string, offset: number) => {
+const fetchPage = (search: string, offset: number, base = OWN_LIBRARY.api) => {
   const params = new URLSearchParams(search);
   params.set('limit', String(PAGE_SIZE));
   params.set('offset', String(offset));
+  // A share's library changes nothing, so keeps nothing listed.
+  if (base !== OWN_LIBRARY.api) return api.get<PhotoPage>(`${base}/versions?${params}`);
   const { keep } = keptUnder(search);
   if (!keep) return api.get<PhotoPage>(`/api/versions?${params}`);
   const body: VersionListRequest = { query: params.toString(), keep };
@@ -182,10 +185,10 @@ const fetchPage = (search: string, offset: number) => {
 };
 
 /** Where `version` is in the library's list for `search` (its filters and sort): null if it isn't listed. */
-export const fetchVersionPosition = (search: string, version: string) => {
+export const fetchVersionPosition = (search: string, version: string, base = OWN_LIBRARY.api) => {
   const params = new URLSearchParams(search);
   params.set('version', version);
-  return api.get<VersionPosition>(`/api/versions/position?${params}`);
+  return api.get<VersionPosition>(`${base}/versions/position?${params}`);
 };
 
 /**
@@ -194,9 +197,10 @@ export const fetchVersionPosition = (search: string, version: string) => {
  * pages holding a range of positions (those on screen); the first one always is.
  */
 export function useLibraryPhotos(search: string) {
+  const scope = useLibraryScope();
   // Other filters: what was kept under the last ones goes.
-  if (kept.search !== search) kept = { search, ids: [] };
-  return usePagedVersions(['photos', search], (offset) => fetchPage(search, offset));
+  if (!scope.share && kept.search !== search) kept = { search, ids: [] };
+  return usePagedVersions(scopedKey(scope, ['photos', search]), (offset) => fetchPage(search, offset, scope.api));
 }
 
 /** Apply the library's filters again: the photos kept since (`keepListed`) that no longer match go. */
@@ -303,11 +307,12 @@ export function usePhotos(search: string) {
 }
 
 export function useFacets(search: string) {
+  const scope = useLibraryScope();
   const params = new URLSearchParams(search);
   params.delete('sort');
   return useQuery({
-    queryKey: ['facets', params.toString()],
-    queryFn: () => api.get<Facets>(`/api/versions/facets?${params}`),
+    queryKey: scopedKey(scope, ['facets', params.toString()]),
+    queryFn: () => api.get<Facets>(`${scope.api}/versions/facets?${params}`),
     placeholderData: (prev) => prev,
   });
 }
@@ -319,8 +324,12 @@ export interface TagManagerData {
   own: { tag: string; shortcut: Shortcut | null }[];
 }
 
-export function useTagManager() {
-  return useQuery({ queryKey: ['tags', 'manage'], queryFn: () => api.get<TagManagerData>('/api/tags/manage') });
+export function useTagManager(enabled = true) {
+  return useQuery({
+    queryKey: ['tags', 'manage'],
+    queryFn: () => api.get<TagManagerData>('/api/tags/manage'),
+    enabled,
+  });
 }
 
 /** The user's tag shortcuts (`useTagShortcuts`). */
@@ -368,9 +377,10 @@ export function useTagChange() {
 
 /** The user's collections (roadmap 8.14). Under `facets`, so library changes (imports) refresh their counts. */
 export function useCollections() {
+  const scope = useLibraryScope();
   return useQuery({
-    queryKey: ['facets', 'collections'],
-    queryFn: () => api.get<Collection[]>('/api/collections'),
+    queryKey: scopedKey(scope, ['facets', 'collections']),
+    queryFn: () => api.get<Collection[]>(`${scope.api}/collections`),
     staleTime: 30_000,
   });
 }
@@ -424,9 +434,10 @@ export function useAllTags() {
 }
 
 export function usePhoto(id: string | undefined) {
+  const scope = useLibraryScope();
   return useQuery({
-    queryKey: ['photo', id],
-    queryFn: () => api.get<PhotoDetail>(`/api/versions/${id}`),
+    queryKey: scopedKey(scope, ['photo', id]),
+    queryFn: () => api.get<PhotoDetail>(`${scope.api}/versions/${id}`),
     enabled: !!id,
   });
 }
@@ -437,9 +448,10 @@ export function usePhoto(id: string | undefined) {
  * (the recipe's revision) is then asked again.
  */
 export function useZoomInfo(photo: Pick<Photo, 'id' | 'previewUrl'>, enabled: boolean) {
+  const scope = useLibraryScope();
   return useQuery({
-    queryKey: ['zoom', photo.id, photo.previewUrl],
-    queryFn: () => api.get<ZoomInfo>(`/api/versions/${photo.id}/zoom`),
+    queryKey: scopedKey(scope, ['zoom', photo.id, photo.previewUrl]),
+    queryFn: () => api.get<ZoomInfo>(`${scope.api}/versions/${photo.id}/zoom`),
     enabled,
     staleTime: Infinity,
     gcTime: 5 * 60_000,

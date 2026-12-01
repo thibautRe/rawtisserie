@@ -88,10 +88,10 @@ function setMissing(id: string, isMissing: boolean) {
   for (const l of listeners) l();
 }
 
-async function fetchTable(id: string): Promise<ArrayBuffer | null> {
+async function fetchTable(id: string, base: string): Promise<ArrayBuffer | null> {
   const local = await localGet(id);
   if (local) return local.packed;
-  const res = await fetch(`/api/luts/${id}/data`, { credentials: 'same-origin' });
+  const res = await fetch(`${base}/luts/${id}/data`, { credentials: 'same-origin' });
   if (res.status === 404 || res.status === 401) return null;
   if (!res.ok) throw new ApiError(res.status, res.statusText);
   return res.arrayBuffer();
@@ -99,9 +99,23 @@ async function fetchTable(id: string): Promise<ArrayBuffer | null> {
 
 /** A LUT's packed table, fetched once; null if it can't be had (asked again next time). */
 export function lutTable(id: string): Promise<ArrayBuffer | null> {
+  return tableAt('/api', id);
+}
+
+/**
+ * LUT tables through a share (roadmap 8.18: `LibraryScope.api`), for its audience's
+ * developer: the share serves those its recipes use. Its own library's is `lutTable`.
+ */
+export const lutTableAt =
+  (base: string) =>
+  (id: string): Promise<ArrayBuffer | null> =>
+    tableAt(base, id);
+
+function tableAt(base: string, id: string): Promise<ArrayBuffer | null> {
+  // A table is the same wherever it comes from (its id is its content's hash).
   let table = tables.get(id);
   if (!table) {
-    table = fetchTable(id).catch(() => null);
+    table = fetchTable(id, base).catch(() => null);
     tables.set(id, table);
     void table.then((bytes) => {
       if (!bytes) tables.delete(id);

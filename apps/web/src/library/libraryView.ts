@@ -22,19 +22,21 @@ export interface LibraryView {
 }
 
 const KEY = 'library.view';
+/** Each library its own (`LibraryScope.path`): one's own, and each share opened. */
+const keyFor = (path: string) => (path === '/' ? KEY : `${KEY}:${path}`);
 
-export function saveLibraryView(view: LibraryView) {
+export function saveLibraryView(view: LibraryView, path = '/') {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(view));
+    sessionStorage.setItem(keyFor(path), JSON.stringify(view));
   } catch {
     // Storage full or unavailable: going back just starts at the top.
   }
 }
 
 /** Change the saved view (the developer moves the focus to the photo it shows). */
-export function updateLibraryView(patch: Partial<LibraryView>) {
-  const view = savedLibraryView();
-  if (view) saveLibraryView({ ...view, ...patch });
+export function updateLibraryView(patch: Partial<LibraryView>, path = '/') {
+  const view = savedLibraryView(path);
+  if (view) saveLibraryView({ ...view, ...patch }, path);
 }
 
 /**
@@ -50,19 +52,19 @@ export function filmRollSearch(view: LibraryView | null): { search: string; only
   return { search: params.toString(), only: true };
 }
 
-export function savedLibraryView(): LibraryView | null {
+export function savedLibraryView(path = '/'): LibraryView | null {
   try {
-    const view = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as LibraryView | null;
+    const view = JSON.parse(sessionStorage.getItem(keyFor(path)) ?? 'null') as LibraryView | null;
     return view && typeof view.search === 'string' ? view : null;
   } catch {
     return null;
   }
 }
 
-/** The library's URL, with the filters and sort it was left with. */
-export function libraryPath(): string {
-  const search = savedLibraryView()?.search;
-  return search ? `/?${search}` : '/';
+/** The library's URL (`path`: one's own, or a share's), with the filters and sort it was left with. */
+export function libraryPath(path = '/'): string {
+  const search = savedLibraryView(path)?.search;
+  return search ? `${path}?${search}` : path;
 }
 
 /** What `navigate(libraryPath(), { state })` passes: the version to show in the grid. */

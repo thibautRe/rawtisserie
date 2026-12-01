@@ -88,8 +88,9 @@ export function visibleTiles(info: ZoomInfo, level: number, layout: ZoomLayout, 
   return tiles.sort((a, b) => a.d - b.d).map(({ d: _, ...tile }) => tile);
 }
 
-export const tileUrl = (versionId: string, info: ZoomInfo, tile: Pick<Tile, 'level' | 'col' | 'row'>) =>
-  `/api/versions/${versionId}/zoom/${tile.level}/${tile.col}/${tile.row}?k=${info.key}`;
+/** A tile's address, through `api` (the library's own, or a share's: `LibraryScope`). */
+export const tileUrl = (versionId: string, info: ZoomInfo, tile: Pick<Tile, 'level' | 'col' | 'row'>, api = '/api') =>
+  `${api}/versions/${versionId}/zoom/${tile.level}/${tile.col}/${tile.row}?k=${info.key}`;
 
 /** The most photos the loupe compares side by side (C). */
 export const MAX_COMPARE = 10;

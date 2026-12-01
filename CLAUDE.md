@@ -183,6 +183,20 @@ documentation site) are in docs/guide/.
   Tools answer links into the app (`appLinks`): the library's address has its filters and,
   when one photo is selected, `selected` (`useSelectedInAddress`; not a filter, kept out
   of `useLibrarySearch`'s search), which a link opens on (`/api/versions/position`).
+- Sharing (roadmap 8.18, `apps/server/src/shares/`): a share is a search of its owner's
+  library (`shares.query`, copied when made, following tag renames:
+  `followTagRenameInShares`) and an audience (accounts, or links stored hashed). Its
+  audience reads through `/api/shared/:key` (the share's id signed in, or a link's
+  token), read-only, through a `Scope` (`{ ownerId, within }`): `whereClause` takes one,
+  and the library's reads (`photos/library.ts`: lists, position, facets, collections,
+  renders) serve both one's own library and shares. A new library read goes there and
+  gets a shared route, and `shares/scope.test.ts` (needs `DATABASE_URL`, skipped in CI)
+  must call it with photos outside the share: it lists every `/api/shared/:key` route.
+  Through a share there's no location (`sharedVersionDto`), history is the current
+  recipe only, and originals and LUT tables are served only if the share gives
+  originals and a recipe in it uses them. In the app, `LibraryScope`
+  (`lib/libraryScope.tsx`) points the library's read hooks at a share (`scopedKey` keeps
+  its cache apart); the library view is saved per scope (`savedLibraryView(path)`).
 - Storage quotas count original files only (`accounts/quota.ts`); anything new that
   stores user files must decide whether it counts, and check `fits` before storing.
   Admin-only routes use `requireAdmin` (and the page checks `isAdmin` too).

@@ -35,6 +35,7 @@ import {
   Tag,
   Trash2,
   X,
+  Share2,
 } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -92,6 +93,8 @@ interface Actions {
   onExport: () => void;
   /** Send the selected versions to another instance (connected in the settings). */
   onSend: (instance: RemoteInstance) => void;
+  /** Share the selected versions with other people (roadmap 8.18). */
+  onShare: () => void;
   /** Put the selected photos in a collection (picked in a dialog; `current`: where they are, if all in one). */
   onMoveToCollection: (current: string | null) => void;
   /** Show the library's photos with a tag, or in a collection (and those under it): that filter alone. */
@@ -334,6 +337,7 @@ function SinglePanel({
   onCopy,
   onExport,
   onSend,
+  onShare,
   onMoveToCollection,
   onShowFilter,
   inLoupe,
@@ -432,6 +436,7 @@ function SinglePanel({
               else if (value === 'duplicate' || value === 'original') onDuplicate(value === 'original');
               else if (value === 'delete') onDelete([photo]);
               else if (value === 'collection') onMoveToCollection(photo.collectionId);
+              else if (value === 'share') onShare();
               else if (value.startsWith('send:')) onSend(instances.find((i) => `send:${i.id}` === value)!);
             }}
           >
@@ -473,6 +478,9 @@ function SinglePanel({
                   </Menu.Item>
                   <Menu.Item value="collection">
                     <FolderInput /> Move to collection…
+                  </Menu.Item>
+                  <Menu.Item value="share">
+                    <Share2 /> Share…
                   </Menu.Item>
                   {instances.map((i) => (
                     <Menu.Item key={i.id} value={`send:${i.id}`}>
@@ -891,6 +899,7 @@ function BulkPanel({
   onApplyEdit,
   onExport,
   onSend,
+  onShare,
   onMoveToCollection,
   onShowFilter,
   onShowOnly,
@@ -969,6 +978,9 @@ function BulkPanel({
         </Button>
         <Button size="xs" variant="outline" onClick={() => onMoveToCollection(same((p) => p.collectionId) ?? null)}>
           <FolderInput /> Move {n} to a collection…
+        </Button>
+        <Button size="xs" variant="outline" onClick={onShare}>
+          <Share2 /> Share {n}…
         </Button>
         {instances.map((i) => (
           <Button key={i.id} size="xs" variant="outline" onClick={() => onSend(i)}>

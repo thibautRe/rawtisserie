@@ -30,8 +30,8 @@ const TAG_KEYS = ['tag', 'notTag', 'tagAny'] as const;
  * Managing tags from the filters: the editor and the delete confirmation, opened from a
  * row's menu or the block's "New tag". The filters follow a tag renamed or deleted.
  */
-export function useTagManagement(search: LibrarySearch) {
-  const { data } = useTagManager();
+export function useTagManagement(search: LibrarySearch, enabled = true) {
+  const { data } = useTagManager(enabled);
   const change = useTagChange();
   const { tree, info } = useMemo(
     () => (data ? managedTags(data) : { tree: [] as TagNode[], info: new Map<string, TagInfo>() }),
@@ -115,7 +115,8 @@ export function TagTree({
   values: FacetValue[];
   untagged: number;
   search: LibrarySearch;
-  manage: ReturnType<typeof useTagManagement>;
+  /** Null in a share's library (roadmap 8.18): its tags are the owner's, not to manage. */
+  manage: ReturnType<typeof useTagManagement> | null;
 }) {
   const p = search.params;
   const picked = p.getAll('tag');
@@ -131,9 +132,9 @@ export function TagTree({
   // Every tag (those no photo has under these filters, or at all, at 0), and those in the filters.
   const tree = useMemo(() => {
     const counts = new Map(values.map((v) => [v.value, v.count]));
-    const all = new Set([...values.map((v) => v.value), ...manage.info.keys(), ...used]);
+    const all = new Set([...values.map((v) => v.value), ...(manage?.info.keys() ?? []), ...used]);
     return tagTree([...all].map((value) => ({ value, count: counts.get(value) ?? 0 })));
-  }, [values, manage.info, used.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [values, manage?.info, used.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
   // Unfolded to show a tag in the filters: they stay unfolded once it's out (Clear all).
   useEffect(() => {
     const holding = used.flatMap((tag) => {
@@ -146,18 +147,24 @@ export function TagTree({
   if (!tree.length && !noTags)
     return (
       <Text textStyle="xs" color="fg.subtle">
-        No tags yet: add some to photos, or{' '}
-        <Button
-          variant="plain"
-          size="xs"
-          h="auto"
-          p="0"
-          color="orange.fg"
-          onClick={() => manage.edit({ parent: null })}
-        >
-          make one
-        </Button>
-        .
+        {manage ? (
+          <>
+            No tags yet: add some to photos, or{' '}
+            <Button
+              variant="plain"
+              size="xs"
+              h="auto"
+              p="0"
+              color="orange.fg"
+              onClick={() => manage.edit({ parent: null })}
+            >
+              make one
+            </Button>
+            .
+          </>
+        ) : (
+          'No tags'
+        )}
       </Text>
     );
   const toggle = (set: typeof setOpen, key: string) =>
@@ -181,7 +188,7 @@ export function TagTree({
         // Open by the user, holding a tag in the filters, or searched.
         const unfolded = searching || open.has(n.path) || holdsUsed(n);
         const state = tagState(p, n.path);
-        const shortcut = manage.info.get(n.path)?.shortcut;
+        const shortcut = manage?.info.get(n.path)?.shortcut;
         return [
           <HStack
             key={n.path}
@@ -246,10 +253,10 @@ export function TagTree({
             {groupSwitch(n.path)}
             <Menu.Root
               onSelect={({ value }) => {
-                if (value === 'edit') manage.edit({ tag: n.path });
-                else if (value === 'shortcut') manage.edit({ tag: n.path, focus: 'shortcut' });
-                else if (value === 'create') manage.edit({ parent: n.path });
-                else if (value === 'delete') manage.remove(n.path);
+                if (value === 'edit') manage?.edit({ tag: n.path });
+                else if (value === 'shortcut') manage?.edit({ tag: n.path, focus: 'shortcut' });
+                else if (value === 'create') manage?.edit({ parent: n.path });
+                else if (value === 'delete') manage?.remove(n.path);
                 else if (value === 'exclude')
                   search.edit((next) => setTagState(next, n.path, state === 'exclude' ? null : 'exclude'));
               }}
@@ -273,21 +280,25 @@ export function TagTree({
                     <Menu.Item value="exclude">
                       <X /> {state === 'exclude' ? 'Stop excluding it' : 'Exclude photos with it'}
                     </Menu.Item>
-                    <Menu.Separator />
-                    <Menu.Item value="edit">
-                      <Pencil /> Edit…
-                    </Menu.Item>
-                    <Menu.Item value="shortcut">
-                      <Keyboard /> {shortcut ? 'Shortcut' : 'Give it a shortcut…'}
-                      {shortcut && <Menu.ItemCommand>{formatShortcut(shortcut)}</Menu.ItemCommand>}
-                    </Menu.Item>
-                    <Menu.Item value="create">
-                      <CornerDownRight /> New tag inside…
-                    </Menu.Item>
-                    <Menu.Separator />
-                    <Menu.Item value="delete" color="fg.error" _highlighted={{ bg: 'bg.error', color: 'fg.error' }}>
-                      <Trash2 /> Delete…
-                    </Menu.Item>
+                    {manage && (
+                      <>
+                        <Menu.Separator />
+                        <Menu.Item value="edit">
+                          <Pencil /> Edit…
+                        </Menu.Item>
+                        <Menu.Item value="shortcut">
+                          <Keyboard /> {shortcut ? 'Shortcut' : 'Give it a shortcut…'}
+                          {shortcut && <Menu.ItemCommand>{formatShortcut(shortcut)}</Menu.ItemCommand>}
+                        </Menu.Item>
+                        <Menu.Item value="create">
+                          <CornerDownRight /> New tag inside…
+                        </Menu.Item>
+                        <Menu.Separator />
+                        <Menu.Item value="delete" color="fg.error" _highlighted={{ bg: 'bg.error', color: 'fg.error' }}>
+                          <Trash2 /> Delete…
+                        </Menu.Item>
+                      </>
+                    )}
                   </Menu.Content>
                 </Menu.Positioner>
               </Portal>

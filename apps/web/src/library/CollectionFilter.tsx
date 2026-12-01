@@ -92,7 +92,8 @@ export function CollectionFilter({
   /** Each collection's own photos under the other filters (the facets'); null for none. */
   counts: FacetValue<string | null>[];
   search: LibrarySearch;
-  naming: ReturnType<typeof useNewCollection>;
+  /** Null in a share's library (roadmap 8.18): its collections are the owner's, not to change. */
+  naming: ReturnType<typeof useNewCollection> | null;
 }) {
   const { data: list } = useCollections();
   const change = useCollectionChange();
@@ -126,17 +127,24 @@ export function CollectionFilter({
   if (!list.length && !picked.includes(NO_COLLECTION))
     return (
       <Text textStyle="xs" color="fg.subtle">
-        No collections yet: imports can make them, or{' '}
-        <Button variant="plain" size="xs" h="auto" p="0" color="orange.fg" onClick={() => naming.open(null)}>
-          make one
-        </Button>
-        .
+        {naming ? (
+          <>
+            No collections yet: imports can make them, or{' '}
+            <Button variant="plain" size="xs" h="auto" p="0" color="orange.fg" onClick={() => naming.open(null)}>
+              make one
+            </Button>
+            .
+          </>
+        ) : (
+          'No collections'
+        )}
       </Text>
     );
 
   const failed = (title: string) => (err: Error) => toaster.create({ type: 'error', title, description: err.message });
   const act = (n: CollectionNode, action: string) => {
     const path = displayCollection(collectionPath(byId, n.id));
+    if (!naming) return;
     if (action === 'new') naming.open(n.id, n.name);
     else if (action === 'rename')
       naming.setNaming({
@@ -274,43 +282,45 @@ export function CollectionFilter({
                 {n.total}
               </Text>
             </Checkbox.Root>
-            <Menu.Root onSelect={({ value }) => act(n, value)}>
-              <Menu.Trigger asChild>
-                <IconButton
-                  data-row-menu
-                  size="2xs"
-                  variant="ghost"
-                  minW="4"
-                  h="4"
-                  color="fg.muted"
-                  aria-label={`Manage ${n.name}`}
-                >
-                  <Ellipsis />
-                </IconButton>
-              </Menu.Trigger>
-              <Portal>
-                <Menu.Positioner>
-                  <Menu.Content minW="48">
-                    <Menu.Item value="rename">
-                      <Pencil /> Edit…
-                    </Menu.Item>
-                    <Menu.Item value="move">
-                      <FolderInput /> Move into…
-                    </Menu.Item>
-                    <Menu.Item value="merge">
-                      <Combine /> Merge into…
-                    </Menu.Item>
-                    <Menu.Item value="new">
-                      <CornerDownRight /> New collection inside…
-                    </Menu.Item>
-                    <Menu.Separator />
-                    <Menu.Item value="delete" color="fg.error" _highlighted={{ bg: 'bg.error', color: 'fg.error' }}>
-                      <Trash2 /> Delete…
-                    </Menu.Item>
-                  </Menu.Content>
-                </Menu.Positioner>
-              </Portal>
-            </Menu.Root>
+            {naming && (
+              <Menu.Root onSelect={({ value }) => act(n, value)}>
+                <Menu.Trigger asChild>
+                  <IconButton
+                    data-row-menu
+                    size="2xs"
+                    variant="ghost"
+                    minW="4"
+                    h="4"
+                    color="fg.muted"
+                    aria-label={`Manage ${n.name}`}
+                  >
+                    <Ellipsis />
+                  </IconButton>
+                </Menu.Trigger>
+                <Portal>
+                  <Menu.Positioner>
+                    <Menu.Content minW="48">
+                      <Menu.Item value="rename">
+                        <Pencil /> Edit…
+                      </Menu.Item>
+                      <Menu.Item value="move">
+                        <FolderInput /> Move into…
+                      </Menu.Item>
+                      <Menu.Item value="merge">
+                        <Combine /> Merge into…
+                      </Menu.Item>
+                      <Menu.Item value="new">
+                        <CornerDownRight /> New collection inside…
+                      </Menu.Item>
+                      <Menu.Separator />
+                      <Menu.Item value="delete" color="fg.error" _highlighted={{ bg: 'bg.error', color: 'fg.error' }}>
+                        <Trash2 /> Delete…
+                      </Menu.Item>
+                    </Menu.Content>
+                  </Menu.Positioner>
+                </Portal>
+              </Menu.Root>
+            )}
           </HStack>,
           ...(unfolded ? level(n.children, depth + 1, n.id) : []),
         ];

@@ -24,7 +24,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../api/client.ts';
-import { fetchDenoised, fetchOriginal, keepDenoised, originalByHash } from '../api/originals.ts';
+import { fetchDenoised, fetchOriginal, keepDenoised, originalByHash, originalByHashAt } from '../api/originals.ts';
+import { scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
 import { useFollowVersion, useMe, usePhoto, useSaveHistory, type UploadResult } from '../api/hooks.ts';
 import { AppMenu } from '../components/AppMenu.tsx';
 import { Logo } from '../components/Logo.tsx';
@@ -44,21 +45,24 @@ import type { HistoryOp, HistorySnapshot } from './history.ts';
 import { VersionMenu } from './VersionMenu.tsx';
 import { LocalRenderBackend } from './localRenderBackend.ts';
 import { fetchDenoiseModel } from './denoiseModels.ts';
-import { lutTable } from './luts.ts';
+import { lutTable, lutTableAt } from './luts.ts';
 import { defaultRecipeFor, preloadLensfun } from './lensfun.ts';
 import { useUserLutNames } from './luts.ts';
 import { HEADER_SIZE } from '../lib/headerSize.ts';
 
-/** A backend for the page, with the other photos multiple exposures blend in from `exposures` (stable). */
-function useLocalBackend(exposures: ExposureSource) {
+/**
+ * A backend for the page, with the other photos multiple exposures blend in from
+ * `exposures`, and LUT tables from `luts` (both stable).
+ */
+function useLocalBackend(exposures: ExposureSource, luts: (id: string) => Promise<ArrayBuffer | null> = lutTable) {
   const [backend, setBackend] = useState<LocalRenderBackend | null>(null);
   useEffect(() => {
     const b = new LocalRenderBackend();
-    b.setLutSource(lutTable);
+    b.setLutSource(luts);
     b.setExposureSource(exposures);
     setBackend(b);
     return () => b.dispose();
-  }, [exposures]);
+  }, [exposures, luts]);
   return backend;
 }
 
@@ -336,7 +340,13 @@ export function LibraryDevelopPage() {
 }
 
 function LibraryDeveloper({ id }: { id: string }) {
-  const backend = useLocalBackend(originalByHash);
+  const scope = useLibraryScope();
+  const shared = !!scope.share;
+  const sources = useMemo(
+    () => (shared ? { exposures: originalByHashAt(scope.api), luts: lutTableAt(scope.api) } : null),
+    [shared, scope.api],
+  );
+  const backend = useLocalBackend(sources?.exposures ?? originalByHash, sources?.luts);
   const { data: photo, error: photoError } = usePhoto(id);
   const exposurePicker = useExposurePicker(photo?.collectionId ?? null);
   const save = useSaveHistory(id);
@@ -413,14 +423,14 @@ function LibraryDeveloper({ id }: { id: string }) {
               thumbUrl: v.thumbUrl,
               recipe: async () => {
                 const other = await queryClient.fetchQuery({
-                  queryKey: ['photo', v.id],
-                  queryFn: () => api.get<PhotoDetail>(`/api/versions/${v.id}`),
+                  queryKey: scopedKey(scope, ['photo', v.id]),
+                  queryFn: () => api.get<PhotoDetail>(`${scope.api}/versions/${v.id}`),
                 });
                 return other.editParams ? normalizeEditParams(other.editParams) : originalRecipe(metadata);
               },
             }))
         : undefined,
-    [photo, metadata, queryClient],
+    [photo, metadata, queryClient, scope],
   );
 
   const err = error ?? (photoError instanceof Error ? photoError.message : null);
@@ -430,7 +440,7 @@ function LibraryDeveloper({ id }: { id: string }) {
         <Stack align="center">
           <Text color="fg.error">{err}</Text>
           <Button asChild variant="outline">
-            <Link to={libraryPath()}>Back to library</Link>
+            <Link to={libraryPath(scope.path)}>Back to library</Link>
           </Button>
         </Stack>
       </Center>
@@ -458,17 +468,21 @@ function LibraryDeveloper({ id }: { id: string }) {
           entries: photo.history.map((h) => ({ ...h, recipe: normalizeEditParams(h.recipe) })),
           end: photo.historyEnd,
         }}
-        save={save}
-        follow={follow}
+        // A share's audience (roadmap 8.18) starts from the owner's recipe and saves nothing.
+        save={shared ? undefined : save}
+        follow={shared ? undefined : follow}
         revision={photo.revision}
         // No history: the server hasn't rendered it yet, and would record its automatic
         // entry (and its import) after the developer opened (the version keeps it either way).
         startWith={startWith}
         importedEdits={photo.importedEdits}
-        versions={(whenSaved) => <VersionMenu photo={photo} whenSaved={whenSaved} />}
+        versions={shared ? undefined : (whenSaved) => <VersionMenu photo={photo} whenSaved={whenSaved} />}
         compareVersions={compareVersions}
-        onBack={() => navigate(libraryPath(), { state: { focus: photo.id } satisfies LibraryReturnState })}
-        chooseExposure={exposurePicker.choose}
+        onBack={() => navigate(libraryPath(scope.path), { state: { focus: photo.id } satisfies LibraryReturnState })}
+        chooseExposure={shared ? chooseLocalPhoto : exposurePicker.choose}
+        actions={
+          shared ? (history) => <LeaveWarning active={history.entries.length > photo.history.length} /> : undefined
+        }
       />
       {exposurePicker.dialog}
     </>

@@ -28,6 +28,7 @@ import { TileLoader } from './tileLoader.ts';
 import { useTagShortcuts } from './useTagShortcuts.tsx';
 import { toaster } from '../components/toaster.tsx';
 import { displayTag } from '../lib/tags.ts';
+import { useLibraryScope } from '../lib/libraryScope.tsx';
 
 interface Props {
   /** What the library lists now (it may have dropped photos rated out of its filters). */
@@ -190,6 +191,7 @@ export function Loupe({
     return () => clearTimeout(t);
   }, [id]);
   // Asked at once when the focus is shown: it comes with the zoom levels.
+  const scope = useLibraryScope();
   const zoomInfo = useZoomInfo(photo, dwelled === id || zoom !== null || showFocus);
   const info = zoomInfo.data;
   const level = info?.levels[0];
@@ -228,7 +230,7 @@ export function Loupe({
   const [, tileLoaded] = useReducer((n: number) => n + 1, 0);
   const [loader] = useState(() => new TileLoader(tileLoaded));
   useEffect(() => () => loader.dispose(), [loader]);
-  const urls = info ? tiles.map((t) => tileUrl(photo.id, info, t)) : [];
+  const urls = info ? tiles.map((t) => tileUrl(photo.id, info, t, scope.api)) : [];
   useEffect(() => loader.want(urls), [urls.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const tilesLoaded = urls.filter((u) => loader.get(u)).length;
   // The focus overlay waits for the zoom levels (which bring the map), then for the map.
@@ -465,7 +467,7 @@ export function Loupe({
           )}
           {info &&
             tiles.map((t) => {
-              const blob = loader.get(tileUrl(photo.id, info, t));
+              const blob = loader.get(tileUrl(photo.id, info, t, scope.api));
               return (
                 blob && (
                   <img

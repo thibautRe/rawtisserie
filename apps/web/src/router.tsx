@@ -15,6 +15,18 @@ export const router = createBrowserRouter([
       { path: '/develop', element: <LocalDevelopPage /> },
       // The UI's building blocks on one page (fonts loaded there only).
       { path: '/ui', lazy: async () => ({ Component: (await import('./pages/UiPage.tsx')).UiPage }) },
+      // A share, opened by its audience (roadmap 8.18): signed in by its id, or anyone with a link's token.
+      {
+        path: '/shared/:key',
+        lazy: async () => ({ Component: (await import('./pages/SharedLibraryPage.tsx')).SharedLayout }),
+        children: [
+          {
+            index: true,
+            lazy: async () => ({ Component: (await import('./pages/SharedLibraryPage.tsx')).SharedLibraryPage }),
+          },
+          { path: 'versions/:id/develop', element: <LibraryDevelopPage /> },
+        ],
+      },
       // Logo ideas (M9), as SVG.
       { path: '/ui/logo', lazy: async () => ({ Component: (await import('./pages/LogoPage.tsx')).LogoPage }) },
       {
@@ -38,6 +50,11 @@ export const router = createBrowserRouter([
               {
                 index: true,
                 lazy: async () => ({ Component: (await import('./pages/SettingsPage.tsx')).ProfileSettings }),
+              },
+              // Sharing between accounts (roadmap 8.18).
+              {
+                path: 'sharing',
+                lazy: async () => ({ Component: (await import('./pages/SharingSettings.tsx')).SharingSettings }),
               },
             ],
           },

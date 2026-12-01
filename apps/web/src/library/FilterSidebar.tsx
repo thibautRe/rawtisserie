@@ -23,6 +23,7 @@ import { FilterPresetMenu } from './FilterPresetMenu.tsx';
 import { formatTree, groupState, toggleFormat, toggleGroup } from './formatFilter.ts';
 import { BLOCKS_PROPS, PanelBlock } from './PanelBlock.tsx';
 import { RATINGS, clickRating, ratingAtLeast, ratingRange, ratingSet, setRatings } from './tagFilter.ts';
+import { useLibraryScope } from '../lib/libraryScope.tsx';
 import type { LibrarySearch } from './useLibrarySearch.ts';
 
 function FacetList({ name, values, search }: { name: string; values: FacetValue[]; search: LibrarySearch }) {
@@ -487,6 +488,7 @@ export function FilterCount({ search }: { search: LibrarySearch }) {
 
 /** Clearing every filter, and saved filters: on the filters' title line (the phone's drawer's header). */
 export function FilterActions({ search }: { search: LibrarySearch }) {
+  const shared = !!useLibraryScope().share;
   return (
     <HStack gap="0.5">
       {search.activeFilterCount > 0 && (
@@ -494,7 +496,8 @@ export function FilterActions({ search }: { search: LibrarySearch }) {
           Clear all
         </Button>
       )}
-      <FilterPresetMenu search={search} />
+      {/* Saved searches are one's own library's. */}
+      {!shared && <FilterPresetMenu search={search} />}
     </HStack>
   );
 }
@@ -537,8 +540,10 @@ export const FilterSidebar = memo(function FilterSidebar({
     if (!plainRating) setRatingsOpen(true);
   }, [plainRating]);
   const r = facets?.ranges;
+  // A share's library (roadmap 8.18): its collections and tags are the owner's, its imports not shown.
+  const shared = !!useLibraryScope().share;
   const newCollection = useNewCollection();
-  const manageTags = useTagManagement(search);
+  const manageTags = useTagManagement(search, !shared);
 
   return (
     <Stack as="aside" {...BLOCKS_PROPS} pt={title ? '0' : undefined} w="64" flexShrink={0} borderRightWidth="1px">
@@ -570,19 +575,21 @@ export const FilterSidebar = memo(function FilterSidebar({
       <PanelBlock
         title="Collections"
         actions={
-          <IconButton
-            size="2xs"
-            variant="ghost"
-            color="fg.muted"
-            aria-label="New collection"
-            title="New collection"
-            onClick={() => newCollection.open(null)}
-          >
-            <FolderPlus />
-          </IconButton>
+          !shared && (
+            <IconButton
+              size="2xs"
+              variant="ghost"
+              color="fg.muted"
+              aria-label="New collection"
+              title="New collection"
+              onClick={() => newCollection.open(null)}
+            >
+              <FolderPlus />
+            </IconButton>
+          )
         }
       >
-        <CollectionFilter counts={facets?.collections ?? []} search={search} naming={newCollection} />
+        <CollectionFilter counts={facets?.collections ?? []} search={search} naming={shared ? null : newCollection} />
         {newCollection.dialog}
       </PanelBlock>
 
@@ -671,41 +678,45 @@ export const FilterSidebar = memo(function FilterSidebar({
       <PanelBlock
         title="Tags"
         actions={
-          <IconButton
-            size="2xs"
-            variant="ghost"
-            color="fg.muted"
-            aria-label="New tag"
-            title="New tag"
-            onClick={() => manageTags.edit({ parent: null })}
-          >
-            <Plus />
-          </IconButton>
+          !shared && (
+            <IconButton
+              size="2xs"
+              variant="ghost"
+              color="fg.muted"
+              aria-label="New tag"
+              title="New tag"
+              onClick={() => manageTags.edit({ parent: null })}
+            >
+              <Plus />
+            </IconButton>
+          )
         }
       >
         <TagTree
           values={facets?.tags ?? []}
           untagged={facets?.ranges.untagged ?? 0}
           search={search}
-          manage={manageTags}
+          manage={shared ? null : manageTags}
         />
         {manageTags.dialogs}
       </PanelBlock>
 
-      <PanelBlock
-        title="Recent imports"
-        badge={
-          shownImports > 0 && (
-            <Badge size="xs" {...NUMERIC}>
-              {shownImports}
-            </Badge>
-          )
-        }
-        open={importsOpen}
-        onOpenChange={setImportsOpen}
-      >
-        <ImportList imports={facets?.imports ?? []} search={search} />
-      </PanelBlock>
+      {!shared && (
+        <PanelBlock
+          title="Recent imports"
+          badge={
+            shownImports > 0 && (
+              <Badge size="xs" {...NUMERIC}>
+                {shownImports}
+              </Badge>
+            )
+          }
+          open={importsOpen}
+          onOpenChange={setImportsOpen}
+        >
+          <ImportList imports={facets?.imports ?? []} search={search} />
+        </PanelBlock>
+      )}
 
       <PanelBlock
         title="Technical"
