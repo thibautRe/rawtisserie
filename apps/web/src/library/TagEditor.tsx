@@ -108,15 +108,21 @@ function EditorForm({
     create: false,
   });
   // Editing a tag starts with its name selected (typing renames it), a new one after
-  // where it goes (typing names it). After the dialog's focus, which selects it all.
-  const placed = useRef(false);
+  // where it goes (typing names it). After the dialog's focus, which selects it all; and
+  // again each time it comes back until the field is used: opened from a row's menu, the
+  // menu gives the focus back to its button as it closes, and the dialog takes it back.
+  const used = useRef(false);
+  const use = () => (used.current = true);
   const place = (e: React.FocusEvent<HTMLInputElement>) => {
     completion.inputProps.onFocus();
-    if (placed.current) return;
-    placed.current = true;
+    if (used.current) return;
     const el = e.currentTarget;
     const end = el.value.length;
-    requestAnimationFrame(() => el.setSelectionRange(tag === null ? end : end - tagName(tag).length, end));
+    const put = () => !used.current && el.setSelectionRange(tag === null ? end : end - tagName(tag).length, end);
+    // Right after the dialog's select-all (the same task), before any key; and once
+    // more at the next frame, in case it selected later.
+    queueMicrotask(put);
+    requestAnimationFrame(put);
   };
 
   const save = async () => {
@@ -167,9 +173,10 @@ function EditorForm({
                 size="sm"
                 placeholder="People|Friends|Alice"
                 value={path}
-                onChange={(e) => setPath(e.target.value)}
+                onChange={(e) => (use(), setPath(e.target.value))}
                 {...completion.inputProps}
                 onFocus={place}
+                onPointerDown={use}
               />
               {completion.list}
             </Box>

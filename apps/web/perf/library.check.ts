@@ -836,6 +836,8 @@ test('tags are managed from the filters: edited, merged, created and deleted, sa
   // A new tag, inside another, with a shortcut: created, then given it.
   await act('Places', 'New tag inside…');
   assert.equal(await path.inputValue(), 'Places|');
+  // Once the dialog has the focus back from the menu's button.
+  await page.waitForFunction(() => document.activeElement?.id === 'tag-editor-path');
   await page.keyboard.type('Lyon');
   await editor.locator('[data-shortcut-recorder]').click();
   await page.keyboard.press('Control+Alt+KeyL');
