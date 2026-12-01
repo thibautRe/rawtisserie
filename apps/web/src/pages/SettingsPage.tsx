@@ -253,24 +253,29 @@ function AccountSection() {
   );
 }
 
-/** A row of a list in a section: an icon, what it is, and its actions. */
+/**
+ * A row of a list in a section: an icon, what it is, and its actions. Its `menu` stays
+ * beside what it is, even when the actions go under it.
+ */
 function ItemRow({
   icon,
   title,
   detail,
+  menu,
   children,
 }: {
   icon: React.ReactNode;
   title: string;
   detail: string;
-  children: React.ReactNode;
+  menu?: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
     // The actions go under what it is when there's no room beside it (a narrow column).
     <HStack gap="3" p="3" borderWidth="1px" borderRadius="md" justify="space-between" flexWrap="wrap">
       <HStack gap="3" flex="1" minW="40">
         <Box color="fg.muted">{icon}</Box>
-        <Box minW="0">
+        <Box minW="0" flex="1">
           <Text textStyle="sm" fontWeight="medium" truncate>
             {title}
           </Text>
@@ -278,10 +283,13 @@ function ItemRow({
             {detail}
           </Text>
         </Box>
+        {menu}
       </HStack>
-      <HStack gap="2" flexShrink={0}>
-        {children}
-      </HStack>
+      {children && (
+        <HStack gap="2" flexShrink={0}>
+          {children}
+        </HStack>
+      )}
     </HStack>
   );
 }
@@ -328,35 +336,46 @@ function SendingPart() {
           Send photos to another RAWtisserie (with their edits, culling and metadata), from the library or all at once.
         </Text>
         {instances?.map((i) => (
-          <ItemRow key={i.id} icon={<Server size={18} />} title={hostOf(i.url)} detail={i.account}>
+          <ItemRow
+            key={i.id}
+            icon={<Server size={18} />}
+            title={hostOf(i.url)}
+            detail={i.account}
+            menu={
+              <Menu.Root
+                onSelect={({ value }) => {
+                  if (value === 'edit') setEditing(i);
+                  else if (value === 'disconnect') setDisconnecting(i);
+                }}
+              >
+                <Menu.Trigger asChild>
+                  <IconButton size="xs" variant="ghost" aria-label={`Manage ${hostOf(i.url)}`}>
+                    <Ellipsis />
+                  </IconButton>
+                </Menu.Trigger>
+                <Portal>
+                  <Menu.Positioner>
+                    <Menu.Content minW="44">
+                      <Menu.Item value="edit">
+                        <Pencil /> Edit…
+                      </Menu.Item>
+                      <Menu.Separator />
+                      <Menu.Item
+                        value="disconnect"
+                        color="fg.error"
+                        _highlighted={{ bg: 'bg.error', color: 'fg.error' }}
+                      >
+                        <Unplug /> Disconnect…
+                      </Menu.Item>
+                    </Menu.Content>
+                  </Menu.Positioner>
+                </Portal>
+              </Menu.Root>
+            }
+          >
             <Button size="xs" variant="outline" onClick={() => setSending(i)}>
               <Send /> Send everything…
             </Button>
-            <Menu.Root
-              onSelect={({ value }) => {
-                if (value === 'edit') setEditing(i);
-                else if (value === 'disconnect') setDisconnecting(i);
-              }}
-            >
-              <Menu.Trigger asChild>
-                <IconButton size="xs" variant="ghost" aria-label={`Manage ${hostOf(i.url)}`}>
-                  <Ellipsis />
-                </IconButton>
-              </Menu.Trigger>
-              <Portal>
-                <Menu.Positioner>
-                  <Menu.Content minW="44">
-                    <Menu.Item value="edit">
-                      <Pencil /> Edit…
-                    </Menu.Item>
-                    <Menu.Separator />
-                    <Menu.Item value="disconnect" color="fg.error" _highlighted={{ bg: 'bg.error', color: 'fg.error' }}>
-                      <Unplug /> Disconnect…
-                    </Menu.Item>
-                  </Menu.Content>
-                </Menu.Positioner>
-              </Portal>
-            </Menu.Root>
           </ItemRow>
         ))}
         <Button size="sm" {...SECTION_BUTTON} alignSelf="start" onClick={() => setConnecting(true)}>
