@@ -134,21 +134,36 @@ const AGENT_FILTER_NOTES: { [K in keyof PhotoFilters]?: string } = {
 };
 const anyFilter = z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))]);
 
-const Filters = z
-  .object({
-    ...Object.fromEntries(
-      Object.entries(PhotoFilters.shape).map(([key, schema]) => [
-        key,
-        (AGENT_FILTER_TYPES[key as keyof PhotoFilters] ?? anyFilter)
-          .optional()
-          .describe(AGENT_FILTER_NOTES[key as keyof PhotoFilters] ?? schema.description ?? key),
-      ]),
-    ),
-    savedSearch: z
-      .string()
-      .optional()
-      .describe("One of the user's saved searches (list_saved_searches), by name: its filters, and those given here"),
-  })
+/**
+ * Strict: a filter under another name (`tags`, `collections`) would otherwise be dropped and
+ * the search answer the whole library, which an agent can't tell from a match.
+ */
+export const Filters = z
+  .strictObject(
+    {
+      ...Object.fromEntries(
+        Object.entries(PhotoFilters.shape).map(([key, schema]) => [
+          key,
+          (AGENT_FILTER_TYPES[key as keyof PhotoFilters] ?? anyFilter)
+            .optional()
+            .describe(AGENT_FILTER_NOTES[key as keyof PhotoFilters] ?? schema.description ?? key),
+        ]),
+      ),
+      savedSearch: z
+        .string()
+        .optional()
+        .describe("One of the user's saved searches (list_saved_searches), by name: its filters, and those given here"),
+    },
+    {
+      error: (issue) =>
+        issue.code === 'unrecognized_keys'
+          ? `No filter ${issue.keys.map((k) => `“${k}”`).join(', ')}: the filters are ${[
+              ...Object.keys(PhotoFilters.shape),
+              'savedSearch',
+            ].join(', ')}`
+          : undefined,
+    },
+  )
   .describe("Filters as in the library's sidebar, under its names: every one given must match");
 type Filters = { [key: string]: unknown; savedSearch?: string };
 
@@ -1213,7 +1228,11 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         title: 'Rename or move a tag',
         description:
           'Rename a tag, or move it by giving another path ("Alice" → "People|Alice"), with the tags under it, on ' +
-          'every photo. Merging into a tag that exists needs the delete scope (merge_tags).',
+          'every photo. ' +
+          (has('delete')
+            ? 'Merging into a tag that exists is merge_tags.'
+            : "Renaming onto a tag that exists would merge them, which this connection can't: merging needs the " +
+              'delete scope, which the user grants when connecting.'),
         inputSchema: z.object({ from: z.string(), to: z.string() }),
         annotations: { destructiveHint: false, openWorldHint: false },
       },
@@ -1222,7 +1241,13 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
           '/api/tags/manage',
         );
         if ([...levels.map((l) => l.value), ...own.map((o) => o.tag)].includes(to))
-          return refused(`“${to}” exists: renaming onto it merges them (merge_tags)`);
+          return refused(
+            has('delete')
+              ? `“${to}” exists: renaming onto it merges them (merge_tags)`
+              : `“${to}” exists: renaming onto it would merge them, which needs the delete scope this connection ` +
+                  "doesn't have (the user can grant it by connecting again). Or curate_photos with filters " +
+                  `{ tag: ["${from}"] }, addTags ["${to}"] and removeTags ["${from}"].`,
+          );
         return json(await api.post('/api/tags/rename', { from, to }));
       }),
     );

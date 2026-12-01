@@ -29,3 +29,11 @@ test('filters become the library query string, lists as repeated keys', () => {
     'tag=People%7CAlice&tag=Cats&ratingMin=3&edited=true',
   );
 });
+
+test('a filter under another name is refused, not dropped', async () => {
+  const { Filters } = await import('./tools.ts');
+  assert.deepEqual(Filters.parse({ tag: ['Cats'], collection: ['2024'] }), { tag: ['Cats'], collection: ['2024'] });
+  const wrong = Filters.safeParse({ tags: ['Cats'] });
+  assert.equal(wrong.success, false);
+  assert.match(wrong.error?.issues[0]?.message ?? '', /No filter “tags”: the filters are .*\btag\b/);
+});
