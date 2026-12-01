@@ -377,7 +377,14 @@ function LibraryDeveloper({ id }: { id: string }) {
 
   useEffect(() => {
     if (!backend || !originalUrl || loadedUrl.current === originalUrl) return;
-    let cancelled = false;
+    // Left for another photo before it's in (the film roll), this load stops: its download
+    // is aborted, and nothing of it reaches the worker or the page. A load that went on
+    // would replace the photo shown in the worker while the page shows another's recipe.
+    const abort = new AbortController();
+    const { signal } = abort;
+    const live = () => {
+      if (signal.aborted) throw new DOMException('Left for another photo', 'AbortError');
+    };
     let done = false;
     loadedUrl.current = originalUrl;
     setLoaded(null);
@@ -385,19 +392,25 @@ function LibraryDeveloper({ id }: { id: string }) {
     const key = opening.current;
     (key ? fetchDenoised(originalUrl, key) : Promise.resolve(null))
       .then(async (denoised) => {
+        live();
         if (denoised) {
           setProgress(1);
           return backend.loadDenoised(denoised);
         }
-        return backend.load(await fetchOriginal(originalUrl, { onProgress: setProgress }));
+        const bytes = await fetchOriginal(originalUrl, {
+          signal,
+          onProgress: (p) => !signal.aborted && setProgress(p),
+        });
+        live();
+        return backend.load(bytes);
       })
       // For `autoApplied`, if the server hasn't recorded the first entry yet.
       .then(async (metadata) => (await preloadLensfun(metadata), metadata))
-      .then((metadata) => !cancelled && setLoaded({ url: originalUrl, metadata }))
-      .catch((err) => !cancelled && setError(err instanceof Error ? err.message : String(err)))
-      .finally(() => (done = !cancelled));
+      .then((metadata) => !signal.aborted && setLoaded({ url: originalUrl, metadata }))
+      .catch((err) => !signal.aborted && setError(err instanceof Error ? err.message : String(err)))
+      .finally(() => (done = !signal.aborted));
     return () => {
-      cancelled = true;
+      abort.abort();
       // An interrupted load must start over next time.
       if (!done && loadedUrl.current === originalUrl) loadedUrl.current = null;
     };

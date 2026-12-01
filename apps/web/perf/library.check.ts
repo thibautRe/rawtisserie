@@ -1045,6 +1045,72 @@ test(
   },
 );
 
+/** How far two images are, on average per channel (0–255), compared at 32 × 32. */
+async function meanDifference(a: Buffer, b: Buffer): Promise<number> {
+  const { default: sharp } = await import('sharp');
+  const small = (png: Buffer) => sharp(png).resize(32, 32, { fit: 'fill' }).removeAlpha().raw().toBuffer();
+  const [x, y] = await Promise.all([small(a), small(b)]);
+  let sum = 0;
+  for (let i = 0; i < x.length; i++) sum += Math.abs(x[i]! - y[i]!);
+  return sum / x.length;
+}
+
+const OTHER_RAW = fileURLToPath(new URL('../../../crates/pipeline/tests/golden/raws/nikon-z6.nef', import.meta.url));
+
+test(
+  'a photo left in the developer before its original is in never replaces the one shown',
+  { skip: !existsSync(RAW) || !existsSync(OTHER_RAW), timeout: 240_000 },
+  async () => {
+    await open('/?q=beach');
+    await cards().first().waitFor();
+    originals = { p1: RAW, p3: OTHER_RAW };
+    // The other photo's original takes its time: until it's let through.
+    let letThrough!: () => void;
+    const held = new Promise<void>((resolve) => (letThrough = resolve));
+    let aborted = false;
+    page.on('requestfailed', (r) => r.url().endsWith('/api/photos/p3/original') && (aborted = true));
+    await page.route('**/api/photos/p3/original', async (route) => {
+      await held;
+      await route.fulfill({ path: OTHER_RAW }).catch(() => {});
+    });
+    const canvas = page.locator('canvas[data-image="edited"]');
+    /** The image shown, once it stops changing (or as it is after 20 s). */
+    const shown = async () => {
+      let last = await canvas.screenshot();
+      for (const until = Date.now() + 20_000; Date.now() < until;) {
+        await page.waitForTimeout(500);
+        const now = await canvas.screenshot();
+        if (now.equals(last)) break;
+        last = now;
+      }
+      return last;
+    };
+    await page.goto(`${URL_}/versions/v1/develop`);
+    await canvas.waitFor({ timeout: 120_000 });
+    const first = await shown();
+    // To the other photo, and back before its original is in.
+    await page.locator('[data-roll-id="v3"]').click();
+    await page.waitForURL(/\/versions\/v3\/develop/);
+    await page.waitForTimeout(300);
+    await page.locator('[data-roll-id="v1"]').click();
+    await page.waitForURL(/\/versions\/v1\/develop/);
+    await canvas.waitFor({ timeout: 120_000 });
+    // Its download was dropped; were it let through now, it would change nothing.
+    letThrough();
+    await page.waitForTimeout(3000);
+    // Rendered again (the window resized and back): still the first photo.
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: size.width - 200, height: size.height });
+    await page.waitForTimeout(500);
+    await page.setViewportSize(size);
+    // Renders of the same photo differ a little (its automatic entry, the size); another
+    // photo's, entirely.
+    const difference = await meanDifference(first, await shown());
+    assert.ok(difference < 8, `the photo shown is still the one developed (difference ${difference.toFixed(1)})`);
+    assert.ok(aborted, 'the download of the photo left was aborted');
+  },
+);
+
 test('a multiple exposure blends in a photo picked from the library (4.16)', { skip: !existsSync(RAW) }, async () => {
   await open('/?q=beach');
   await cards().first().waitFor();
