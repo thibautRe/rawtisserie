@@ -50,6 +50,18 @@ jobs:
   web:
     name: TypeScript (wasm build, typecheck, tests, web build)
     runs-on: ubuntu-latest
+    # A database for the server's tests that need one (TEST_DATABASE_URL), as deployed.
+    services:
+      postgres:
+        image: docker.io/library/postgres:18-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d test" --health-interval 2s --health-timeout 5s --health-retries 15
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -86,6 +98,7 @@ jobs:
           TEST_S3_BUCKET: test
           TEST_S3_ACCESS_KEY_ID: ci-key
           TEST_S3_SECRET_ACCESS_KEY: ci-secret
+          TEST_DATABASE_URL: postgres://ci:ci@localhost:5432/test
       - run: npm run build --workspaces --if-present
 
   image:

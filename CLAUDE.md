@@ -190,7 +190,7 @@ documentation site) are in docs/guide/.
   token), read-only, through a `Scope` (`{ ownerId, within }`): `whereClause` takes one,
   and the library's reads (`photos/library.ts`: lists, position, facets, collections,
   renders) serve both one's own library and shares. A new library read goes there and
-  gets a shared route, and `shares/scope.test.ts` (needs `DATABASE_URL`, skipped in CI)
+  gets a shared route, and `shares/scope.test.ts` (on `TEST_DATABASE_URL`)
   must call it with photos outside the share: it lists every `/api/shared/:key` route.
   Through a share there's no location (`sharedVersionDto`), history is the current
   recipe only, and originals and LUT tables are served only if the share gives
@@ -233,9 +233,13 @@ documentation site) are in docs/guide/.
 - The server runs TypeScript directly with Node's type stripping (no build step): use
   `.ts` import extensions, `import type` for types, and no enums/namespaces/parameter
   properties (`erasableSyntaxOnly`).
-- Server tests run without `.env`, as in CI (no database). Importing `db.ts` is fine:
-  `config.databaseUrl` is read and the pool (`db`, a proxy) created on first use. So
-  don't read required settings at module load, and keep what tests call off the database.
+- Server tests run without `.env`. Importing `db.ts` is fine: `config.databaseUrl` is read
+  and the pool (`db`, a proxy) created on first use. So don't read required settings at
+  module load, and keep what tests call off the database, unless the test needs one:
+  then it runs on `TEST_DATABASE_URL` (CI's Postgres service; skipped without it), sets
+  `DATABASE_URL` from it before importing anything that reaches `db.ts`, migrates
+  (`migrate(db)`), and makes and deletes its own users' rows, as `shares/scope.test.ts`
+  does, since locally it may be the development database.
 - DB schema changes: add a new numbered SQL file in `apps/server/migrations/` (never edit
   applied ones), then `npm run db:schema -w @rawtisserie/server` to regenerate the types.
   The generated files are post-processed by `src/scripts/fix-generated-types.ts`.

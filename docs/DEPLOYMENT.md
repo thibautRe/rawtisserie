@@ -346,7 +346,9 @@ request. Four jobs run in parallel:
   checked against ansel-denoise's PyTorch fixtures (`scripts/fetch-nn-fixtures.sh`,
   cached by that script's hash).
 - **TypeScript:** builds the wasm (`wasm-bindgen` pinned to the crate's version), then
-  `format:check`, `typecheck`, the workspaces' tests and the production web build.
+  `format:check`, `typecheck`, the workspaces' tests and the production web build. The
+  tests get an S3 server (`rclone serve s3`, `TEST_S3_*`) and a Postgres service (the
+  deployed version, `TEST_DATABASE_URL`) for those that need one, which skip without them.
 - **Container image:** builds the `Dockerfile`, with Buildx's GitHub Actions cache; its
   last step checks the image (`check-image.ts`, above).
 - **Deploy configuration:** `docker compose config` on `deploy/compose.yaml`,
