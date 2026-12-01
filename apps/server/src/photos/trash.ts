@@ -16,6 +16,7 @@ import type Versions from '../__generated__/versions.ts';
 import type { TrashPage } from '@rawtisserie/api';
 import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow, versionDto } from './dto.ts';
 import { deleteFocus } from './focus.ts';
+import { dropEmptied, levelsOf } from './tags.ts';
 import { deleteOriginal, deleteRenders } from './storage.ts';
 import { agents, notForAgents } from '../mcp/exposure.ts';
 
@@ -44,7 +45,14 @@ export async function deleteForever(where: SQLQuery, log?: FastifyBaseLogger): P
     const deleted = (await tx.query(sql`
       DELETE FROM versions v USING photos p
       WHERE p.id = v.photo_id AND ${trashed(where)}
-      RETURNING v.id, v.photo_id`)) as Pick<Versions, 'id' | 'photo_id'>[];
+      RETURNING v.id, v.photo_id, v.tags, p.owner_id`)) as (Pick<Versions, 'id' | 'photo_id' | 'tags'> & {
+      owner_id: string;
+    })[];
+    // Their tags had photos (these): a tag goes with its last one.
+    const tagsByOwner = new Map<string, string[]>();
+    for (const d of deleted)
+      tagsByOwner.set(d.owner_id, [...(tagsByOwner.get(d.owner_id) ?? []), ...d.tags.filter((t): t is string => !!t)]);
+    for (const [owner, tags] of tagsByOwner) await dropEmptied(tx, owner, levelsOf(tags));
     const orphans = (await tx.query(sql`
       DELETE FROM photos p WHERE p.id = ANY(${[...new Set(deleted.map((d) => d.photo_id))]})
         AND NOT EXISTS (SELECT 1 FROM versions v WHERE v.photo_id = p.id)

@@ -2,7 +2,11 @@
  * Tags are paths: levels separated by `|`, as XMP's `lr:hierarchicalSubject` has them
  * (`People|Alice`, shown as People › Alice). A version's tags are its `tags` array; a tag
  * counts under each of its ancestors (filters, counts), without them being stored.
+ * `user_tags` keeps the tags no photo has: made by the user (in the tag manager, before
+ * using them) or given a shortcut. One that had photos goes when the last loses it
+ * (`keepingEmptied`), unless it has a shortcut.
  */
+import type { Queryable } from '@databases/pg';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { currentUser, requireUser } from '../auth/routes.ts';
@@ -69,6 +73,54 @@ const under = (from: string) => sql`(t = ${from} OR starts_with(t, ${`${from}${S
 // Characters counted by Postgres (JavaScript counts UTF-16 units: an emoji is two).
 const moved = (from: string, to: string) => sql`${to} || substr(t, length(${from}) + 1)`;
 
+/** Every level of `tags`: `People|Alice` gives `People` and `People|Alice`. */
+export const levelsOf = (tags: readonly string[]) => [
+  ...new Set(tags.flatMap((t) => t.split(SEPARATOR).map((_, i, parts) => parts.slice(0, i + 1).join(SEPARATOR)))),
+];
+
+/** Some version of the user's (trashed ones too) has tag `u.tag` or one under it (SQL). */
+const hasPhotos = (userId: string) => sql`EXISTS (
+  SELECT 1 FROM ${VERSIONS_FROM}, unnest(v.tags) t
+  WHERE p.owner_id = ${userId} AND (t = u.tag OR starts_with(t, u.tag || ${SEPARATOR})))`;
+
+/**
+ * Run `change`, which takes tags off the user's versions (`tags` and those under them may
+ * lose some), then drop the `user_tags` rows of those levels that had photos and have
+ * none left: a tag goes with its last photo. Tags with a shortcut stay, and so do tags
+ * made empty and never used. A trashed version still has its tags (a restore brings
+ * them back); deleting it for good takes them (`deleteForever`).
+ */
+export async function keepingEmptied<T>(
+  tx: Queryable,
+  userId: string,
+  tags: readonly string[],
+  change: () => Promise<T>,
+): Promise<T> {
+  const levels = levelsOf(tags);
+  if (!levels.length) return change();
+  const used = (await tx.query(sql`
+    SELECT u.tag FROM user_tags u
+    WHERE u.owner_id = ${userId} AND u.shortcut IS NULL AND u.tag = ANY(${levels}) AND ${hasPhotos(userId)}`)) as {
+    tag: string;
+  }[];
+  const result = await change();
+  if (used.length)
+    await dropEmptied(
+      tx,
+      userId,
+      used.map((r) => r.tag),
+    );
+  return result;
+}
+
+/** Drop the `user_tags` rows of `tags` (as they are, not their levels) that no version has, but those with a shortcut. */
+export async function dropEmptied(tx: Queryable, userId: string, tags: readonly string[]) {
+  if (!tags.length) return;
+  await tx.query(sql`
+    DELETE FROM user_tags u
+    WHERE u.owner_id = ${userId} AND u.shortcut IS NULL AND u.tag = ANY(${[...tags]}) AND NOT ${hasPhotos(userId)}`);
+}
+
 /** Refuse one more `user_tags` row over `MAX_COUNT` (one for `tag` already isn't more). */
 async function checkUserTags(userId: string, tag: string) {
   const [row] = (await db.query(sql`
@@ -130,16 +182,18 @@ export async function tagRoutes(app: FastifyInstance) {
     if (from === to) throw badRequest('That’s its name already');
     if (to.startsWith(`${from}${SEPARATOR}`)) throw badRequest('A tag can’t go under itself');
     const user = currentUser(request);
-    const changed = await db.tx(async (tx) => {
-      const rows = await tx.query(sql`
+    // The levels above `from` may be left without photos (`from` itself moves to `to`).
+    const changed = await db.tx((tx) =>
+      keepingEmptied(tx, user.id, [from], async () => {
+        const rows = await tx.query(sql`
         UPDATE versions v SET updated_at = now(), tags = ARRAY(
           SELECT DISTINCT CASE WHEN ${under(from)} THEN ${moved(from, to)} ELSE t END FROM unnest(v.tags) t ORDER BY 1)
         FROM photos p
         WHERE p.id = v.photo_id AND p.owner_id = ${user.id}
           AND EXISTS (SELECT 1 FROM unnest(v.tags) t WHERE ${under(from)})
         RETURNING v.id`);
-      // Merged onto a tag of the manager: it keeps its shortcut, else gets this one's.
-      await tx.query(sql`
+        // Merged onto a tag of the manager: it keeps its shortcut, else gets this one's.
+        await tx.query(sql`
         WITH gone AS (
           DELETE FROM user_tags u WHERE u.owner_id = ${user.id}
             AND (u.tag = ${from} OR starts_with(u.tag, ${`${from}${SEPARATOR}`}))
@@ -148,9 +202,10 @@ export async function tagRoutes(app: FastifyInstance) {
         INSERT INTO user_tags (owner_id, tag, shortcut, created_at)
         SELECT ${user.id}, ${moved(from, to)}, shortcut, created_at FROM gone
         ON CONFLICT (owner_id, tag) DO UPDATE SET shortcut = COALESCE(user_tags.shortcut, EXCLUDED.shortcut)`);
-      await followTagRename(tx, user.id, from, to);
-      return rows.length;
-    });
+        await followTagRename(tx, user.id, from, to);
+        return rows.length;
+      }),
+    );
     return { versions: changed };
   });
 
@@ -158,20 +213,23 @@ export async function tagRoutes(app: FastifyInstance) {
   app.post('/api/tags/delete', { config: { mcp: agents('delete_tag') } }, async (request) => {
     const { tag } = z.object({ tag: Tag }).parse(request.body);
     const user = currentUser(request);
-    const changed = await db.tx(async (tx) => {
-      const rows = await tx.query(sql`
+    // The levels above `tag` may be left without photos.
+    const changed = await db.tx((tx) =>
+      keepingEmptied(tx, user.id, [tag], async () => {
+        const rows = await tx.query(sql`
         UPDATE versions v SET updated_at = now(),
           tags = ARRAY(SELECT t FROM unnest(v.tags) t WHERE NOT ${under(tag)} ORDER BY 1)
         FROM photos p
         WHERE p.id = v.photo_id AND p.owner_id = ${user.id}
           AND EXISTS (SELECT 1 FROM unnest(v.tags) t WHERE ${under(tag)})
         RETURNING v.id`);
-      await tx.query(sql`
+        await tx.query(sql`
         DELETE FROM user_tags WHERE owner_id = ${user.id}
           AND (tag = ${tag} OR starts_with(tag, ${`${tag}${SEPARATOR}`}))`);
-      await followTagRename(tx, user.id, tag, null);
-      return rows.length;
-    });
+        await followTagRename(tx, user.id, tag, null);
+        return rows.length;
+      }),
+    );
     return { versions: changed };
   });
 

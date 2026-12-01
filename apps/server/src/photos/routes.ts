@@ -69,7 +69,7 @@ type ListQuery = z.infer<typeof PhotoListQuery>;
 type _SentList = Fits<VersionListRequest, z.input<typeof ListRequest>>;
 import { storeFocus } from './focus.ts';
 import { RENDER_FORMATS, RENDER_SIZES, originalKey, renderKey, type RenderFormat, type RenderSize } from './storage.ts';
-import { TAG_LEVELS, Tag } from './tags.ts';
+import { TAG_LEVELS, Tag, keepingEmptied } from './tags.ts';
 import { MAX_COUNT, RATE_LIMITS, checkCount } from '../limits.ts';
 import { type McpExposure, agents, notForAgents } from '../mcp/exposure.ts';
 
@@ -372,13 +372,16 @@ export async function photoRoutes(
     const row = await findVersion(user.id, id);
     const versionColumns = toColumns<Versions>(patch, VERSION_FIELDS);
     const photoColumns = toColumns<Photos>(patch, PHOTO_FIELDS);
-    await db.tx(async (tx) => {
-      if (Object.keys(versionColumns).length)
-        await versions(tx).update({ id }, { ...versionColumns, updated_at: new Date() });
-      if (Object.keys(photoColumns).length) {
-        await photos(tx).update({ id: row.photo_id }, { ...photoColumns, updated_at: new Date() });
-      }
-    });
+    await db.tx((tx) =>
+      // A tag taken off may have been its last photo's (`keepingEmptied`).
+      keepingEmptied(tx, user.id, patch.tags ? row.tags.filter((t): t is string => !!t) : [], async () => {
+        if (Object.keys(versionColumns).length)
+          await versions(tx).update({ id }, { ...versionColumns, updated_at: new Date() });
+        if (Object.keys(photoColumns).length) {
+          await photos(tx).update({ id: row.photo_id }, { ...photoColumns, updated_at: new Date() });
+        }
+      }),
+    );
     return versionDetail(user.id, id);
   });
 
@@ -398,10 +401,15 @@ export async function photoRoutes(
       sets.push(sql`tags = ARRAY(
         SELECT DISTINCT t FROM unnest(tags || ${addTags ?? []}::text[]) t
         WHERE t <> ALL(${removeTags ?? []}::text[]) ORDER BY 1)`);
-    const updated = await db.query(sql`
-      UPDATE versions SET ${sql.join(sets, sql`, `)}
-      WHERE id IN (SELECT v.id FROM ${VERSIONS_FROM} WHERE ${targetClause(user.id, target)})
-      RETURNING id`);
+    // A tag taken off may have been its last photo's (`keepingEmptied`).
+    const updated = await db.tx((tx) =>
+      keepingEmptied(tx, user.id, removeTags ?? [], () =>
+        tx.query(sql`
+          UPDATE versions SET ${sql.join(sets, sql`, `)}
+          WHERE id IN (SELECT v.id FROM ${VERSIONS_FROM} WHERE ${targetClause(user.id, target)})
+          RETURNING id`),
+      ),
+    );
     if (!('ids' in target)) return { versions: [], count: updated.length };
     const rows = (await db.query(sql`
       SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM} WHERE v.id = ANY(${updated.map((r) => r.id)})`)) as VersionRow[];

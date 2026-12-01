@@ -95,7 +95,9 @@ documentation site) are in docs/guide/.
   the tag manager page it replaced redirects there): its editor (`TagEditor.tsx`) sets a
   tag's path, missing levels created with it, and shortcut; it renames, moves, merges and deletes
   across every version, trashed ones included, the tags under it too; `user_tags` holds
-  tags no photo has yet and the tags' shortcuts. Anything that stores tag names must
+  tags no photo has yet and the tags' shortcuts. A tag goes with its last photo (unless it
+  has a shortcut): whatever takes tags off versions, or deletes versions, goes through
+  `keepingEmptied` or `dropEmptied` (`photos/tags.ts`). Anything that stores tag names must
   follow a rename there (saved filters do: `filter_presets`, `followTagRename`, in `tag`,
   `notTag` and `tagAny`; so does the library's address, `useTagManagement`). Tag filters (roadmap 8.12) group picked tags by parent, all or any
   (`tagAny`), and exclude (`notTag`) except under picked ones: `library/tagFilter.ts` ↔

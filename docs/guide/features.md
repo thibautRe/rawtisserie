@@ -30,7 +30,9 @@ each time.
 - **Rating, flags and labels**: 0–5 stars, pick or reject, and colour labels.
 - **Tags**: hierarchical (People › Alice), counted under their parents. They are managed
   from the Tags filter: rename, move, merge or delete them everywhere at once, and give
-  them keyboard shortcuts (single keys or sequences).
+  them keyboard shortcuts (single keys or sequences). A tag can be made before any photo
+  has it; once it has had photos, it goes when the last one loses it (or is deleted from
+  the trash), unless it has a shortcut.
 - **Metadata**: capture details can be corrected.
 - **Trash**: deleted photos go to the trash first, and can be restored from there.
 

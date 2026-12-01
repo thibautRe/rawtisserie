@@ -459,6 +459,8 @@ function updateCachedPhotos(qc: QueryClient, ids: string[], update: (p: Photo) =
 function refreshLibrary(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: ['photos'] });
   void qc.invalidateQueries({ queryKey: ['facets'] });
+  // A tag taken off its last photo is gone from the tag manager too (server `keepingEmptied`).
+  void qc.invalidateQueries({ queryKey: ['tags'] });
 }
 
 /** After versions were added, removed or reordered: their siblings' details are stale too. */
@@ -591,6 +593,8 @@ export function useDeleteForever() {
       // A photo's original goes with its last version.
       void qc.invalidateQueries({ queryKey: ['storage'] });
       void qc.invalidateQueries({ queryKey: ['trash'] });
+      // Tags whose last photos these were are gone.
+      void qc.invalidateQueries({ queryKey: ['tags'] });
     },
   });
 }
