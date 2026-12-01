@@ -197,7 +197,7 @@ function ShareCard({ share }: { share: Share }) {
                   <Menu.Positioner>
                     <Menu.Content>
                       <Menu.Item value="account">
-                        <UserPlus /> An account here…
+                        <UserPlus /> An account…
                       </Menu.Item>
                       <Menu.Item value="link">
                         <Link2 /> A link…
@@ -209,7 +209,7 @@ function ShareCard({ share }: { share: Share }) {
             </HStack>
             {!share.members.length && (
               <Text textStyle="xs" color="fg.muted">
-                Nobody yet: add an account of this instance, or make a link.
+                Nobody yet: add an account, or make a link.
               </Text>
             )}
             {share.members.map((m) => (
@@ -346,12 +346,12 @@ function AddAccountDialog({ share, open, onClose }: { share: Share; open: boolea
         <Field.Label>Email</Field.Label>
         <Input name="email" type="email" placeholder="name@example.com" autoFocus />
         <Field.HelperText>
-          The email of their account on this instance. Once signed in, they find the share in Settings › Sharing, under
-          “Shared with you”.
+          The email of their account. Once signed in, they find the share in Settings › Sharing, under “Shared with
+          you”.
         </Field.HelperText>
       </Field.Root>
       <Text textStyle="xs" color="fg.muted">
-        Someone without an account here? Make a link instead.
+        Someone without an account? Make a link instead.
       </Text>
     </FormDialog>
   );
