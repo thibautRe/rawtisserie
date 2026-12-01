@@ -40,6 +40,8 @@ import {
 import { Fragment, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useCollections, useInstances, usePhoto, useUpdatePhoto } from '../api/hooks.ts';
+import { useLibraryAccess } from '../lib/libraryAccess.tsx';
+import { developPath, useLibraryScope } from '../lib/libraryScope.tsx';
 import { collectionPath, displayCollection } from '../lib/collections.ts';
 import { photoCount } from './selectionText.ts';
 import {
@@ -175,6 +177,24 @@ export function InfoPanel({
   /** Under the loupe (phones): without the preview and the rating, flag and label, which the loupe has. */
   inLoupe?: boolean;
 } & Actions) {
+  const access = useLibraryAccess();
+  if (count === 0 && !access.edit) {
+    return (
+      <Stack {...PANEL_PROPS} bg="bg.panel" p="4" justify="center" align="center" color="fg.muted" textAlign="center">
+        <Text>Select a photo to see its details.</Text>
+        <Text textStyle="xs">
+          Shortcuts: <b>Space</b> view
+          {access.originals && (
+            <>
+              {' '}
+              · <b>D</b> develop
+            </>
+          )}{' '}
+          · <b>{commandLabel('Ctrl+A')}</b> select all · arrows to move.
+        </Text>
+      </Stack>
+    );
+  }
   if (count === 0) {
     return (
       <Stack {...PANEL_PROPS} bg="bg.panel" p="4" justify="center" align="center" color="fg.muted" textAlign="center">
@@ -199,14 +219,24 @@ export function Culling({
   flag,
   colorLabel,
   onChange,
+  readOnly = false,
 }: {
   rating: number | null;
   flag: Flag | null | undefined;
   colorLabel: ColorLabel | null | undefined;
   onChange: (patch: { rating?: number; flag?: Flag | null; colorLabel?: ColorLabel | null }) => void;
+  /** Shown, not changed (a share's library): the same controls, inert. */
+  readOnly?: boolean;
 }) {
   return (
-    <HStack justify="space-between" gap="1" rowGap="2" wrap="wrap">
+    <HStack
+      justify="space-between"
+      gap="1"
+      rowGap="2"
+      wrap="wrap"
+      inert={readOnly}
+      data-readonly={readOnly || undefined}
+    >
       <HStack gap="0" role="radiogroup" aria-label="Rating">
         {[1, 2, 3, 4, 5].map((n) => {
           const on = n <= (rating ?? 0);
@@ -278,16 +308,20 @@ function MetaField({
   type = 'text',
   placeholder,
   onCommit,
+  readOnly = false,
 }: {
   label: string;
   value: string;
   type?: 'text' | 'number' | 'datetime-local';
   placeholder?: string;
   onCommit: (value: string) => void;
+  readOnly?: boolean;
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   const commit = () => draft !== value && onCommit(draft);
+  // Shown, not changed: nothing to show for an empty one.
+  if (readOnly && !value) return null;
   return (
     <Field.Root orientation="horizontal" gap="2">
       <FieldLabel>{label}</FieldLabel>
@@ -298,7 +332,8 @@ function MetaField({
         type={type}
         step={type === 'number' ? 'any' : type === 'datetime-local' ? 1 : undefined}
         value={draft}
-        placeholder={placeholder}
+        placeholder={readOnly ? undefined : placeholder}
+        readOnly={readOnly}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
@@ -342,7 +377,9 @@ function SinglePanel({
   onShowFilter,
   inLoupe,
 }: { photo: Photo; inLoupe?: boolean } & Actions) {
-  const { data: instances = [] } = useInstances();
+  const access = useLibraryAccess();
+  const scope = useLibraryScope();
+  const { data: instances = [] } = useInstances(access.edit);
   const { data: detail } = usePhoto(listPhoto.id);
   // The render state comes from the list: it's polled while previews are rendered, the detail isn't.
   const photo = detail
@@ -429,83 +466,106 @@ function SinglePanel({
                 .join(' · ')}
             </Text>
           </Box>
-          <Menu.Root
-            onSelect={({ value }) => {
-              if (value === 'develop') navigate(`/versions/${photo.id}/develop`);
-              else if (value === 'export') onExport();
-              else if (value === 'duplicate' || value === 'original') onDuplicate(value === 'original');
-              else if (value === 'delete') onDelete([photo]);
-              else if (value === 'collection') onMoveToCollection(photo.collectionId);
-              else if (value === 'share') onShare();
-              else if (value.startsWith('send:')) onSend(instances.find((i) => `send:${i.id}` === value)!);
-            }}
-          >
-            <Menu.Trigger asChild>
-              <IconButton size="xs" variant="ghost" aria-label="Actions" title="Actions">
-                <Ellipsis />
-              </IconButton>
-            </Menu.Trigger>
-            <Portal>
-              <Menu.Positioner>
-                <Menu.Content minW="56">
-                  <Menu.Item value="develop">
-                    <Aperture /> Develop <Menu.ItemCommand>D</Menu.ItemCommand>
-                  </Menu.Item>
-                  <Menu.Item value="export">
-                    <ImageDown /> Export… <Menu.ItemCommand>{commandLabel('Ctrl+E')}</Menu.ItemCommand>
-                  </Menu.Item>
-                  <Menu.Item value="download" asChild>
-                    <a href={photo.originalUrl} download>
-                      <Download /> Download original
-                    </a>
-                  </Menu.Item>
-                  <Menu.Separator />
-                  <ApplyMenu
-                    submenu
-                    onApply={onApplyEdit}
-                    onCopy={onCopy}
-                    onPreview={preview.onPreview}
-                    onOpenChange={preview.onOpenChange}
-                  >
-                    <Palette /> Apply a preset or style
-                  </ApplyMenu>
-                  <Menu.Item value="duplicate">
-                    <Copy /> Duplicate <Menu.ItemCommand>{commandLabel('Ctrl+D')}</Menu.ItemCommand>
-                  </Menu.Item>
-                  <Menu.Item value="original">
-                    <CopyPlus /> Duplicate from original{' '}
-                    <Menu.ItemCommand>{commandLabel('Ctrl+Shift+D')}</Menu.ItemCommand>
-                  </Menu.Item>
-                  <Menu.Item value="collection">
-                    <FolderInput /> Move to collection…
-                  </Menu.Item>
-                  <Menu.Item value="share">
-                    <Share2 /> Share…
-                  </Menu.Item>
-                  {instances.map((i) => (
-                    <Menu.Item key={i.id} value={`send:${i.id}`}>
-                      <Send /> Send to {hostOf(i.url)}
-                    </Menu.Item>
-                  ))}
-                  <Menu.Separator />
-                  <Menu.Item value="delete" color="fg.error" _highlighted={{ bg: 'bg.error', color: 'fg.error' }}>
-                    <Trash2 /> Move to trash <Menu.ItemCommand>Del</Menu.ItemCommand>
-                  </Menu.Item>
-                </Menu.Content>
-              </Menu.Positioner>
-            </Portal>
-          </Menu.Root>
+          {(access.edit || access.originals) && (
+            <Menu.Root
+              onSelect={({ value }) => {
+                if (value === 'develop') navigate(developPath(scope, photo.id));
+                else if (value === 'export') onExport();
+                else if (value === 'duplicate' || value === 'original') onDuplicate(value === 'original');
+                else if (value === 'delete') onDelete([photo]);
+                else if (value === 'collection') onMoveToCollection(photo.collectionId);
+                else if (value === 'share') onShare();
+                else if (value.startsWith('send:')) onSend(instances.find((i) => `send:${i.id}` === value)!);
+              }}
+            >
+              <Menu.Trigger asChild>
+                <IconButton size="xs" variant="ghost" aria-label="Actions" title="Actions">
+                  <Ellipsis />
+                </IconButton>
+              </Menu.Trigger>
+              <Portal>
+                <Menu.Positioner>
+                  <Menu.Content minW="56">
+                    {access.originals && (
+                      <Menu.Item value="develop">
+                        <Aperture /> Develop <Menu.ItemCommand>D</Menu.ItemCommand>
+                      </Menu.Item>
+                    )}
+                    {/* The library's export reads one's own LUTs and photos: through a share, the developer exports. */}
+                    {access.edit && (
+                      <Menu.Item value="export">
+                        <ImageDown /> Export… <Menu.ItemCommand>{commandLabel('Ctrl+E')}</Menu.ItemCommand>
+                      </Menu.Item>
+                    )}
+                    {access.originals && (
+                      <Menu.Item value="download" asChild>
+                        <a href={photo.originalUrl} download>
+                          <Download /> Download original
+                        </a>
+                      </Menu.Item>
+                    )}
+                    {access.edit && (
+                      <>
+                        <Menu.Separator />
+                        <ApplyMenu
+                          submenu
+                          onApply={onApplyEdit}
+                          onCopy={onCopy}
+                          onPreview={preview.onPreview}
+                          onOpenChange={preview.onOpenChange}
+                        >
+                          <Palette /> Apply a preset or style
+                        </ApplyMenu>
+                        <Menu.Item value="duplicate">
+                          <Copy /> Duplicate <Menu.ItemCommand>{commandLabel('Ctrl+D')}</Menu.ItemCommand>
+                        </Menu.Item>
+                        <Menu.Item value="original">
+                          <CopyPlus /> Duplicate from original{' '}
+                          <Menu.ItemCommand>{commandLabel('Ctrl+Shift+D')}</Menu.ItemCommand>
+                        </Menu.Item>
+                        <Menu.Item value="collection">
+                          <FolderInput /> Move to collection…
+                        </Menu.Item>
+                        <Menu.Item value="share">
+                          <Share2 /> Share…
+                        </Menu.Item>
+                        {instances.map((i) => (
+                          <Menu.Item key={i.id} value={`send:${i.id}`}>
+                            <Send /> Send to {hostOf(i.url)}
+                          </Menu.Item>
+                        ))}
+                        <Menu.Separator />
+                        <Menu.Item value="delete" color="fg.error" _highlighted={{ bg: 'bg.error', color: 'fg.error' }}>
+                          <Trash2 /> Move to trash <Menu.ItemCommand>Del</Menu.ItemCommand>
+                        </Menu.Item>
+                      </>
+                    )}
+                  </Menu.Content>
+                </Menu.Positioner>
+              </Portal>
+            </Menu.Root>
+          )}
         </HStack>
 
-        {!inLoupe && <Culling rating={photo.rating} flag={photo.flag} colorLabel={photo.colorLabel} onChange={save} />}
+        {!inLoupe && (
+          <Culling
+            rating={photo.rating}
+            flag={photo.flag}
+            colorLabel={photo.colorLabel}
+            onChange={save}
+            readOnly={!access.edit}
+          />
+        )}
       </PanelBlock>
 
       <PanelBlock
         title="Collection"
         actions={
-          <Button size="2xs" variant="ghost" color="fg.muted" onClick={() => onMoveToCollection(photo.collectionId)}>
-            Move…
-          </Button>
+          access.edit && (
+            <Button size="2xs" variant="ghost" color="fg.muted" onClick={() => onMoveToCollection(photo.collectionId)}>
+              Move…
+            </Button>
+          )
         }
       >
         <CollectionName id={photo.collectionId} onShow={(id) => onShowFilter('collection', id)} />
@@ -515,7 +575,7 @@ function SinglePanel({
         <PhotoTags
           key={photo.id}
           tags={photo.tags}
-          onChange={(tags) => save({ tags })}
+          onChange={access.edit ? (tags) => save({ tags }) : undefined}
           onShow={(tag) => onShowFilter('tag', tag)}
         />
       </PanelBlock>
@@ -523,15 +583,17 @@ function SinglePanel({
       <PanelBlock
         title="Capture"
         actions={
-          <Button
-            size="2xs"
-            variant="ghost"
-            color="fg.muted"
-            onClick={() => setCaptureUnlocked((u) => !u)}
-            title={locked ? 'Edit to correct the details read from the file' : 'Lock'}
-          >
-            {locked ? <Lock /> : <LockOpen />} {locked ? 'Unlock' : 'Lock'}
-          </Button>
+          access.edit && (
+            <Button
+              size="2xs"
+              variant="ghost"
+              color="fg.muted"
+              onClick={() => setCaptureUnlocked((u) => !u)}
+              title={locked ? 'Edit to correct the details read from the file' : 'Lock'}
+            >
+              {locked ? <Lock /> : <LockOpen />} {locked ? 'Unlock' : 'Lock'}
+            </Button>
+          )
         }
       >
         {locked ? (
@@ -602,29 +664,47 @@ function SinglePanel({
       </PanelBlock>
 
       <PanelBlock title="Description" open={descriptionOpen} onOpenChange={setDescriptionOpen}>
-        <MetaField label="Title" value={photo.title ?? ''} onCommit={(v) => save({ title: textOrNull(v) })} />
+        <MetaField
+          label="Title"
+          value={photo.title ?? ''}
+          onCommit={(v) => save({ title: textOrNull(v) })}
+          readOnly={!access.edit}
+        />
         <Field.Root orientation="horizontal" gap="2" alignItems="start">
           <FieldLabel>Caption</FieldLabel>
-          <DescriptionInput value={photo.description ?? ''} onCommit={(v) => save({ description: textOrNull(v) })} />
+          <DescriptionInput
+            value={photo.description ?? ''}
+            onCommit={(v) => save({ description: textOrNull(v) })}
+            readOnly={!access.edit}
+          />
         </Field.Root>
         <MetaField
           label="Version name"
           value={photo.versionName ?? ''}
           placeholder={`Version ${photo.versionIndex}`}
           onCommit={(v) => save({ versionName: textOrNull(v) })}
+          readOnly={!access.edit}
         />
       </PanelBlock>
 
       <PanelBlock title="Rights">
-        <MetaField label="Artist" value={photo.artist ?? ''} onCommit={(v) => save({ artist: textOrNull(v) })} />
+        <MetaField
+          label="Artist"
+          value={photo.artist ?? ''}
+          onCommit={(v) => save({ artist: textOrNull(v) })}
+          readOnly={!access.edit}
+        />
         <MetaField
           label="Copyright"
           value={photo.copyright ?? ''}
           onCommit={(v) => save({ copyright: textOrNull(v) })}
+          readOnly={!access.edit}
         />
-        <Text textStyle="2xs" color="fg.subtle">
-          Metadata edits are stored in your library; the original file is never modified.
-        </Text>
+        {access.edit && (
+          <Text textStyle="2xs" color="fg.subtle">
+            Metadata edits are stored in your library; the original file is never modified.
+          </Text>
+        )}
       </PanelBlock>
     </Stack>
   );
@@ -688,10 +768,19 @@ function PhotoTags({
   onShow,
 }: {
   tags: string[];
-  onChange: (tags: string[]) => void;
+  /** None: shown, not changed (a share's library). */
+  onChange?: (tags: string[]) => void;
   /** Show the library's photos with this tag. */
   onShow: (tag: string) => void;
 }) {
+  if (!onChange)
+    return tags.length ? (
+      <TagList tags={tags} onShow={onShow} />
+    ) : (
+      <Text textStyle="xs" color="fg.muted">
+        No tags
+      </Text>
+    );
   return (
     <Stack gap="1.5">
       <TagInput exclude={tags} placeholder="Add tag…" onAdd={(added) => onChange([...new Set([...tags, ...added])])} />
@@ -761,7 +850,8 @@ function TagList({
 }: {
   tags: readonly string[];
   onShow: (tag: string) => void;
-  onRemove: (tag: string) => void;
+  /** None: no bin (a share's library). */
+  onRemove?: (tag: string) => void;
 }) {
   if (!tags.length) return null;
   return (
@@ -787,27 +877,37 @@ function TagList({
             >
               {displayTag(tag)}
             </Text>
-            <IconButton
-              size="2xs"
-              variant="ghost"
-              minW="4"
-              h="4"
-              flexShrink={0}
-              color="fg.subtle"
-              _hover={{ color: 'fg.error', bg: 'transparent' }}
-              aria-label={`Remove ${displayTag(tag)}`}
-              title={`Remove ${displayTag(tag)}`}
-              onClick={() => onRemove(tag)}
-            >
-              <Trash2 />
-            </IconButton>
+            {onRemove && (
+              <IconButton
+                size="2xs"
+                variant="ghost"
+                minW="4"
+                h="4"
+                flexShrink={0}
+                color="fg.subtle"
+                _hover={{ color: 'fg.error', bg: 'transparent' }}
+                aria-label={`Remove ${displayTag(tag)}`}
+                title={`Remove ${displayTag(tag)}`}
+                onClick={() => onRemove(tag)}
+              >
+                <Trash2 />
+              </IconButton>
+            )}
           </HStack>
         ))}
     </Stack>
   );
 }
 
-function DescriptionInput({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
+function DescriptionInput({
+  value,
+  onCommit,
+  readOnly = false,
+}: {
+  value: string;
+  onCommit: (v: string) => void;
+  readOnly?: boolean;
+}) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   return (
@@ -816,6 +916,7 @@ function DescriptionInput({ value, onCommit }: { value: string; onCommit: (v: st
       variant="subtle"
       flex="1"
       rows={3}
+      readOnly={readOnly}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => draft !== value && onCommit(draft)}
@@ -904,7 +1005,8 @@ function BulkPanel({
   onShowFilter,
   onShowOnly,
 }: { photos: Photo[]; count: number } & Actions) {
-  const { data: instances = [] } = useInstances();
+  const access = useLibraryAccess();
+  const { data: instances = [] } = useInstances(access.edit);
   const same = <T,>(get: (p: Photo) => T): T | undefined => {
     if (!photos[0]) return undefined;
     const first = get(photos[0]);
@@ -933,15 +1035,18 @@ function BulkPanel({
           flag={same((p) => p.flag)}
           colorLabel={same((p) => p.colorLabel)}
           onChange={onPatch}
+          readOnly={!access.edit}
         />
       </PanelBlock>
       <PanelBlock title={count > photos.length ? 'Tags in common (of those shown)' : 'Tags in common'}>
-        <TagInput exclude={commonTags} placeholder="Add a tag to all…" onAdd={(tags) => onPatch({ addTags: tags })} />
+        {access.edit && (
+          <TagInput exclude={commonTags} placeholder="Add a tag to all…" onAdd={(tags) => onPatch({ addTags: tags })} />
+        )}
         {commonTags.length ? (
           <TagList
             tags={commonTags}
             onShow={(tag) => onShowFilter('tag', tag)}
-            onRemove={(tag) => onPatch({ removeTags: [tag] })}
+            onRemove={access.edit ? (tag) => onPatch({ removeTags: [tag] }) : undefined}
           />
         ) : (
           <Text textStyle="xs" color="fg.muted">
@@ -950,19 +1055,23 @@ function BulkPanel({
         )}
       </PanelBlock>
       <PanelBlock title="Actions">
-        <ApplyMenu onApply={onApplyEdit}>
-          <Button size="xs" variant="outline">
-            <Palette /> Apply a preset or style to {n}
-          </Button>
-        </ApplyMenu>
-        <Button size="xs" variant="outline" onClick={onExport} title={`Export (${commandLabel('Ctrl+E')})`}>
-          <ImageDown /> Export {photoCount(count)}
-        </Button>
-        <DuplicateMenu onDuplicate={onDuplicate}>
-          <Button size="xs" variant="outline">
-            <Copy /> Duplicate {n}
-          </Button>
-        </DuplicateMenu>
+        {access.edit && (
+          <>
+            <ApplyMenu onApply={onApplyEdit}>
+              <Button size="xs" variant="outline">
+                <Palette /> Apply a preset or style to {n}
+              </Button>
+            </ApplyMenu>
+            <Button size="xs" variant="outline" onClick={onExport} title={`Export (${commandLabel('Ctrl+E')})`}>
+              <ImageDown /> Export {photoCount(count)}
+            </Button>
+            <DuplicateMenu onDuplicate={onDuplicate}>
+              <Button size="xs" variant="outline">
+                <Copy /> Duplicate {n}
+              </Button>
+            </DuplicateMenu>
+          </>
+        )}
         <Button
           size="xs"
           variant="outline"
@@ -976,20 +1085,24 @@ function BulkPanel({
         >
           <Filter /> Show only these {n}
         </Button>
-        <Button size="xs" variant="outline" onClick={() => onMoveToCollection(same((p) => p.collectionId) ?? null)}>
-          <FolderInput /> Move {n} to a collection…
-        </Button>
-        <Button size="xs" variant="outline" onClick={onShare}>
-          <Share2 /> Share {n}…
-        </Button>
-        {instances.map((i) => (
-          <Button key={i.id} size="xs" variant="outline" onClick={() => onSend(i)}>
-            <Send /> Send {n} to {hostOf(i.url)}
-          </Button>
-        ))}
-        <Button size="xs" variant="outline" colorPalette="red" onClick={() => onDelete(photos)}>
-          <Trash2 /> Move {n} to trash
-        </Button>
+        {access.edit && (
+          <>
+            <Button size="xs" variant="outline" onClick={() => onMoveToCollection(same((p) => p.collectionId) ?? null)}>
+              <FolderInput /> Move {n} to a collection…
+            </Button>
+            <Button size="xs" variant="outline" onClick={onShare}>
+              <Share2 /> Share {n}…
+            </Button>
+            {instances.map((i) => (
+              <Button key={i.id} size="xs" variant="outline" onClick={() => onSend(i)}>
+                <Send /> Send {n} to {hostOf(i.url)}
+              </Button>
+            ))}
+            <Button size="xs" variant="outline" colorPalette="red" onClick={() => onDelete(photos)}>
+              <Trash2 /> Move {n} to trash
+            </Button>
+          </>
+        )}
       </PanelBlock>
     </Stack>
   );

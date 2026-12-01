@@ -24,7 +24,9 @@ import { formatTree, groupState, toggleFormat, toggleGroup } from './formatFilte
 import { BLOCKS_PROPS, PanelBlock } from './PanelBlock.tsx';
 import { RATINGS, clickRating, ratingAtLeast, ratingRange, ratingSet, setRatings } from './tagFilter.ts';
 import { useLibraryScope } from '../lib/libraryScope.tsx';
-import type { LibrarySearch } from './useLibrarySearch.ts';
+import { useLibraryAccess } from '../lib/libraryAccess.tsx';
+import { ShareFiltersBar } from './ShareFiltersBar.tsx';
+import { type LibrarySearch, useEditedShare } from './useLibrarySearch.ts';
 
 function FacetList({ name, values, search }: { name: string; values: FacetValue[]; search: LibrarySearch }) {
   const selected = search.params.getAll(name);
@@ -540,20 +542,25 @@ export const FilterSidebar = memo(function FilterSidebar({
     if (!plainRating) setRatingsOpen(true);
   }, [plainRating]);
   const r = facets?.ranges;
-  // A share's library (roadmap 8.18): its collections and tags are the owner's, its imports not shown.
+  // A share's library (roadmap 8.18): its collections and tags the owner's to change, its imports not shown.
   const shared = !!useLibraryScope().share;
+  const canEdit = useLibraryAccess().edit;
+  // A share's filters being changed (Settings › Sharing's "See filters"), in one's own library.
+  const [editedShare] = useEditedShare();
+  const editingShare = !shared && !!editedShare;
   const newCollection = useNewCollection();
-  const manageTags = useTagManagement(search, !shared);
+  const manageTags = useTagManagement(search, canEdit);
 
   return (
     <Stack as="aside" {...BLOCKS_PROPS} pt={title ? '0' : undefined} w="64" flexShrink={0} borderRightWidth="1px">
-      {(title || chosen > 0) && (
+      {(title || chosen > 0 || editingShare) && (
         <PanelBlock
           title={title ? 'Filters' : undefined}
           badge={<FilterCount search={search} />}
           actions={<FilterActions search={search} />}
           sticky
         >
+          {editingShare && <ShareFiltersBar search={search} />}
           {chosen > 0 && (
             <HStack gap="1" textStyle="xs" bg="orange.subtle" color="orange.fg" rounded="l2" ps="2" pe="0.5" py="0.5">
               <Text flex="1">Only {chosen === 1 ? '1 chosen photo' : `${chosen} chosen photos`}</Text>
@@ -575,7 +582,7 @@ export const FilterSidebar = memo(function FilterSidebar({
       <PanelBlock
         title="Collections"
         actions={
-          !shared && (
+          canEdit && (
             <IconButton
               size="2xs"
               variant="ghost"
@@ -589,7 +596,7 @@ export const FilterSidebar = memo(function FilterSidebar({
           )
         }
       >
-        <CollectionFilter counts={facets?.collections ?? []} search={search} naming={shared ? null : newCollection} />
+        <CollectionFilter counts={facets?.collections ?? []} search={search} naming={canEdit ? newCollection : null} />
         {newCollection.dialog}
       </PanelBlock>
 
@@ -678,7 +685,7 @@ export const FilterSidebar = memo(function FilterSidebar({
       <PanelBlock
         title="Tags"
         actions={
-          !shared && (
+          canEdit && (
             <IconButton
               size="2xs"
               variant="ghost"
@@ -696,7 +703,7 @@ export const FilterSidebar = memo(function FilterSidebar({
           values={facets?.tags ?? []}
           untagged={facets?.ranges.untagged ?? 0}
           search={search}
-          manage={shared ? null : manageTags}
+          manage={canEdit ? manageTags : null}
         />
         {manageTags.dialogs}
       </PanelBlock>

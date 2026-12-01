@@ -62,7 +62,7 @@ function useSearchOps(params: URLSearchParams, update: Update, current: () => UR
   const clear = useCallback(
     () =>
       update((next) => {
-        for (const k of [...new Set(next.keys())]) if (k !== 'sort') next.delete(k);
+        for (const k of [...new Set(next.keys())]) if (k !== 'sort' && k !== EDIT_SHARE_PARAM) next.delete(k);
       }),
     [update],
   );
@@ -98,10 +98,19 @@ function useSearchOps(params: URLSearchParams, update: Update, current: () => UR
  */
 export const SELECTED_PARAM = 'selected';
 
+/**
+ * The share whose filters the library is showing to change them (roadmap 8.18: Settings ›
+ * Sharing's "See filters"): in the address, not a filter, kept when filters change.
+ */
+export const EDIT_SHARE_PARAM = 'editShare';
+
+/** What the address has that isn't the library's search. */
+const ADDRESS_ONLY = [SELECTED_PARAM, EDIT_SHARE_PARAM];
+
 const withoutSelected = (params: URLSearchParams) => {
-  if (!params.has(SELECTED_PARAM)) return params;
+  if (!ADDRESS_ONLY.some((k) => params.has(k))) return params;
   const next = new URLSearchParams(params);
-  next.delete(SELECTED_PARAM);
+  for (const k of ADDRESS_ONLY) next.delete(k);
   return next;
 };
 
@@ -155,6 +164,25 @@ export function useSelectedInAddress() {
     [setParams],
   );
   return [selected, setSelected] as const;
+}
+
+/** The share being edited (`EDIT_SHARE_PARAM`), and how to stop. */
+export function useEditedShare() {
+  const [address, setParams] = useSearchParams();
+  const id = address.get(EDIT_SHARE_PARAM);
+  const stop = useCallback(
+    () =>
+      setParams(
+        (prev) => {
+          const next = latest(prev);
+          next.delete(EDIT_SHARE_PARAM);
+          return next;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
+  return [id, stop] as const;
 }
 
 /**

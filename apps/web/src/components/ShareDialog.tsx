@@ -39,9 +39,9 @@ export function ShareDialog({ request, onClose }: { request: ShareRequest | null
                 create.mutate(
                   { name, target: request.target, allowOriginals },
                   {
-                    onSuccess: (share) => {
+                    onSuccess: () => {
                       onClose();
-                      navigate(SHARING_PATH, { state: { share: share.id } });
+                      navigate(SHARING_PATH);
                     },
                     onError: (err) =>
                       toaster.create({ type: 'error', title: 'Could not share them', description: err.message }),

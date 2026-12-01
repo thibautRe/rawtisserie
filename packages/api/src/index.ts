@@ -644,6 +644,8 @@ export interface NewShare {
 export interface SharePatch {
   name?: string;
   allowOriginals?: boolean;
+  /** New filters, as the library's query string (its sort is left out): what the share shows from then on. */
+  query?: string;
 }
 
 /** `POST /api/shares/:id/links`. */

@@ -18,7 +18,7 @@ import {
   Text,
 } from '@chakra-ui/react';
 import type { EditParams } from '@rawtisserie/pipeline';
-import { ChevronDown, Filter, FolderInput, ListRestart, Maximize, Search, Upload } from 'lucide-react';
+import { ChevronDown, Eye, Filter, FolderInput, ListRestart, Maximize, Search, Upload, Users } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
@@ -39,6 +39,9 @@ import { collectionPath, displayCollection } from '../lib/collections.ts';
 import { CollectionPicker, type PickerRequest } from './CollectionPicker.tsx';
 import { COLOR_LABELS, type BulkPatch, MAX_FILTER_IDS, type Photo, type RemoteInstance } from '@rawtisserie/api';
 import { AppMenu } from '../components/AppMenu.tsx';
+import { useLibraryAccess } from '../lib/libraryAccess.tsx';
+import { developPath, useLibraryScope } from '../lib/libraryScope.tsx';
+import type { SharedLibrary } from '@rawtisserie/api';
 import { ShareDialog, type ShareRequest } from '../components/ShareDialog.tsx';
 import { PanelDrawer } from '../components/PanelDrawer.tsx';
 import { hostOf, startTransfer } from '../components/transfer.tsx';
@@ -72,11 +75,14 @@ import { useImporter } from './useImporter.tsx';
 import { useTagShortcuts } from './useTagShortcuts.tsx';
 import { displayTag } from '../lib/tags.ts';
 import { fromDrop, fromDropHandles, fromInput, keepsHandles, pickFiles, pickFolder } from './pickedFiles.ts';
-import { useLibrarySearch, useSelectedInAddress } from './useLibrarySearch.ts';
+import { EDIT_SHARE_PARAM, useLibrarySearch, useSelectedInAddress } from './useLibrarySearch.ts';
 import { useNarrow } from '../lib/useNarrow.ts';
 import { useStableCallback } from '../develop/useStableCallback.ts';
 
 export function LibraryPage() {
+  // One's own library, or a share's (roadmap 8.18): what can be done comes from `access`.
+  const scope = useLibraryScope();
+  const access = useLibraryAccess();
   const search = useLibrarySearch();
   // Phones (roadmap 10.1): the filters and the info panel in drawers, a tap opens the
   // loupe (a long press selects), and no developer (10.2).
@@ -101,7 +107,7 @@ export function LibraryPage() {
   // opened on a link to a photo: select it.
   const [restored] = useState(() => {
     const focus = selectedInAddress ?? (location.state as LibraryReturnState | null)?.focus ?? null;
-    const view = savedLibraryView();
+    const view = savedLibraryView(scope.path);
     const same = view?.search === search.search;
     const selection = same && (!focus || view.selection.includes(focus)) ? view.selection : focus ? [focus] : [];
     const focusedId = focus ?? (same ? view.focusedId : null);
@@ -127,14 +133,17 @@ export function LibraryPage() {
   // Saved as it changes, not when the library unmounts: the developer's film roll reads
   // it while its route renders, before the library's cleanup would run.
   const save = () =>
-    saveLibraryView({
-      search: search.search,
-      scrollTop: scrollTop.current,
-      selection: [...selection],
-      focusedId,
-      focusedIndex,
-      loupe: loupe && { only: loupe.only },
-    });
+    saveLibraryView(
+      {
+        search: search.search,
+        scrollTop: scrollTop.current,
+        selection: [...selection],
+        focusedId,
+        focusedIndex,
+        loupe: loupe && { only: loupe.only },
+      },
+      scope.path,
+    );
   const latestSave = useRef(save);
   latestSave.current = save;
   useEffect(() => latestSave.current(), [search.search, selection, focusedId, loupe]);
@@ -149,7 +158,7 @@ export function LibraryPage() {
   useEffect(() => {
     if (!linked || items.some((p) => p?.id === linked)) return;
     let cancelled = false;
-    void fetchVersionPosition(search.search, linked)
+    void fetchVersionPosition(search.search, linked, scope.api)
       .then(({ index }) => {
         if (cancelled) return;
         if (index !== null) return library.want(index, index);
@@ -212,7 +221,10 @@ export function LibraryPage() {
   const importIds = search.params.getAll('import');
   const batchEdit = useBatchEdit();
 
-  const openDevelop = useCallback((photo: Photo) => navigate(`/versions/${photo.id}/develop`), [navigate]);
+  /** The developer needs the original (a share may not give it), and a larger screen than a phone's (10.2). */
+  const canDevelop = access.originals && !narrow;
+  const develop = useCallback((id: string) => navigate(developPath(scope, id)), [navigate, scope]);
+  const openDevelop = useCallback((photo: Photo) => develop(photo.id), [develop]);
   // Phones: a tap opens the loupe, or while photos are selected adds or removes one.
   const tap = useStableCallback((_e: React.MouseEvent, photo: Photo) =>
     grid.count ? grid.toggle(photo.id) : openLoupe(photo.id),
@@ -412,7 +424,7 @@ export function LibraryPage() {
       }),
     );
   };
-  const tagSequence = useTagShortcuts(loupe ? null : toggleTag);
+  const tagSequence = useTagShortcuts(loupe || !access.edit ? null : toggleTag);
 
   // Culling shortcuts, Lightroom/darktable style.
   const overlayKeys = useRef(new WeakSet<KeyboardEvent>());
@@ -428,6 +440,21 @@ export function LibraryPage() {
       if ((e.metaKey || e.ctrlKey) && key === 'a') {
         e.preventDefault();
         grid.selectAll();
+        return;
+      }
+      // Without edit rights (a share), only moving, viewing and developing.
+      if (!access.edit) {
+        if (e.metaKey || e.ctrlKey) return;
+        if (key === 'arrowright') move(1);
+        else if (key === 'arrowleft') move(-1);
+        else if (key === 'arrowdown') move(columns);
+        else if (key === 'arrowup') move(-columns);
+        else if ((key === 'd' || key === 'enter') && focusedId && canDevelop) develop(focusedId);
+        else if ((key === ' ' || key === 'e') && (loupeStart ?? photos[0])) openLoupe(loupeStart ?? photos[0]!.id);
+        else if (key === 'c' && (loupeStart ?? photos[0])) openLoupe(loupeStart ?? photos[0]!.id, true);
+        else if (key === 'escape') grid.clear();
+        else return;
+        e.preventDefault();
         return;
       }
       // Copy and paste settings, unless there's text selected to copy.
@@ -474,7 +501,7 @@ export function LibraryPage() {
       else if (key === 'arrowleft') move(-1);
       else if (key === 'arrowdown') move(columns);
       else if (key === 'arrowup') move(-columns);
-      else if ((key === 'd' || key === 'enter') && focusedId) navigate(`/versions/${focusedId}/develop`);
+      else if ((key === 'd' || key === 'enter') && focusedId && canDevelop) develop(focusedId);
       else if ((key === ' ' || key === 'e') && (loupeStart ?? photos[0])) openLoupe(loupeStart ?? photos[0]!.id);
       // The loupe comparing its photos side by side (a selection of 2 to 10).
       else if (key === 'c' && (loupeStart ?? photos[0])) openLoupe(loupeStart ?? photos[0]!.id, true);
@@ -515,7 +542,9 @@ export function LibraryPage() {
     selection,
     selectedPhotos,
     applyToSelection,
-    navigate,
+    access.edit,
+    canDevelop,
+    develop,
   ]);
 
   // ── Import (button or drag & drop) ──
@@ -586,7 +615,7 @@ export function LibraryPage() {
     onShowFilter: (key: 'tag' | 'collection', value: string) =>
       search.edit(
         (next) => {
-          for (const k of [...new Set(next.keys())]) if (k !== 'sort') next.delete(k);
+          for (const k of [...new Set(next.keys())]) if (k !== 'sort' && k !== EDIT_SHARE_PARAM) next.delete(k);
           next.set(key, value);
         },
         { push: true },
@@ -617,7 +646,7 @@ export function LibraryPage() {
     <Flex
       h="full"
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('Files')) {
+        if (access.edit && e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
           setDragging(true);
         }
@@ -626,6 +655,7 @@ export function LibraryPage() {
       onDrop={(e) => {
         e.preventDefault();
         setDragging(false);
+        if (!access.edit) return;
         // Taken now: the drop's items are gone after the event.
         // With handles where the browser gives them, so the import survives a reload.
         const withHandles = fromDropHandles(e.dataTransfer);
@@ -659,6 +689,7 @@ export function LibraryPage() {
       <Flex direction="column" flex="1" minW="0">
         <HStack px="3" py="2" borderBottomWidth="1px" gap={{ base: '2', md: '3' }} bg="bg.panel">
           <AppMenu />
+          {scope.share && <ShareTitle share={scope.share} />}
           <InputGroup startElement={<Search size={14} />} maxW={{ md: 'xs' }} flex={{ base: '1', md: 'initial' }}>
             <Input
               size={HEADER_SIZE}
@@ -699,6 +730,11 @@ export function LibraryPage() {
               {sortSelect}
               {applyButton}
               <Box flex="1" />
+              {!access.edit && (
+                <Badge variant="subtle" title="Nothing you do here changes the photos">
+                  <Eye size={12} /> View only
+                </Badge>
+              )}
               <Button
                 size={HEADER_SIZE}
                 variant="outline"
@@ -710,7 +746,7 @@ export function LibraryPage() {
               </Button>
             </>
           )}
-          {narrow ? (
+          {!access.edit ? null : narrow ? (
             <IconButton
               size={HEADER_SIZE}
               colorPalette="orange"
@@ -793,12 +829,18 @@ export function LibraryPage() {
           <Center flex="1">
             <Stack align="center" gap="3" textAlign="center" maxW="md">
               <Heading size="lg">
-                {search.activeFilterCount ? 'No photos match these filters' : 'Your library is empty'}
+                {search.activeFilterCount
+                  ? 'No photos match these filters'
+                  : scope.share
+                    ? 'Nothing shared here yet'
+                    : 'Your library is empty'}
               </Heading>
               <Text color="fg.muted">
                 {search.activeFilterCount
                   ? 'Try removing some filters.'
-                  : 'Drop RAW files anywhere on this page, or use Import. They are developed in the background.'}
+                  : scope.share
+                    ? null
+                    : 'Drop RAW files anywhere on this page, or use Import. They are developed in the background.'}
               </Text>
               {search.activeFilterCount > 0 && (
                 <Button variant="outline" onClick={search.clear}>
@@ -818,7 +860,7 @@ export function LibraryPage() {
             initialScrollTop={restored.scrollTop}
             onScroll={(top) => (scrollTop.current = top)}
             onClick={narrow ? tap : grid.onClick}
-            onOpen={narrow ? undefined : openDevelop}
+            onOpen={narrow ? undefined : canDevelop ? openDevelop : (photo) => openLoupe(photo.id)}
             onLongPress={narrow ? longPress : undefined}
           />
         )}
@@ -899,23 +941,44 @@ export function LibraryPage() {
           offset={loupeRun.start}
           total={loupeRun.total}
           onLoadMore={() => library.want(loupeRun.end, loupeRun.end)}
-          onChange={(id, patch) => {
-            keep([id]);
-            bulk.mutate({ ids: [id], patch });
-          }}
-          onPaste={pasteTo}
+          onChange={
+            access.edit
+              ? (id, patch) => {
+                  keep([id]);
+                  bulk.mutate({ ids: [id], patch });
+                }
+              : undefined
+          }
+          onPaste={access.edit ? pasteTo : undefined}
           onClose={(id) => {
             setLoupe(null);
             // On phones a selection means taps select: closing doesn't start one.
             if (narrow) grid.clear();
             else selectOne(id);
           }}
-          onDevelop={narrow ? undefined : (id) => navigate(`/versions/${id}/develop`)}
+          onDevelop={canDevelop ? develop : undefined}
           // Phones: the info panel is below the photo, for the photo shown (selected meanwhile).
           onShow={narrow ? selectOne : undefined}
           details={narrow ? (photo) => <InfoPanel selected={[photo]} count={1} inLoupe {...infoActions} /> : undefined}
         />
       )}
     </Flex>
+  );
+}
+
+/** A share's name and owner, in the header of its library (roadmap 8.18). */
+function ShareTitle({ share }: { share: SharedLibrary }) {
+  return (
+    <Stack gap="0" minW="0" flexShrink={1}>
+      <HStack gap="1.5" minW="0">
+        <Users size={14} aria-hidden />
+        <Text fontWeight="semibold" truncate>
+          {share.name}
+        </Text>
+      </HStack>
+      <Text textStyle="xs" color="fg.muted" truncate>
+        {share.own ? 'As the people you shared it with see it' : `Shared by ${share.ownerName}`}
+      </Text>
+    </Stack>
   );
 }

@@ -1,7 +1,8 @@
 /**
  * Sharing (roadmap 8.18): the user's shares, with who they're for (accounts of this
  * instance, links) and whether they give the originals; and the shares other accounts
- * made for them. A share is made from the library (a selection's "Share…").
+ * made for them. A share is made from the library (a selection's "Share…"); its filters
+ * are seen and changed there too ("See filters": `EDIT_SHARE_PARAM`).
  */
 import {
   Badge,
@@ -9,21 +10,26 @@ import {
   Button,
   Card,
   Clipboard,
+  CloseButton,
   Code,
+  Dialog,
+  Field,
   HStack,
   Heading,
   IconButton,
   Input,
   Link as ChakraLink,
+  Menu,
+  Portal,
   Skeleton,
   Stack,
   Switch,
   Text,
 } from '@chakra-ui/react';
-import type { Share, ShareMember } from '@rawtisserie/api';
-import { Eye, Link2, Trash2, UserPlus, X } from 'lucide-react';
+import { MAX_FILTER_IDS, type Share, type ShareMember } from '@rawtisserie/api';
+import { Eye, Filter, Link2, Plus, Trash2, UserPlus, X } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link } from 'react-router';
 import {
   shareLinkUrl,
   useAddShareMember,
@@ -39,6 +45,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { toaster } from '../components/toaster.tsx';
 import { formatDateTime } from '../lib/format.ts';
 import { photoCount } from '../library/selectionText.ts';
+import { EDIT_SHARE_PARAM } from '../library/useLibrarySearch.ts';
 
 const failed = (title: string) => (err: Error) => toaster.create({ type: 'error', title, description: err.message });
 
@@ -53,8 +60,6 @@ export function SharingSettings() {
 
 function OwnShares() {
   const { data: shares } = useShares();
-  // Just made in the library: it's the one to set up.
-  const made = (useLocation().state as { share?: string } | null)?.share;
   return (
     <Stack gap="3">
       <Heading size="md">Your shares</Heading>
@@ -66,22 +71,31 @@ function OwnShares() {
           the side panel.
         </Text>
       ) : (
-        shares.map((s) => <ShareCard key={s.id} share={s} highlight={s.id === made} />)
+        shares.map((s) => <ShareCard key={s.id} share={s} />)
       )}
     </Stack>
   );
 }
 
-function ShareCard({ share, highlight }: { share: Share; highlight: boolean }) {
+/**
+ * Where "See filters" opens: the library on the share's filters, to change them. Photos
+ * picked one by one are a filter by id, which the library's address holds up to
+ * `MAX_FILTER_IDS` of: null past that.
+ */
+function filtersPath(share: Share): string | null {
+  const params = new URLSearchParams(share.query);
+  if (params.getAll('id').length > MAX_FILTER_IDS) return null;
+  params.set(EDIT_SHARE_PARAM, share.id);
+  return `/?${params}`;
+}
+
+function ShareCard({ share }: { share: Share }) {
   const update = useUpdateShare();
   const remove = useDeleteShare();
-  const addMember = useAddShareMember();
-  const createLink = useCreateShareLink();
   const removeMember = useRemoveShareMember();
-  const [email, setEmail] = useState('');
-  const [newLink, setNewLink] = useState<string | null>(null);
-  const [expires, setExpires] = useState('');
+  const [adding, setAdding] = useState<'account' | 'link' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const filters = filtersPath(share);
 
   const memberLabel = (m: ShareMember) =>
     m.kind === 'account' ? `${m.displayName} (${m.email})` : m.label ? `Link: ${m.label}` : 'Link';
@@ -95,7 +109,7 @@ function ShareCard({ share, highlight }: { share: Share; highlight: boolean }) {
       .join(' · ');
 
   return (
-    <Card.Root variant="outline" borderColor={highlight ? 'orange.solid' : undefined}>
+    <Card.Root variant="outline">
       <Card.Header>
         <HStack justify="space-between" align="start" gap="3">
           <Box minW="0">
@@ -112,6 +126,27 @@ function ShareCard({ share, highlight }: { share: Share; highlight: boolean }) {
                 <Eye /> Open
               </Link>
             </Button>
+            {filters ? (
+              <Button
+                asChild
+                size="xs"
+                variant="outline"
+                title="Open your library on the share’s filters, to see or change them"
+              >
+                <Link to={filters}>
+                  <Filter /> See filters
+                </Link>
+              </Button>
+            ) : (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled
+                title={`More than ${MAX_FILTER_IDS} photos picked one by one: the library can’t show them as filters`}
+              >
+                <Filter /> See filters
+              </Button>
+            )}
             <IconButton
               size="xs"
               variant="ghost"
@@ -148,12 +183,33 @@ function ShareCard({ share, highlight }: { share: Share; highlight: boolean }) {
           </Switch.Root>
 
           <Stack gap="1.5">
-            <Text textStyle="sm" fontWeight="medium">
-              Shared with
-            </Text>
+            <HStack justify="space-between">
+              <Text textStyle="sm" fontWeight="medium">
+                Shared with
+              </Text>
+              <Menu.Root onSelect={({ value }) => setAdding(value as 'account' | 'link')}>
+                <Menu.Trigger asChild>
+                  <IconButton size="2xs" variant="ghost" aria-label="Share with…" title="Share with…">
+                    <Plus />
+                  </IconButton>
+                </Menu.Trigger>
+                <Portal>
+                  <Menu.Positioner>
+                    <Menu.Content>
+                      <Menu.Item value="account">
+                        <UserPlus /> An account here…
+                      </Menu.Item>
+                      <Menu.Item value="link">
+                        <Link2 /> A link…
+                      </Menu.Item>
+                    </Menu.Content>
+                  </Menu.Positioner>
+                </Portal>
+              </Menu.Root>
+            </HStack>
             {!share.members.length && (
               <Text textStyle="xs" color="fg.muted">
-                Nobody yet.
+                Nobody yet: add an account of this instance, or make a link.
               </Text>
             )}
             {share.members.map((m) => (
@@ -182,93 +238,10 @@ function ShareCard({ share, highlight }: { share: Share; highlight: boolean }) {
               </HStack>
             ))}
           </Stack>
-
-          <HStack
-            as="form"
-            gap="2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!email.trim()) return;
-              addMember.mutate(
-                { id: share.id, email: email.trim() },
-                { onSuccess: () => setEmail(''), onError: failed('Could not share with them') },
-              );
-            }}
-          >
-            <Input
-              size="sm"
-              type="email"
-              placeholder="Email of an account here"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-            <Button size="sm" variant="outline" type="submit" loading={addMember.isPending}>
-              <UserPlus /> Add
-            </Button>
-          </HStack>
-
-          <HStack
-            as="form"
-            gap="2"
-            wrap="wrap"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const label = String(new FormData(e.target as HTMLFormElement).get('label') ?? '').trim();
-              createLink.mutate(
-                {
-                  id: share.id,
-                  link: {
-                    label: label || null,
-                    expiresAt: expires ? new Date(`${expires}T23:59:59`).toISOString() : null,
-                  },
-                },
-                {
-                  onSuccess: ({ token }) => {
-                    setNewLink(shareLinkUrl(token));
-                    setExpires('');
-                    (e.target as HTMLFormElement).reset();
-                  },
-                  onError: failed('Could not make a link'),
-                },
-              );
-            }}
-          >
-            <Input size="sm" name="label" placeholder="Link name (optional)" maxLength={200} flex="1" minW="40" />
-            <Input
-              size="sm"
-              type="date"
-              w="auto"
-              title="Expires after this day (optional)"
-              aria-label="Expires after"
-              value={expires}
-              onChange={(e) => setExpires(e.target.value)}
-            />
-            <Button size="sm" variant="outline" type="submit" loading={createLink.isPending}>
-              <Link2 /> New link
-            </Button>
-          </HStack>
-          {newLink && (
-            <Stack gap="1" p="3" borderWidth="1px" borderRadius="md" bg="bg.muted">
-              <Text textStyle="xs" color="fg.muted">
-                Anyone with this link sees the share, without an account. It’s shown only now: copy it.
-              </Text>
-              <HStack gap="2">
-                <Code flex="1" truncate textStyle="xs">
-                  {newLink}
-                </Code>
-                <Clipboard.Root value={newLink}>
-                  <Clipboard.Trigger asChild>
-                    <Button size="xs" variant="outline">
-                      <Clipboard.Indicator />
-                      Copy
-                    </Button>
-                  </Clipboard.Trigger>
-                </Clipboard.Root>
-              </HStack>
-            </Stack>
-          )}
         </Stack>
       </Card.Body>
+      <AddAccountDialog share={share} open={adding === 'account'} onClose={() => setAdding(null)} />
+      <NewLinkDialog share={share} open={adding === 'link'} onClose={() => setAdding(null)} />
       <ConfirmDialog
         text={
           confirmDelete
@@ -286,6 +259,194 @@ function ShareCard({ share, highlight }: { share: Share; highlight: boolean }) {
         onClose={() => setConfirmDelete(false)}
       />
     </Card.Root>
+  );
+}
+
+/** A dialog's frame: a title, a form's body, and its buttons. */
+function FormDialog({
+  open,
+  title,
+  onClose,
+  onSubmit,
+  children,
+  footer,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  onSubmit: (form: HTMLFormElement) => void;
+  children: React.ReactNode;
+  footer: React.ReactNode;
+}) {
+  return (
+    <Dialog.Root open={open} onOpenChange={(e) => !e.open && onClose()} size="sm">
+      <Portal>
+        <Dialog.Backdrop />
+        <Dialog.Positioner>
+          <Dialog.Content asChild>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onSubmit(e.currentTarget);
+              }}
+            >
+              <Dialog.Header>
+                <Dialog.Title>{title}</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Stack gap="4">{children}</Stack>
+              </Dialog.Body>
+              <Dialog.Footer>
+                <HStack>{footer}</HStack>
+              </Dialog.Footer>
+              <Dialog.CloseTrigger asChild>
+                <CloseButton size="sm" />
+              </Dialog.CloseTrigger>
+            </form>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog.Root>
+  );
+}
+
+function AddAccountDialog({ share, open, onClose }: { share: Share; open: boolean; onClose: () => void }) {
+  const add = useAddShareMember();
+  return (
+    <FormDialog
+      open={open}
+      title={`Share “${share.name}” with an account`}
+      onClose={onClose}
+      onSubmit={(form) => {
+        const email = String(new FormData(form).get('email') ?? '').trim();
+        if (!email) return;
+        add.mutate(
+          { id: share.id, email },
+          {
+            onSuccess: (m) => {
+              toaster.create({ type: 'success', title: `Shared with ${m.displayName}`, duration: 3000 });
+              onClose();
+            },
+            onError: failed('Could not share with them'),
+          },
+        );
+      }}
+      footer={
+        <>
+          <Dialog.ActionTrigger asChild>
+            <Button variant="outline">Cancel</Button>
+          </Dialog.ActionTrigger>
+          <Button type="submit" colorPalette="orange" loading={add.isPending}>
+            Share
+          </Button>
+        </>
+      }
+    >
+      <Field.Root required>
+        <Field.Label>Email</Field.Label>
+        <Input name="email" type="email" placeholder="name@example.com" autoFocus />
+        <Field.HelperText>
+          The email of their account on this instance. Once signed in, they find the share in Settings › Sharing, under
+          “Shared with you”.
+        </Field.HelperText>
+      </Field.Root>
+      <Text textStyle="xs" color="fg.muted">
+        Someone without an account here? Make a link instead.
+      </Text>
+    </FormDialog>
+  );
+}
+
+function NewLinkDialog({ share, open, onClose }: { share: Share; open: boolean; onClose: () => void }) {
+  const create = useCreateShareLink();
+  /** The link made, shown once. */
+  const [made, setMade] = useState<string | null>(null);
+  const close = () => {
+    setMade(null);
+    onClose();
+  };
+  return (
+    <FormDialog
+      open={open}
+      title={made ? 'Your new link' : `A link to “${share.name}”`}
+      onClose={close}
+      onSubmit={(form) => {
+        if (made) return close();
+        const data = new FormData(form);
+        const label = String(data.get('label') ?? '').trim();
+        const expires = String(data.get('expires') ?? '');
+        create.mutate(
+          {
+            id: share.id,
+            link: {
+              label: label || null,
+              expiresAt: expires ? new Date(`${expires}T23:59:59`).toISOString() : null,
+            },
+          },
+          { onSuccess: ({ token }) => setMade(shareLinkUrl(token)), onError: failed('Could not make a link') },
+        );
+      }}
+      footer={
+        made ? (
+          <Button type="submit" colorPalette="orange">
+            Done
+          </Button>
+        ) : (
+          <>
+            <Dialog.ActionTrigger asChild>
+              <Button variant="outline">Cancel</Button>
+            </Dialog.ActionTrigger>
+            <Button type="submit" colorPalette="orange" loading={create.isPending}>
+              Make the link
+            </Button>
+          </>
+        )
+      }
+    >
+      {made ? (
+        <>
+          <Text textStyle="sm">
+            Anyone with this link sees the share, without an account. It’s shown only now: copy it and send it.
+          </Text>
+          <HStack gap="2">
+            <Code flex="1" truncate textStyle="xs" data-share-link>
+              {made}
+            </Code>
+            <Clipboard.Root value={made}>
+              <Clipboard.Trigger asChild>
+                <Button size="xs" variant="outline">
+                  <Clipboard.Indicator />
+                  Copy
+                </Button>
+              </Clipboard.Trigger>
+            </Clipboard.Root>
+          </HStack>
+          <Text textStyle="xs" color="fg.muted">
+            Lost it? Revoke it here and make another.
+          </Text>
+        </>
+      ) : (
+        <>
+          <Text textStyle="sm" color="fg.muted">
+            Anyone with the link can see the share, without an account. You can revoke it at any time.
+          </Text>
+          <Field.Root>
+            <Field.Label>Name</Field.Label>
+            <Input name="label" placeholder="Family, Clients…" maxLength={200} autoFocus />
+            <Field.HelperText>
+              For you only, to tell your links apart. Whoever opens the link never sees it.
+            </Field.HelperText>
+          </Field.Root>
+          <Field.Root>
+            <Field.Label>Expires after</Field.Label>
+            <Input name="expires" type="date" w="auto" />
+            <Field.HelperText>
+              The link stops working at the end of this day. Leave it empty for a link that works until you revoke it.
+            </Field.HelperText>
+          </Field.Root>
+        </>
+      )}
+    </FormDialog>
   );
 }
 

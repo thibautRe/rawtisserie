@@ -643,8 +643,9 @@ Decided 2026-12-01.
 new gallery design. Done 2026-12-01: `shares`/`share_members` (migration 36), owners'
 routes under `/api/shares`, the audience's under `/api/shared/:key` (`shares/routes.ts`,
 all `notForAgents` for now), library reads through `Scope` (`photos/library.ts`),
-`shares/scope.test.ts`, the web's `LibraryScope` (share mode at `/shared/:key`, Settings ›
-Sharing). Not in it: `share_marks` (per-viewer state), which no phase needed yet. A share
+`shares/scope.test.ts`, the web's `LibraryScope` and `LibraryAccess` (the library's own
+page at `/shared/:key`, read-only; Settings › Sharing, its "See filters" changing a
+share's filters from the library). Not in it: `share_marks` (per-viewer state), which no phase needed yet. A share
 of photos picked by hand holds 5000 at most (`ShareFilters`); bigger ones are a collection
 or a search. Library exports aren't offered to viewers (the developer exports one photo):
 phase 4's downloads.

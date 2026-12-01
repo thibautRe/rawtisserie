@@ -1005,11 +1005,12 @@ export function useRevokeAccessToken() {
   });
 }
 
-export function useInstances() {
+export function useInstances(enabled = true) {
   return useQuery({
     queryKey: ['instances'],
     queryFn: async () => (await api.get<{ instances: RemoteInstance[] }>('/api/instances')).instances,
     staleTime: 60_000,
+    enabled,
   });
 }
 

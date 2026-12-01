@@ -240,6 +240,18 @@ test('a shared library shows nothing outside the share', { skip: !enabled && 'no
     assert.equal((await as(viewer.cookie)('POST', `/api/shares/${share.id}/links`, {})).statusCode, 404);
   });
 
+  await t.test('its owner changes its filters', async () => {
+    const res = await ownerApi('PATCH', `/api/shares/${share.id}`, { query: `collection=${hidden}&sort=filename` });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(res.json().query, `collection=${hidden}`, 'the sort left out');
+    const page = (await as(viewer.cookie)('GET', `/api/shared/${share.id}/versions`)).json();
+    assert.deepEqual(
+      page.versions.map((v: { id: string }) => v.id),
+      [outside.versionId],
+    );
+    assert.equal((await ownerApi('PATCH', `/api/shares/${share.id}`, { query: 'rating=9' })).statusCode, 400);
+  });
+
   await t.test('a revoked link and a deleted share stop working', async () => {
     const { members } = (await ownerApi('GET', '/api/shares')).json().shares[0];
     const linkMember = members.find((m: { kind: string }) => m.kind === 'link');

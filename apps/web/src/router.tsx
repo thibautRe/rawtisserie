@@ -18,12 +18,9 @@ export const router = createBrowserRouter([
       // A share, opened by its audience (roadmap 8.18): signed in by its id, or anyone with a link's token.
       {
         path: '/shared/:key',
-        lazy: async () => ({ Component: (await import('./pages/SharedLibraryPage.tsx')).SharedLayout }),
+        lazy: async () => ({ Component: (await import('./pages/SharedLayout.tsx')).SharedLayout }),
         children: [
-          {
-            index: true,
-            lazy: async () => ({ Component: (await import('./pages/SharedLibraryPage.tsx')).SharedLibraryPage }),
-          },
+          { index: true, element: <LibraryPage /> },
           { path: 'versions/:id/develop', element: <LibraryDevelopPage /> },
         ],
       },

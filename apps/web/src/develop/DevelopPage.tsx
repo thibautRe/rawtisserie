@@ -26,6 +26,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../api/client.ts';
 import { fetchDenoised, fetchOriginal, keepDenoised, originalByHash, originalByHashAt } from '../api/originals.ts';
 import { scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
+import { useLibraryAccess } from '../lib/libraryAccess.tsx';
 import { useFollowVersion, useMe, usePhoto, useSaveHistory, type UploadResult } from '../api/hooks.ts';
 import { AppMenu } from '../components/AppMenu.tsx';
 import { Logo } from '../components/Logo.tsx';
@@ -341,6 +342,7 @@ export function LibraryDevelopPage() {
 
 function LibraryDeveloper({ id }: { id: string }) {
   const scope = useLibraryScope();
+  const access = useLibraryAccess();
   const shared = !!scope.share;
   const sources = useMemo(
     () => (shared ? { exposures: originalByHashAt(scope.api), luts: lutTableAt(scope.api) } : null),
@@ -433,7 +435,9 @@ function LibraryDeveloper({ id }: { id: string }) {
     [photo, metadata, queryClient, scope],
   );
 
-  const err = error ?? (photoError instanceof Error ? photoError.message : null);
+  const err = !access.originals
+    ? 'This share doesn’t give the original files, which the developer needs.'
+    : (error ?? (photoError instanceof Error ? photoError.message : null));
   if (err) {
     return (
       <Center h="full">
@@ -469,19 +473,21 @@ function LibraryDeveloper({ id }: { id: string }) {
           end: photo.historyEnd,
         }}
         // A share's audience (roadmap 8.18) starts from the owner's recipe and saves nothing.
-        save={shared ? undefined : save}
-        follow={shared ? undefined : follow}
+        save={access.edit ? save : undefined}
+        follow={access.edit ? follow : undefined}
         revision={photo.revision}
         // No history: the server hasn't rendered it yet, and would record its automatic
         // entry (and its import) after the developer opened (the version keeps it either way).
         startWith={startWith}
         importedEdits={photo.importedEdits}
-        versions={shared ? undefined : (whenSaved) => <VersionMenu photo={photo} whenSaved={whenSaved} />}
+        versions={!access.edit ? undefined : (whenSaved) => <VersionMenu photo={photo} whenSaved={whenSaved} />}
         compareVersions={compareVersions}
         onBack={() => navigate(libraryPath(scope.path), { state: { focus: photo.id } satisfies LibraryReturnState })}
-        chooseExposure={shared ? chooseLocalPhoto : exposurePicker.choose}
+        chooseExposure={!access.edit ? chooseLocalPhoto : exposurePicker.choose}
         actions={
-          shared ? (history) => <LeaveWarning active={history.entries.length > photo.history.length} /> : undefined
+          !access.edit
+            ? (history) => <LeaveWarning active={history.entries.length > photo.history.length} />
+            : undefined
         }
       />
       {exposurePicker.dialog}

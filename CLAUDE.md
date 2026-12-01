@@ -196,7 +196,13 @@ documentation site) are in docs/guide/.
   recipe only, and originals and LUT tables are served only if the share gives
   originals and a recipe in it uses them. In the app, `LibraryScope`
   (`lib/libraryScope.tsx`) points the library's read hooks at a share (`scopedKey` keeps
-  its cache apart); the library view is saved per scope (`savedLibraryView(path)`).
+  its cache apart); the library view is saved per scope (`savedLibraryView(path)`). A
+  share opens in the library's own page and panels (`SharedLayout`), and what may be done
+  there is `LibraryAccess` (`lib/libraryAccess.tsx`: `edit`, `originals`): components
+  leave out what they can't do (inputs, menu items, shortcuts) rather than a page of
+  their own, so the layout stays. Something new in the library that changes photos
+  checks `edit`. An owner changes a share's filters from the library
+  (`EDIT_SHARE_PARAM` in the address, kept when filters change; `ShareFiltersBar`).
 - Storage quotas count original files only (`accounts/quota.ts`); anything new that
   stores user files must decide whether it counts, and check `fits` before storing.
   Admin-only routes use `requireAdmin` (and the page checks `isAdmin` too).

@@ -77,7 +77,10 @@ const MAX_SHARE_IDS = 5000;
 
 const NewShareBody = z.object({ name: Name, target: Target, allowOriginals: z.boolean().default(false) });
 type _SentNewShare = Fits<NewShare, z.input<typeof NewShareBody>>;
-const SharePatchBody = z.object({ name: Name, allowOriginals: z.boolean() }).partial().strict();
+const SharePatchBody = z
+  .object({ name: Name, allowOriginals: z.boolean(), query: z.string().max(200_000) })
+  .partial()
+  .strict();
 type _SentSharePatch = Fits<SharePatch, z.input<typeof SharePatchBody>>;
 const NewLinkBody = z.object({
   label: z.string().trim().max(200).nullable().optional(),
@@ -265,8 +268,14 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
     const { id } = Id.parse(request.params);
     const patch = SharePatchBody.parse(request.body);
     const share = await ownShare(user.id, id);
+    // New filters (the library's query string, its sort left out): read as a share reads them.
+    let query = share.query;
+    if (patch.query !== undefined) {
+      query = normalizeFilterQuery(patch.query);
+      parseShareQuery(query);
+    }
     const [row] = (await db.query(sql`
-      UPDATE shares SET name = ${patch.name ?? share.name},
+      UPDATE shares SET name = ${patch.name ?? share.name}, query = ${query},
         allow_originals = ${patch.allowOriginals ?? share.allow_originals}, updated_at = now()
       WHERE id = ${id} RETURNING *`)) as Shares[];
     return shareDto(row!);
