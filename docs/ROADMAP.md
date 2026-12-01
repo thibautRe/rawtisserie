@@ -38,10 +38,10 @@ Left for 1.0, in this order:
 5. ~~[8.9 focus areas](#89-focus-areas-ml-before-10--10-part-done)~~ (moved into 1.0 on 2026-11-24):
    done 2026-11-25 (the sharpness map, its overlay in the loupe and the developer, 100 %
    crops in detail modules' preset previews); the AF point and sorting later.
-6. ~~[8.17 an MCP server](#817-mcp-server-the-library-for-agents-l-before-10--done)~~ (added
-   2026-11-30): done 2026-11-30. Agents search, curate, edit and mask the library, signed
+6. ~~[8.17 an MCP server](ROADMAP-ARCHIVE.md#817-mcp-server-the-library-for-agents-l--done)~~ (added
+   2026-11-30): done 2026-12-01. Agents search, curate, edit and mask the library, signed
    in with OAuth (claude.ai's connectors) or a scoped token; the developer follows their
-   edits. Left: trying it from claude.ai once deployed.
+   edits. Tried from claude.ai in production, through several rounds of feedback.
 
 Done for 1.0: raw denoise (3.5), lensfun (3.6), diffuse and sharpen (3.7), perspective
 (3.8), tone curve and tone equalizer (4.6, 4.10), colour balance RGB (4.7), 3D LUTs
@@ -469,6 +469,9 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
   Not done: export folders named after collections (8.4's ZIP), drag and drop in the
   tree, splitting a collection at a photo (select from it and move them into a new one
   instead), and a photo's collection in its card or the loupe.
+- [8.17 MCP server: the library for agents](ROADMAP-ARCHIVE.md#817-mcp-server-the-library-for-agents-l--done).
+  Not done: brushes, detected subjects and faces as shapes (with 8.16). Later: exports,
+  after M6 step 1.
 
 ### 8.9 Focus areas (M–L, before 1.0) — 1.0 part done
 
@@ -597,126 +600,6 @@ sensor frame.
 - **Open questions:** the models (small enough to run in the render worker and in wasm,
   with a licence we can ship), and whether the maker notes' AF point and detected
   subject (Sony's eye AF) are enough on their own for some cameras.
-
-### 8.17 MCP server: the library for agents (L, before 1.0) — done
-
-Let an agent (Claude Code, Claude Desktop, any MCP client) search, curate and edit a
-user's library, as the user, through a [Model Context Protocol](https://modelcontextprotocol.io)
-server built into our server. Scoped 2026-11-30.
-
-**Phase 1 done** (2026-11-30): `apps/server/src/mcp/`, Settings → Agents, guide page
-`docs/guide/agents.md`. Tools: `read` search_photos, library_overview, get_photo,
-view_photo (JPEG ~1024 px), list_tags, list_collections, list_presets, describe_module;
-`curate` curate_photos, set_photo_text, move_to_collection, rename_tag; `edit`
-apply_preset, apply_style, set_module, undo, redo; `delete` trash_photos, list_trash,
-restore_photos, delete_tag, merge_tags; managing tags and collections themselves came
-next (2026-11-30: `curate` create_tag, create_collection, move_collection; `delete`
-merge_collections, delete_collection), and `edit` create_version (a copy, or from the
-original); then (2026-11-30) `edit` copy_edits (the developer's copy and paste, through
-`styleFromRecipe`), auto_tune (marks the instance; the render worker resolves it),
-save_preset, save_style, rename_preset, `read` list_luts, `delete` delete_preset; and for
-culling, `read` sharpness (8.9's focus map by area, cell by cell: the share of edges in
-focus and their blur, which rank a burst's shots well but judge one alone only roughly)
-and view_photo's focus overlay (`/api/versions/:id/sharpness`, `/view` with `focus`);
-then, from an agent's feedback (2026-11-30): set_crop (in the frame the agent sees, to an
-aspect ratio), reset_edits, view_photo's step and compare (before and after),
-measure_photo without a module (the final image's lightness, histogram and clipping:
-`/api/versions/:id/output`) or of a kind the photo hasn't got yet. Parity (2026-11-30):
-every `/api/` route declares in its config whether agents get it and through which tools
-(`mcp/exposure.ts`, checked as the server starts), and tools take the routes' schemas
-(filters, sorts, details), which brought saved searches, version order, LUT names,
-metadata corrections (`set_photo_details`) and the `import` filter to agents. Renaming
-collections in bulk (2026-12-01: `rename_collections`, `POST /api/collections/rename`,
-all or nothing, with a dry run) is agents' only for now; the app may get a UI for it. They call the routes in-process as the token's
-user (`app.inject` with a one-time pass, `asUser`). Module descriptions answered the open
-question cheaply: `describe_module` serves `ModuleParams`' own declarations and comments
-from `params.ts` (with the types and constants they name), so they can't drift.
-
-**Phase 2 done: signing in, and the developer following** (2026-11-30).
-
-- **OAuth 2.1** (`apps/server/src/oauth/`), our own authorization server rather than a
-  library (the SDK's is Express-only): protected resource metadata (RFC 9728, `/mcp`'s
-  401 points at it), authorization server metadata (RFC 8414), client ID metadata
-  documents (claude.ai's "published identity" and Claude Code's,
-  `client_id_metadata_document_supported`) and dynamic registration (RFC 7591), public
-  clients with PKCE S256 only, loopback redirects on any port. The consent page
-  (`/oauth/authorize`, in the app, signed in) shows who asks and where it sends the user
-  back (a warning for this computer), with Settings' scope list (Delete never ticked).
-  Tokens: an hour, refreshed with a rotated refresh token (90 days), `invalid_grant` once
-  it's spent; the connection is one `access_tokens` row (`client_id`), one per
-  application and user, listed and revoked in Settings → Agents; RFC 7009 revocation.
-  Checked end to end on the dev server, with Claude Code's real metadata document.
-- **The developer follows an agent's edits** (`useAutosave`'s `follow`): idle and
-  visible, it asks `/api/versions/:id/revision` every 4 s and takes the server's history
-  when it moved (`HistoryStore.replace`, not echoed back), saying what changed. A change
-  made meanwhile still meets a conflict. `test:library` covers it.
-
-Left: trying it from claude.ai once deployed (it must reach the instance over HTTPS).
-
-**Phase 3 done: agents draw masks** (2026-11-30, done before phase 2: local edits are
-what people ask an agent for first). `set_mask` takes shapes in the frame the agent sees
-(ellipses, gradients, polygons in fractions of it; another instance's mask; shapes kept
-by id), converted to sensor shapes through the recipe's `SensorMapping` (`mcp/masks.ts`,
-both ways: `get_mask` gives them back as placed), and the ranges, feather, edge-aware,
-invert, opacity and blend; with `newInstance` it masks a new instance for a local edit.
-It answers the render and the mask in yellow. To choose, `view_photo` gets a grid
-labelled in fractions of the frame, regions (up to 100 %) and the developer's mask
-overlays, "show the module input" views included (`show`: a part, its values); and
-`measure_photo` gives percentiles of what each range measures in named areas
-(`Developer::mask_measures`), so ranges come from numbers rather than from reading
-colours. All of it is rendered by the zoom worker (`/api/versions/:id/frame`, `/view`,
-`/measure`). Tried on a portrait: the face measured hue 26–36 against 42 for the shirt and
-wall; an ellipse with that hue range and edge-aware feathering selected the face and
-little else. Not done: brushes (agents keep the ones they find), and where this meets
-8.16: detected subjects and faces could be shapes an agent picks rather than draws (some
-overlap between the two is fine for now, decided 2026-11-30).
-
-**Decided** (2026-11-30):
-
-- **Remote, in the server:** a Streamable HTTP endpoint at `/mcp` (stateless, the
-  official TypeScript SDK on Fastify), so hosted and self-hosted instances both have it
-  and nobody installs anything. Not a local stdio package.
-- **Bearer tokens first:** personal access tokens in `Authorization: Bearer`, which Claude
-  Code, Desktop's config and most clients accept. claude.ai's connectors (web, mobile)
-  need OAuth 2.1 (authorization server metadata, dynamic client registration, PKCE, a
-  consent page): phase 2.
-- **Scoped tokens:** the `access_tokens` table gets the scopes a token has, chosen when
-  it's made: `transfer` (today's tokens, migrated to it), `read`, `curate`, `edit` and
-  `delete`. `delete` is never preset and says what it allows. `tokenUser` takes the
-  scope a route needs, so the transfer routes keep refusing everything else. Settings' access tokens (made for transfers) become the place for both, with the client's setup to copy
-  (`claude mcp add --transport http rawtisserie https://…/mcp --header "Authorization: Bearer …"`).
-
-**Tools**, each a thin layer over what the routes do (the same queries and checks,
-`targetClause` for bulk actions, never a second implementation):
-
-- **`read`:** search versions with the library's filters (the query string's
-  vocabulary: tags, ratings, flags, labels, collections, dates, camera and lens,
-  text), facets (counts per tag, collection, rating…), a version's details (metadata,
-  tags, history labels, recipe summary), the tag and collection trees, presets and
-  styles. **Seeing a photo:** its render as an image the model can read: renders are
-  AVIF, which Claude doesn't take, so sharp converts it to JPEG (long edge ~1024 px)
-  per request. Later: a 100 % crop from the zoom worker, the focus map.
-- **`curate`:** rating, flag, colour label, title and description, tags added and
-  removed, moving to a collection (made if missing), on ids or a filter (`Target`).
-  Changes over `LARGE_SELECTION` aren't asked about as the app does: the tool's
-  description and its result give the count, and the client's own approval is the
-  confirmation.
-- **`edit`:** apply a preset or style (with auto-tune, as the library does), set a
-  module's parameters (validated by `normalize`, unknown or out-of-range ones refused
-  with why), enable or disable a module, undo and redo, all as history entries labelled
-  as the agent's, with `baseRevision` so an edit in the developer meanwhile is a conflict,
-  not overwritten. The tool waits for the server's render (a timeout, then "still
-  rendering") and returns it, so the agent sees what it did.
-- **`delete`:** moving to the trash and restoring, deleting and merging tags. Nothing
-  permanent: emptying the trash and deleting from it stay in the app.
-
-Also: a rate limit per token (`limits.ts`, the MCP route's own), the token count limit
-already there, `docs/guide/` gets a page on connecting a client, and `DEPLOYMENT.md` says
-`/mcp` is served.
-
-**Not planned:** exports and imports through MCP (exports run in the browser until M6
-step 1; uploads are large files, not tool calls). The describing of modules, an open
-question while scoping, was answered by `describe_module` (phase 1).
 
 ---
 
