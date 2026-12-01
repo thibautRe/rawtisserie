@@ -38,6 +38,7 @@ import type {
   Photo,
   PhotoDetail,
   PhotoPatch,
+  InstancePatch,
   RemoteInstance,
   VersionListRequest,
   VersionPage,
@@ -981,6 +982,16 @@ export function useConnectInstance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { url: string; token: string }) => api.post<RemoteInstance>('/api/instances', body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['instances'] }),
+  });
+}
+
+/** A new address (the instance moved) or token for a connected instance: still the same instance. */
+export function useEditInstance() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...patch }: InstancePatch & { id: string }) =>
+      api.patch<RemoteInstance>(`/api/instances/${id}`, patch),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['instances'] }),
   });
 }

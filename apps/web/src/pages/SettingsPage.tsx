@@ -9,14 +9,16 @@ import {
   Flex,
   HStack,
   Heading,
+  IconButton,
   Input,
+  Menu,
   Portal,
   Separator,
   Skeleton,
   Stack,
   Text,
 } from '@chakra-ui/react';
-import { Bot, ChevronRight, Copy, KeyRound, Send, Server, Trash2 } from 'lucide-react';
+import { Bot, ChevronRight, Copy, Ellipsis, KeyRound, Pencil, Send, Server, Trash2, Unplug } from 'lucide-react';
 import { useState } from 'react';
 import { Link, Outlet } from 'react-router';
 import {
@@ -25,6 +27,7 @@ import {
   useConnectInstance,
   useCreateAccessToken,
   useDisconnectInstance,
+  useEditInstance,
   useInstances,
   useMe,
   useRevokeAccessToken,
@@ -315,6 +318,7 @@ function SendingPart() {
   const disconnect = useDisconnectInstance();
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState<RemoteInstance | null>(null);
+  const [editing, setEditing] = useState<RemoteInstance | null>(null);
   const [sending, setSending] = useState<RemoteInstance | null>(null);
   return (
     <>
@@ -328,9 +332,31 @@ function SendingPart() {
             <Button size="xs" variant="outline" onClick={() => setSending(i)}>
               <Send /> Send everything…
             </Button>
-            <Button size="xs" variant="ghost" colorPalette="red" onClick={() => setDisconnecting(i)}>
-              Disconnect
-            </Button>
+            <Menu.Root
+              onSelect={({ value }) => {
+                if (value === 'edit') setEditing(i);
+                else if (value === 'disconnect') setDisconnecting(i);
+              }}
+            >
+              <Menu.Trigger asChild>
+                <IconButton size="xs" variant="ghost" aria-label={`Manage ${hostOf(i.url)}`}>
+                  <Ellipsis />
+                </IconButton>
+              </Menu.Trigger>
+              <Portal>
+                <Menu.Positioner>
+                  <Menu.Content minW="44">
+                    <Menu.Item value="edit">
+                      <Pencil /> Edit…
+                    </Menu.Item>
+                    <Menu.Separator />
+                    <Menu.Item value="disconnect" color="fg.error" _highlighted={{ bg: 'bg.error', color: 'fg.error' }}>
+                      <Unplug /> Disconnect…
+                    </Menu.Item>
+                  </Menu.Content>
+                </Menu.Positioner>
+              </Portal>
+            </Menu.Root>
           </ItemRow>
         ))}
         <Button size="sm" {...SECTION_BUTTON} alignSelf="start" onClick={() => setConnecting(true)}>
@@ -338,6 +364,7 @@ function SendingPart() {
         </Button>
       </Stack>
       <ConnectDialog open={connecting} onClose={() => setConnecting(false)} />
+      <EditInstanceDialog instance={editing} onClose={() => setEditing(null)} />
       <ConfirmDialog
         text={
           sending && {
@@ -372,6 +399,97 @@ function SendingPart() {
         onClose={() => setDisconnecting(null)}
       />
     </>
+  );
+}
+
+/** A connected instance's new address (it moved) or token. It must still be the same instance. */
+function EditInstanceDialog({ instance, onClose }: { instance: RemoteInstance | null; onClose: () => void }) {
+  const edit = useEditInstance();
+  const [url, setUrl] = useState('');
+  const [token, setToken] = useState('');
+  // Kept while the dialog closes, so its text doesn't change under the animation.
+  const [shown, setShown] = useState<RemoteInstance | null>(null);
+  if (instance && instance !== shown) {
+    setShown(instance);
+    setUrl(instance.url);
+    setToken('');
+    edit.reset();
+  }
+  const changedUrl = shown !== null && url.trim() !== '' && url.trim() !== shown.url;
+  return (
+    <Dialog.Root open={instance !== null} onOpenChange={(e) => !e.open && onClose()} size="sm">
+      <Portal>
+        <Dialog.Backdrop />
+        <Dialog.Positioner>
+          <Dialog.Content asChild>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!shown) return;
+                edit.mutate(
+                  { id: shown.id, ...(changedUrl && { url }), ...(token && { token }) },
+                  {
+                    onSuccess: (i) => {
+                      toaster.create({ type: 'success', title: `Updated ${hostOf(i.url)}`, description: i.account });
+                      onClose();
+                    },
+                  },
+                );
+              }}
+            >
+              <Dialog.Header>
+                <Dialog.Title>Edit {shown && hostOf(shown.url)}</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Stack gap="4">
+                  <Text textStyle="sm" color="fg.muted">
+                    When the instance moved to another address, or for a new token from there. It must be the same
+                    instance: what you sent there stays known.
+                  </Text>
+                  <Field.Root invalid={edit.isError}>
+                    <Field.Label>Address</Field.Label>
+                    <Input
+                      autoFocus
+                      placeholder="photos.example.com"
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                    />
+                  </Field.Root>
+                  <Field.Root invalid={edit.isError}>
+                    <Field.Label>Access token</Field.Label>
+                    <Input
+                      type="password"
+                      autoComplete="off"
+                      placeholder="Unchanged"
+                      value={token}
+                      onChange={(e) => setToken(e.target.value)}
+                    />
+                    <Field.HelperText>Leave it empty to keep the current one.</Field.HelperText>
+                    <Field.ErrorText>{edit.error?.message}</Field.ErrorText>
+                  </Field.Root>
+                </Stack>
+              </Dialog.Body>
+              <Dialog.Footer>
+                <Dialog.ActionTrigger asChild>
+                  <Button variant="outline">Cancel</Button>
+                </Dialog.ActionTrigger>
+                <Button
+                  type="submit"
+                  colorPalette="orange"
+                  loading={edit.isPending}
+                  disabled={!changedUrl && !token.trim()}
+                >
+                  Save
+                </Button>
+              </Dialog.Footer>
+              <Dialog.CloseTrigger asChild>
+                <CloseButton size="sm" />
+              </Dialog.CloseTrigger>
+            </form>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog.Root>
   );
 }
 

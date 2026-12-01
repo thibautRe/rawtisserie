@@ -384,6 +384,15 @@ export interface RemoteInstance {
   createdAt: string;
 }
 
+/**
+ * Editing a connected instance: its new address (it moved), a new token from there, or
+ * both. It must still be the same instance, so what was sent there stays known.
+ */
+export interface InstancePatch {
+  url?: string;
+  token?: string;
+}
+
 /** Sending versions (or everything) to another instance, run by the server. */
 export interface Transfer {
   id: string;

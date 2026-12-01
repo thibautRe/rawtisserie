@@ -6,7 +6,7 @@
  * original only if the other side doesn't have it. What was sent is remembered by a
  * fingerprint, so sending again skips what hasn't changed.
  */
-import type { RemoteInstance, Transfer } from '@rawtisserie/api';
+import type { InstancePatch, RemoteInstance, Transfer } from '@rawtisserie/api';
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
@@ -14,9 +14,9 @@ import { z } from 'zod';
 import { type EditParams, isBuiltinLut, lutIds } from '@rawtisserie/pipeline';
 import { currentUser, requireUser } from '../auth/routes.ts';
 import { db, sql } from '../db.ts';
-import { badRequest, notFound } from '../errors.ts';
+import { badRequest, conflict, notFound } from '../errors.ts';
 import { collectionPath } from '../photos/collections.ts';
-import { Target, targetClause } from '../photos/query.ts';
+import { type Fits, Target, targetClause } from '../photos/query.ts';
 import type Photos from '../__generated__/photos.ts';
 import type Versions from '../__generated__/versions.ts';
 import { readLut } from '../luts/files.ts';
@@ -29,6 +29,10 @@ import { MAX_COUNT, checkCount } from '../limits.ts';
 import { notForAgents } from '../mcp/exposure.ts';
 
 const Id = z.object({ id: z.uuid() });
+const Patch = z
+  .object({ url: z.string().min(1).max(500).optional(), token: z.string().trim().min(1).max(200).optional() })
+  .refine((p) => p.url !== undefined || p.token !== undefined, 'Nothing to change');
+type _SentPatch = Fits<InstancePatch, z.input<typeof Patch>>;
 /** Uploading an original can take a while. */
 const ORIGINAL_TIMEOUT_MS = 30 * 60_000;
 
@@ -85,6 +89,43 @@ export async function sendRoutes(app: FastifyInstance, { runner }: { runner: Tra
         remote_account = excluded.remote_account
       RETURNING *`)) as RemoteRow[];
       return reply.code(201).send(remoteDto(row!));
+    },
+  );
+
+  /**
+   * Edit an instance: a new address (it moved) or token, checked by asking it. It must be
+   * the same instance (its id), so what was sent there and its transfers carry over.
+   */
+  app.patch(
+    '/api/instances/:id',
+    { config: { mcp: notForAgents('connecting and sending to other instances is the user’s') } },
+    async (request) => {
+      const { id } = Id.parse(request.params);
+      const user = currentUser(request);
+      const patch = Patch.parse(request.body);
+      const [row] = (await db.query(sql`
+      SELECT * FROM remote_instances WHERE id = ${id} AND owner_id = ${user.id}`)) as RemoteRow[];
+      if (!row) throw notFound('Instance not found');
+      const url = patch.url === undefined ? row.url : normalizeUrl(patch.url);
+      const token = patch.token ?? row.token;
+      const [taken] = await db.query(sql`
+      SELECT 1 FROM remote_instances WHERE owner_id = ${user.id} AND url = ${url} AND id <> ${id}`);
+      if (taken) throw conflict('Another connected instance has that address');
+      const there = await hello({ url, token });
+      if (there.instance !== row.remote_id)
+        throw badRequest('That’s another instance: connect it instead (Connect an instance…)');
+      const account = `${there.account.displayName} <${there.account.email}>`;
+      const updated = await db.tx(async (tx) => {
+        const [r] = (await tx.query(sql`
+        UPDATE remote_instances SET url = ${url}, token = ${token}, remote_account = ${account}
+        WHERE id = ${id} AND owner_id = ${user.id}
+        RETURNING *`)) as RemoteRow[];
+        // Another account there has none of what was sent: send it all again next time.
+        if (r && account !== row.remote_account) await tx.query(sql`DELETE FROM sent_versions WHERE remote_id = ${id}`);
+        return r;
+      });
+      if (!updated) throw notFound('Instance not found');
+      return remoteDto(updated);
     },
   );
 

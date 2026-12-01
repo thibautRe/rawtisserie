@@ -62,7 +62,8 @@ each time.
 - Copy a photo's edits (all of them, or the modules you pick) and paste them onto others.
 - Export a single photo or a selection.
 - Send photos, or your whole library with its presets, styles and LUTs, to another
-  RAWtisserie instance.
+  RAWtisserie instance. An instance that moved to another address (or a new token from
+  there) is edited from its row's menu in Settings, keeping what was sent there.
 
 ## Developer
 
