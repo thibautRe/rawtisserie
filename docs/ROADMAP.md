@@ -608,6 +608,110 @@ sensor frame.
   with a licence we can ship), and whether the maker notes' AF point and detected
   subject (Sony's eye AF) are enough on their own for some cameras.
 
+### 8.18 Sharing between accounts (XL, after 1.0)
+
+One feature for three uses: showing photos to family or clients, letting them take
+photos into their own library, and photographers working on one project together.
+Decided 2026-12-01.
+
+- **A share** is a saved search of its owner's library and an audience with a role.
+  Every share is a search: a collection is `collection=<id>`, a hand-picked set is a
+  filter on version ids (a new filter, `PhotoFilters` and `whereClause`, which agents get
+  too). The query is copied when the share is made (editing the saved search it came
+  from never widens it) and follows tag renames like `filter_presets` (`followTagRename`).
+  The audience is accounts of this instance, or links (an unguessable token, stored
+  hashed, revocable, with an optional expiry; no account needed).
+- **Roles:**
+  - _view:_ see the photos as the owner's current recipes render them (live: what the
+    search matches now), and open them in the developer.
+  - _adopt:_ view, and "add to my library": a copy that is the adopter's from then on.
+  - _edit:_ work on the owner's photos in place, no copy (collections only, see phase 3).
+- **Read access follows a live search; write access needs a stable boundary.** On a
+  share defined by `tag=Project X`, an editor changing tags would take photos out of it
+  or pull others in. So edit is only on collections, whose subtree behaves like a
+  folder; view and adopt take any search.
+- **Per-viewer state** (a viewer's favourites, a client's picks, comments) is the share's
+  (`share_marks`), never written to the owner's versions; the owner can filter on it
+  ("photos Alice liked").
+- **Data:** `shares` (owner, name, query, role, options: allow originals, …),
+  `share_members` (share, user or link token hash, accepted_at, last_seen_at),
+  `share_marks`. Shares, members and links get counts in `limits.ts` (`MAX_COUNT`);
+  links are rate-limited per address like signed-out routes. "Share this selection"
+  takes a `Target` (Ctrl+A turns into the search itself).
+
+**Phase 1: share-scoped access, in the library as it is.** Infrastructure first, no
+new gallery design.
+
+- Library reads go through a **scope**, `{ owner, clause }`, instead of the signed-in
+  user: one's own library is `{ me }`, a share is `{ its owner, its query }`, and the
+  viewer's own filters go on top. `whereClause`, the sidebar's counts, the tag tree, the
+  collection tree, renders, loupe tiles (`render/zoom.ts`) and originals resolve through
+  it. The library opens in a share mode (filters and sidebar as they are, no editing
+  actions, no import).
+- Nothing outside the scope may leak: counts, tags and collections are computed within
+  it. A test runs every library route against a scope with the share's rows left out.
+  Location (GPS) is hidden from viewers; the rest of the metadata is shown.
+- **The developer for viewers**, accounts and links alike: `/develop`'s mode, started
+  from the owner's current recipe, nothing saved, exports run on the viewer's machine.
+  It needs the original and what the recipe refers to: its LUTs (by id, through the
+  share) and the originals of its multiple exposures (`PhotoRef`), which may not be in
+  the share themselves. A share option, _allow originals_ (with it off, viewers see
+  renders only).
+- Trashed versions leave the share at once (the scope reads through `whereClause`).
+- Every new route declares its agent exposure (`mcp/exposure.ts`); whether agents get
+  shared libraries is decided per route there.
+
+**Phase 2: adopt.** A transfer within the instance (`transfer/`'s receiving side, without
+the network):
+
+- The copy carries the version's history, culling, the photo's corrections, its tags and
+  its collection (as a path, made in the adopter's tree if missing, `collectionAt`).
+- It remembers its origin (`origin_instance` is this instance, `origin_version`,
+  `origin_revision`), so the share shows what the viewer already has and what's new
+  since they last looked (`last_seen_at`). The owner's later edits don't follow it (no
+  subscription yet).
+- It shows in the adopter's Recent imports, like a transfer (an `imports` row whose
+  source is the share, `import_id` on the copies).
+- **It counts in the adopter's quota** (`fits` checked first), though the file isn't
+  copied: photos rows may share a `storage_key`, and the trash deletes an original only
+  when no row has it any more (`trash.ts`). The owner trashing or deleting theirs never
+  touches the copy.
+
+**Phase 3: edit on collections (grants).** Collaborators see the shared collection in
+their tree ("Shared with me › …") after accepting it, and their library reads their own
+photos and the granted ones. The data stays the owner's: inside the collection, tags are
+the owner's, LUTs resolve through the owner's `user_luts`, imports count in the owner's
+quota. Every action (import, tags, curation, edits, sub-collections, moving out, the
+trash) is possible, each as the owner grants it; deletion especially. Two people on one
+version rely on `revision` and the developer's `follow`; versions could get an author.
+(A library with members in place of `owner_id` everywhere was weighed: cleaner, but it
+touches every table, route and the MCP server. Grants first.)
+
+**Phase 4: a minimal gallery.** A display mode of view shares for people who don't
+edit: the photos, no filters or sidebar, downloads as the developer exports them (or,
+once exports run on the server (M6 step 1), high-resolution JPEGs).
+
+**Phase 5: adopting into another instance.** The adopter opens a share hosted elsewhere
+and gives their instance's address; the host sends them through that instance's OAuth
+consent (`/oauth/authorize`) for a `transfer` token tied to that member, then pushes the
+chosen versions over the existing protocol (`send.ts` → `receive.ts`, which checks
+quota, counts and origins). A pull (the receiver holding a read token for the share)
+suits subscriptions better, later.
+
+**Later:** subscriptions (new photos of a share added to the adopter's library as they
+arrive, the owner's edits following untouched copies, as transfers do); shares between
+instances for viewing and editing; per-link activity for the owner.
+
+### 8.19 Tag redirects (M)
+
+Renames today rewrite tags once. A redirect stays: `Lieux|Paris` → `Places|France|Paris`
+applies to every tag that arrives later, from imports (XMP/IPTC, sidecars, darktable),
+transfers and adoptions (8.18). A source with its own naming convention then follows
+one's own schema without renaming after each import. Renames could leave a redirect
+behind (an option), and redirects could be shown and managed in the Tags filter's
+editor (`TagEditor.tsx`). Open: redirects per source (an import's origin) or global, and
+redirects to several tags.
+
 ---
 
 ## M9 — Branding (M–L, before 1.0) — started
