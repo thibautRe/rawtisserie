@@ -7,6 +7,7 @@ import type {
   ParsedLut,
   PerspectiveCorrection,
   PerspectiveFit,
+  PickArea,
   PixelSample,
   Placement,
   Region,
@@ -87,6 +88,25 @@ export interface RenderBackend {
     params: EditParams,
     instance: string,
     method: IlluminantDetection,
+    maxWidth: number,
+    maxHeight: number,
+  ): Promise<[number, number] | null>;
+  /**
+   * What a mask's ranges measure on instance `instance`'s input over `area` of what's
+   * shown (6 values per pixel: `PICK_CHANNELS`), or null with nothing there.
+   */
+  pickMaskValues(
+    params: EditParams,
+    instance: string,
+    area: PickArea,
+    maxWidth: number,
+    maxHeight: number,
+  ): Promise<Float32Array | null>;
+  /** The light (xy) colour calibration instance `instance` adapts from if `area` is neutral, or null. */
+  pickNeutral(
+    params: EditParams,
+    instance: string,
+    area: PickArea,
     maxWidth: number,
     maxHeight: number,
   ): Promise<[number, number] | null>;

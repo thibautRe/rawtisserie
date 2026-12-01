@@ -33,7 +33,7 @@ use crate::Result;
 mod denoising;
 mod sample;
 pub use denoising::{DenoiseJob, DenoiseKey, DenoiseStatus};
-pub use sample::{ModuleRead, PixelSample};
+pub use sample::{ModuleRead, PICK_PIXELS, PixelSample};
 
 /// Interactive renders may approximate (filmic's 3D lookup table, within 1–2 levels
 /// for 99.9 % of pixels); final renders (exports, thumbnails) are exact.

@@ -283,7 +283,10 @@ documentation site) are in docs/guide/.
   (`picker.ts`) that only the markers and the readout subscribe to, so the developer and
   its memoised panels don't render on pointer moves. A new module with a graph of the
   image marks it through `ModuleRead` (Rust) and `useModuleReads`. The worker samples
-  between messages, and warms the shown view's cache only when idle (`sampleAt`). In a
+  between messages, and warms the shown view's cache only when idle (`sampleAt`).
+  Picking from the image (a mask's ranges, calibration's neutral area: `PickOverlay`,
+  `ShapeUi.pick`) reads an area of an instance's input with `Developer::module_input_in`,
+  on what's shown (the worker's `pickPlace`); a new thing to pick is a `PickTool` kind. In a
   browser: `npm run test:picker -w @rawtisserie/web`.
 - Compare (roadmap M5, `develop/compare.ts`): the developer renders a second recipe, a
   history entry or another version with the edited one's lens and geometry instances

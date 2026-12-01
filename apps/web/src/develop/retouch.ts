@@ -13,10 +13,18 @@ import {
   type SpotMode,
   fromSensor,
 } from '@rawtisserie/pipeline';
+import type { RangeKey } from './masks.ts';
 import type { MaskView } from './protocol.ts';
 
 /** `select` edits existing shapes; the others also add one with each click, drag or stroke. */
 export type ShapeTool = 'select' | 'circle' | 'ellipse' | 'gradient' | 'path' | 'brush';
+
+/**
+ * Picking from the image (`PickOverlay`): one of a mask's ranges, from what instance `id`
+ * reads there, or the light colour calibration instance `id` adapts from, from an area
+ * that should be neutral.
+ */
+export type PickTool = { kind: 'maskRange'; id: string; key: RangeKey } | { kind: 'neutral'; id: string };
 
 /** Whose shapes the overlay edits: a retouch instance's spots, or an instance's mask. */
 export type ShapeTarget = 'retouch' | 'mask';
@@ -41,6 +49,8 @@ export interface ShapeUi {
   selected: number | null;
   /** The instance whose mask is shown over the image, and what of it. */
   maskOverlay: ({ id: string } & MaskView) | null;
+  /** Clicks on the image pick from it, for this, rather than edit shapes. */
+  pick: PickTool | null;
 }
 
 export const DEFAULT_SHAPE_UI: ShapeUi = {
@@ -55,6 +65,7 @@ export const DEFAULT_SHAPE_UI: ShapeUi = {
   brushHardness: 0.6,
   selected: null,
   maskOverlay: null,
+  pick: null,
 };
 
 /** Whether the overlay is editing the spots of retouch instance `id`, or the mask of instance `id`. */

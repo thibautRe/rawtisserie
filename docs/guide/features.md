@@ -108,8 +108,8 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
 
 **Colour**
 
-- Colour calibration: white balance by chromatic adaptation, gamut compression and a
-  channel mixer.
+- Colour calibration: white balance by chromatic adaptation (detected, or picked from
+  an area that should be neutral), gamut compression and a channel mixer.
 - Colour balance: chroma, saturation and brilliance by tonal range, and split-toning.
 - Colour primaries: shift six control colours' hue, saturation and brightness.
 - Creative 3D LUTs: a few built-in film looks, or your own `.cube` and Hald CLUT PNG
@@ -128,8 +128,9 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
 
 - Retouch: heal, clone, fill or blur spots.
 - Masks on most modules: drawn shapes (ellipses, gradients, paths, brush strokes), ranges
-  of luminance, saturation, hue or a channel, another module's mask, feathering that
-  follows edges, opacity and blend modes.
+  of luminance, saturation, hue or a channel (picked from the image with a click or a
+  rectangle), another module's mask, feathering that follows edges, opacity and blend
+  modes.
 
 A module can be used more than once in a recipe, each instance with its own settings and
 mask.

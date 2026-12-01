@@ -1,7 +1,8 @@
 /**
  * The colour picker (roadmap 2.7) in a real browser, on the production build of the
  * public `/develop` page: the pixel under the pointer in the status bar, the scopes and
- * the graphs of the tone curve and colour balance, and samples pinned with the pipette.
+ * the graphs of the tone curve and colour balance, and samples pinned with the pipette;
+ * and picking from the image: a mask's ranges, colour calibration's neutral area.
  *
  *   npm run test:picker -w @rawtisserie/web
  *
@@ -196,4 +197,84 @@ test('zoomed in to 100 %, the pipette pins too, and a drag pans rather than pins
   assert.equal(await page.getByRole('button', { name: 'Pin samples' }).getAttribute('aria-pressed'), 'false');
   await page.mouse.click(...at(0.5, 0.5), { button: 'middle' });
   await page.waitForFunction(() => document.querySelector('button[title^="Zoom"]')?.textContent?.includes('Fit'));
+});
+
+/** Wait for a history entry labelled `label` (the history is opened once). */
+async function entry(label: string) {
+  const history = page.getByRole('button', { name: 'History', exact: true });
+  if ((await history.getAttribute('aria-expanded')) !== 'true') await history.click();
+  await page.getByText(label, { exact: true }).first().waitFor({ timeout: 20_000 });
+}
+
+test("a mask's range is picked from the image: a click, Shift and a drag to widen it", async () => {
+  await page
+    .locator('[data-scope="switch"][data-part="root"]')
+    .filter({ has: page.locator('input[aria-label="Exposure mask"]') })
+    .locator('[data-part="control"]')
+    .click();
+  await page.getByRole('button', { name: 'Hide the mask settings' }).waitFor();
+  const pick = page.getByRole('button', { name: 'Pick the luminance from the image' });
+  await pick.click();
+  assert.equal(await pick.getAttribute('aria-pressed'), 'true');
+  await page.getByText(/Click or drag to pick the luminance/).waitFor();
+  await page.mouse.click(...at(0.5, 0.5));
+  await entry('Exposure: mask luminance picked from the image');
+  if (process.env.PICKER_SHOT) {
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: process.env.PICKER_SHOT.replace(/\.png$/, '-mask-pick.png') });
+  }
+  assert.equal(await page.locator('input[aria-label="Select by luminance"]').isChecked(), true);
+  const range = async () =>
+    (await page
+      .getByRole('slider', { name: /^Luminance: / })
+      .evaluateAll((els) => els.map((e) => Number(e.getAttribute('aria-valuenow'))))) as number[];
+  const picked = await range();
+  // Where it applies shows over the image.
+  assert.equal(
+    await page.getByRole('button', { name: 'Show where the luminance range applies' }).getAttribute('aria-pressed'),
+    'true',
+  );
+  // Shift and a drag over a dark corner: the range takes it in too.
+  await page.keyboard.down('Shift');
+  await page.mouse.move(...at(0.02, 0.85));
+  await page.mouse.down();
+  await page.mouse.move(...at(0.15, 0.98), { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await entry('Exposure: mask luminance widened from the image');
+  const widened = await range();
+  assert.ok(widened[0]! <= picked[0]! && widened[3]! >= picked[3]!, `${picked} → ${widened}`);
+  assert.ok(widened[3]! - widened[0]! > picked[3]! - picked[0]!, `${picked} → ${widened}`);
+  // Another range's tab: picking goes on, for it.
+  await page.getByRole('tab', { name: 'Saturation' }).click();
+  assert.equal(
+    await page.getByRole('button', { name: 'Pick the saturation from the image' }).getAttribute('aria-pressed'),
+    'true',
+  );
+  // The pins' pipette takes the clicks over; Esc stops either.
+  await page.keyboard.press('i');
+  assert.equal(
+    await page.getByRole('button', { name: 'Pick the saturation from the image' }).getAttribute('aria-pressed'),
+    'false',
+  );
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('button', { name: 'Pin samples' }).getAttribute('aria-pressed'), 'false');
+  await page.getByRole('button', { name: 'Pick the saturation from the image' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByText(/Click or drag to pick/).waitFor({ state: 'detached' });
+});
+
+test("colour calibration's light is picked from an area that should be neutral", async () => {
+  const pick = page.getByRole('button', { name: 'Pick a neutral area' });
+  await pick.click();
+  assert.equal(await pick.getAttribute('aria-pressed'), 'true');
+  if (process.env.PICKER_SHOT)
+    await pick.locator('xpath=../..').screenshot({ path: process.env.PICKER_SHOT.replace(/\.png$/, '-neutral.png') });
+  await page.mouse.move(...at(0.4, 0.4));
+  await page.mouse.down();
+  await page.mouse.move(...at(0.45, 0.45), { steps: 4 });
+  await page.mouse.up();
+  await entry('Color calibration: illuminant picked from the image');
+  // One area is the answer: the tool goes off.
+  assert.equal(await pick.getAttribute('aria-pressed'), 'false');
 });

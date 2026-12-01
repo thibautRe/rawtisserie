@@ -30,6 +30,7 @@ import {
   type FocusMap,
   type PhotoRef,
   type SensorMapping,
+  defaultMask,
 } from '@rawtisserie/pipeline';
 import { Check, ChevronsLeftRight, Download, X } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -47,6 +48,9 @@ import {
   isPortrait,
 } from './aspect.ts';
 import { CropOverlay } from './CropOverlay.tsx';
+import { PickOverlay } from './PickOverlay.tsx';
+import { RANGES, pickedRange } from './masks.ts';
+import { instanceTitle } from './changes.ts';
 import { CompareMenu } from './CompareMenu.tsx';
 import { Spotlight } from './Spotlight.tsx';
 import { useSpotlightPanel } from './useSpotlightPanel.ts';
@@ -89,10 +93,10 @@ import type {
   ToneCurveView,
   ToneRangeView,
 } from './protocol.ts';
-import { DEFAULT_SHAPE_UI, type ShapeUi } from './retouch.ts';
+import { DEFAULT_SHAPE_UI, type PickTool, type ShapeUi } from './retouch.ts';
 import { ShapeOverlay } from './ShapeOverlay.tsx';
 import type { Frame, RenderBackend } from './renderBackend.ts';
-import type { Placement } from './protocol.ts';
+import type { PickArea, Placement } from './protocol.ts';
 import { saveBlob } from '../lib/download.ts';
 import { ExportDialog } from './ExportDialog.tsx';
 import type { ExportInfo } from './exportInfo.ts';
@@ -1204,6 +1208,54 @@ export function DeveloperView({
     }
   };
 
+  // Picking from the image (`PickOverlay`): a mask's range, or calibration's light from a
+  // neutral area, read on what's shown (the worker's `pick`).
+  const [picking, setPicking] = useState(false);
+  const pickFromImage = async (tool: PickTool, area: PickArea, extend: boolean) => {
+    const p = params;
+    const instance = p.modules.find((m) => m.id === tool.id);
+    if (!instance || picking) return;
+    const title = instanceTitle(p, instance);
+    setPicking(true);
+    try {
+      if (tool.kind === 'neutral') {
+        const xy = await backend.pickNeutral(p, tool.id, area, job.width, job.height);
+        if (!xy) throw new Error('Nothing to measure there');
+        commit(
+          updateInstance(p, 'colorCalibration', tool.id, { enabled: true, params: illuminantFromXy(xy) }),
+          `${title}: illuminant picked from the image`,
+        );
+        // One neutral area is the answer: the tool goes off.
+        setShapeUi((u) => (u.pick === tool ? { ...u, pick: null } : u));
+        return;
+      }
+      const values = await backend.pickMaskValues(p, tool.id, area, job.width, job.height);
+      const mask = instance.mask ?? defaultMask;
+      const picked = values
+        ? pickedRange(tool.key, values, mask[tool.key], extend)
+        : { error: 'Nothing to measure there' };
+      if ('error' in picked) throw new Error(picked.error);
+      const label = RANGES[tool.key].label.toLowerCase();
+      commit(
+        updateInstance(p, instance.kind, tool.id, { mask: { ...mask, [tool.key]: picked.range } }),
+        `${title}: mask ${label} ${extend ? 'widened' : 'picked'} from the image`,
+      );
+      // Where the range applies, unless something else of the mask is shown.
+      setShapeUi((u) => (u.maskOverlay ? u : { ...u, maskOverlay: { id: tool.id, part: tool.key, values: false } }));
+    } catch (err) {
+      toaster.create({
+        type: 'error',
+        title: 'Nothing picked',
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setPicking(false);
+    }
+  };
+  const onPickArea = useStableCallback((area: PickArea, extend: boolean) => {
+    if (pickTool) void pickFromImage(pickTool, area, extend);
+  });
+
   // Tone curves show what they read on their input. It's measured again (on the
   // full-size preview, like the detections above) once commits settle, for each enabled
   // instance whose input may have changed: the modules before it, the shapes, what it
@@ -1430,7 +1482,19 @@ export function DeveloperView({
   // Shapes are drawn over the image, unless it shows something else (crop, before).
   // The pipette's clicks pin samples: shapes aren't edited meanwhile.
   const pinning = pipette && !framing && !comparing;
-  const showShapes = shapeUi.editing && !framing && !comparing && !pipette;
+  // Picking from the image, while its instance is there (and, for a range, its mask).
+  const pick = shapeUi.pick;
+  const pickTool =
+    pick && params.modules.some((m) => m.id === pick.id && (pick.kind === 'neutral' || m.mask)) ? pick : null;
+  const pickOn = !!pickTool && !framing && !comparing;
+  // The pins' pipette and picking take the same clicks: one at a time.
+  useEffect(() => {
+    if (pipette) setShapeUi((u) => (u.pick ? { ...u, pick: null } : u));
+  }, [pipette]);
+  useEffect(() => {
+    if (pick) setPipette(false);
+  }, [pick]);
+  const showShapes = shapeUi.editing && !framing && !comparing && !pipette && !pickOn;
   // A click (not a drag) on the image pins a sample there, or removes the pin under it.
   // On the zoom window: zoomed in, a press is a pan's start, which takes the pointer, and
   // its click then goes to the window rather than through the image.
@@ -1493,6 +1557,7 @@ export function DeveloperView({
       else if (!mod && key === 'o') setClipping({ display: !clipping.display });
       else if (!mod && key === 'i' && !e.shiftKey && !e.altKey) setPipette((p) => !p);
       else if (!mod && key === 'f' && !e.shiftKey && !e.altKey) setShowFocus((f) => !f);
+      else if (key === 'escape' && shapeUi.pick) setShapeUi((u) => ({ ...u, pick: null }));
       else if (key === 'escape' && pipette) setPipette(false);
       else if (key === 'enter' && cropDraft) applyCrop();
       else if (key === 'escape' && cropDraft) setCropDraft(null);
@@ -1704,6 +1769,7 @@ export function DeveloperView({
                         {!framing && !comparing && layout && (
                           <PinMarkers places={pinPlaces} zoom={zoom ? Math.max(1, zoom.scale / layout.fitScale) : 1} />
                         )}
+                        {pickOn && <PickOverlay onPick={onPickArea} />}
                         {cropDraft && !comparing && (
                           <CropOverlay
                             rect={cropDraft}
@@ -1867,6 +1933,26 @@ export function DeveloperView({
                     : shapeUi.tool === 'gradient'
                       ? 'Drag from where it applies fully to where it stops'
                       : `Click or drag to add a ${shapeUi.target === 'mask' ? 'shape' : 'spot'}`}
+                  {' · Middle-drag to pan · Esc to stop'}
+                </Text>
+              )}
+              {pickOn && pickTool && (
+                <Text
+                  {...ZEN_HIDE}
+                  position="absolute"
+                  bottom="4"
+                  bg="bg.panel"
+                  px="3"
+                  py="1.5"
+                  borderRadius="md"
+                  boxShadow="lg"
+                  textStyle="xs"
+                  color="fg.muted"
+                  pointerEvents="none"
+                >
+                  {pickTool.kind === 'neutral'
+                    ? 'Click or drag over something that should be neutral: gray, white or black'
+                    : `Click or drag to pick the ${RANGES[pickTool.key].label.toLowerCase()} · Shift to widen the range`}
                   {' · Middle-drag to pan · Esc to stop'}
                 </Text>
               )}

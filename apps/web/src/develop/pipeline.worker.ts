@@ -405,6 +405,36 @@ function sampleOne(
   return dev.sample(json, w, h, regionArg(region), x, y, warm) ?? null;
 }
 
+/**
+ * Where to read a pick (`pick` message): the size and region of what's shown, as the
+ * picker samples it (the zoomed-in region when the area is on it, else the whole render,
+ * at full size), and the area in pixels of that frame (at least one).
+ */
+function pickPlace(
+  dev: Developer,
+  json: string,
+  msg: Extract<WorkerRequest, { type: 'pick' }>,
+): [number, number, Region | null, Uint32Array] {
+  const [l, t, r, b] = msg.area;
+  const place = (w: number, h: number, region: Region | null) => {
+    const [fw, fh] = dev.outputSize(json, w, h);
+    const x0 = Math.min(fw! - 1, Math.max(0, Math.floor(l * fw!)));
+    const y0 = Math.min(fh! - 1, Math.max(0, Math.floor(t * fh!)));
+    const x1 = Math.min(fw!, Math.max(x0 + 1, Math.ceil(r * fw!)));
+    const y1 = Math.min(fh!, Math.max(y0 + 1, Math.ceil(b * fh!)));
+    const area = new Uint32Array([x0, y0, x1 - x0, y1 - y0]);
+    const on =
+      !region || (x0 < region.x + region.width && x1 > region.x && y0 < region.y + region.height && y1 > region.y);
+    return on ? ([w, h, region, area] as [number, number, Region | null, Uint32Array]) : null;
+  };
+  for (const shown of [picker.zoomed ? picker.region : null, picker.fit]) {
+    const [w, h, region] = shown?.sizes[0] ?? [];
+    const at = w !== undefined && h !== undefined ? place(w, h, region ?? null) : null;
+    if (at) return at;
+  }
+  return place(msg.maxWidth, msg.maxHeight, null)!;
+}
+
 // One message at a time: pool renders await their workers, and nothing else may touch
 // the developer meanwhile. Thumbnails (menu previews) wait until nothing else does, so
 // that a menu's worth of them doesn't hold up the render of the highlighted item.
@@ -655,6 +685,17 @@ async function handle(msg: WorkerRequest) {
       const [x, y] = developer.detectIlluminant(params, msg.instance, msg.maxWidth, msg.maxHeight, msg.method);
       const xy: [number, number] | null = x === undefined || y === undefined ? null : [x, y];
       post({ type: 'detectedIlluminant', id: msg.id, xy, ms: performance.now() - started });
+    } else if (msg.type === 'pick') {
+      const [w, h, region, area] = pickPlace(developer, params, msg);
+      const ms = () => performance.now() - started;
+      if (msg.what === 'neutral') {
+        const [x, y] = developer.pickNeutral(params, w, h, regionArg(region), msg.instance, area);
+        const xy: [number, number] | null = x === undefined || y === undefined ? null : [x, y];
+        post({ type: 'picked', id: msg.id, values: null, xy, ms: ms() });
+      } else {
+        const values = developer.pickMaskValues(params, w, h, regionArg(region), msg.instance, area) ?? null;
+        post({ type: 'picked', id: msg.id, values, xy: null, ms: ms() }, values ? [values.buffer as ArrayBuffer] : []);
+      }
     } else if (msg.type === 'toneCurveInput') {
       const r = developer.toneCurveInput(params, msg.instance, msg.maxWidth, msg.maxHeight);
       // [fitLow, fitHigh, count, ...count histograms one after the other]

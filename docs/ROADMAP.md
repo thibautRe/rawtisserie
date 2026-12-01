@@ -42,6 +42,8 @@ Left for 1.0, in this order:
    2026-11-30): done 2026-12-01. Agents search, curate, edit and mask the library, signed
    in with OAuth (claude.ai's connectors) or a scoped token; the developer follows their
    edits. Tried from claude.ai in production, through several rounds of feedback.
+7. ~~Picking from the image~~ (added 2026-12-01): done 2026-12-01. A mask's ranges (4.5's
+   eyedropper) and colour calibration's light from a neutral area.
 
 Done for 1.0: raw denoise (3.5), lensfun (3.6), diffuse and sharpen (3.7), perspective
 (3.8), tone curve and tone equalizer (4.6, 4.10), colour balance RGB (4.7), 3D LUTs
@@ -181,8 +183,13 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
   Not done yet: wavelet scales, automatic source search (a new spot's source goes beside
   it), the "visualise spots" view, and copying spots to other photos.
 - [4.5 Masks](ROADMAP-ARCHIVE.md#45-masks-xl--done).
-  Not done yet: picking a range from the image (eyedropper), raster masks (painted
-  bitmaps, AI segmentation), and mask presets on their own. Agents draw masks through
+  Picking a range from the image (the eyedropper) done 2026-12-01, with colour
+  calibration's light from a neutral area through the same tool (`PickOverlay`,
+  `Developer::module_input_in`): a click or a rectangle, Shift widens the range. The same
+  tool could pick a tone curve or tone equalizer node (4.6, 4.10), the frame's colour
+  (4.9), or an exposure that brings an area to a lightness (Ansel's spot exposure).
+  Not done yet: raster masks (painted bitmaps, AI segmentation), and mask presets on
+  their own. Agents draw masks through
   MCP (8.17 phase 3).
 - [4.6 Tone curve](ROADMAP-ARCHIVE.md#46-tone-curve-m--done).
   Not done: a histogram before the instance has been created (the wand creates it),

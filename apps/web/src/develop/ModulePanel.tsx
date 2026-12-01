@@ -1449,10 +1449,12 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
             shapeUi.maskOverlay?.id === id ? shapeUi.maskOverlay : null,
           ]
         : [];
+      // Picking from the image for this instance (a mask range, calibration's neutral area).
+      const pickDeps = [shapeUi.pick?.id === id ? shapeUi.pick : null];
       return (
         <Section
           key={id}
-          deps={[m, position, count, title, views[id], presets, canSave, original, ...maskDeps, ...deps]}
+          deps={[m, position, count, title, views[id], presets, canSave, original, ...maskDeps, ...pickDeps, ...deps]}
           render={() => {
             const e = editor(kind, m, position);
             const mask = m?.mask;
@@ -2106,6 +2108,7 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
         // Handlers read the instance and the as-shot light when called (sliders keep their first ones).
         const temperaturePatch = (t: number) => setTemperature(e.current(), t, latest.current.asShotIlluminant);
         const adapts = v.illuminant === 'asShot' || v.adaptation !== 'none';
+        const picksNeutral = shapeUi.pick?.kind === 'neutral' && shapeUi.pick.id === e.id;
         const white = mixerWhite(v);
         const matrix = mixerMatrix(v);
         const modified = (p: CalibrationPage) =>
@@ -2187,7 +2190,7 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
                             disabled={!e.enabled}
                             loading={detecting === e.id}
                           >
-                            <Pipette />
+                            <WandSparkles />
                           </IconButton>
                         </Menu.Trigger>
                         <Portal>
@@ -2199,6 +2202,24 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
                           </Menu.Positioner>
                         </Portal>
                       </Menu.Root>
+                      <IconButton
+                        aria-label="Pick a neutral area"
+                        title={
+                          picksNeutral
+                            ? 'Click or drag over something that should be neutral: gray, white or black (Esc to stop)'
+                            : 'Pick the light from an area that should be neutral (gray, white or black)'
+                        }
+                        size="2xs"
+                        variant={picksNeutral ? 'solid' : 'outline'}
+                        colorPalette={picksNeutral ? 'orange' : undefined}
+                        aria-pressed={picksNeutral}
+                        disabled={!e.enabled}
+                        onClick={() =>
+                          latest.current.onShapeUi({ pick: picksNeutral ? null : { kind: 'neutral', id: e.id } })
+                        }
+                      >
+                        <Pipette />
+                      </IconButton>
                     </HStack>
                     {/* Under "as shot" too, at the camera light's temperature: dragging it
                         switches to daylight or black body. The same slider stays mounted

@@ -18,6 +18,14 @@ fn js_err(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
 }
 
+/// An area of a render, `[x, y, width, height]` in pixels of the whole frame.
+fn area_arg(area: &[u32]) -> Result<pipeline::Region, JsError> {
+    match *area {
+        [x, y, width, height] => Ok(pipeline::Region { x: x as usize, y: y as usize, width: width as usize, height: height as usize }),
+        _ => Err(JsError::new("an area is [x, y, width, height]")),
+    }
+}
+
 /// Fitted within `max_width × max_height`; `region` (`[x, y, width, height]`, output
 /// pixels) renders only that part of it, e.g. a zoomed-in view.
 fn render_size(max_width: u32, max_height: u32, region: Option<Vec<u32>>) -> Result<RenderSize, JsError> {
@@ -503,6 +511,27 @@ impl Developer {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let measures = self.inner.mask_measures(&params, id, RenderSize::fit(max_width, max_height));
         Ok(measures.map(|m| m.into_iter().flatten().collect()))
+    }
+
+    /// What instance `id`'s mask ranges measure on its input over `area` (`[x, y, width,
+    /// height]`, pixels in the whole frame) of a render within `max_width × max_height`
+    /// (or `region` of it, as for `render`), 6 values per pixel (luminance, saturation,
+    /// hue, red, green, blue; see `Developer::pick_mask_values`), or undefined.
+    #[wasm_bindgen(js_name = pickMaskValues)]
+    pub fn pick_mask_values(&mut self, params_json: &str, max_width: u32, max_height: u32, region: Option<Vec<u32>>, id: &str, area: Vec<u32>) -> Result<Option<Vec<f32>>, JsError> {
+        let params = EditParams::from_json(params_json).map_err(js_err)?;
+        let size = render_size(max_width, max_height, region)?;
+        let values = self.inner.pick_mask_values(&params, id, size, area_arg(&area)?);
+        Ok(values.map(|v| v.into_iter().flatten().collect()))
+    }
+
+    /// The light colour calibration instance `id` would adapt from if `area` (as for
+    /// `pickMaskValues`) is neutral: its xy chromaticity, or empty.
+    #[wasm_bindgen(js_name = pickNeutral)]
+    pub fn pick_neutral(&mut self, params_json: &str, max_width: u32, max_height: u32, region: Option<Vec<u32>>, id: &str, area: Vec<u32>) -> Result<Vec<f32>, JsError> {
+        let params = EditParams::from_json(params_json).map_err(js_err)?;
+        let size = render_size(max_width, max_height, region)?;
+        Ok(self.inner.pick_neutral(&params, id, size, area_arg(&area)?).map_or_else(Vec::new, |xy| xy.to_vec()))
     }
 
     /// Final-quality render within `max_width × max_height` (or only `region` of it, as

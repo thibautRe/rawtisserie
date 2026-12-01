@@ -9,6 +9,16 @@ import type {
 import type { ScopeMode, ScopeRequest } from './scopes.ts';
 
 /** A part of a render, in its output pixels. */
+/**
+ * What picking from the image reads (roadmap 4.5's eyedropper): what a mask's ranges
+ * measure on an instance's input (`Developer::pick_mask_values`), or the light colour
+ * calibration adapts from if the area is neutral (`Developer::pick_neutral`).
+ */
+export type PickWhat = 'maskValues' | 'neutral';
+
+/** An area of the image: left, top, right, bottom, in fractions of the whole frame. */
+export type PickArea = [number, number, number, number];
+
 export interface Region {
   x: number;
   y: number;
@@ -57,6 +67,21 @@ export type WorkerRequest =
       maxHeight: number;
     }
   | { type: 'toneCurveInput'; id: number; params: EditParams; instance: string; maxWidth: number; maxHeight: number }
+  /**
+   * Picking from the image: `area` of instance `instance`'s input (fractions of the whole
+   * frame: left, top, right, bottom), read on what's shown (the zoomed-in region when
+   * the area is on it, else the whole render; within `maxWidth × maxHeight` before any).
+   */
+  | {
+      type: 'pick';
+      id: number;
+      params: EditParams;
+      instance: string;
+      what: PickWhat;
+      area: PickArea;
+      maxWidth: number;
+      maxHeight: number;
+    }
   | { type: 'detectLines'; id: number; params: EditParams; maxWidth: number; maxHeight: number }
   /** Where the photo is in focus (roadmap 8.9), whatever the recipe. */
   | { type: 'focusMap'; id: number }
@@ -179,6 +204,8 @@ export type WorkerResponse =
   | { type: 'exported'; id: number; file: ArrayBuffer; ms: number }
   | { type: 'autoTunedFilmic'; id: number; white: number | null; black: number | null; ms: number }
   | { type: 'detectedIlluminant'; id: number; xy: [number, number] | null; ms: number }
+  /** `maskValues`: 6 per pixel (`PICK_CHANNELS`); `neutral`: the light's xy. Null with nothing there. */
+  | { type: 'picked'; id: number; values: Float32Array | null; xy: [number, number] | null; ms: number }
   | { type: 'toneCurveInput'; id: number; input: ToneCurveInput | null; ms: number }
   | { type: 'detectedLines'; id: number; lines: GuideLine[]; ms: number }
   | { type: 'focusMap'; id: number; map: FocusMap; ms: number }

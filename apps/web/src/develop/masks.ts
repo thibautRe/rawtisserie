@@ -254,6 +254,104 @@ export function rangePolygons(
   return [poly(unwrapped), poly(unwrapped.map((v) => v - 360))];
 }
 
+// ── Picking a range from the image ──────────────────────────────────────────
+
+/** What a mask pick reads per pixel (`Developer::pick_mask_values`), in this order. */
+export const PICK_CHANNELS: readonly RangeKey[] = ['luminance', 'saturation', 'hue', 'red', 'green', 'blue'];
+
+/** Below this saturation hues fade out of masks (`NEUTRAL_SATURATION` in `ops/mask.rs`): a picked hue leaves them out. */
+const NEUTRAL_SATURATION = 0.1;
+
+/** How far a picked range's sides reach past the values picked. */
+const PICK_FEATHER: Record<RangeKey, number> = {
+  luminance: 0.5,
+  saturation: 0.08,
+  hue: 10,
+  red: 0.5,
+  green: 0.5,
+  blue: 0.5,
+};
+
+/** The narrowest plateau a pick gives (one pixel, or a flat area, would select almost nothing). */
+const PICK_PLATEAU: Record<RangeKey, number> = {
+  luminance: 0.2,
+  saturation: 0.04,
+  hue: 4,
+  red: 0.2,
+  green: 0.2,
+  blue: 0.2,
+};
+
+/** What was picked of one range, before it becomes one. */
+export type Picked = { range: MaskRange } | { error: string };
+
+/**
+ * The range `key` that selects what was picked (`values`: `PICK_CHANNELS` per pixel):
+ * a plateau from the 5th to the 95th percentile (the extremes, for a few pixels), and
+ * sides of `PICK_FEATHER`. With `extend`, it also keeps what `current` selects (Shift
+ * while picking). Hues are taken around the circle, from the pixels saturated enough to
+ * have one.
+ */
+export function pickedRange(key: RangeKey, values: Float32Array, current: MaskRange | null, extend: boolean): Picked {
+  const c = RANGES[key];
+  const at = PICK_CHANNELS.indexOf(key);
+  const sat = PICK_CHANNELS.indexOf('saturation');
+  const picked: number[] = [];
+  for (let i = 0; i + PICK_CHANNELS.length <= values.length; i += PICK_CHANNELS.length) {
+    const v = values[i + at]!;
+    if (!Number.isFinite(v)) continue;
+    if (key === 'hue' && !(values[i + sat]! >= NEUTRAL_SATURATION)) continue;
+    picked.push(v);
+  }
+  if (!picked.length) {
+    return { error: key === 'hue' ? 'Too gray to have a hue: pick a more colourful area' : 'Nothing to measure there' };
+  }
+  picked.sort((a, b) => a - b);
+  // Hues: unwrapped from the widest gap between them, so reds either side of 0° stay together.
+  if (c.wrap) {
+    let start = 0;
+    let gap = picked[0]! + 360 - picked[picked.length - 1]!;
+    for (let i = 1; i < picked.length; i++) {
+      if (picked[i]! - picked[i - 1]! > gap) [gap, start] = [picked[i]! - picked[i - 1]!, i];
+    }
+    const unwrapped = [...picked.slice(start), ...picked.slice(0, start).map((h) => h + 360)];
+    picked.splice(0, picked.length, ...unwrapped);
+  }
+  const q = (p: number) => picked[Math.min(picked.length - 1, Math.floor(p * picked.length))]!;
+  let [lo, hi] = [q(0.05), q(0.95)];
+  const widen = Math.max(0, PICK_PLATEAU[key] - (hi - lo)) / 2;
+  [lo, hi] = [lo - widen, hi + widen];
+  const f = PICK_FEATHER[key];
+  let range: number[] = [lo - f, lo, hi, hi + f];
+  if (extend && current) {
+    // Both unwrapped from the current plateau's start (hues), then the smallest range holding both.
+    let cur: number[] = [...current];
+    if (c.wrap) {
+      const b = current[1];
+      cur = [b - mod(b - current[0], 360), b, b + mod(current[2] - b, 360), b + mod(current[3] - b, 360)];
+      const shift = mod(lo - b + 180, 360) - 180 + b - lo;
+      range = range.map((v) => v + shift);
+    }
+    range = [
+      Math.min(cur[0]!, range[0]!),
+      Math.min(cur[1]!, range[1]!),
+      Math.max(cur[2]!, range[2]!),
+      Math.max(cur[3]!, range[3]!),
+    ];
+  }
+  if (c.wrap) {
+    // At most the whole circle: the sides give way first.
+    const over = range[3]! - range[0]! - 360;
+    if (over > 0) {
+      const plateau = Math.min(360, range[2]! - range[1]!);
+      const side = (360 - plateau) / 2;
+      range = [range[1]! - side, range[1]!, range[1]! + plateau, range[1]! + plateau + side];
+    }
+    return { range: range.map((v) => round(mod(v, 360), c.step)) as MaskRange };
+  }
+  return { range: range.map((v) => round(Math.min(c.hardMax, Math.max(c.hardMin, v)), c.step)) as MaskRange };
+}
+
 /** Whether a mask does anything (Rust's `Mask::is_identity`, negated): switched off, it doesn't. */
 export function maskIsActive(mask: Mask | undefined): boolean {
   return (

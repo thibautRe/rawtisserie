@@ -17,6 +17,8 @@ import type {
   ParsedLut,
   PerspectiveCorrection,
   PerspectiveFit,
+  PickArea,
+  PickWhat,
   PixelSample,
   Region,
   ToneCurveInput,
@@ -328,6 +330,46 @@ export class LocalRenderBackend implements RenderBackend {
       maxHeight,
     });
     return r.xy;
+  }
+
+  async pickMaskValues(
+    params: EditParams,
+    instance: string,
+    area: PickArea,
+    maxWidth: number,
+    maxHeight: number,
+  ): Promise<Float32Array | null> {
+    return (await this.pick(params, instance, 'maskValues', area, maxWidth, maxHeight)).values;
+  }
+
+  async pickNeutral(
+    params: EditParams,
+    instance: string,
+    area: PickArea,
+    maxWidth: number,
+    maxHeight: number,
+  ): Promise<[number, number] | null> {
+    return (await this.pick(params, instance, 'neutral', area, maxWidth, maxHeight)).xy;
+  }
+
+  private async pick(
+    params: EditParams,
+    instance: string,
+    what: PickWhat,
+    area: PickArea,
+    maxWidth: number,
+    maxHeight: number,
+  ) {
+    await this.prepare(params);
+    return this.call<Extract<WorkerResponse, { type: 'picked' }>>({
+      type: 'pick',
+      params,
+      instance,
+      what,
+      area,
+      maxWidth,
+      maxHeight,
+    });
   }
 
   async toneCurveInput(

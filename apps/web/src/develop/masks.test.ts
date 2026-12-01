@@ -7,6 +7,7 @@ import {
   maskIsActive,
   maskSummary,
   moveHandle,
+  pickedRange,
   rangePolygons,
   shiftRange,
   trackSpan,
@@ -96,4 +97,53 @@ test('a mask in a few words', () => {
     '2 shapes · luminance · 60 % · soft light',
   );
   assert.equal(maskSummary({ ...defaultMask, invert: true, enabled: false }), 'inverted');
+});
+
+/** Pixels as a pick gives them: luminance, saturation, hue, red, green, blue. */
+const pixels = (...px: [number, number, number][]) => new Float32Array(px.flatMap(([l, s, h]) => [l, s, h, l, l, l]));
+
+test('a pick selects what was picked, with sides', () => {
+  assert.deepEqual(pickedRange('luminance', pixels([-2, 0.5, 30], [-1, 0.5, 30], [-1.5, 0.5, 30]), null, false), {
+    range: [-2.5, -2, -1, -0.5],
+  });
+  // One pixel: a narrow plateau rather than none.
+  assert.deepEqual(pickedRange('luminance', pixels([1, 0, 0]), null, false), { range: [0.4, 0.9, 1.1, 1.6] });
+  // Saturation stops at 0.
+  assert.deepEqual(pickedRange('saturation', pixels([0, 0.05, 0], [0, 0.2, 0]), null, false), {
+    range: [0, 0.05, 0.2, 0.28],
+  });
+});
+
+test('a pick of many pixels leaves out the extremes', () => {
+  const px: [number, number, number][] = Array.from({ length: 100 }, (_, i) => [i / 10 - 5, 0.5, 30]);
+  px.push([12, 0.5, 30], [-15, 0.5, 30]);
+  const r = pickedRange('luminance', pixels(...px), null, false);
+  assert.ok('range' in r);
+  assert.ok(r.range[1] > -5 && r.range[2] < 5, String(r.range));
+});
+
+test('picked hues go around the circle and leave grays out', () => {
+  // Reds either side of 0°, and a gray whose hue means nothing.
+  assert.deepEqual(pickedRange('hue', pixels([0, 0.6, 350], [0, 0.6, 10], [0, 0.02, 180]), null, false), {
+    range: [340, 350, 10, 20],
+  });
+  assert.ok('error' in pickedRange('hue', pixels([0, 0.02, 180]), null, false));
+});
+
+test('Shift keeps what the range selected', () => {
+  assert.deepEqual(pickedRange('luminance', pixels([2, 0, 0], [3, 0, 0]), [-3, -1, 1, 3], true), {
+    range: [-3, -1, 3, 3.5],
+  });
+  // Without Shift, the pick replaces it.
+  assert.deepEqual(pickedRange('luminance', pixels([2, 0, 0], [3, 0, 0]), [-3, -1, 1, 3], false), {
+    range: [1.5, 2, 3, 3.5],
+  });
+  // Hues: the shorter way around. Blues added to reds that wrap 0°…
+  assert.deepEqual(pickedRange('hue', pixels([0, 0.6, 40], [0, 0.6, 50]), [330, 350, 10, 30], true), {
+    range: [330, 350, 50, 60],
+  });
+  // …and on the other side of 0°.
+  assert.deepEqual(pickedRange('hue', pixels([0, 0.6, 300], [0, 0.6, 310]), [330, 350, 10, 30], true), {
+    range: [290, 300, 10, 30],
+  });
 });

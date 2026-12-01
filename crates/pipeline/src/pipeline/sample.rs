@@ -3,15 +3,18 @@
 //! point modules alone, so it's cheap. Without that cache it gives nothing (a spatial edit
 //! is going on: the next render brings the values back), unless asked to `warm` it (the
 //! caller is idle, and the view shown lost its cache, e.g. to raw denoise's swap).
+//!
+//! Picking from the image (a mask's ranges, the light calibration adapts from) reads an
+//! area of an instance's input the same way: [`Developer::module_input_in`].
 
 use serde::Serialize;
 
 use super::{Developer, RenderSize};
-use crate::color::{MIDDLE_GREY, luminance};
-use crate::image::{Image, Rgb};
-use crate::ops::mask::MaskPlane;
+use crate::color::{self, MIDDLE_GREY, luminance};
+use crate::image::{Image, Region, Rgb};
+use crate::ops::mask::{MaskPlane, MaskStage};
 use crate::ops::tone_curve::{self, Local};
-use crate::params::{self, EditParams, ModuleParams};
+use crate::params::{self, EditParams, ModuleKind, ModuleParams};
 use crate::Quality;
 
 /// One pixel of a render.
@@ -91,3 +94,85 @@ impl Developer {
     }
 }
 
+/// At most this many pixels of an area are read when picking from it (evenly skipped).
+pub const PICK_PIXELS: usize = 1 << 16;
+
+impl Developer {
+    /// The input of instance `id` (what the modules before it made) over `area` of a
+    /// render of `params` within `size` (pixels in the whole frame of that size, clipped
+    /// to the region rendered), at most [`PICK_PIXELS`] of them, evenly skipped. As for
+    /// the mask views, a spatial module's input is the spatial stages' output. `None`
+    /// without such an instance, or when the area misses the region rendered.
+    pub fn module_input_in(&mut self, params: &EditParams, id: &str, size: RenderSize, area: Region) -> Option<Vec<Rgb>> {
+        self.sync_source(params);
+        let at = params.modules.iter().position(|m| m.id == id)?;
+        let kind = params.modules[at].module.kind();
+        let region = self.output_region(params, size);
+        let area = area.intersect(&region)?;
+        let step = ((area.width * area.height) as f32 / PICK_PIXELS as f32).sqrt().ceil().max(1.0) as usize;
+        let as_shot = self.photo.as_shot_illuminant;
+        let ops = (kind >= ModuleKind::Exposure).then(|| {
+            let before = EditParams { version: params.version, modules: params.modules[..at].to_vec(), shapes: params.shapes.clone() };
+            self.point_ops.input_ops(&before, as_shot)
+        });
+        let (_, img, masks) = self.spatial(params, size);
+        let index: Vec<usize> = (area.y..area.bottom())
+            .step_by(step)
+            .flat_map(|y| (area.x..area.right()).step_by(step).map(move |x| (y - region.y) * img.width + (x - region.x)))
+            .collect();
+        let pixels = Image { width: index.len(), height: 1, pixels: index.iter().map(|&i| img.pixels[i]).collect() };
+        Some(match ops {
+            Some(ops) => {
+                let planes: Vec<MaskPlane> = masks.iter().map(|m| MaskPlane { id: m.id.clone(), alpha: index.iter().map(|&i| m.alpha[i]).collect() }).collect();
+                ops.adjust_image(&pixels, &planes)
+            }
+            None => pixels.pixels,
+        })
+    }
+
+    /// What a mask's ranges measure on instance `id`'s input over `area` (see
+    /// [`module_input_in`](Self::module_input_in)), per pixel: luminance (EV relative to
+    /// middle grey), saturation, hue (degrees), red, green and blue (EV), as
+    /// [`mask_measures`](Self::mask_measures) gives them. `None` unless the instance is
+    /// of a maskable kind and the area is on the render.
+    pub fn pick_mask_values(&mut self, params: &EditParams, id: &str, size: RenderSize, area: Region) -> Option<Vec<[f32; 6]>> {
+        let instance = params.modules.iter().find(|m| m.id == id)?;
+        if !instance.module.kind().maskable() {
+            return None;
+        }
+        let input = self.module_input_in(params, id, size, area)?;
+        let stage = MaskStage::parametric(&params::Mask::default());
+        let ev = |v: f32| (v.max(1e-9) / MIDDLE_GREY).log2();
+        Some(
+            input
+                .iter()
+                .map(|c| {
+                    let (s, h) = stage.saturation_hue(*c);
+                    [ev(luminance(*c)), s, h, ev(c[0]), ev(c[1]), ev(c[2])]
+                })
+                .collect(),
+        )
+    }
+
+    /// The light colour calibration instance `id` would adapt from if `area` of its input
+    /// is neutral (a grey card, a white wall): the area's mean colour as an xy
+    /// chromaticity, as [`detect_illuminant`](Self::detect_illuminant) gives the light it
+    /// finds. `None` without such an instance, or with nothing to measure there.
+    pub fn pick_neutral(&mut self, params: &EditParams, id: &str, size: RenderSize, area: Region) -> Option<[f32; 2]> {
+        let instance = params.modules.iter().find(|m| m.id == id)?;
+        if instance.module.kind() != ModuleKind::ColorCalibration {
+            return None;
+        }
+        let input = self.module_input_in(params, id, size, area)?;
+        let mut sum = [0.0f64; 3];
+        for c in input.iter().filter(|c| c.iter().all(|v| v.is_finite() && *v >= 0.0)) {
+            for (s, v) in sum.iter_mut().zip(c) {
+                *s += *v as f64;
+            }
+        }
+        let xyz = color::mul_vec(&color::xyz_from_rec2020(), sum.map(|v| v as f32));
+        let total = xyz[0] + xyz[1] + xyz[2];
+        let xy = [xyz[0] / total, xyz[1] / total];
+        (total > 0.0 && xy.iter().all(|v| v.is_finite() && *v > 0.0) && xy[0] + xy[1] < 1.0).then_some(xy)
+    }
+}

@@ -30,7 +30,7 @@ import {
   updateMask,
   updateShape,
 } from '@rawtisserie/pipeline';
-import { Contrast, Eye, Layers, ScanEye, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Contrast, Eye, Layers, Pipette, ScanEye, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import {
   type Handle,
@@ -151,6 +151,8 @@ function RangeSlider({
   restore,
   view,
   onView,
+  picking,
+  onPicking,
   onChange,
   onCommit,
 }: {
@@ -161,6 +163,9 @@ function RangeSlider({
   /** What the overlay shows of this range: where it applies, its values, or neither. */
   view: 'selection' | 'values' | null;
   onView: (view: 'selection' | 'values' | null) => void;
+  /** Clicks on the image pick this range from it. */
+  picking: boolean;
+  onPicking: (on: boolean) => void;
   onChange: (r: MaskRange | null) => void;
   onCommit: (r: MaskRange | null) => void;
 }) {
@@ -271,6 +276,21 @@ function RangeSlider({
           <Text textStyle="2xs" color="fg.muted" fontFamily="numeric" fontVariantNumeric="tabular-nums" mr="1">
             {value ? `${c.format(value[1])} … ${c.format(value[2])}` : 'All'}
           </Text>
+          <IconButton
+            size="2xs"
+            variant={picking ? 'solid' : 'ghost'}
+            colorPalette={picking ? 'orange' : 'gray'}
+            aria-pressed={picking}
+            aria-label={`Pick the ${c.label.toLowerCase()} from the image`}
+            title={
+              picking
+                ? 'Click or drag over the image to pick; Shift widens the range (Esc to stop)'
+                : `Pick the ${c.label.toLowerCase()} from the image: click or drag over it`
+            }
+            onClick={() => onPicking(!picking)}
+          >
+            <Pipette />
+          </IconButton>
           {value && (
             <IconButton
               size="2xs"
@@ -430,6 +450,7 @@ export function MaskEditor({
   const editing = isEditing(ui, 'mask', id);
   const sel = editing && ui.selected !== null && ui.selected < mask.drawn.length ? ui.selected : null;
   const overlay = ui.maskOverlay?.id === id ? ui.maskOverlay : null;
+  const picking = ui.pick?.kind === 'maskRange' && ui.pick.id === id ? ui.pick.key : null;
   const show = (view: MaskView | null) => onUi({ maskOverlay: view && { id, ...view } });
   const hasRanges = RANGE_KEYS.some((k) => mask[k]);
   // The range tab shown: the first range in use when the editor opens.
@@ -440,6 +461,8 @@ export function MaskEditor({
    */
   const switchRangeTab = (key: RangeKey) => {
     setRangeTab(key);
+    // Picking goes on, for the range shown.
+    if (picking) onUi({ pick: { kind: 'maskRange', id, key } });
     if (!overlay || !RANGE_KEYS.includes(overlay.part as RangeKey) || overlay.part === key) return;
     show(overlay.values || mask[key] ? { part: key, values: overlay.values } : null);
   };
@@ -749,6 +772,8 @@ export function MaskEditor({
             restore={remembered[key]}
             view={overlay?.part === key ? (overlay.values ? 'values' : 'selection') : null}
             onView={(v) => show(v && { part: key, values: v === 'values' })}
+            picking={picking === key}
+            onPicking={(on) => onUi({ pick: on ? { kind: 'maskRange', id, key } : null })}
             onChange={(r) => onChange(edit({ [key]: r }))}
             onCommit={(r) => {
               // Switched off: remember it, to bring it back when switched on.
