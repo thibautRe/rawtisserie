@@ -23,11 +23,12 @@ import {
   updateShape,
   updateSpot,
 } from '@rawtisserie/pipeline';
-import { Button, HStack, Text } from '@chakra-ui/react';
+import { Button } from '@chakra-ui/react';
 import { Check, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MODULE_TITLES, instanceTitle } from './changes.ts';
+import { ModeBar } from './ModeBar.tsx';
 import { CLICK_RADIUS_PX, type ShapeUi, defaultSource, displayScale, round } from './retouch.ts';
 
 /** One of the edited shapes: a retouch spot (with its source, for heal and clone) or a mask's drawn part. */
@@ -92,6 +93,12 @@ interface Props {
   readOnly?: boolean;
   /** Where the path tool's bar goes (below the image, outside the zoomed stage). */
   bar?: HTMLElement | null;
+  /**
+   * Something else is over the image (crop, picking, the before image…): nothing shown,
+   * no keys taken, but still mounted, so that leaving the path tool meanwhile keeps the
+   * path drawn (closed into a shape) instead of dropping it.
+   */
+  hidden?: boolean;
 }
 
 type Handle = 'rx' | 'ry' | 'rotate' | 'feather' | { node: number; part: 'at' | 'in' | 'out' };
@@ -507,6 +514,7 @@ export function ShapeOverlay(props: Props) {
   useEffect(() => {
     if (latest.current.readOnly) return;
     const down = (e: KeyboardEvent) => {
+      if (latest.current.hidden) return;
       if (e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
       // Keys in a popover or menu (a mask shape's settings) are theirs: Esc closes it.
       if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="menu"]')) return;
@@ -769,6 +777,7 @@ export function ShapeOverlay(props: Props) {
   const preview =
     next.length > 1 ? line([...flattenPath(next).slice(16 * (nodes.length - 1)), nodeAt(next[0]!)], false) : null;
   const showBar = ui.tool === 'path' && !props.readOnly && props.bar;
+  if (props.hidden) return null;
 
   return (
     <svg
@@ -888,11 +897,8 @@ function PathBar({ nodes, onCancel, onApply }: { nodes: number; onCancel: () => 
         ? 'Click to add nodes, drag for curves'
         : 'Click the first node, Enter or Apply to close';
   return (
-    <HStack
-      bg="bg.panel"
-      p="2"
-      borderRadius="md"
-      boxShadow="lg"
+    <ModeBar
+      hint={hint}
       data-path-bar=""
       // Portalled from the overlay: React would pass its pointer events on to it, and a
       // press on Apply would add a node under the button.
@@ -900,9 +906,6 @@ function PathBar({ nodes, onCancel, onApply }: { nodes: number; onCancel: () => 
       onPointerMove={stop}
       onPointerUp={stop}
     >
-      <Text textStyle="xs" color="fg.muted" px="2">
-        {hint}
-      </Text>
       <Button size="xs" variant="ghost" onClick={onCancel}>
         <X /> Cancel
       </Button>
@@ -915,7 +918,7 @@ function PathBar({ nodes, onCancel, onApply }: { nodes: number; onCancel: () => 
       >
         <Check /> Apply
       </Button>
-    </HStack>
+    </ModeBar>
   );
 }
 

@@ -48,6 +48,7 @@ import {
   isPortrait,
 } from './aspect.ts';
 import { CropOverlay } from './CropOverlay.tsx';
+import { ModeBar, ModeBarDone } from './ModeBar.tsx';
 import { PickOverlay } from './PickOverlay.tsx';
 import { RANGES, pickedRange } from './masks.ts';
 import { instanceTitle } from './changes.ts';
@@ -391,6 +392,10 @@ const SplitDivider = memo(function SplitDivider({
     </Box>
   );
 });
+
+/** The modes that take the image's clicks: one at a time. */
+const MODES = ['crop', 'guides', 'draw', 'pick', 'pipette'] as const;
+type Mode = (typeof MODES)[number];
 
 export function DeveloperView({
   backend,
@@ -1487,13 +1492,23 @@ export function DeveloperView({
   const pickTool =
     pick && params.modules.some((m) => m.id === pick.id && (pick.kind === 'neutral' || m.mask)) ? pick : null;
   const pickOn = !!pickTool && !framing && !comparing;
-  // The pins' pipette and picking take the same clicks: one at a time.
+  // Modes that take the image's clicks (crop, guides, a drawing tool, picking, the pins'
+  // pipette) are one at a time: entering one leaves the others, keeping what they did (a
+  // crop or guides applied, a path closed: the shape overlay stays mounted for that).
+  const modes = { crop: cropDraft !== null, guides: guides !== null, draw: drawingShapes, pick: !!pick, pipette };
+  const wasModes = useRef(modes);
   useEffect(() => {
-    if (pipette) setShapeUi((u) => (u.pick ? { ...u, pick: null } : u));
-  }, [pipette]);
-  useEffect(() => {
-    if (pick) setPipette(false);
-  }, [pick]);
+    const was = wasModes.current;
+    wasModes.current = modes;
+    const entered = MODES.filter((m) => modes[m] && !was[m]);
+    if (!entered.length) return;
+    const leave = (m: Mode) => modes[m] && !entered.includes(m);
+    if (leave('crop')) applyCrop();
+    if (leave('guides')) applyGuides();
+    if (leave('draw')) setShapeUi((u) => ({ ...u, tool: 'select' }));
+    if (leave('pick')) setShapeUi((u) => ({ ...u, pick: null }));
+    if (leave('pipette')) setPipette(false);
+  }, [modes.crop, modes.guides, modes.draw, modes.pick, modes.pipette]); // eslint-disable-line react-hooks/exhaustive-deps
   const showShapes = shapeUi.editing && !framing && !comparing && !pipette && !pickOn;
   // A click (not a drag) on the image pins a sample there, or removes the pin under it.
   // On the zoom window: zoomed in, a press is a pan's start, which takes the pointer, and
@@ -1792,8 +1807,9 @@ export function DeveloperView({
                       pointerEvents="none"
                       style={{ width: fitWidth, height: fitHeight }}
                     >
-                      {showShapes && frame && layout && (
+                      {shapeUi.editing && frame && layout && (
                         <ShapeOverlay
+                          hidden={!showShapes}
                           params={params}
                           mapping={frame.mapping}
                           width={fitWidth}
@@ -1915,62 +1931,49 @@ export function DeveloperView({
                 <Box ref={setPathBar} {...ZEN_HIDE} position="absolute" bottom="4" />
               )}
               {showShapes && shapeUi.tool !== 'select' && shapeUi.tool !== 'path' && (
-                <Text
+                <ModeBar
                   {...ZEN_HIDE}
                   position="absolute"
                   bottom="4"
-                  bg="bg.panel"
-                  px="3"
-                  py="1.5"
-                  borderRadius="md"
-                  boxShadow="lg"
-                  textStyle="xs"
-                  color="fg.muted"
-                  pointerEvents="none"
+                  data-mode-bar="draw"
+                  hint={`${
+                    shapeUi.tool === 'brush'
+                      ? 'Paint a stroke'
+                      : shapeUi.tool === 'gradient'
+                        ? 'Drag from where it applies fully to where it stops'
+                        : `Click or drag to add a ${shapeUi.target === 'mask' ? 'shape' : 'spot'}`
+                  } · Middle-drag to pan · Esc to stop`}
                 >
-                  {shapeUi.tool === 'brush'
-                    ? 'Paint a stroke'
-                    : shapeUi.tool === 'gradient'
-                      ? 'Drag from where it applies fully to where it stops'
-                      : `Click or drag to add a ${shapeUi.target === 'mask' ? 'shape' : 'spot'}`}
-                  {' · Middle-drag to pan · Esc to stop'}
-                </Text>
+                  <ModeBarDone title="Stop drawing (Esc)" onClick={() => onShapeUi({ tool: 'select' })} />
+                </ModeBar>
               )}
               {pickOn && pickTool && (
-                <Text
+                <ModeBar
                   {...ZEN_HIDE}
                   position="absolute"
                   bottom="4"
-                  bg="bg.panel"
-                  px="3"
-                  py="1.5"
-                  borderRadius="md"
-                  boxShadow="lg"
-                  textStyle="xs"
-                  color="fg.muted"
-                  pointerEvents="none"
+                  data-mode-bar="pick"
+                  hint={`${
+                    pickTool.kind === 'neutral'
+                      ? 'Click or drag over something that should be neutral: gray, white or black'
+                      : `Click or drag to pick the ${RANGES[pickTool.key].label.toLowerCase()} · Shift to widen the range`
+                  } · Middle-drag to pan · Esc to stop`}
                 >
-                  {pickTool.kind === 'neutral'
-                    ? 'Click or drag over something that should be neutral: gray, white or black'
-                    : `Click or drag to pick the ${RANGES[pickTool.key].label.toLowerCase()} · Shift to widen the range`}
-                  {' · Middle-drag to pan · Esc to stop'}
-                </Text>
+                  <ModeBarDone title="Stop picking (Esc)" onClick={() => onShapeUi({ pick: null })} />
+                </ModeBar>
               )}
               {guides && (
-                <HStack
+                <ModeBar
                   {...ZEN_HIDE}
                   position="absolute"
                   bottom="4"
-                  bg="bg.panel"
-                  p="2"
-                  borderRadius="md"
-                  boxShadow="lg"
-                >
-                  <Text textStyle="xs" color="fg.muted" px="2">
-                    {detectingLines
+                  data-mode-bar="guides"
+                  hint={
+                    detectingLines
                       ? 'Looking for lines…'
-                      : `${guides.filter((l) => l.selected).length} of ${guides.length} selected · Click to select · Drag to draw · Right-click to remove`}
-                  </Text>
+                      : `${guides.filter((l) => l.selected).length} of ${guides.length} selected · Click to select · Drag to draw · Right-click to remove`
+                  }
+                >
                   <Button size="xs" variant="ghost" disabled={!guides.length} onClick={() => selectGuides(true)}>
                     All
                   </Button>
@@ -1989,21 +1992,16 @@ export function DeveloperView({
                   <Button size="xs" colorPalette="orange" onClick={applyGuides}>
                     <Check /> Apply
                   </Button>
-                </HStack>
+                </ModeBar>
               )}
               {cropDraft && (
-                <HStack
+                <ModeBar
                   {...ZEN_HIDE}
                   position="absolute"
                   bottom="4"
-                  bg="bg.panel"
-                  p="2"
-                  borderRadius="md"
-                  boxShadow="lg"
+                  data-mode-bar="crop"
+                  hint="Drag to crop · Enter to apply · Esc to cancel"
                 >
-                  <Text textStyle="xs" color="fg.muted" px="2">
-                    Drag to crop · Enter to apply · Esc to cancel
-                  </Text>
                   <Button size="xs" variant="ghost" onClick={() => setCropDraft(null)}>
                     <X /> Cancel
                   </Button>
@@ -2013,7 +2011,7 @@ export function DeveloperView({
                   <Button size="xs" colorPalette="orange" onClick={applyCrop}>
                     <Check /> Apply
                   </Button>
-                </HStack>
+                </ModeBar>
               )}
             </Center>
             <StatusBar

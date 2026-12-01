@@ -458,11 +458,11 @@ export function MaskEditor({
   /**
    * Another range's tab. A range overlay follows it: the module's input shown as the new
    * range's values, or where the new range applies (if it's on; nothing to show if not).
+   * Picking stops: it was for the range left.
    */
   const switchRangeTab = (key: RangeKey) => {
     setRangeTab(key);
-    // Picking goes on, for the range shown.
-    if (picking) onUi({ pick: { kind: 'maskRange', id, key } });
+    if (picking) onUi({ pick: null });
     if (!overlay || !RANGE_KEYS.includes(overlay.part as RangeKey) || overlay.part === key) return;
     show(overlay.values || mask[key] ? { part: key, values: overlay.values } : null);
   };

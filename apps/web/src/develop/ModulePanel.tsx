@@ -1460,12 +1460,16 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
             const mask = m?.mask;
             const maskState = mask ? (mask.enabled ? 'on' : 'off') : 'none';
             const overlay = shapeUi.maskOverlay?.id === id ? shapeUi.maskOverlay : null;
-            /** Stop showing this mask on the image: its shapes, and what its overlays show. */
+            /**
+             * Stop showing this mask on the image: its shapes, and what its overlays show.
+             * Picking one of its ranges stops too.
+             */
             const hideOnImage = () => {
               const ui = latest.current.shapeUi;
               if (isEditing(ui, 'mask', id))
                 latest.current.onShapeUi({ editing: false, tool: 'select', selected: null });
               if (ui.maskOverlay?.id === id) latest.current.onShapeUi({ maskOverlay: null });
+              if (ui.pick?.kind === 'maskRange' && ui.pick.id === id) latest.current.onShapeUi({ pick: null });
             };
             const onMaskOpen = (open: boolean) => {
               if (!open) hideOnImage();

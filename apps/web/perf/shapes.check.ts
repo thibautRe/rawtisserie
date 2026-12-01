@@ -273,6 +273,71 @@ test('comparing leaves the drawing tool, keeping the path; a tool picked while c
   await page.keyboard.press('Escape');
 });
 
+test('the modes over the image are one at a time, each left keeping what it did', async () => {
+  const cropBar = page.locator('[data-mode-bar="crop"]');
+  const drawBar = page.locator('[data-mode-bar="draw"]');
+  const pickBar = page.locator('[data-mode-bar="pick"]');
+  // A path drawn, then the crop: the path is applied, the crop's bar takes the place.
+  const before = await entries();
+  await page.getByRole('button', { name: /^Path/ }).first().click();
+  for (const [x, y] of [
+    [0.2, 0.2],
+    [0.4, 0.2],
+    [0.3, 0.4],
+  ] as const)
+    await page.mouse.click(...(await on(x, y)));
+  await page.keyboard.press('c');
+  await cropBar.waitFor();
+  await bar().waitFor({ state: 'detached' });
+  assert.equal(await entries(), before + 1);
+  // A tool while cropping: the crop is applied (its bar goes) and the tool is on.
+  await page
+    .getByRole('button', { name: /^Brush/ })
+    .first()
+    .click();
+  await drawBar.waitFor();
+  await cropBar.waitFor({ state: 'detached' });
+  await shot('mode-bar-draw');
+  // Picking a range: the tool is left; a tool again: picking stops.
+  await page.getByRole('button', { name: 'Pick the luminance from the image' }).click();
+  await pickBar.waitFor();
+  await drawBar.waitFor({ state: 'detached' });
+  const brushOn = () =>
+    page.getByRole('button', { name: 'Brush: paint a stroke' }).first().getAttribute('aria-pressed');
+  await page.waitForFunction(
+    () => document.querySelector('[aria-label="Brush: paint a stroke"]')?.getAttribute('aria-pressed') === 'false',
+    null,
+    { timeout: 2000 },
+  );
+  assert.equal(await brushOn(), 'false');
+  if (shots) await page.waitForTimeout(500);
+  await shot('mode-bar-pick');
+  await page
+    .getByRole('button', { name: /^Brush/ })
+    .first()
+    .click();
+  await drawBar.waitFor();
+  await pickBar.waitFor({ state: 'detached' });
+  // The bar's Done leaves the tool.
+  await drawBar.getByRole('button', { name: 'Done' }).click();
+  await drawBar.waitFor({ state: 'detached' });
+});
+
+test('a look at the before image (\\ held) keeps the path being drawn', async () => {
+  await page.getByRole('button', { name: /^Path/ }).first().click();
+  await page.mouse.click(...(await on(0.2, 0.6)));
+  await page.mouse.click(...(await on(0.4, 0.6)));
+  await page.keyboard.down('\\');
+  await bar().waitFor({ state: 'detached' });
+  await page.keyboard.up('\\');
+  await bar().waitFor();
+  assert.equal(await apply().isEnabled(), false);
+  await page.mouse.click(...(await on(0.3, 0.8)));
+  assert.equal(await apply().isEnabled(), true);
+  await bar().getByRole('button', { name: 'Cancel' }).click();
+  await bar().waitFor({ state: 'detached' });
+});
+
 test('a mask shape’s settings are in its row’s menu; another module’s mask is a tool beside the brush', async () => {
   const before = await entries();
   await page.getByRole('button', { name: 'Settings of mask shape 1' }).click();

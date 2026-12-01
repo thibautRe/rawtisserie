@@ -27,7 +27,7 @@ import {
   Text,
   Textarea,
 } from '@chakra-ui/react';
-import { Circle, Download, Hexagon, MoreHorizontal, Pencil, RotateCcw, Square, Trash2 } from 'lucide-react';
+import { Check, Circle, Download, Hexagon, MoreHorizontal, Pencil, RotateCcw, Square, Trash2, X } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { CompactTab, CompactTabs } from '../components/CompactTabs.tsx';
@@ -44,6 +44,7 @@ import { PanelDrawer } from '../components/PanelDrawer.tsx';
 import { ManagerDialog } from '../develop/ManagerDialog.tsx';
 import { ImportReportNotice } from '../develop/ImportNotice.tsx';
 import { MaskFold } from '../develop/MaskFold.tsx';
+import { ModeBar, ModeBarDone } from '../develop/ModeBar.tsx';
 import type { ImportReport } from '@rawtisserie/pipeline';
 import { StorageBreakdown, StorageMeter } from '../components/StorageMeter.tsx';
 import { TransferSummary } from '../components/transfer.tsx';
@@ -902,6 +903,28 @@ export function UiPage() {
               onClose={() => setManaging(false)}
             />
           )}
+        </Block>
+
+        <Block
+          title="Mode bars"
+          guide="Below the image while a mode has its clicks (`ModeBar`): what a click does, then the mode's buttons, the last one leaving it: Apply (Enter), or Done when what it does is applied as it goes. Modes are one at a time: entering one leaves the others, keeping what they did."
+        >
+          <Stack gap="3" align="flex-start">
+            <ModeBar hint="Drag to crop · Enter to apply · Esc to cancel">
+              <Button size="xs" variant="ghost">
+                <X /> Cancel
+              </Button>
+              <Button size="xs" variant="ghost">
+                Reset
+              </Button>
+              <Button size="xs" colorPalette="orange">
+                <Check /> Apply
+              </Button>
+            </ModeBar>
+            <ModeBar hint="Click or drag to pick the luminance · Shift to widen the range · Middle-drag to pan · Esc to stop">
+              <ModeBarDone onClick={() => {}} />
+            </ModeBar>
+          </Stack>
         </Block>
 
         <Block

@@ -245,23 +245,30 @@ test("a mask's range is picked from the image: a click, Shift and a drag to wide
   const widened = await range();
   assert.ok(widened[0]! <= picked[0]! && widened[3]! >= picked[3]!, `${picked} → ${widened}`);
   assert.ok(widened[3]! - widened[0]! > picked[3]! - picked[0]!, `${picked} → ${widened}`);
-  // Another range's tab: picking goes on, for it.
+  // Another range's tab: picking stops (it was for the range left).
+  const modeBar = page.locator('[data-mode-bar="pick"]');
   await page.getByRole('tab', { name: 'Saturation' }).click();
-  assert.equal(
-    await page.getByRole('button', { name: 'Pick the saturation from the image' }).getAttribute('aria-pressed'),
-    'true',
-  );
+  await modeBar.waitFor({ state: 'detached' });
+  const pickSaturation = page.getByRole('button', { name: 'Pick the saturation from the image' });
+  assert.equal(await pickSaturation.getAttribute('aria-pressed'), 'false');
   // The pins' pipette takes the clicks over; Esc stops either.
+  await pickSaturation.click();
+  await modeBar.waitFor();
   await page.keyboard.press('i');
-  assert.equal(
-    await page.getByRole('button', { name: 'Pick the saturation from the image' }).getAttribute('aria-pressed'),
-    'false',
-  );
+  assert.equal(await pickSaturation.getAttribute('aria-pressed'), 'false');
   await page.keyboard.press('Escape');
   assert.equal(await page.getByRole('button', { name: 'Pin samples' }).getAttribute('aria-pressed'), 'false');
-  await page.getByRole('button', { name: 'Pick the saturation from the image' }).click();
+  await pickSaturation.click();
   await page.keyboard.press('Escape');
-  await page.getByText(/Click or drag to pick/).waitFor({ state: 'detached' });
+  await modeBar.waitFor({ state: 'detached' });
+  // The bar's Done stops it, and so does folding the mask's settings away.
+  await pickSaturation.click();
+  await modeBar.getByRole('button', { name: 'Done' }).click();
+  await modeBar.waitFor({ state: 'detached' });
+  await pickSaturation.click();
+  await modeBar.waitFor();
+  await page.getByRole('button', { name: 'Hide the mask settings' }).click();
+  await modeBar.waitFor({ state: 'detached' });
 });
 
 test("colour calibration's light is picked from an area that should be neutral", async () => {
