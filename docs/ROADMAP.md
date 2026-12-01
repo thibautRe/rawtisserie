@@ -62,7 +62,7 @@ launch, is done), 4.2's auto-apply rules.
    complexity; 7.8 can start any time; 7.10 only at a few hundred TB.
 3. Smaller open items, any time: 3.10, 4.2's auto-apply rules, 8.15 phase 2, the
    "Not done" and "Later" notes beside done items, [Performance](#performance) and
-   [Cross-cutting](#cross-cutting) (rawler from a release, Rust tooling, the slider perf
+   [Cross-cutting](#cross-cutting) (rawler from a release, the slider perf
    budget, render queue fairness).
 4. [8.16 subject detection](#816-subject-detection-l-after-10): faces, eyes and
    subjects, which 8.9's focus area waits for.
@@ -769,10 +769,9 @@ Ideas, roughly by value for effort:
   (findings so far: [PERFORMANCE.md](PERFORMANCE.md)).
   Point modules must not use transcendental functions per pixel; anything nontrivial
   gets baked into a lookup table.
-- **Rust tooling:** the code is formatted with rustfmt (`rustfmt.toml`: 120 columns),
-  checked by the pre-commit hook and CI (done 2026-12-01). Still to do: run
-  `cargo clippy --workspace --all-targets` once (`rustup component add clippy`), fix what
-  it finds, and add it to CI so it stays clean.
+- **Rust tooling — done** 2026-12-01: rustfmt (`rustfmt.toml`: 120 columns) and clippy
+  (warnings as errors; lints set in the workspace's `Cargo.toml`) run in the pre-commit
+  hook and in CI.
 - **Slider perf budget:** `npm run test:perf -w @rawtisserie/web` is over its 50 %
   main-thread budget on "primaries hue" (~52 %) and "equalizer mix" (~51–55 %), on the
   code from before retouch too. On 2026-11-18 more rows were over on the same machine,

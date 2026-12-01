@@ -2,6 +2,11 @@
 resolver = "3"
 members = ["crates/pipeline", "crates/pipeline-wasm"]
 
+[workspace.lints.clippy]
+# Constants are kept with the digits of the sources they come from (Ansel's modules,
+# published matrices), so they can be compared with them; f32 rounds them the same.
+excessive_precision = "allow"
+
 [workspace.package]
 version = "0.1.0"
 edition = "2024"

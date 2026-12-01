@@ -403,9 +403,7 @@ mod tests {
     /// A dark image with bright rectangles: their edges are lines.
     fn boxes(w: usize, h: usize, rects: &[(usize, usize, usize, usize)]) -> Image {
         let mut img = Image::new(w, h);
-        for p in &mut img.pixels {
-            *p = [0.02; 3];
-        }
+        img.pixels.fill([0.02; 3]);
         for &(x0, y0, x1, y1) in rects {
             for y in y0..y1 {
                 for x in x0..x1 {

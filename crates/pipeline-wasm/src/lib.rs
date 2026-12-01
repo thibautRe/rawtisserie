@@ -4,6 +4,9 @@
 //! and by the Node server to render thumbnails headlessly. Edit parameters and
 //! metadata cross the boundary as JSON strings; pixels as byte arrays.
 
+// Exported functions take what JS passes, argument by argument.
+#![allow(clippy::too_many_arguments)]
+
 use rawtisserie_pipeline::frame::Frame;
 use rawtisserie_pipeline::ops::clipping::Overlays;
 use rawtisserie_pipeline::{self as pipeline, EditParams, Quality, Region, RenderSize};
@@ -1014,7 +1017,7 @@ fn strip(
         .zip(masks.chunks_exact((width * height).max(1)))
         .map(|(id, alpha)| pipeline::ops::mask::MaskPlane { id, alpha: alpha.to_vec() })
         .collect();
-    let image = pipeline::Image { width, height, pixels: pixels.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect() };
+    let image = pipeline::Image { width, height, pixels: pixels.as_chunks::<3>().0.to_vec() };
     let as_shot = <[f32; 2]>::try_from(as_shot).ok();
     Ok((image, masks, as_shot))
 }

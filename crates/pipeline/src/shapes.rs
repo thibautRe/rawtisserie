@@ -379,7 +379,7 @@ fn fill_polygon(poly: &[(f32, f32)], region: Region, alpha: &mut [f32]) {
         }
         xs.sort_by(f32::total_cmp);
         let row = &mut alpha[j * region.width..(j + 1) * region.width];
-        for pair in xs.chunks_exact(2) {
+        for pair in xs.as_chunks::<2>().0 {
             // Pixel centres x + 0.5 within [pair[0], pair[1]).
             let start = ((pair[0] - 0.5).ceil() as i64 - region.x as i64).clamp(0, region.width as i64) as usize;
             let end = ((pair[1] - 0.5).ceil() as i64 - region.x as i64).clamp(0, region.width as i64) as usize;

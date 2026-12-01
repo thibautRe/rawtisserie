@@ -54,10 +54,12 @@ documentation site) are in docs/guide/.
   planes (`tone_curve::plane_ids`) that the point pass blends with the pixel.
 - After changing Rust code used from JS, run `npm run build:wasm` (output is gitignored).
 - Commits go through Prettier and rustfmt (`.githooks/pre-commit`, set up by `npm install`'s
-  `prepare`; rustfmt needs `rustup component add rustfmt`, settings in `rustfmt.toml`):
+  `prepare`; `rustup component add rustfmt clippy`, settings in `rustfmt.toml`):
   staged files are formatted and staged again; one that also has unstaged changes stops
-  the commit if what's staged isn't formatted. CI checks both on everything. Formatting
-  commits go into `.git-blame-ignore-revs`.
+  the commit if what's staged isn't formatted. Commits with Rust also run clippy
+  (warnings as errors; workspace lints in `Cargo.toml`). Silence a finding with an
+  `#[allow]` saying why, never by changing ported upstream code to please it. CI checks
+  all three on everything. Formatting commits go into `.git-blame-ignore-revs`.
 - rawler (RAW decoding) is patched from our fork (`[patch.crates-io]` in `Cargo.toml`,
   tag `rawtisserie/rawler-0.8.0-wasm` of thibautRe/dnglab; upstream PR
   dnglab/dnglab#960): something that works natively can still fail in

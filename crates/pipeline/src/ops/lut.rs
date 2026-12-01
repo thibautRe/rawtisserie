@@ -33,6 +33,7 @@ impl<T: Copy> BitsLut<T> {
     }
 
     #[cfg(test)]
+    #[allow(clippy::len_without_is_empty)] // For tests only.
     pub fn len(&self) -> usize {
         self.table.len()
     }

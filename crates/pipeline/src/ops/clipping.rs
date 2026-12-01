@@ -127,7 +127,7 @@ fn on_stripe(x: usize, y: usize, height: usize, stripes: f32, rising: bool) -> b
         return true;
     }
     let d = if rising { x + (height - y) } else { x + y };
-    ((d as f32 + 0.5) / stripes) as usize % 2 == 0
+    (((d as f32 + 0.5) / stripes) as usize).is_multiple_of(2)
 }
 
 fn srgb_eotf(v: f32) -> f32 {
@@ -140,7 +140,7 @@ pub const MASK_TINT: ([f32; 3], f32) = (MASK, MASK_OPACITY);
 /// Tint `img` yellow by `values` (a mask over its pixels, 0 … 1).
 pub fn paint_mask(img: &mut Rgba8, values: &[f32]) {
     debug_assert_eq!(values.len(), img.width * img.height);
-    for (px, &m) in img.data.chunks_exact_mut(4).zip(values) {
+    for (px, &m) in img.data.as_chunks_mut::<4>().0.iter_mut().zip(values) {
         let a = m.clamp(0.0, 1.0) * MASK_OPACITY;
         if a > 0.0 {
             for c in 0..3 {
@@ -153,7 +153,7 @@ pub fn paint_mask(img: &mut Rgba8, values: &[f32]) {
 /// Replace `img`'s pixels with `colors` (8-bit sRGB, one per pixel).
 pub fn paint_colors(img: &mut Rgba8, colors: &[[u8; 3]]) {
     debug_assert_eq!(colors.len(), img.width * img.height);
-    for (px, c) in img.data.chunks_exact_mut(4).zip(colors) {
+    for (px, c) in img.data.as_chunks_mut::<4>().0.iter_mut().zip(colors) {
         px[..3].copy_from_slice(c);
     }
 }
@@ -205,7 +205,7 @@ fn paint_display(img: &mut Rgba8, p: &DisplayClipping, stripes: Stripes) {
     let luma = |c: &[u8]| (0..3).map(|i| linear[c[i] as usize] * LUMA_REC709[i]).sum::<f32>();
 
     let width = img.width;
-    for (i, px) in img.data.chunks_exact_mut(4).enumerate() {
+    for (i, px) in img.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let c = &px[..3];
         // Luminance can only be out of range if a channel is.
         let colour = if !channel_over(c) && !channel_under(c) {
@@ -230,10 +230,10 @@ fn paint_display(img: &mut Rgba8, p: &DisplayClipping, stripes: Stripes) {
                 }
             }
         };
-        if let Some(colour) = colour {
-            if stripes.on(i % width, i / width, false) {
-                px[..3].copy_from_slice(&colour);
-            }
+        if let Some(colour) = colour
+            && stripes.on(i % width, i / width, false)
+        {
+            px[..3].copy_from_slice(&colour);
         }
     }
 }
@@ -241,7 +241,7 @@ fn paint_display(img: &mut Rgba8, p: &DisplayClipping, stripes: Stripes) {
 fn paint_sensor(img: &mut Rgba8, mask: &Mask, stripes: Stripes) {
     debug_assert_eq!((mask.width, mask.height), (img.width, img.height));
     let width = img.width;
-    for (i, px) in img.data.chunks_exact_mut(4).enumerate() {
+    for (i, px) in img.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = (i % width, i / width);
         if mask.get(x, y) && stripes.on(x, y, true) {
             px[..3].copy_from_slice(&SENSOR);
@@ -265,7 +265,7 @@ mod tests {
             &Overlays { display: Some(DisplayClipping { mode, ..Default::default() }), ..Default::default() },
             None,
         );
-        img.data.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect()
+        img.data.as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]).collect()
     }
 
     const WHITE: [u8; 3] = [255; 3];
@@ -300,7 +300,7 @@ mod tests {
         let mut img = Rgba8 { width: 4, height: 1, data: vec![255; 16] };
         let overlays = Overlays { display: Some(DisplayClipping::default()), stripes: 2.0, ..Default::default() };
         paint(&mut img, &overlays, None);
-        let greens: Vec<u8> = img.data.chunks_exact(4).map(|p| p[1]).collect();
+        let greens: Vec<u8> = img.data.as_chunks::<4>().0.iter().map(|p| p[1]).collect();
         assert_eq!(greens, [0, 0, 255, 255]);
     }
 

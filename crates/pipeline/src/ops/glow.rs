@@ -608,7 +608,7 @@ mod tests {
             (GlowShape::Streak, 80.0),
             (GlowShape::Motion, 90.0),
         ]) {
-            let mut whole = whole.clone();
+            let whole = whole.clone();
             for angle in [33.0, -125.0, 160.0, -60.0] {
                 let mut whole = whole.clone();
                 let g = op(Glow { radius, strength: 2.0, shape, angle, thickness: 0.1, ..Glow::default() });

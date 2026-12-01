@@ -51,7 +51,8 @@ fn exports_fit_their_bounds() {
             "crop": { "x": 0.1, "y": 0.05, "width": 0.61, "height": 0.85 } } } ] }"#,
     )
     .unwrap();
-    let sizes: Vec<(Size, Box<dyn Fn(usize, usize) -> bool>)> = vec![
+    type Fits = Box<dyn Fn(usize, usize) -> bool>;
+    let sizes: Vec<(Size, Fits)> = vec![
         (Size::LongEdge { size: 2048 }, Box::new(|w, h| w.max(h) <= 2048)),
         (Size::LongEdge { size: 333 }, Box::new(|w, h| w.max(h) <= 333)),
         (Size::ShortEdge { size: 1080 }, Box::new(|w, h| w.min(h) <= 1080)),

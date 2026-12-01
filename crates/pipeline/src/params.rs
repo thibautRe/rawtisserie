@@ -1243,6 +1243,7 @@ pub struct ColorPrimaries {
 }
 
 impl Default for ColorPrimaries {
+    #[allow(clippy::approx_constant)] // Ansel's 0.7071, not 1/√2 exactly: see below.
     fn default() -> Self {
         Self {
             red: Primary::default(),
@@ -1254,7 +1255,7 @@ impl Default for ColorPrimaries {
             white_level: 1.0,
             gamut_coverage: 67.0,
             brightness_smoothing: 100.0,
-            // Ansel's 1/√2.
+            // Ansel's 1/√2, rounded as it rounds it (and mirrored in params.ts).
             saturation_smoothing: 0.7071,
             hue_smoothing: 0.7071,
             neutral_protection: 0.0,

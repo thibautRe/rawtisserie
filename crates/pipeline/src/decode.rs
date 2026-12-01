@@ -15,6 +15,7 @@ use crate::{Error, Result};
 
 /// How the sensor samples are laid out.
 #[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)] // One per photo: boxing the CFA would gain nothing.
 pub enum Layout {
     /// One sample per photosite behind a colour filter array (Bayer, X-Trans…).
     Mosaic(CFA),
@@ -64,6 +65,7 @@ impl Orient {
 }
 
 /// Where the samples come from.
+#[allow(clippy::large_enum_variant)] // One per photo: boxing the RAW image would gain nothing.
 enum Source {
     /// A RAW file's sensor data, with its levels.
     Sensor {
@@ -131,10 +133,10 @@ impl RawPhoto {
             (RawPhotometricInterpretation::BlackIsZero, 1) => Layout::Mono,
             (p, cpp) => return Err(Error::Unsupported(format!("{p:?} with {cpp} samples per pixel"))),
         };
-        if let Layout::Mosaic(cfa) = &layout {
-            if !cfa.is_valid() {
-                return Err(Error::Unsupported(format!("CFA pattern {}", cfa.name)));
-            }
+        if let Layout::Mosaic(cfa) = &layout
+            && !cfa.is_valid()
+        {
+            return Err(Error::Unsupported(format!("CFA pattern {}", cfa.name)));
         }
 
         let area = raw.crop_area.or(raw.active_area);
@@ -297,8 +299,8 @@ impl RawPhoto {
         if h.width == 0 || h.height == 0 || data.len() != n * 2 + n.div_ceil(64) * 8 {
             return Err(bad("wrong size"));
         }
-        let samples = data[..n * 2].chunks_exact(2).map(|b| f16_to_f32(u16::from_le_bytes([b[0], b[1]]))).collect();
-        let saturated = data[n * 2..].chunks_exact(8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).collect();
+        let samples = data[..n * 2].as_chunks::<2>().0.iter().map(|&b| f16_to_f32(u16::from_le_bytes(b))).collect();
+        let saturated = data[n * 2..].as_chunks::<8>().0.iter().map(|&b| u64::from_le_bytes(b)).collect();
         let photo = RawPhoto {
             source: Source::Denoised { samples, saturated },
             layout: Layout::Mosaic(CFA::new(&h.cfa)),
@@ -456,27 +458,6 @@ pub(crate) fn f16_to_f32(h: u16) -> f32 {
     }
 }
 
-#[cfg(test)]
-mod half_tests {
-    use super::*;
-
-    #[test]
-    fn half_floats_round_trip() {
-        for h in 0..=u16::MAX {
-            let f = f16_to_f32(h);
-            if !f.is_nan() {
-                assert_eq!(f32_to_f16(f), h, "{h:#x} → {f}");
-            }
-        }
-        // Rounded to nearest, within half a step.
-        for &x in &[0.1f32, 0.5, 0.999, 1.7, -0.003, 1e-6, 3e-5, 65504.0] {
-            let y = f16_to_f32(f32_to_f16(x));
-            assert!((y - x).abs() <= x.abs() * 2f32.powi(-11) + 2f32.powi(-25), "{x} → {y}");
-        }
-        assert!(f16_to_f32(f32_to_f16(1e6)).is_infinite());
-    }
-}
-
 /// The camera's XYZ → camera RGB matrix for D65 light (Adobe's, or the DNG's), or the
 /// closest daylight one. rawler keeps them by calibration illuminant; its old
 /// `xyz_to_cam` field is left empty.
@@ -496,8 +477,8 @@ fn camera_matrix(raw: &RawImage) -> [[f32; 3]; 4] {
         return raw.xyz_to_cam;
     };
     let mut m = [[0.0; 3]; 4];
-    for (i, row) in flat.chunks_exact(3).take(4).enumerate() {
-        m[i].copy_from_slice(row);
+    for (m, row) in m.iter_mut().zip(flat.as_chunks::<3>().0) {
+        *m = *row;
     }
     m
 }
@@ -529,4 +510,25 @@ pub(crate) fn as_shot_illuminant(raw: &RawImage) -> Option<[f32; 2]> {
         return None;
     }
     color::illuminant_of_wb(&camera_matrix(raw), as_shot_wb(raw))
+}
+
+#[cfg(test)]
+mod half_tests {
+    use super::*;
+
+    #[test]
+    fn half_floats_round_trip() {
+        for h in 0..=u16::MAX {
+            let f = f16_to_f32(h);
+            if !f.is_nan() {
+                assert_eq!(f32_to_f16(f), h, "{h:#x} → {f}");
+            }
+        }
+        // Rounded to nearest, within half a step.
+        for &x in &[0.1f32, 0.5, 0.999, 1.7, -0.003, 1e-6, 3e-5, 65504.0] {
+            let y = f16_to_f32(f32_to_f16(x));
+            assert!((y - x).abs() <= x.abs() * 2f32.powi(-11) + 2f32.powi(-25), "{x} → {y}");
+        }
+        assert!(f16_to_f32(f32_to_f16(1e6)).is_infinite());
+    }
 }

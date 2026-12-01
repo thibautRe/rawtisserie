@@ -28,7 +28,7 @@ fn pattern() -> RgbImage {
 
 fn assert_close(out: &Rgba8, expected: &[[u8; 3]], tolerance: u8) {
     assert_eq!(out.data.len() / 4, expected.len());
-    for (i, (px, want)) in out.data.chunks_exact(4).zip(expected).enumerate() {
+    for (i, (px, want)) in out.data.as_chunks::<4>().0.iter().zip(expected).enumerate() {
         for c in 0..3 {
             assert!(px[c].abs_diff(want[c]) <= tolerance, "pixel {i}: {:?} vs {want:?}", &px[..3]);
         }
@@ -70,8 +70,12 @@ fn png_16_bit_round_trips() {
     image::codecs::png::PngEncoder::new(&mut bytes)
         .write_image(bytemuck(&data), W, H, image::ExtendedColorType::Rgb16)
         .unwrap();
-    let expected: Vec<[u8; 3]> =
-        data.chunks_exact(3).map(|p| [0, 1, 2].map(|c| ((p[c] as u32 * 255 + 32767) / 65535) as u8)).collect();
+    let expected: Vec<[u8; 3]> = data
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|p| [0, 1, 2].map(|c| ((p[c] as u32 * 255 + 32767) / 65535) as u8))
+        .collect();
     assert_close(&render(&bytes), &expected, 1);
 }
 

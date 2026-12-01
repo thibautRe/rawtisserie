@@ -286,9 +286,13 @@ impl Clut {
         let body = &bytes[HEADER_LEN..];
         let nodes = size.pow(3);
         let data = match depth {
-            8 if body.len() == nodes * 3 => Data::U8(body.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()),
+            8 if body.len() == nodes * 3 => Data::U8(body.as_chunks::<3>().0.to_vec()),
             16 if body.len() == nodes * 6 => Data::U16(
-                body.chunks_exact(6).map(|c| [0, 1, 2].map(|i| u16::from_le_bytes([c[2 * i], c[2 * i + 1]]))).collect(),
+                body.as_chunks::<6>()
+                    .0
+                    .iter()
+                    .map(|c| [0, 1, 2].map(|i| u16::from_le_bytes([c[2 * i], c[2 * i + 1]])))
+                    .collect(),
             ),
             8 | 16 => return Err(err("wrong data length")),
             _ => return Err(err("unknown bit depth")),

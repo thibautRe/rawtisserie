@@ -119,7 +119,7 @@ fn golden_images() {
 }
 
 fn rgb(img: &Rgba8) -> Vec<u8> {
-    img.data.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect()
+    img.data.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect()
 }
 
 fn encode_png(rgb: &[u8], width: usize, height: usize) -> Vec<u8> {
@@ -159,8 +159,10 @@ impl Diff {
         let to_linear: Vec<f64> = (0..256).map(|v| srgb_to_linear(v as f64 / 255.0)).collect();
         let lab = |p: &[u8]| lab([to_linear[p[0] as usize], to_linear[p[1] as usize], to_linear[p[2] as usize]]);
         let per_pixel: Vec<f32> = expected
-            .chunks_exact(3)
-            .zip(actual.chunks_exact(3))
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(actual.as_chunks::<3>().0)
             .map(|(e, a)| if e == a { 0.0 } else { delta_e_2000(lab(e), lab(a)) as f32 })
             .collect();
         let mut sorted = per_pixel.clone();

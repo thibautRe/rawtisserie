@@ -2,7 +2,8 @@
 # Prettier and rustfmt on what's being committed (CI checks everything: `npm run
 # format:check`, `cargo fmt --check`). Staged files are formatted and staged again. A file
 # that also has unstaged changes is only checked: formatting it would put those changes in
-# the commit too.
+# the commit too. When Rust is committed, clippy runs too (on the working copy: a second or
+# two once built), warnings as errors, as in CI.
 # Set up by `npm install` (the `prepare` script: core.hooksPath = .githooks).
 set -euo pipefail
 
@@ -12,6 +13,8 @@ prettier="$root/node_modules/.bin/prettier"
 rustfmt=$(command -v rustfmt || echo "$HOME/.cargo/bin/rustfmt")
 # rustup's proxy is there even when the component isn't installed: ask it.
 "$rustfmt" --version >/dev/null 2>&1 || rustfmt=
+cargo=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
+"$cargo" clippy --version >/dev/null 2>&1 || cargo=
 
 # Bash 3.2 (macOS's /bin/bash): no mapfile, and "${a[@]}" of an empty array fails under
 # set -u, hence ${a[@]+"${a[@]}"}.
@@ -69,6 +72,21 @@ if [ $((${#rust_whole[@]} + ${#rust_partly[@]})) -gt 0 ]; then
     done
   else
     echo "pre-commit: rustfmt isn't installed (rustup component add rustfmt): Rust not checked." >&2
+  fi
+fi
+
+rust_staged=0
+for f in "${staged[@]}"; do
+  case $f in *.rs | Cargo.toml | */Cargo.toml | Cargo.lock | rustfmt.toml) rust_staged=1 ;; esac
+done
+if [ $rust_staged = 1 ]; then
+  if [ -n "$cargo" ]; then
+    if ! "$cargo" clippy --workspace --all-targets --quiet -- -D warnings; then
+      echo "pre-commit: clippy found problems (above): fix them, or allow one with a reason." >&2
+      exit 1
+    fi
+  else
+    echo "pre-commit: clippy isn't installed (rustup component add clippy): Rust not linted." >&2
   fi
 fi
 

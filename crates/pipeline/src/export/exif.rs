@@ -213,10 +213,10 @@ pub fn ifd0(meta: &ExportMetadata, mode: MetadataMode, space: ColorSpace, width:
     exif.set_text(LENS_MODEL, m.lens_model.as_deref());
     ifd.set(EXIF_IFD, Value::Ifd(exif));
 
-    if mode == MetadataMode::All {
-        if let Some(gps) = gps(m) {
-            ifd.set(GPS_IFD, Value::Ifd(gps));
-        }
+    if mode == MetadataMode::All
+        && let Some(gps) = gps(m)
+    {
+        ifd.set(GPS_IFD, Value::Ifd(gps));
     }
     ifd
 }

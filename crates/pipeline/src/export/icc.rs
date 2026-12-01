@@ -176,7 +176,7 @@ mod tests {
                 let e = 132 + 12 * i;
                 let at = u32::from_be_bytes(p[e + 4..e + 8].try_into().unwrap()) as usize;
                 let len = u32::from_be_bytes(p[e + 8..e + 12].try_into().unwrap()) as usize;
-                assert!(at % 4 == 0 && at + len <= p.len(), "{space:?} tag {i}");
+                assert!(at.is_multiple_of(4) && at + len <= p.len(), "{space:?} tag {i}");
             }
         }
     }

@@ -221,7 +221,7 @@ impl Model {
         };
         // `sigma_calibration` in the cfg is deliberately ignored, as upstream does: the
         // σ map's scaling is entirely the module's (visible) parameters.
-        let blob = payload.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+        let blob = payload.as_chunks::<4>().0.iter().map(|&b| f32::from_le_bytes(b)).collect();
         Ok(Model { fine, coarse, bin_bayer, bin_xtrans, anchor, blob })
     }
 
@@ -291,8 +291,8 @@ impl Model {
         let align = 1 << u.depth;
         if width == 0
             || height == 0
-            || width % align != 0
-            || height % align != 0
+            || !width.is_multiple_of(align)
+            || !height.is_multiple_of(align)
             || input.len() < u.in_ch * width * height
         {
             return None;
@@ -366,7 +366,7 @@ impl Model {
     /// A 3×3, stride 1, zero-padded conv: the register-blocked kernel when the output
     /// channels allow it, else [`Model::conv2d`].
     fn conv3(&self, cv: &Conv, input: &[f32], w: usize, h: usize, out: &mut [f32]) {
-        if cv.out_ch % KB_OC != 0 {
+        if !cv.out_ch.is_multiple_of(KB_OC) {
             return self.conv2d(cv, input, w, h, 1, 1, out);
         }
         self.conv3_rows(cv, w, h, out, |ic, y, row| row.copy_from_slice(&input[(ic * h + y) * w..][..w]));
@@ -376,7 +376,7 @@ impl Model {
     /// rest, half resolution, nearest-upsampled).
     #[allow(clippy::too_many_arguments)]
     fn conv3_cat2(&self, cv: &Conv, a: &[f32], in_ch_a: usize, b: &[f32], w: usize, h: usize, out: &mut [f32]) {
-        if cv.out_ch % KB_OC != 0 {
+        if !cv.out_ch.is_multiple_of(KB_OC) {
             return self.conv2d_cat2(cv, a, in_ch_a, b, w, h, out);
         }
         let (bw, bh) = (w / 2, h / 2);

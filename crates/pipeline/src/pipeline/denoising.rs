@@ -257,12 +257,12 @@ impl Developer {
     /// else the original. Drops the image caches when that changes.
     pub(super) fn sync_source(&mut self, params: &EditParams) {
         let wanted = self.wanted_source(params);
-        if let Some(photo) = wanted {
-            if !Rc::ptr_eq(&photo, &self.photo) {
-                self.photo = photo;
-                self.release_cache();
-                self.diffused.clear();
-            }
+        if let Some(photo) = wanted
+            && !Rc::ptr_eq(&photo, &self.photo)
+        {
+            self.photo = photo;
+            self.release_cache();
+            self.diffused.clear();
         }
     }
 
@@ -275,12 +275,12 @@ impl Developer {
         if let Some((key, strength)) = DenoiseKey::of(params) {
             let d = &mut self.denoising;
             let stale = d.ready.as_ref().is_none_or(|(k, s, _)| *k != key || *s != strength);
-            if stale {
-                if let (Some(run), Some(original)) = (&d.run, &d.original) {
-                    if run.key == key && run.tiles.len() == run.total {
-                        d.ready = Some((key, strength, Rc::new(blend(original, run, strength))));
-                    }
-                }
+            if stale
+                && let (Some(run), Some(original)) = (&d.run, &d.original)
+                && run.key == key
+                && run.tiles.len() == run.total
+            {
+                d.ready = Some((key, strength, Rc::new(blend(original, run, strength))));
             }
         }
         self.wanted_source_now(params)
@@ -290,12 +290,12 @@ impl Developer {
     /// original; `None` to keep the current one (no original to go back to).
     fn wanted_source_now(&self, params: &EditParams) -> Option<Rc<RawPhoto>> {
         let d = &self.denoising;
-        if let Some((key, strength)) = DenoiseKey::of(params) {
-            if let Some((k, s, photo)) = &d.ready {
-                if *k == key && *s == strength {
-                    return Some(Rc::clone(photo));
-                }
-            }
+        if let Some((key, strength)) = DenoiseKey::of(params)
+            && let Some((k, s, photo)) = &d.ready
+            && *k == key
+            && *s == strength
+        {
+            return Some(Rc::clone(photo));
         }
         d.original.clone()
     }

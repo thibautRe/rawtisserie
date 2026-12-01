@@ -368,7 +368,7 @@ const T_CHI2: f64 = 2.5;
 /// flat, Wiener gains on the finer ones), and the difference with D at 16 added back,
 /// bilinearly, to the denoised plane.
 fn anchor_low_band(planes: &[f32], denoised: &mut [f32], n: usize) {
-    if n % FUSION_COARSEST != 0 {
+    if !n.is_multiple_of(FUSION_COARSEST) {
         return;
     }
     let (cw0, ch0) = (n / FUSION_FINEST, n / FUSION_FINEST);
@@ -621,7 +621,7 @@ mod tests {
         let sony = |iso| noise_profile(Some("Sony"), Some("ILCE-7M3"), Some(iso));
         assert_eq!(sony(1), sony(2));
         assert_eq!(sony(10_000_000), sony(20_000_000));
-        assert_eq!(noise_profile(Some("Fujifilm Corporation"), Some("X-T30"), Some(400)).matched, true);
+        assert!(noise_profile(Some("Fujifilm Corporation"), Some("X-T30"), Some(400)).matched);
         assert_eq!(
             noise_profile(Some("Sony"), Some("ILCE-7RM3A"), Some(400)),
             noise_profile(Some("Sony"), Some("ILCE-7RM3"), Some(400))

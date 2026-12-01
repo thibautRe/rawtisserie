@@ -353,7 +353,7 @@ impl Kernels {
     /// The reference for [`add_isotropic`] and [`add_anisotropic`]: operator `k`
     /// applied to a neighbourhood given by its sums (see `Sums`), oriented
     /// by `(cc, ss, cs)` with `c2 = exp(-|grad|·anisotropy)`: upstream's `compute_kernel`
-    /// + convolution, with the 3×3 kernel expanded. Isotropic: Oono & Puri's Laplacian.
+    /// and convolution, with the 3×3 kernel expanded. Isotropic: Oono & Puri's Laplacian.
     /// Anisotropic, along isophotes: `a11 = cc + c2·ss`, `a22 = c2·cc + ss`,
     /// `a12 = (c2 − 1)·cs`; along the gradient, `a11` and `a22` swapped and `a12`
     /// negated; the kernel `[[a12/2, a22, −a12/2], [a11, −2(a11 + a22), a11], [−a12/2, a22, a12/2]]`.

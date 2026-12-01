@@ -370,6 +370,7 @@ fn tile(
                     }
                     let hex = hexagons.at(row, col);
                     let i = at(row, col);
+                    #[allow(clippy::needless_range_loop)] // Upstream's index arithmetic, kept as is.
                     for d in 3..6usize {
                         let rfx = ((d - 2) ^ ((row - sgrow) % 3 == 0) as usize) as i32 * TS * TS + i;
                         let r = |o: i32, c: usize| rgb[u(rfx + o)][c];

@@ -539,12 +539,11 @@ impl PointOps {
             // (x - o1)·g1 then (y - o2)·g2  =  (x - (o1 + o2/g1))·g1·g2
             if let (Some(Step::Affine { offset, gain }), Step::Affine { offset: o2, gain: g2 }) =
                 (steps.last_mut(), &step)
+                && gain.iter().all(|&g| g > 0.0)
             {
-                if gain.iter().all(|&g| g > 0.0) {
-                    *offset = [0, 1, 2].map(|i| offset[i] + o2[i] / gain[i]);
-                    *gain = [0, 1, 2].map(|i| gain[i] * g2[i]);
-                    continue;
-                }
+                *offset = [0, 1, 2].map(|i| offset[i] + o2[i] / gain[i]);
+                *gain = [0, 1, 2].map(|i| gain[i] * g2[i]);
+                continue;
             }
             steps.push(step);
         }
@@ -722,10 +721,11 @@ impl PointOps {
     /// Filmic's table mustn't have the LUTs baked in.
     #[inline]
     fn encode_srgb(&self, looks: &Looks, c: Rgb) -> Rgb {
-        if self.space == ColorSpace::Srgb && self.baked == 0 {
-            if let Some(e) = self.filmic.as_ref().and_then(|f| f.lut_encoded(c)) {
-                return e;
-            }
+        if self.space == ColorSpace::Srgb
+            && self.baked == 0
+            && let Some(e) = self.filmic.as_ref().and_then(|f| f.lut_encoded(c))
+        {
+            return e;
         }
         looks.linear_srgb(self.to_display(c)).map(|v| looks.srgb_oetf.eval(v))
     }
@@ -735,7 +735,7 @@ impl PointOps {
     #[inline]
     fn encode_chunk(&self, pixels: &[Rgb], out: &mut [u8], planes: &[Option<&[f32]>], start: usize) {
         let Some(looks) = &self.looks else {
-            for (c, out) in pixels.iter().zip(out.chunks_exact_mut(4)) {
+            for (c, out) in pixels.iter().zip(out.as_chunks_mut::<4>().0) {
                 out[..3].copy_from_slice(&self.encode(*c));
             }
             return;
@@ -753,7 +753,7 @@ impl PointOps {
             _ => encoded.iter_mut().zip(pixels).for_each(|(e, c)| *e = self.encode_srgb(looks, *c)),
         }
         looks.apply_from(self.baked, encoded, pixels, planes, start);
-        for (e, out) in encoded.iter().zip(out.chunks_exact_mut(4)) {
+        for (e, out) in encoded.iter().zip(out.as_chunks_mut::<4>().0) {
             out[..3].copy_from_slice(&quantize(looks.to_output(*e, self.space)));
         }
     }
@@ -1061,7 +1061,7 @@ mod tests {
         let renders = [None, Some(FILMIC_LUT_SIZE)]
             .map(|lut_size| ops_with_luts(&with, &[&swap, &darken], lut_size, ColorSpace::Srgb).render(&img));
         for rgba in renders.iter().chain([&baked.render(&img)]) {
-            for (e, px) in out.iter().zip(rgba.data.chunks_exact(4)) {
+            for (e, px) in out.iter().zip(rgba.data.as_chunks::<4>().0) {
                 let diff = (0..3).map(|i| ((e[i] * 255.0).round() - px[i] as f32).abs()).fold(0.0, f32::max);
                 assert!(diff <= 2.0, "{e:?} vs {px:?}");
             }
@@ -1157,7 +1157,7 @@ mod tests {
         for rgba in
             [baked.render(&img), ops_with_luts(&half, &[&swap], Some(FILMIC_LUT_SIZE), ColorSpace::Srgb).render(&img)]
         {
-            for (e, px) in out.iter().zip(rgba.data.chunks_exact(4)) {
+            for (e, px) in out.iter().zip(rgba.data.as_chunks::<4>().0) {
                 let diff = (0..3).map(|i| ((e[i] * 255.0).round() - px[i] as f32).abs()).fold(0.0, f32::max);
                 assert!(diff <= 2.0, "{e:?} vs {px:?}");
             }

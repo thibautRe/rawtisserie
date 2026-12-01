@@ -102,7 +102,7 @@ impl Drawn {
         let shapes: Vec<_> =
             mask.drawn.iter().filter_map(|d| Some((params.shapes.get(&d.shape)?.clone(), d.op))).collect();
         let feather = if mask.feathers_whole() { 0.0 } else { mask.feather.max(0.0) };
-        (!shapes.is_empty()).then(|| Drawn { shapes, feather, edge_aware: mask.edge_aware })
+        (!shapes.is_empty()).then_some(Drawn { shapes, feather, edge_aware: mask.edge_aware })
     }
 
     /// How far the feathering reads around each pixel, in output pixels at `scale`.
