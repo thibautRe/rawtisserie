@@ -21,7 +21,9 @@ fn js_err(e: impl std::fmt::Display) -> JsError {
 /// An area of a render, `[x, y, width, height]` in pixels of the whole frame.
 fn area_arg(area: &[u32]) -> Result<pipeline::Region, JsError> {
     match *area {
-        [x, y, width, height] => Ok(pipeline::Region { x: x as usize, y: y as usize, width: width as usize, height: height as usize }),
+        [x, y, width, height] => {
+            Ok(pipeline::Region { x: x as usize, y: y as usize, width: width as usize, height: height as usize })
+        }
         _ => Err(JsError::new("an area is [x, y, width, height]")),
     }
 }
@@ -96,7 +98,14 @@ impl DiffuseJob {
 /// Diffuse one channel of a `DiffuseJob` (its `params`, `scale`, size and `mask`): the
 /// same as the developer would.
 #[wasm_bindgen(js_name = diffusePlane)]
-pub fn diffuse_plane(params_json: &str, scale: f32, width: u32, height: u32, mut plane: Vec<f32>, mask: Option<Vec<u8>>) -> Result<Vec<f32>, JsError> {
+pub fn diffuse_plane(
+    params_json: &str,
+    scale: f32,
+    width: u32,
+    height: u32,
+    mut plane: Vec<f32>,
+    mask: Option<Vec<u8>>,
+) -> Result<Vec<f32>, JsError> {
     let params: pipeline::params::Diffuse = serde_json::from_str(params_json).map_err(js_err)?;
     let (width, height) = (width as usize, height as usize);
     if plane.len() != width * height || mask.as_ref().is_some_and(|m| m.len() != plane.len()) {
@@ -132,15 +141,27 @@ impl DenoiseRunner {
     /// Denoises a tile at full strength: `core` is `[x, y, width, height]`, `planes`
     /// the tile's input (`DenoiseTile.takePlanes`), `noise` `[a0, a1, a2, b0, b1, b2,
     /// scale0, scale1, scale2]`. Returns the tile's photosites.
-    pub fn run(&self, core: &[u32], size: u32, xtrans: bool, noise: &[f32], planes: Vec<f32>) -> Result<Vec<f32>, JsError> {
-        let [x, y, width, height] = <[u32; 4]>::try_from(core).map_err(|_| JsError::new("core is [x, y, width, height]"))?.map(|v| v as usize);
+    pub fn run(
+        &self,
+        core: &[u32],
+        size: u32,
+        xtrans: bool,
+        noise: &[f32],
+        planes: Vec<f32>,
+    ) -> Result<Vec<f32>, JsError> {
+        let [x, y, width, height] =
+            <[u32; 4]>::try_from(core).map_err(|_| JsError::new("core is [x, y, width, height]"))?.map(|v| v as usize);
         let noise = <[f32; 9]>::try_from(noise).map_err(|_| JsError::new("noise is [a×3, b×3, scale×3]"))?;
         let input = pipeline::denoise::TileInput {
             core: Region { x, y, width, height },
             size: size as usize,
             planes,
             xtrans,
-            profile: pipeline::denoise::NoiseProfile { a: [noise[0], noise[1], noise[2]], b: [noise[3], noise[4], noise[5]], matched: true },
+            profile: pipeline::denoise::NoiseProfile {
+                a: [noise[0], noise[1], noise[2]],
+                b: [noise[3], noise[4], noise[5]],
+                matched: true,
+            },
             scale: [noise[6], noise[7], noise[8]],
         };
         pipeline::denoise::run_tile(&self.model, input).ok_or_else(|| JsError::new("this tile isn't for this model"))
@@ -284,7 +305,12 @@ impl ParsedLut {
 #[wasm_bindgen(js_name = parseLut)]
 pub fn parse_lut(bytes: &[u8]) -> Result<ParsedLut, JsError> {
     let lut = pipeline::ops::clut::Clut::parse(bytes).map_err(js_err)?;
-    Ok(ParsedLut { id: lut.id().to_owned(), size: lut.size() as u32, bit_depth: lut.bit_depth(), packed: lut.to_packed() })
+    Ok(ParsedLut {
+        id: lut.id().to_owned(),
+        size: lut.size() as u32,
+        bit_depth: lut.bit_depth(),
+        packed: lut.to_packed(),
+    })
 }
 
 #[wasm_bindgen]
@@ -359,7 +385,13 @@ impl Developer {
     /// `[x, y, width, height]` of the fitted image that `render` gives with this
     /// region: the region, clipped to the image.
     #[wasm_bindgen(js_name = outputRegion)]
-    pub fn output_region(&self, params_json: &str, max_width: u32, max_height: u32, region: Option<Vec<u32>>) -> Result<Vec<u32>, JsError> {
+    pub fn output_region(
+        &self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+    ) -> Result<Vec<u32>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let r = self.inner.output_region(&params, render_size(max_width, max_height, region)?);
         Ok([r.x, r.y, r.width, r.height].map(|v| v as u32).to_vec())
@@ -369,15 +401,23 @@ impl Developer {
     /// or only `region` of that (see `outputRegion`).
     /// May use approximations that are invisible in practice; see `Quality`.
     /// `overlays_json` selects clipping indicators (`Overlays`; `"{}"` for none).
-    pub fn render(&mut self, params_json: &str, max_width: u32, max_height: u32, overlays_json: &str, region: Option<Vec<u32>>) -> Result<RenderedImage, JsError> {
+    pub fn render(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        overlays_json: &str,
+        region: Option<Vec<u32>>,
+    ) -> Result<RenderedImage, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let overlays: Overlays = serde_json::from_str(overlays_json).map_err(js_err)?;
-        let img = self.inner.render_with_overlays(&params, render_size(max_width, max_height, region)?, Quality::Interactive, &overlays);
-        Ok(RenderedImage {
-            width: img.width as u32,
-            height: img.height as u32,
-            data: img.data,
-        })
+        let img = self.inner.render_with_overlays(
+            &params,
+            render_size(max_width, max_height, region)?,
+            Quality::Interactive,
+            &overlays,
+        );
+        Ok(RenderedImage { width: img.width as u32, height: img.height as u32, data: img.data })
     }
 
     /// A small final-quality render (menu previews of presets and styles), from a
@@ -385,18 +425,19 @@ impl Developer {
     /// evict the base image the interactive ones use. It has the LUTs loaded here and
     /// those loaded for it (`loadThumbnailLut`).
     #[wasm_bindgen(js_name = renderThumbnail)]
-    pub fn render_thumbnail(&mut self, params_json: &str, max_width: u32, max_height: u32) -> Result<RenderedImage, JsError> {
+    pub fn render_thumbnail(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+    ) -> Result<RenderedImage, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let thumbnails = self.thumbnails.get_or_insert_with(|| self.inner.sibling());
         let luts = thumbnails.luts_mut();
         *luts = self.inner.luts().clone();
         luts.extend(&self.thumbnail_luts);
         let img = thumbnails.render(&params, RenderSize::fit(max_width, max_height), Quality::Final);
-        Ok(RenderedImage {
-            width: img.width as u32,
-            height: img.height as u32,
-            data: img.data,
-        })
+        Ok(RenderedImage { width: img.width as u32, height: img.height as u32, data: img.data })
     }
 
     /// Whether a render of these parameters within these bounds (and region, as for
@@ -405,7 +446,16 @@ impl Developer {
     /// of the render of these parameters within these bounds and region, as JSON
     /// (`PixelSample`), or undefined outside the region or without the spatial stages'
     /// output cached, unless `warm` (then they run, as for a render).
-    pub fn sample(&mut self, params_json: &str, max_width: u32, max_height: u32, region: Option<Vec<u32>>, x: u32, y: u32, warm: bool) -> Result<Option<String>, JsError> {
+    pub fn sample(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+        x: u32,
+        y: u32,
+        warm: bool,
+    ) -> Result<Option<String>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let size = render_size(max_width, max_height, region)?;
         let sample = self.inner.sample(&params, size, x as usize, y as usize, warm);
@@ -413,7 +463,13 @@ impl Developer {
     }
 
     #[wasm_bindgen(js_name = isSpatialCached)]
-    pub fn is_spatial_cached(&self, params_json: &str, max_width: u32, max_height: u32, region: Option<Vec<u32>>) -> Result<bool, JsError> {
+    pub fn is_spatial_cached(
+        &self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+    ) -> Result<bool, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         Ok(self.inner.is_spatial_cached(&params, render_size(max_width, max_height, region)?))
     }
@@ -422,14 +478,31 @@ impl Developer {
     /// would compute, to diffuse its channels on other workers (`diffusePlane`) and hand
     /// back with `provideDiffuse`; undefined when there's none left to compute.
     #[wasm_bindgen(js_name = nextDiffuseJob)]
-    pub fn next_diffuse_job(&mut self, params_json: &str, max_width: u32, max_height: u32, region: Option<Vec<u32>>) -> Result<Option<DiffuseJob>, JsError> {
+    pub fn next_diffuse_job(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+    ) -> Result<Option<DiffuseJob>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
-        Ok(self.inner.next_diffuse_job(&params, render_size(max_width, max_height, region)?).map(|inner| DiffuseJob { inner }))
+        Ok(self
+            .inner
+            .next_diffuse_job(&params, render_size(max_width, max_height, region)?)
+            .map(|inner| DiffuseJob { inner }))
     }
 
     /// A `DiffuseJob`'s three planes, diffused, for the next render to use.
     #[wasm_bindgen(js_name = provideDiffuse)]
-    pub fn provide_diffuse(&mut self, key: &str, width: u32, height: u32, red: Vec<f32>, green: Vec<f32>, blue: Vec<f32>) -> Result<(), JsError> {
+    pub fn provide_diffuse(
+        &mut self,
+        key: &str,
+        width: u32,
+        height: u32,
+        red: Vec<f32>,
+        green: Vec<f32>,
+        blue: Vec<f32>,
+    ) -> Result<(), JsError> {
         let key: u64 = key.parse().map_err(js_err)?;
         let n = width as usize * height as usize;
         if [&red, &green, &blue].iter().any(|p| p.len() != n) {
@@ -442,7 +515,13 @@ impl Developer {
     /// Build (or reuse) the spatial stages' output (of the region, as for `render`):
     /// `[id, width, height]`. The id changes whenever the image does.
     #[wasm_bindgen(js_name = spatialInfo)]
-    pub fn spatial_info(&mut self, params_json: &str, max_width: u32, max_height: u32, region: Option<Vec<u32>>) -> Result<Vec<f64>, JsError> {
+    pub fn spatial_info(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+    ) -> Result<Vec<f64>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let (id, img) = self.inner.spatial_image_id(&params, render_size(max_width, max_height, region)?);
         Ok(vec![id as f64, img.width as f64, img.height as f64])
@@ -450,7 +529,15 @@ impl Developer {
 
     /// Rows `y0..y1` of the spatial stages' output, as interleaved linear RGB.
     #[wasm_bindgen(js_name = spatialRows)]
-    pub fn spatial_rows(&mut self, params_json: &str, max_width: u32, max_height: u32, y0: u32, y1: u32, region: Option<Vec<u32>>) -> Result<Vec<f32>, JsError> {
+    pub fn spatial_rows(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        y0: u32,
+        y1: u32,
+        region: Option<Vec<u32>>,
+    ) -> Result<Vec<f32>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let img = self.inner.spatial_image(&params, render_size(max_width, max_height, region)?);
         let (y0, y1) = ((y0 as usize).min(img.height), (y1 as usize).min(img.height));
@@ -460,7 +547,13 @@ impl Developer {
     /// The ids of the masks whose drawn planes come with the spatial stages' output (of
     /// the region, as for `render`), as a JSON array: the order of `spatialMaskRows`.
     #[wasm_bindgen(js_name = spatialMaskIds)]
-    pub fn spatial_mask_ids(&mut self, params_json: &str, max_width: u32, max_height: u32, region: Option<Vec<u32>>) -> Result<String, JsError> {
+    pub fn spatial_mask_ids(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+    ) -> Result<String, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let (_, _, masks) = self.inner.spatial(&params, render_size(max_width, max_height, region)?);
         serde_json::to_string(&masks.iter().map(|m| &m.id).collect::<Vec<_>>()).map_err(js_err)
@@ -469,7 +562,15 @@ impl Developer {
     /// Rows `y0..y1` of those planes, one after the other (0 … 1 per pixel for masks;
     /// linear values for a tone curve's mask statistics).
     #[wasm_bindgen(js_name = spatialMaskRows)]
-    pub fn spatial_mask_rows(&mut self, params_json: &str, max_width: u32, max_height: u32, y0: u32, y1: u32, region: Option<Vec<u32>>) -> Result<Vec<f32>, JsError> {
+    pub fn spatial_mask_rows(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        y0: u32,
+        y1: u32,
+        region: Option<Vec<u32>>,
+    ) -> Result<Vec<f32>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let (_, img, masks) = self.inner.spatial(&params, render_size(max_width, max_height, region)?);
         let (y0, y1) = ((y0 as usize).min(img.height), (y1 as usize).min(img.height));
@@ -493,7 +594,17 @@ impl Developer {
     /// Paint clipping indicators (`Overlays` JSON) on an RGBA8 render of these
     /// parameters within these bounds (and region, as for `render`), in place.
     #[wasm_bindgen(js_name = paintOverlays)]
-    pub fn paint_overlays(&mut self, params_json: &str, max_width: u32, max_height: u32, data: &mut [u8], width: u32, height: u32, overlays_json: &str, region: Option<Vec<u32>>) -> Result<(), JsError> {
+    pub fn paint_overlays(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        data: &mut [u8],
+        width: u32,
+        height: u32,
+        overlays_json: &str,
+        region: Option<Vec<u32>>,
+    ) -> Result<(), JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let overlays: Overlays = serde_json::from_str(overlays_json).map_err(js_err)?;
         let mut img = pipeline::Rgba8 { width: width as usize, height: height as usize, data: data.to_vec() };
@@ -507,7 +618,13 @@ impl Developer {
     /// red, green, blue, the mask or NaN; see `Developer::mask_measures`), or undefined
     /// if the instance isn't of a maskable kind. Agents read them (roadmap 8.17).
     #[wasm_bindgen(js_name = maskMeasures)]
-    pub fn mask_measures(&mut self, params_json: &str, max_width: u32, max_height: u32, id: &str) -> Result<Option<Vec<f32>>, JsError> {
+    pub fn mask_measures(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        id: &str,
+    ) -> Result<Option<Vec<f32>>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let measures = self.inner.mask_measures(&params, id, RenderSize::fit(max_width, max_height));
         Ok(measures.map(|m| m.into_iter().flatten().collect()))
@@ -518,7 +635,15 @@ impl Developer {
     /// (or `region` of it, as for `render`), 6 values per pixel (luminance, saturation,
     /// hue, red, green, blue; see `Developer::pick_mask_values`), or undefined.
     #[wasm_bindgen(js_name = pickMaskValues)]
-    pub fn pick_mask_values(&mut self, params_json: &str, max_width: u32, max_height: u32, region: Option<Vec<u32>>, id: &str, area: Vec<u32>) -> Result<Option<Vec<f32>>, JsError> {
+    pub fn pick_mask_values(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+        id: &str,
+        area: Vec<u32>,
+    ) -> Result<Option<Vec<f32>>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let size = render_size(max_width, max_height, region)?;
         let values = self.inner.pick_mask_values(&params, id, size, area_arg(&area)?);
@@ -528,7 +653,15 @@ impl Developer {
     /// The light colour calibration instance `id` would adapt from if `area` (as for
     /// `pickMaskValues`) is neutral: its xy chromaticity, or empty.
     #[wasm_bindgen(js_name = pickNeutral)]
-    pub fn pick_neutral(&mut self, params_json: &str, max_width: u32, max_height: u32, region: Option<Vec<u32>>, id: &str, area: Vec<u32>) -> Result<Vec<f32>, JsError> {
+    pub fn pick_neutral(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+        id: &str,
+        area: Vec<u32>,
+    ) -> Result<Vec<f32>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let size = render_size(max_width, max_height, region)?;
         Ok(self.inner.pick_neutral(&params, id, size, area_arg(&area)?).map_or_else(Vec::new, |xy| xy.to_vec()))
@@ -538,7 +671,13 @@ impl Developer {
     /// for `render`), as RGBA8 pixels (sRGB, opaque): the library's renders, encoded by
     /// the server (AVIF, roadmap 7.11).
     #[wasm_bindgen(js_name = renderFinal)]
-    pub fn render_final(&mut self, params_json: &str, max_width: u32, max_height: u32, region: Option<Vec<u32>>) -> Result<RenderedImage, JsError> {
+    pub fn render_final(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+    ) -> Result<RenderedImage, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let img = self.inner.render(&params, render_size(max_width, max_height, region)?, Quality::Final);
         Ok(RenderedImage { width: img.width as u32, height: img.height as u32, data: img.data })
@@ -548,7 +687,14 @@ impl Developer {
     /// for `render`), encoded as a JPEG file (sRGB, no metadata): the culling loupe's
     /// zoomed-in tiles.
     #[wasm_bindgen(js_name = renderJpeg)]
-    pub fn render_jpeg(&mut self, params_json: &str, max_width: u32, max_height: u32, quality: u8, region: Option<Vec<u32>>) -> Result<Vec<u8>, JsError> {
+    pub fn render_jpeg(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        quality: u8,
+        region: Option<Vec<u32>>,
+    ) -> Result<Vec<u8>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let img = self.inner.render(&params, render_size(max_width, max_height, region)?, Quality::Final);
         pipeline::encode::jpeg(&img, quality).map_err(js_err)
@@ -557,7 +703,12 @@ impl Developer {
     /// An export: `ExportOptions` JSON (format, colour space, size, frame…) and
     /// `ExportMetadata` JSON (what goes in the file's EXIF and XMP). Returns the file.
     #[wasm_bindgen(js_name = renderExport)]
-    pub fn render_export(&mut self, params_json: &str, options_json: &str, metadata_json: &str) -> Result<Vec<u8>, JsError> {
+    pub fn render_export(
+        &mut self,
+        params_json: &str,
+        options_json: &str,
+        metadata_json: &str,
+    ) -> Result<Vec<u8>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let options: pipeline::export::ExportOptions = serde_json::from_str(options_json).map_err(js_err)?;
         let metadata: pipeline::export::ExportMetadata = serde_json::from_str(metadata_json).map_err(js_err)?;
@@ -567,7 +718,12 @@ impl Developer {
     /// Filmic auto-tune on the image as rendered at this size: `[white, black]`
     /// relative exposures in EV, or an empty array if nothing could be measured.
     #[wasm_bindgen(js_name = autoTuneFilmic)]
-    pub fn auto_tune_filmic(&mut self, params_json: &str, max_width: u32, max_height: u32) -> Result<Vec<f32>, JsError> {
+    pub fn auto_tune_filmic(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+    ) -> Result<Vec<f32>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let result = self.inner.auto_tune_filmic(&params, RenderSize::fit(max_width, max_height));
         Ok(result.map(|(w, b)| vec![w, b]).unwrap_or_default())
@@ -577,7 +733,14 @@ impl Developer {
     /// rendered at this size. `method` is `"surfaces"` or `"edges"`. Returns the light's
     /// `[x, y]` chromaticity, or an empty array if nothing could be measured.
     #[wasm_bindgen(js_name = detectIlluminant)]
-    pub fn detect_illuminant(&mut self, params_json: &str, id: &str, max_width: u32, max_height: u32, method: &str) -> Result<Vec<f32>, JsError> {
+    pub fn detect_illuminant(
+        &mut self,
+        params_json: &str,
+        id: &str,
+        max_width: u32,
+        max_height: u32,
+        method: &str,
+    ) -> Result<Vec<f32>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let method = serde_json::from_value(serde_json::Value::String(method.into())).map_err(js_err)?;
         let result = self.inner.detect_illuminant(&params, id, RenderSize::fit(max_width, max_height), method);
@@ -589,7 +752,13 @@ impl Developer {
     /// histograms over `HISTOGRAM_RANGE` (one per curve in use) one after the other; or
     /// an empty array if nothing could be measured.
     #[wasm_bindgen(js_name = toneCurveInput)]
-    pub fn tone_curve_input(&mut self, params_json: &str, id: &str, max_width: u32, max_height: u32) -> Result<Vec<f32>, JsError> {
+    pub fn tone_curve_input(
+        &mut self,
+        params_json: &str,
+        id: &str,
+        max_width: u32,
+        max_height: u32,
+    ) -> Result<Vec<f32>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let result = self.inner.tone_curve_input(&params, id, RenderSize::fit(max_width, max_height));
         Ok(result.map(|h| [h.fit.as_slice(), &[h.bins.len() as f32], &h.bins.concat()].concat()).unwrap_or_default())
@@ -670,9 +839,15 @@ impl Developer {
     /// The next tile to denoise, nearest the sensor point (`focusX`, `focusY`),
     /// normalised; undefined when none is left to hand out.
     #[wasm_bindgen(js_name = nextDenoiseTile)]
-    pub fn next_denoise_tile(&mut self, params_json: &str, focus_x: f32, focus_y: f32) -> Result<Option<DenoiseTile>, JsError> {
+    pub fn next_denoise_tile(
+        &mut self,
+        params_json: &str,
+        focus_x: f32,
+        focus_y: f32,
+    ) -> Result<Option<DenoiseTile>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
-        let focus = (focus_x.is_finite() && focus_y.is_finite()).then_some((focus_x.clamp(0.0, 1.0), focus_y.clamp(0.0, 1.0)));
+        let focus =
+            (focus_x.is_finite() && focus_y.is_finite()).then_some((focus_x.clamp(0.0, 1.0), focus_y.clamp(0.0, 1.0)));
         Ok(self.inner.next_denoise_tile(&params, focus).map(|job| {
             let c = job.input.core;
             DenoiseTile { core: [c.x as u32, c.y as u32, c.width as u32, c.height as u32], job: Some(job) }
@@ -682,7 +857,8 @@ impl Developer {
     /// A tile's result, or none if it failed (it's handed out again).
     #[wasm_bindgen(js_name = provideDenoiseTile)]
     pub fn provide_denoise_tile(&mut self, key: u64, core: &[u32], values: Option<Vec<f32>>) -> Result<(), JsError> {
-        let [x, y, width, height] = <[u32; 4]>::try_from(core).map_err(|_| JsError::new("core is [x, y, width, height]"))?.map(|v| v as usize);
+        let [x, y, width, height] =
+            <[u32; 4]>::try_from(core).map_err(|_| JsError::new("core is [x, y, width, height]"))?.map(|v| v as usize);
         self.inner.provide_denoise_tile(key, Region { x, y, width, height }, values);
         Ok(())
     }
@@ -767,14 +943,29 @@ impl PointRenderer {
     /// `mask_ids_json` and `masks`: the drawn planes of the masks over the same rows
     /// (`Developer.spatialMaskIds` and `spatialMaskRows`).
     #[wasm_bindgen(constructor)]
-    pub fn new(width: u32, height: u32, pixels: &[f32], as_shot: &[f32], mask_ids_json: &str, masks: &[f32]) -> Result<PointRenderer, JsError> {
+    pub fn new(
+        width: u32,
+        height: u32,
+        pixels: &[f32],
+        as_shot: &[f32],
+        mask_ids_json: &str,
+        masks: &[f32],
+    ) -> Result<PointRenderer, JsError> {
         let (image, masks, as_shot) = strip(width, height, pixels, as_shot, mask_ids_json, masks)?;
         Ok(Self { inner: pipeline::pipeline::PointRenderer::with_masks(image, masks, as_shot) })
     }
 
     /// Work on another strip (same arguments as the constructor), keeping the loaded LUTs.
     #[wasm_bindgen(js_name = setStrip)]
-    pub fn set_strip(&mut self, width: u32, height: u32, pixels: &[f32], as_shot: &[f32], mask_ids_json: &str, masks: &[f32]) -> Result<(), JsError> {
+    pub fn set_strip(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: &[f32],
+        as_shot: &[f32],
+        mask_ids_json: &str,
+        masks: &[f32],
+    ) -> Result<(), JsError> {
         let (image, masks, as_shot) = strip(width, height, pixels, as_shot, mask_ids_json, masks)?;
         self.inner.set_image(image, masks, as_shot);
         Ok(())
@@ -802,7 +993,14 @@ impl PointRenderer {
 type Strip = (pipeline::Image, Vec<pipeline::ops::mask::MaskPlane>, Option<[f32; 2]>);
 
 /// A strip from what `PointRenderer`'s constructor takes.
-fn strip(width: u32, height: u32, pixels: &[f32], as_shot: &[f32], mask_ids_json: &str, masks: &[f32]) -> Result<Strip, JsError> {
+fn strip(
+    width: u32,
+    height: u32,
+    pixels: &[f32],
+    as_shot: &[f32],
+    mask_ids_json: &str,
+    masks: &[f32],
+) -> Result<Strip, JsError> {
     let (width, height) = (width as usize, height as usize);
     if pixels.len() != width * height * 3 {
         return Err(JsError::new("pixel count doesn't match the size"));

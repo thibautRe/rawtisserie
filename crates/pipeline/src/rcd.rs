@@ -107,9 +107,11 @@ impl Patch {
         let (pym, pym2, pym3, pyy, pyy2, pyy3) = (s(0, -1), s(0, -2), s(0, -3), s(0, 1), s(0, 2), s(0, 3));
         let (pxm, pxm2, pxm3, pxx, pxx2, pxx3) = (s(-1, 0), s(-2, 0), s(-3, 0), s(1, 0), s(2, 0), s(3, 0));
         let guessx = (pxm + pc + pxx) * 2.0 - pxx2 - pxm2;
-        let diffx = ((pxm2 - pc).abs() + (pxx2 - pc).abs() + (pxm - pxx).abs()) * 3.0 + ((pxx3 - pxx).abs() + (pxm3 - pxm).abs()) * 2.0;
+        let diffx = ((pxm2 - pc).abs() + (pxx2 - pc).abs() + (pxm - pxx).abs()) * 3.0
+            + ((pxx3 - pxx).abs() + (pxm3 - pxm).abs()) * 2.0;
         let guessy = (pym + pc + pyy) * 2.0 - pyy2 - pym2;
-        let diffy = ((pym2 - pc).abs() + (pyy2 - pc).abs() + (pym - pyy).abs()) * 3.0 + ((pyy3 - pyy).abs() + (pym3 - pym).abs()) * 2.0;
+        let diffy = ((pym2 - pc).abs() + (pyy2 - pc).abs() + (pym - pyy).abs()) * 3.0
+            + ((pyy3 - pyy).abs() + (pym3 - pym).abs()) * 2.0;
         if diffx > diffy {
             (guessy * 0.25).min(pym.max(pyy)).max(pym.min(pyy))
         } else {
@@ -133,7 +135,9 @@ impl Patch {
         out[f] = pc;
         out[1] = g(x, y);
         let (t, b, l, r) = ((x, y - 1), (x, y + 1), (x - 1, y), (x + 1, y));
-        let diff = |a: (usize, usize), b: (usize, usize), c1: f32| (self.s(a.0, a.1) + self.s(b.0, b.1) + 2.0 * c1 - g(a.0, a.1) - g(b.0, b.1)) * 0.5;
+        let diff = |a: (usize, usize), b: (usize, usize), c1: f32| {
+            (self.s(a.0, a.1) + self.s(b.0, b.1) + 2.0 * c1 - g(a.0, a.1) - g(b.0, b.1)) * 0.5
+        };
         if f == 1 {
             if self.fc(x + 1, y) == 0 {
                 out[2] = diff(t, b, out[1]);
@@ -227,7 +231,14 @@ pub fn demosaic(patch: &Patch, region: Region) -> Image {
 
 /// One tile, from `(col_start, row_start)` on the sensor: its exact pixels within the
 /// `inner` box (sensor coordinates) written to `img` (which covers `region`).
-fn tile(patch: &Patch, sc: &mut Scratch, (col_start, row_start): (usize, usize), region: Region, inner: (usize, usize, usize, usize), img: &mut Image) {
+fn tile(
+    patch: &Patch,
+    sc: &mut Scratch,
+    (col_start, row_start): (usize, usize),
+    region: Region,
+    inner: (usize, usize, usize, usize),
+    img: &mut Image,
+) {
     let row_end = (row_start + TILE).min(patch.y0 + patch.h).min(patch.height);
     let col_end = (col_start + TILE).min(patch.x0 + patch.w).min(patch.width);
     let tile_rows = row_end - row_start;
@@ -249,8 +260,15 @@ fn tile(patch: &Patch, sc: &mut Scratch, (col_start, row_start): (usize, usize),
     }
 
     // Step 1: vertical and horizontal interpolation directions.
-    let hpf_v = |cfa: &[f32], indx: usize| sqf((cfa[indx - W3] - cfa[indx - W1] - cfa[indx + W1] + cfa[indx + W3]) - 3.0 * (cfa[indx - W2] + cfa[indx + W2]) + 6.0 * cfa[indx]);
-    let hpf_h = |cfa: &[f32], indx: usize| sqf((cfa[indx - 3] - cfa[indx - 1] - cfa[indx + 1] + cfa[indx + 3]) - 3.0 * (cfa[indx - 2] + cfa[indx + 2]) + 6.0 * cfa[indx]);
+    let hpf_v = |cfa: &[f32], indx: usize| {
+        sqf((cfa[indx - W3] - cfa[indx - W1] - cfa[indx + W1] + cfa[indx + W3])
+            - 3.0 * (cfa[indx - W2] + cfa[indx + W2])
+            + 6.0 * cfa[indx])
+    };
+    let hpf_h = |cfa: &[f32], indx: usize| {
+        sqf((cfa[indx - 3] - cfa[indx - 1] - cfa[indx + 1] + cfa[indx + 3]) - 3.0 * (cfa[indx - 2] + cfa[indx + 2])
+            + 6.0 * cfa[indx])
+    };
     let mut buffer_v = [[0.0f32; TILE - 8]; 3];
     for row in 3..(tile_rows.saturating_sub(3)).min(5) {
         for col in 4..tile_cols.saturating_sub(4) {
@@ -295,10 +313,26 @@ fn tile(patch: &Patch, sc: &mut Scratch, (col_start, row_start): (usize, usize),
             let indx = row * TILE + col;
             let lpindx = indx / 2;
             let cfai = cfa[indx];
-            let n_grad = EPS + (cfa[indx - W1] - cfa[indx + W1]).abs() + (cfai - cfa[indx - W2]).abs() + (cfa[indx - W1] - cfa[indx - W3]).abs() + (cfa[indx - W2] - cfa[indx - W4]).abs();
-            let s_grad = EPS + (cfa[indx - W1] - cfa[indx + W1]).abs() + (cfai - cfa[indx + W2]).abs() + (cfa[indx + W1] - cfa[indx + W3]).abs() + (cfa[indx + W2] - cfa[indx + W4]).abs();
-            let w_grad = EPS + (cfa[indx - 1] - cfa[indx + 1]).abs() + (cfai - cfa[indx - 2]).abs() + (cfa[indx - 1] - cfa[indx - 3]).abs() + (cfa[indx - 2] - cfa[indx - 4]).abs();
-            let e_grad = EPS + (cfa[indx - 1] - cfa[indx + 1]).abs() + (cfai - cfa[indx + 2]).abs() + (cfa[indx + 1] - cfa[indx + 3]).abs() + (cfa[indx + 2] - cfa[indx + 4]).abs();
+            let n_grad = EPS
+                + (cfa[indx - W1] - cfa[indx + W1]).abs()
+                + (cfai - cfa[indx - W2]).abs()
+                + (cfa[indx - W1] - cfa[indx - W3]).abs()
+                + (cfa[indx - W2] - cfa[indx - W4]).abs();
+            let s_grad = EPS
+                + (cfa[indx - W1] - cfa[indx + W1]).abs()
+                + (cfai - cfa[indx + W2]).abs()
+                + (cfa[indx + W1] - cfa[indx + W3]).abs()
+                + (cfa[indx + W2] - cfa[indx + W4]).abs();
+            let w_grad = EPS
+                + (cfa[indx - 1] - cfa[indx + 1]).abs()
+                + (cfai - cfa[indx - 2]).abs()
+                + (cfa[indx - 1] - cfa[indx - 3]).abs()
+                + (cfa[indx - 2] - cfa[indx - 4]).abs();
+            let e_grad = EPS
+                + (cfa[indx - 1] - cfa[indx + 1]).abs()
+                + (cfai - cfa[indx + 2]).abs()
+                + (cfa[indx + 1] - cfa[indx + 3]).abs()
+                + (cfa[indx + 2] - cfa[indx + 4]).abs();
 
             let lpfi = lpf[lpindx];
             let n_est = cfa[indx - W1] * (lpfi + lpfi) / (EPS + lpfi + lpf[lpindx - W1]);
@@ -310,7 +344,8 @@ fn tile(patch: &Patch, sc: &mut Scratch, (col_start, row_start): (usize, usize),
             let h_est = (w_grad * e_est + e_grad * w_est) / (e_grad + w_grad);
 
             let central = vh_dir[indx];
-            let neighbourhood = 0.25 * (vh_dir[indx - W1 - 1] + vh_dir[indx - W1 + 1] + vh_dir[indx + W1 - 1] + vh_dir[indx + W1 + 1]);
+            let neighbourhood =
+                0.25 * (vh_dir[indx - W1 - 1] + vh_dir[indx - W1 + 1] + vh_dir[indx + W1 - 1] + vh_dir[indx + W1 + 1]);
             let disc = if (0.5 - central).abs() < (0.5 - neighbourhood).abs() { neighbourhood } else { central };
             rgb[1][indx] = intp(disc, h_est, v_est);
             col += 2;
@@ -323,8 +358,12 @@ fn tile(patch: &Patch, sc: &mut Scratch, (col_start, row_start): (usize, usize),
         while col < tile_cols - 3 {
             let indx = row * TILE + col;
             let indx2 = indx / 2;
-            p_hpf[indx2] = sqf((cfa[indx - W3 - 3] - cfa[indx - W1 - 1] - cfa[indx + W1 + 1] + cfa[indx + W3 + 3]) - 3.0 * (cfa[indx - W2 - 2] + cfa[indx + W2 + 2]) + 6.0 * cfa[indx]);
-            q_hpf[indx2] = sqf((cfa[indx - W3 + 3] - cfa[indx - W1 + 1] - cfa[indx + W1 - 1] + cfa[indx + W3 - 3]) - 3.0 * (cfa[indx - W2 + 2] + cfa[indx + W2 - 2]) + 6.0 * cfa[indx]);
+            p_hpf[indx2] = sqf((cfa[indx - W3 - 3] - cfa[indx - W1 - 1] - cfa[indx + W1 + 1] + cfa[indx + W3 + 3])
+                - 3.0 * (cfa[indx - W2 - 2] + cfa[indx + W2 + 2])
+                + 6.0 * cfa[indx]);
+            q_hpf[indx2] = sqf((cfa[indx - W3 + 3] - cfa[indx - W1 + 1] - cfa[indx + W1 - 1] + cfa[indx + W3 - 3])
+                - 3.0 * (cfa[indx - W2 + 2] + cfa[indx + W2 - 2])
+                + 6.0 * cfa[indx]);
             col += 2;
         }
     }
@@ -355,10 +394,22 @@ fn tile(patch: &Patch, sc: &mut Scratch, (col_start, row_start): (usize, usize),
             let disc = if (0.5 - central).abs() < (0.5 - neighbourhood).abs() { neighbourhood } else { central };
 
             let (rc, r1) = (&rgb[c], &rgb[1]);
-            let nw_grad = EPS + (rc[indx - W1 - 1] - rc[indx + W1 + 1]).abs() + (rc[indx - W1 - 1] - rc[indx - W3 - 3]).abs() + (r1[indx] - r1[indx - W2 - 2]).abs();
-            let ne_grad = EPS + (rc[indx - W1 + 1] - rc[indx + W1 - 1]).abs() + (rc[indx - W1 + 1] - rc[indx - W3 + 3]).abs() + (r1[indx] - r1[indx - W2 + 2]).abs();
-            let sw_grad = EPS + (rc[indx - W1 + 1] - rc[indx + W1 - 1]).abs() + (rc[indx + W1 - 1] - rc[indx + W3 - 3]).abs() + (r1[indx] - r1[indx + W2 - 2]).abs();
-            let se_grad = EPS + (rc[indx - W1 - 1] - rc[indx + W1 + 1]).abs() + (rc[indx + W1 + 1] - rc[indx + W3 + 3]).abs() + (r1[indx] - r1[indx + W2 + 2]).abs();
+            let nw_grad = EPS
+                + (rc[indx - W1 - 1] - rc[indx + W1 + 1]).abs()
+                + (rc[indx - W1 - 1] - rc[indx - W3 - 3]).abs()
+                + (r1[indx] - r1[indx - W2 - 2]).abs();
+            let ne_grad = EPS
+                + (rc[indx - W1 + 1] - rc[indx + W1 - 1]).abs()
+                + (rc[indx - W1 + 1] - rc[indx - W3 + 3]).abs()
+                + (r1[indx] - r1[indx - W2 + 2]).abs();
+            let sw_grad = EPS
+                + (rc[indx - W1 + 1] - rc[indx + W1 - 1]).abs()
+                + (rc[indx + W1 - 1] - rc[indx + W3 - 3]).abs()
+                + (r1[indx] - r1[indx + W2 - 2]).abs();
+            let se_grad = EPS
+                + (rc[indx - W1 - 1] - rc[indx + W1 + 1]).abs()
+                + (rc[indx + W1 + 1] - rc[indx + W3 + 3]).abs()
+                + (r1[indx] - r1[indx + W2 + 2]).abs();
 
             let nw_est = rc[indx - W1 - 1] - r1[indx - W1 - 1];
             let ne_est = rc[indx - W1 + 1] - r1[indx - W1 + 1];
@@ -379,7 +430,8 @@ fn tile(patch: &Patch, sc: &mut Scratch, (col_start, row_start): (usize, usize),
         while col < tile_cols - 4 {
             let indx = row * TILE + col;
             let central = vh_dir[indx];
-            let neighbourhood = 0.25 * (vh_dir[indx - W1 - 1] + vh_dir[indx - W1 + 1] + vh_dir[indx + W1 - 1] + vh_dir[indx + W1 + 1]);
+            let neighbourhood =
+                0.25 * (vh_dir[indx - W1 - 1] + vh_dir[indx - W1 + 1] + vh_dir[indx + W1 - 1] + vh_dir[indx + W1 + 1]);
             let disc = if (0.5 - central).abs() < (0.5 - neighbourhood).abs() { neighbourhood } else { central };
             let r1 = &rgb[1];
             let rgb1 = r1[indx];
@@ -434,7 +486,8 @@ mod tests {
 
     /// Pseudo-random, repeatable.
     fn noise(x: usize, y: usize, c: usize) -> f32 {
-        let mut v = (x as u32).wrapping_mul(73856093) ^ (y as u32).wrapping_mul(19349663) ^ (c as u32).wrapping_mul(83492791);
+        let mut v =
+            (x as u32).wrapping_mul(73856093) ^ (y as u32).wrapping_mul(19349663) ^ (c as u32).wrapping_mul(83492791);
         v ^= v >> 13;
         v = v.wrapping_mul(0x5bd1e995);
         v ^= v >> 15;

@@ -138,7 +138,8 @@ impl LensProfile {
             }
         };
 
-        let knots: Vec<f32> = (0..LENSFUN_KNOTS).map(|i| i as f32 / (LENSFUN_KNOTS - 1) as f32 * LENSFUN_MAX_R).collect();
+        let knots: Vec<f32> =
+            (0..LENSFUN_KNOTS).map(|i| i as f32 / (LENSFUN_KNOTS - 1) as f32 * LENSFUN_MAX_R).collect();
         let ratio: Vec<f32> = knots.iter().map(|&r| distortion(r * hugin)).collect();
         let (ca_red, ca_blue) = knots
             .iter()
@@ -437,7 +438,8 @@ mod tests {
         let rd = 0.8 * hugin * at(&profile, &profile.distortion, 0.8);
         assert!((at(&profile, &profile.ca_red, 0.8) - (br * rd * rd + vr - 1.0)).abs() < 1e-5);
         assert!(at(&profile, &profile.ca_blue, 0.8).abs() < 1e-7);
-        let linear = LensfunProfile { tca: Some(LensfunTerms { model: TcaModel::Linear, terms: vec![1.001, 0.999] }), ..p };
+        let linear =
+            LensfunProfile { tca: Some(LensfunTerms { model: TcaModel::Linear, terms: vec![1.001, 0.999] }), ..p };
         let profile = LensProfile::from_lensfun(&linear);
         assert!((at(&profile, &profile.ca_red, 0.5) - 0.001).abs() < 1e-6);
         assert!((at(&profile, &profile.ca_blue, 0.5) + 0.001).abs() < 1e-6);
@@ -467,7 +469,10 @@ mod tests {
             assert_eq!((u, v, gain), (150.0, 100.0, 1.0));
             for (x, y) in [(0.0, 0.0), (300.0, 200.0), (0.0, 100.0), (150.0, 0.0)] {
                 let (u, v) = c.map_green(x, y);
-                assert!((-0.01..=300.01).contains(&u) && (-0.01..=200.01).contains(&v), "{distortion}: ({x}, {y}) → ({u}, {v})");
+                assert!(
+                    (-0.01..=300.01).contains(&u) && (-0.01..=200.01).contains(&v),
+                    "{distortion}: ({x}, {y}) → ({u}, {v})"
+                );
             }
             // …and the tightest edge point lands exactly on the source's edge.
             let edge = [(0.0, 0.0), (0.0, 100.0), (150.0, 0.0)].map(|(x, y)| {
@@ -491,7 +496,9 @@ mod tests {
     fn vignetting_brightens_the_corners() {
         let half = Strengths { vignetting: 0.5, ..FULL };
         // The corner of the source: 1 EV of falloff at the profile's last knot.
-        let ev = |lens: &Strengths| Correction::new(&profile(0.0, 0.0, 1.0), lens, 300.0, 200.0).unwrap().map(0.0, 0.0).1.log2();
+        let ev = |lens: &Strengths| {
+            Correction::new(&profile(0.0, 0.0, 1.0), lens, 300.0, 200.0).unwrap().map(0.0, 0.0).1.log2()
+        };
         assert!((ev(&FULL) - 1.0).abs() < 0.01, "{}", ev(&FULL));
         assert!((ev(&half) - 0.5).abs() < 0.01);
     }

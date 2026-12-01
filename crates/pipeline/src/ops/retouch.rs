@@ -255,7 +255,8 @@ fn heal(view: &View, img: &Image, mask: &ShapeMask, offset: (i64, i64)) -> Vec<R
     let r = mask.region;
     let src = view.read_shifted(img, r, offset);
     let dst = view.read_shifted(img, r, (0, 0));
-    let mut diff: Vec<Rgb> = dst.iter().zip(&src).map(|(d, s)| [0, 1, 2].map(|c| encode(d[c]) - encode(s[c]))).collect();
+    let mut diff: Vec<Rgb> =
+        dst.iter().zip(&src).map(|(d, s)| [0, 1, 2].map(|c| encode(d[c]) - encode(s[c]))).collect();
     let fixed: Vec<bool> = mask.alpha.iter().map(|&a| a <= 0.0).collect();
     solve_laplace(&mut diff, &fixed, r.width, r.height);
     src.iter().zip(&diff).map(|(s, d)| [0, 1, 2].map(|c| decode(s[c], d[c]))).collect()
@@ -312,7 +313,10 @@ fn solve_laplace(v: &mut [Rgb], fixed: &[bool], w: usize, h: usize) {
                 if fixed[y * w + x] {
                     continue;
                 }
-                let (fx, fy) = (((x as f32 - 0.5) / 2.0).clamp(0.0, (cw - 1) as f32), ((y as f32 - 0.5) / 2.0).clamp(0.0, (ch - 1) as f32));
+                let (fx, fy) = (
+                    ((x as f32 - 0.5) / 2.0).clamp(0.0, (cw - 1) as f32),
+                    ((y as f32 - 0.5) / 2.0).clamp(0.0, (ch - 1) as f32),
+                );
                 let (x0, y0) = (fx as usize, fy as usize);
                 let (x1, y1) = ((x0 + 1).min(cw - 1), (y0 + 1).min(ch - 1));
                 let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
@@ -406,7 +410,13 @@ mod tests {
         // A circle of 8 px radius (0.1 × 80) with a 2.4 px feather, around the dot.
         Stamp {
             spot: Spot { shape: "s1".into(), mode, source, opacity: 1.0, color: [0.5, 0.25, 0.125], radius: 3.0 },
-            shape: Shape::Ellipse { center: [40.0 / 120.0, 0.5], radii: [0.1, 0.1], rotation: 0.0, feather: 0.03, opacity: 1.0 },
+            shape: Shape::Ellipse {
+                center: [40.0 / 120.0, 0.5],
+                radii: [0.1, 0.1],
+                rotation: 0.0,
+                feather: 0.03,
+                opacity: 1.0,
+            },
         }
     }
 

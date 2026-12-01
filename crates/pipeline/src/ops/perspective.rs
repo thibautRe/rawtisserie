@@ -126,7 +126,10 @@ pub fn framing(warp: &Mat3, ow: f64, oh: f64, mode: AutoCrop) -> Framing {
             const RANGE: f64 = 3.0;
             const STEPS: usize = 48;
             let step = 2.0 * RANGE / STEPS as f64;
-            let best = (0..=STEPS).map(|i| -RANGE + i as f64 * step).max_by(|a, b| area(*a).0.total_cmp(&area(*b).0)).unwrap_or(0.0);
+            let best = (0..=STEPS)
+                .map(|i| -RANGE + i as f64 * step)
+                .max_by(|a, b| area(*a).0.total_cmp(&area(*b).0))
+                .unwrap_or(0.0);
             let (mut lo, mut hi) = (best - step, best + step);
             let g = (5f64.sqrt() - 1.0) / 2.0;
             for _ in 0..40 {
@@ -220,7 +223,10 @@ pub fn mul(a: &Mat3, b: &Mat3) -> Mat3 {
 }
 
 pub fn invert(m: &Mat3) -> Option<Mat3> {
-    let c = |i: usize, j: usize| m[(i + 1) % 3][(j + 1) % 3] * m[(i + 2) % 3][(j + 2) % 3] - m[(i + 1) % 3][(j + 2) % 3] * m[(i + 2) % 3][(j + 1) % 3];
+    let c = |i: usize, j: usize| {
+        m[(i + 1) % 3][(j + 1) % 3] * m[(i + 2) % 3][(j + 2) % 3]
+            - m[(i + 1) % 3][(j + 2) % 3] * m[(i + 2) % 3][(j + 1) % 3]
+    };
     let det = m[0][0] * c(0, 0) + m[0][1] * c(0, 1) + m[0][2] * c(0, 2);
     let scale = m.iter().flatten().fold(0.0f64, |a, v| a.max(v.abs()));
     if !det.is_finite() || det.abs() <= 1e-12 * scale.powi(3) {
@@ -400,7 +406,10 @@ fn length(g: &Guide) -> f64 {
 fn eigen_symmetric(mut a: Mat3) -> ([f64; 3], Mat3) {
     let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     for _ in 0..50 {
-        let (p, q) = [(0, 1), (0, 2), (1, 2)].into_iter().max_by(|x, y| a[x.0][x.1].abs().total_cmp(&a[y.0][y.1].abs())).unwrap();
+        let (p, q) = [(0, 1), (0, 2), (1, 2)]
+            .into_iter()
+            .max_by(|x, y| a[x.0][x.1].abs().total_cmp(&a[y.0][y.1].abs()))
+            .unwrap();
         if a[p][q].abs() < 1e-18 {
             break;
         }
@@ -525,12 +534,19 @@ mod tests {
 
     #[test]
     fn fits_both_with_a_pan() {
-        let camera = transpose(&mul(&mul(&rot_x(8f64.to_radians()), &rot_y(-15f64.to_radians())), &rot_z(-2f64.to_radians())));
+        let camera =
+            transpose(&mul(&mul(&rot_x(8f64.to_radians()), &rot_y(-15f64.to_radians())), &rot_z(-2f64.to_radians())));
         let guides = scene(&camera);
         let fit = fit(&guides, FitMode::Both, F).unwrap();
         assert!((fit.vertical - 8.0).abs() < 0.01 && (fit.horizontal + 15.0).abs() < 0.01, "{fit:?}");
         assert!((fit.angle + 2.0).abs() < 0.01 && fit.shear.abs() < 1e-4, "{fit:?}");
-        let p = Perspective { vertical: fit.vertical, horizontal: fit.horizontal, shear: fit.shear, aspect: 0.0, focal: (F / W) as f32 };
+        let p = Perspective {
+            vertical: fit.vertical,
+            horizontal: fit.horizontal,
+            shear: fit.shear,
+            aspect: 0.0,
+            focal: (F / W) as f32,
+        };
         let w = p.warp(fit.angle, W, H);
         for g in &guides {
             assert!(angle_off(g, &w) < 0.01, "{g:?}");
@@ -554,7 +570,13 @@ mod tests {
         }
         let fit = fit(&guides, FitMode::Both, F).unwrap();
         assert!(fit.shear.abs() > 0.05, "{fit:?}");
-        let p = Perspective { vertical: fit.vertical, horizontal: fit.horizontal, shear: fit.shear, aspect: 0.0, focal: (F / W) as f32 };
+        let p = Perspective {
+            vertical: fit.vertical,
+            horizontal: fit.horizontal,
+            shear: fit.shear,
+            aspect: 0.0,
+            focal: (F / W) as f32,
+        };
         let w = p.warp(fit.angle, W, H);
         for g in &guides {
             assert!(angle_off(g, &w) < 0.01, "{g:?}");

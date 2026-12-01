@@ -63,7 +63,10 @@ impl XTrans {
     /// solitary green is (`sgrow`, `sgcol`), if there's one.
     fn hexagons(&self) -> Option<Hexagons> {
         const ORTH: [i32; 12] = [1, 0, 0, 1, -1, 0, 0, -1, 1, 0, 0, 1];
-        const PATT: [[i32; 16]; 2] = [[0, 1, 0, -1, 2, 0, -1, 0, 1, 1, 1, -1, 0, 0, 0, 0], [0, 1, 0, -2, 1, 0, -2, 0, 1, 1, -2, -2, 1, -1, -1, 1]];
+        const PATT: [[i32; 16]; 2] = [
+            [0, 1, 0, -1, 2, 0, -1, 0, 1, 1, 1, -1, 0, 0, 0, 0],
+            [0, 1, 0, -2, 1, 0, -2, 0, 1, 1, -2, -2, 1, -1, -1, 1],
+        ];
         let mut allhex = [[[0i32; 8]; 3]; 3];
         let mut solitary = None;
         for row in 0..3i32 {
@@ -174,11 +177,7 @@ fn sqr(x: f32) -> f32 {
 /// Upstream's `CLAMPS`.
 #[inline]
 fn clamps(a: f32, l: f32, h: f32) -> f32 {
-    if a > l {
-        if a < h { a } else { h }
-    } else {
-        l
-    }
+    if a > l { if a < h { a } else { h } } else { l }
 }
 
 /// `region` of the sensor demosaiced with `passes` (1 or 3), from `patch` (which must hold
@@ -209,7 +208,15 @@ pub fn demosaic(patch: &Patch, region: Region, passes: usize) -> Image {
 
 /// One tile, from `(top, left)` on the sensor: its pixels within `region` written to
 /// `img` (which covers `region`).
-fn tile(p: &Patch, sc: &mut Scratch, hexagons: &Hexagons, passes: usize, (top, left): (i32, i32), region: Region, img: &mut Image) {
+fn tile(
+    p: &Patch,
+    sc: &mut Scratch,
+    hexagons: &Hexagons,
+    passes: usize,
+    (top, left): (i32, i32),
+    region: Region,
+    img: &mut Image,
+) {
     const DIR: [i32; 4] = [1, TS, TS + 1, TS - 1];
     let (width, height) = (p.width as i32, p.height as i32);
     let fc = |row: i32, col: i32| p.cfa.fc(row, col);
@@ -331,7 +338,9 @@ fn tile(p: &Patch, sc: &mut Scratch, hexagons: &Hexagons, passes: usize, (top, l
             color[0] = 0.6796875 * (g(hex[1]) + g(hex[0])) - 0.1796875 * (g(2 * hex[1]) + g(2 * hex[0]));
             color[1] = 0.87109375 * g(hex[3]) + g(hex[2]) * 0.13 + 0.359375 * (v(0) - v(-hex[2]));
             for c in 0..2 {
-                color[2 + c] = 0.640625 * g(hex[4 + c]) + 0.359375 * g(-2 * hex[4 + c]) + 0.12890625 * (2.0 * v(0) - v(3 * hex[4 + c]) - v(-3 * hex[4 + c]));
+                color[2 + c] = 0.640625 * g(hex[4 + c])
+                    + 0.359375 * g(-2 * hex[4 + c])
+                    + 0.12890625 * (2.0 * v(0) - v(3 * hex[4 + c]) - v(-3 * hex[4 + c]));
             }
             let flip = ((row - sgrow) % 3 == 0) as usize;
             for (c, &value) in color.iter().enumerate() {
@@ -364,7 +373,8 @@ fn tile(p: &Patch, sc: &mut Scratch, hexagons: &Hexagons, passes: usize, (top, l
                     for d in 3..6usize {
                         let rfx = ((d - 2) ^ ((row - sgrow) % 3 == 0) as usize) as i32 * TS * TS + i;
                         let r = |o: i32, c: usize| rgb[u(rfx + o)][c];
-                        let val = r(-2 * hex[d], 1) + 2.0 * r(hex[d], 1) - r(-2 * hex[d], f) - 2.0 * r(hex[d], f) + 3.0 * r(0, f);
+                        let val = r(-2 * hex[d], 1) + 2.0 * r(hex[d], 1) - r(-2 * hex[d], f) - 2.0 * r(hex[d], f)
+                            + 3.0 * r(0, f);
                         rgb[u(rfx)][1] = clamps(val / 3.0, gmin[u(i)], gmax[u(i)]);
                     }
                 }
@@ -427,7 +437,8 @@ fn tile(p: &Patch, sc: &mut Scratch, hexagons: &Hexagons, passes: usize, (top, l
                     let r = |o: i32, ch: usize| rgb[u(rfx + o)][ch];
                     let i = if d > 1
                         || ((d ^ c) & 1) != 0
-                        || ((r(0, 1) - r(c, 1)).abs() + (r(0, 1) - r(-c, 1)).abs()) < 2.0 * ((r(0, 1) - r(h, 1)).abs() + (r(0, 1) - r(-h, 1)).abs())
+                        || ((r(0, 1) - r(c, 1)).abs() + (r(0, 1) - r(-c, 1)).abs())
+                            < 2.0 * ((r(0, 1) - r(h, 1)).abs() + (r(0, 1) - r(-h, 1)).abs())
                     {
                         c
                     } else {
@@ -495,7 +506,8 @@ fn tile(p: &Patch, sc: &mut Scratch, hexagons: &Hexagons, passes: usize, (top, l
         for row in pad_drv..mrow - pad_drv {
             for col in pad_drv..mcol - pad_drv {
                 let i = row * TS + col;
-                let second = |plane: usize| sqr(2.0 * yuv[plane + u(i)] - yuv[plane + u(i + f)] - yuv[plane + u(i - f)]);
+                let second =
+                    |plane: usize| sqr(2.0 * yuv[plane + u(i)] - yuv[plane + u(i + f)] - yuv[plane + u(i - f)]);
                 drv[d * TT + u(i)] = second(y_) + second(pb) + second(pr);
             }
         }
@@ -572,7 +584,8 @@ fn tile(p: &Patch, sc: &mut Scratch, hexagons: &Hexagons, passes: usize, (top, l
                     n += 1.0;
                 }
             }
-            img.pixels[(y as usize - region.y) * region.width + (x as usize - region.x)] = avg.map(|v| (v / n).max(0.0));
+            img.pixels[(y as usize - region.y) * region.width + (x as usize - region.x)] =
+                avg.map(|v| (v / n).max(0.0));
         }
     }
 }
@@ -594,7 +607,10 @@ mod tests {
 
     /// A mosaic of `f(x, y)` (an RGB image) through `cfa`, as a patch of the whole sensor.
     fn mosaic(w: usize, h: usize, cfa: XTrans, f: impl Fn(usize, usize) -> Rgb) -> Patch {
-        let samples = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| f(x, y)[cfa.0[y % 6][x % 6] as usize]).collect();
+        let samples = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .map(|(x, y)| f(x, y)[cfa.0[y % 6][x % 6] as usize])
+            .collect();
         Patch { x0: 0, y0: 0, w, h, samples, width: w, height: h, cfa }
     }
 
@@ -605,7 +621,8 @@ mod tests {
 
     /// Pseudo-random, repeatable.
     fn noise(x: usize, y: usize, c: usize) -> f32 {
-        let mut v = (x as u32).wrapping_mul(73856093) ^ (y as u32).wrapping_mul(19349663) ^ (c as u32).wrapping_mul(83492791);
+        let mut v =
+            (x as u32).wrapping_mul(73856093) ^ (y as u32).wrapping_mul(19349663) ^ (c as u32).wrapping_mul(83492791);
         v ^= v >> 13;
         v = v.wrapping_mul(0x5bd1e995);
         v ^= v >> 15;
@@ -631,7 +648,12 @@ mod tests {
                 let p = mosaic(150, 130, cfa, |_, _| [0.4, 0.4, 0.4]);
                 let img = demosaic(&p, Region::full(150, 130), passes);
                 for (i, px) in img.pixels.iter().enumerate() {
-                    assert!(px.iter().all(|&v| (v - 0.4).abs() < 1e-4), "{passes} {dx},{dy} {} {}: {px:?}", i % 150, i / 150);
+                    assert!(
+                        px.iter().all(|&v| (v - 0.4).abs() < 1e-4),
+                        "{passes} {dx},{dy} {} {}: {px:?}",
+                        i % 150,
+                        i / 150
+                    );
                 }
             }
         }
@@ -641,7 +663,8 @@ mod tests {
     fn a_region_matches_the_whole() {
         let (w, h) = (260, 230);
         for passes in [1, 3] {
-            let p = mosaic(w, h, shifted(XT30, 2, 1), |x, y| std::array::from_fn(|c| noise(x / 3, y / 3, c) * 0.8 + 0.1));
+            let p =
+                mosaic(w, h, shifted(XT30, 2, 1), |x, y| std::array::from_fn(|c| noise(x / 3, y / 3, c) * 0.8 + 0.1));
             let whole = demosaic(&p, Region::full(w, h), passes);
             // Inside, at the corners and edges, across tiles, smaller than a tile.
             for r in [
@@ -652,7 +675,10 @@ mod tests {
                 Region { x: 101, y: 0, width: 1, height: 230 },
             ] {
                 let (x0, y0, x1, y1) = patch_bounds(w, h, r, passes);
-                let samples = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).map(|(x, y)| p.s(x as i32, y as i32)).collect();
+                let samples = (y0..y1)
+                    .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+                    .map(|(x, y)| p.s(x as i32, y as i32))
+                    .collect();
                 let patch = Patch { x0, y0, w: x1 - x0, h: y1 - y0, samples, ..p };
                 let part = demosaic(&patch, r, passes);
                 for y in 0..r.height {

@@ -72,7 +72,10 @@ impl MaskPlane {
 
     /// `region` of a plane `width` pixels wide.
     pub fn crop(&self, width: usize, region: Region) -> MaskPlane {
-        let alpha = (region.y..region.bottom()).flat_map(|y| &self.alpha[y * width + region.x..y * width + region.right()]).copied().collect();
+        let alpha = (region.y..region.bottom())
+            .flat_map(|y| &self.alpha[y * width + region.x..y * width + region.right()])
+            .copied()
+            .collect();
         MaskPlane { id: self.id.clone(), alpha }
     }
 }
@@ -96,7 +99,8 @@ impl Drawn {
     /// is then 1 everywhere). Missing shapes are skipped. A mask feathered whole leaves
     /// its drawn part as drawn (the feather comes after the ranges).
     pub fn of(params: &EditParams, mask: &params::Mask) -> Option<Drawn> {
-        let shapes: Vec<_> = mask.drawn.iter().filter_map(|d| Some((params.shapes.get(&d.shape)?.clone(), d.op))).collect();
+        let shapes: Vec<_> =
+            mask.drawn.iter().filter_map(|d| Some((params.shapes.get(&d.shape)?.clone(), d.op))).collect();
         let feather = if mask.feathers_whole() { 0.0 } else { mask.feather.max(0.0) };
         (!shapes.is_empty()).then(|| Drawn { shapes, feather, edge_aware: mask.edge_aware })
     }
@@ -158,12 +162,17 @@ impl RasterParts {
         let lead = drawn.shapes.iter().take_while(|(s, _)| !s.is_raster()).count();
         let mut pieces = Vec::new();
         if lead > 0 {
-            pieces.push((Piece::Plane(plane(&Drawn { shapes: drawn.shapes[..lead].to_vec(), ..drawn.clone() })), ShapeOp::Union));
+            pieces.push((
+                Piece::Plane(plane(&Drawn { shapes: drawn.shapes[..lead].to_vec(), ..drawn.clone() })),
+                ShapeOp::Union,
+            ));
         }
         for (shape, op) in &drawn.shapes[lead..] {
             let op = if pieces.is_empty() { ShapeOp::Union } else { *op };
             let piece = match shape {
-                Shape::Raster { source, invert, opacity } => Piece::Raster { source: source.clone(), invert: *invert, opacity: *opacity },
+                Shape::Raster { source, invert, opacity } => {
+                    Piece::Raster { source: source.clone(), invert: *invert, opacity: *opacity }
+                }
                 _ => Piece::Plane(plane(&Drawn { shapes: vec![(shape.clone(), ShapeOp::Union)], ..drawn.clone() })),
             };
             pieces.push((piece, op));
@@ -220,7 +229,12 @@ pub fn feather_margin(feather: f32, edge_aware: bool, scale: f32) -> usize {
 
 /// The drawn masks of the recipe's enabled, masked instances, by id, in pipeline order.
 pub fn drawn_masks(params: &EditParams) -> Vec<(String, Drawn)> {
-    params.modules.iter().filter(|m| m.enabled).filter_map(|m| Some((m.id.clone(), Drawn::of(params, active(m)?)?))).collect()
+    params
+        .modules
+        .iter()
+        .filter(|m| m.enabled)
+        .filter_map(|m| Some((m.id.clone(), Drawn::of(params, active(m)?)?)))
+        .collect()
 }
 
 /// Where a drawn mask is rasterised: the sensor frame at the render's scale, so that
@@ -235,14 +249,17 @@ pub fn raster_frame(sensor: (usize, usize), scale: f32) -> (usize, usize) {
 /// Raster shapes are left out: see [`RasterParts`].
 pub fn rasterize(drawn: &Drawn, frame: (usize, usize), clip: Region) -> Option<(Region, Vec<f32>)> {
     // Every op keeps the result within the shapes' union (the first one starts it).
-    let region = drawn.shapes.iter().filter_map(|(s, _)| s.bounds(frame)).reduce(|a, b| a.union(&b))?.intersect(&clip)?;
+    let region =
+        drawn.shapes.iter().filter_map(|(s, _)| s.bounds(frame)).reduce(|a, b| a.union(&b))?.intersect(&clip)?;
     let mut acc = vec![0.0f32; region.width * region.height];
     for (i, (shape, op)) in drawn.shapes.iter().filter(|(s, _)| !s.is_raster()).enumerate() {
         let op = if i == 0 { ShapeOp::Union } else { *op };
         let raster = shape.rasterize_in(frame, region);
         // The shape's alpha at each pixel of `region` (0 outside its raster).
         let b_at = |x: usize, y: usize| match &raster {
-            Some(r) if x >= r.region.x && y >= r.region.y && x < r.region.right() && y < r.region.bottom() => r.at(x, y),
+            Some(r) if x >= r.region.x && y >= r.region.y && x < r.region.right() && y < r.region.bottom() => {
+                r.at(x, y)
+            }
             _ => 0.0,
         };
         // Union, difference and exclusion leave `a` alone where the shape is 0.
@@ -448,7 +465,11 @@ impl MaskStage {
         let white = color::white_xyz();
         let dw = white[0] + 15.0 * white[1] + 3.0 * white[2];
         let (un, vn) = (4.0 * white[0] / dw, 9.0 * white[1] / dw);
-        let uv = [[0, 1, 2].map(|c| 13.0 * (4.0 * xyz[0][c] - un * d[c])), [0, 1, 2].map(|c| 13.0 * (9.0 * xyz[1][c] - vn * d[c])), d];
+        let uv = [
+            [0, 1, 2].map(|c| 13.0 * (4.0 * xyz[0][c] - un * d[c])),
+            [0, 1, 2].map(|c| 13.0 * (9.0 * xyz[1][c] - vn * d[c])),
+            d,
+        ];
         Self {
             luminance,
             channels,
@@ -564,7 +585,8 @@ impl ValueColors {
 
     /// Grey at 0, rust at 0.9, red-orange from 2.
     pub fn saturation(&self, c: Rgb) -> [u8; 3] {
-        const STOPS: [(f32, [f32; 3]); 3] = [(0.0, [138.0, 138.0, 138.0]), (0.9, [196.0, 106.0, 60.0]), (2.0, [255.0, 58.0, 0.0])];
+        const STOPS: [(f32, [f32; 3]); 3] =
+            [(0.0, [138.0, 138.0, 138.0]), (0.9, [196.0, 106.0, 60.0]), (2.0, [255.0, 58.0, 0.0])];
         let (s, _) = self.stage.saturation_hue(c);
         let s = s.clamp(0.0, 2.0);
         let i = if s < STOPS[1].0 { 0 } else { 1 };
@@ -655,7 +677,10 @@ mod tests {
         assert!(reds.eval([MIDDLE_GREY, 0.0, 0.0], 1.0) > 0.99);
         assert_eq!(reds.eval([MIDDLE_GREY / 8.0, 1.0, 1.0], 1.0), 0.0);
         // Ranges multiply.
-        let both = MaskStage::new(&Mask { red: Some([-1.0, 0.0, 3.0, 4.0]), blue: Some([-20.0, -20.0, -4.0, -3.0]), ..Mask::default() }, false);
+        let both = MaskStage::new(
+            &Mask { red: Some([-1.0, 0.0, 3.0, 4.0]), blue: Some([-20.0, -20.0, -4.0, -3.0]), ..Mask::default() },
+            false,
+        );
         assert!(both.eval([MIDDLE_GREY, 0.1, 0.001], 1.0) > 0.99);
         assert_eq!(both.eval([MIDDLE_GREY, 0.1, MIDDLE_GREY], 1.0), 0.0);
         assert_eq!(ValueColors::new().channel([0.0, MIDDLE_GREY * 16.0, 0.0], 1), [0, 255, 0]);
@@ -708,7 +733,9 @@ mod tests {
         let stage = MaskStage::new(&Mask::default(), false);
         let (grey_s, _) = stage.saturation_hue([0.18; 3]);
         assert!(grey_s < 1e-3, "{grey_s}");
-        for (rgb, hue) in [((1.0, 0.0, 0.0), 12.0), ((1.0, 1.0, 0.0), 86.0), ((0.0, 1.0, 0.0), 128.0), ((0.0, 0.0, 1.0), 266.0)] {
+        for (rgb, hue) in
+            [((1.0, 0.0, 0.0), 12.0), ((1.0, 1.0, 0.0), 86.0), ((0.0, 1.0, 0.0), 128.0), ((0.0, 0.0, 1.0), 266.0)]
+        {
             let (s, h) = stage.saturation_hue(srgb(rgb.0, rgb.1, rgb.2));
             assert!((h - hue).abs() < 3.0 && s > 1.0, "{rgb:?}: {h}° s {s}");
         }
@@ -749,10 +776,18 @@ mod tests {
         let whole = Region::full(200, 100);
         let at = |d: &Drawn, x: usize, y: usize| {
             let (r, alpha) = rasterize(d, frame, whole).unwrap();
-            if x < r.x || y < r.y || x >= r.right() || y >= r.bottom() { 0.0 } else { alpha[(y - r.y) * r.width + x - r.x] }
+            if x < r.x || y < r.y || x >= r.right() || y >= r.bottom() {
+                0.0
+            } else {
+                alpha[(y - r.y) * r.width + x - r.x]
+            }
         };
         // 25 px radii, centred at x = 80 and 100.
-        let drawn = |op: ShapeOp| Drawn { shapes: vec![(circle(0.4, 0.5, 0.25), ShapeOp::Difference), (circle(0.5, 0.5, 0.25), op)], feather: 0.0, edge_aware: false };
+        let drawn = |op: ShapeOp| Drawn {
+            shapes: vec![(circle(0.4, 0.5, 0.25), ShapeOp::Difference), (circle(0.5, 0.5, 0.25), op)],
+            feather: 0.0,
+            edge_aware: false,
+        };
         // Left circle only, overlap, right circle only.
         let sample = |op| [60, 90, 120].map(|x| at(&drawn(op), x, 50));
         assert_eq!(sample(ShapeOp::Union), [1.0, 1.0, 1.0]);
@@ -795,7 +830,13 @@ mod tests {
     fn drawn_skips_missing_shapes_and_identity_masks_are_inactive() {
         let mut p = EditParams::default();
         p.shapes.insert("a".into(), circle(0.5, 0.5, 0.1));
-        let mask = Mask { drawn: vec![DrawnShape { shape: "a".into(), op: ShapeOp::Union }, DrawnShape { shape: "gone".into(), op: ShapeOp::Union }], ..Mask::default() };
+        let mask = Mask {
+            drawn: vec![
+                DrawnShape { shape: "a".into(), op: ShapeOp::Union },
+                DrawnShape { shape: "gone".into(), op: ShapeOp::Union },
+            ],
+            ..Mask::default()
+        };
         assert_eq!(Drawn::of(&p, &mask).unwrap().shapes.len(), 1);
         assert!(Drawn::of(&p, &Mask::default()).is_none());
         p.modules[0].mask = Some(Mask::default());

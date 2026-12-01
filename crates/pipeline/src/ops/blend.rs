@@ -149,8 +149,25 @@ impl Blend {
             };
         }
         by_mode!(
-            Lighten, Darken, Multiply, Divide, Addition, Subtraction, Difference, Average, GeometricMean, HarmonicMean, Screen, Overlay,
-            SoftLight, HardLight, Chroma, Luminance, Red, Green, Blue
+            Lighten,
+            Darken,
+            Multiply,
+            Divide,
+            Addition,
+            Subtraction,
+            Difference,
+            Average,
+            GeometricMean,
+            HarmonicMean,
+            Screen,
+            Overlay,
+            SoftLight,
+            HardLight,
+            Chroma,
+            Luminance,
+            Red,
+            Green,
+            Blue
         );
     }
 }
@@ -227,7 +244,9 @@ mod tests {
         let a = [0.02, 0.3, 4.0];
         for fulcrum in [-2.0, 0.0, 1.5] {
             let f = MIDDLE_GREY * f32::exp2(fulcrum);
-            for mode in [BlendMode::Multiply, BlendMode::Divide, BlendMode::Overlay, BlendMode::SoftLight, BlendMode::HardLight] {
+            for mode in
+                [BlendMode::Multiply, BlendMode::Divide, BlendMode::Overlay, BlendMode::SoftLight, BlendMode::HardLight]
+            {
                 let blend = Blend::scene(&mask(mode, fulcrum));
                 // Overlay is steered by `a`: neutral where `a` is the fulcrum.
                 let (a, b) = if mode == BlendMode::Overlay { ([f; 3], a) } else { (a, [f; 3]) };

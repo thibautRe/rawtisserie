@@ -52,15 +52,9 @@ impl Orient {
         let q = (self.quarter_turns + turns) % 4;
         if flip {
             // F ∘ R^q ∘ F^h = R^-q ∘ F^(h ⊕ 1)
-            Self {
-                flip: !self.flip,
-                quarter_turns: (4 - q) % 4,
-            }
+            Self { flip: !self.flip, quarter_turns: (4 - q) % 4 }
         } else {
-            Self {
-                flip: self.flip,
-                quarter_turns: q,
-            }
+            Self { flip: self.flip, quarter_turns: q }
         }
     }
 
@@ -238,7 +232,8 @@ impl RawPhoto {
     /// file. `None` if the sizes don't match.
     pub fn from_denoised_parts(&self, samples: Vec<f32>, saturated: Vec<u64>) -> Option<RawPhoto> {
         let n = self.width * self.height;
-        (samples.len() == n && saturated.len() == n.div_ceil(64)).then(|| self.with_source(Source::Denoised { samples, saturated }))
+        (samples.len() == n && saturated.len() == n.div_ceil(64))
+            .then(|| self.with_source(Source::Denoised { samples, saturated }))
     }
 
     /// A denoised photo's samples and saturation bits, `None` for any other.
@@ -369,7 +364,9 @@ impl RawPhoto {
     #[inline]
     pub fn sample_unclamped(&self, x: usize, y: usize, channel: usize) -> f32 {
         let (raw, black, black_width, black_height, white) = match &self.source {
-            Source::Sensor { raw, black, black_width, black_height, white } => (raw, black, *black_width, *black_height, *white),
+            Source::Sensor { raw, black, black_width, black_height, white } => {
+                (raw, black, *black_width, *black_height, *white)
+            }
             Source::Bitmap(image) => return image.sample(x, y, channel),
             Source::Denoised { samples, .. } => return samples[y * self.width + x],
         };
@@ -484,8 +481,17 @@ mod half_tests {
 /// closest daylight one. rawler keeps them by calibration illuminant; its old
 /// `xyz_to_cam` field is left empty.
 fn camera_matrix(raw: &RawImage) -> [[f32; 3]; 4] {
-    let preferred = [Illuminant::D65, Illuminant::D55, Illuminant::Daylight, Illuminant::FineWeather, Illuminant::D75, Illuminant::Flash, Illuminant::D50];
-    let flat = raw.color_matrix_find_first(preferred).map(|(_, m)| m).or_else(|| raw.color_matrix.values().next().cloned());
+    let preferred = [
+        Illuminant::D65,
+        Illuminant::D55,
+        Illuminant::Daylight,
+        Illuminant::FineWeather,
+        Illuminant::D75,
+        Illuminant::Flash,
+        Illuminant::D50,
+    ];
+    let flat =
+        raw.color_matrix_find_first(preferred).map(|(_, m)| m).or_else(|| raw.color_matrix.values().next().cloned());
     let Some(flat) = flat.filter(|m| m.len() >= 9 && m.len() % 3 == 0) else {
         return raw.xyz_to_cam;
     };

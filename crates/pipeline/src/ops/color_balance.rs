@@ -41,10 +41,16 @@ use crate::ops::lut::{BitsLut, CEILING, FINE, FLOOR, exp2_fast, log2_fast};
 use crate::params::{ColorBalance, NEUTRAL_TEMPERATURE, ToneMixer};
 
 /// CIE 2006 LMS (D65) from XYZ (D65), and back (`XYZ_D65_to_LMS_2006_D65`).
-const LMS_FROM_XYZ: Mat3 = [[0.257085, 0.859943, -0.031061], [-0.394427, 1.175800, 0.106423], [0.064856, -0.076250, 0.559067]];
-const XYZ_FROM_LMS: Mat3 = [[1.80794659, -1.29971660, 0.34785879], [0.61783960, 0.39595453, -0.04104687], [-0.12546960, 0.20478038, 1.74274183]];
+const LMS_FROM_XYZ: Mat3 =
+    [[0.257085, 0.859943, -0.031061], [-0.394427, 1.175800, 0.106423], [0.064856, -0.076250, 0.559067]];
+const XYZ_FROM_LMS: Mat3 = [
+    [1.80794659, -1.29971660, 0.34785879],
+    [0.61783960, 0.39595453, -0.04104687],
+    [-0.12546960, 0.20478038, 1.74274183],
+];
 /// Filmlight grading RGB from LMS, and back.
-const GRADING_FROM_LMS: Mat3 = [[1.0877193, -0.66666667, 0.02061856], [-0.0877193, 1.66666667, -0.05154639], [0.0, 0.0, 1.03092784]];
+const GRADING_FROM_LMS: Mat3 =
+    [[1.0877193, -0.66666667, 0.02061856], [-0.0877193, 1.66666667, -0.05154639], [0.0, 0.0, 1.03092784]];
 const LMS_FROM_GRADING: Mat3 = [[0.95, 0.38, 0.0], [0.05, 0.62, 0.03], [0.0, 0.0, 0.97]];
 /// Luminance from LMS (`LMS_to_Yrg`).
 const Y_FROM_LMS: [f32; 2] = [0.68990272, 0.34832189];
@@ -115,7 +121,9 @@ fn atan2(y: f32, x: f32) -> f32 {
     let (ax, ay) = (x.abs(), y.abs());
     let a = ax.min(ay) / ax.max(ay).max(f32::MIN_POSITIVE);
     let s = a * a;
-    let mut r = a * (0.999_977_26 + s * (-0.332_623_47 + s * (0.193_543_46 + s * (-0.116_432_87 + s * (0.052_653_32 - s * 0.011_721_2)))));
+    let mut r = a
+        * (0.999_977_26
+            + s * (-0.332_623_47 + s * (0.193_543_46 + s * (-0.116_432_87 + s * (0.052_653_32 - s * 0.011_721_2)))));
     if ay > ax {
         r = std::f32::consts::FRAC_PI_2 - r;
     }
@@ -538,7 +546,10 @@ mod tests {
         let p = ColorBalance::with_v7_ranges();
         for ev in [-12.0f32, -4.0, -2.0, -0.5, 0.0, 1.0, 2.0, 3.0, 8.0] {
             let w = range_weights(&p, MIDDLE_GREY * ev.exp2());
-            assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-6 && w.iter().all(|&x| (0.0..=1.0).contains(&x)), "{ev}: {w:?}");
+            assert!(
+                (w.iter().sum::<f32>() - 1.0).abs() < 1e-6 && w.iter().all(|&x| (0.0..=1.0).contains(&x)),
+                "{ev}: {w:?}"
+            );
         }
         let at = |ev: f32| range_weights(&p, MIDDLE_GREY * ev.exp2());
         assert!(at(-10.0)[0] > 0.999 && at(0.0)[1] > 0.95 && at(10.0)[2] > 0.999);
@@ -566,7 +577,10 @@ mod tests {
 
     #[test]
     fn neutral_temperature_is_identity_and_warm_light_is_cooled() {
-        let neutral = ColorBalance { shadows: ToneMixer { temperature: NEUTRAL_TEMPERATURE, ..Default::default() }, ..Default::default() };
+        let neutral = ColorBalance {
+            shadows: ToneMixer { temperature: NEUTRAL_TEMPERATURE, ..Default::default() },
+            ..Default::default()
+        };
         assert!(ColorBalanceStage::new(&neutral).is_none());
         let s = stage(|p| p.highlights.temperature = 3200.0);
         // Correcting for a warm light in the highlights makes bright greys bluer, and
@@ -596,7 +610,11 @@ mod tests {
             let b = turned.apply(px);
             assert!(approx(a, b, 1e-4), "{px:?}: {a:?} vs {b:?}");
         }
-        assert!(grey(s.apply([0.18; 3]), 1e-4) && (s.apply([0.18; 3])[1] / 0.18 - 1.0).abs() < 1e-3, "{:?}", s.apply([0.18; 3]));
+        assert!(
+            grey(s.apply([0.18; 3]), 1e-4) && (s.apply([0.18; 3])[1] / 0.18 - 1.0).abs() < 1e-3,
+            "{:?}",
+            s.apply([0.18; 3])
+        );
         // Saturation 0 and brilliance 0, but vibrance: greys stay grey.
         let v = stage(|p| p.vibrance = 0.5);
         assert!(grey(v.apply([0.5; 3]), 1e-4), "{:?}", v.apply([0.5; 3]));

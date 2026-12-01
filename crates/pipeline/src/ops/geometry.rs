@@ -146,7 +146,8 @@ impl Mapping {
         let (sin, cos) = (-t.angle.to_radians()).sin_cos();
         // Output pixel → base image, as a chain of maps that are each affine.
         let map = |x: f32, y: f32| -> (f32, f32) {
-            let (fx, fy) = ((crop.x + x / out_w as f32 * crop.width) * ow, (crop.y + y / out_h as f32 * crop.height) * oh);
+            let (fx, fy) =
+                ((crop.x + x / out_w as f32 * crop.width) * ow, (crop.y + y / out_h as f32 * crop.height) * oh);
             // Output frame → oriented frame (undo straighten: rotate back and shrink).
             let (dx, dy) = ((fx - cx) / scale, (fy - cy) / scale);
             unorient(dx * cos - dy * sin + cx, dx * sin + dy * cos + cy)
@@ -363,7 +364,15 @@ pub fn source_bounds(base: (usize, usize), t: &Transform, out_w: usize, out_h: u
 /// evaluated once per output pixel, at its centre, and shared by its subsamples.
 /// Subsamples whose (green) source lies outside `clip` are black.
 #[allow(clippy::too_many_arguments)]
-fn apply_lens(src: &Image, m: &Mapping, lens: &Correction, ss: usize, at: Patch, clip: Option<(f32, f32)>, out: &mut Image) {
+fn apply_lens(
+    src: &Image,
+    m: &Mapping,
+    lens: &Correction,
+    ss: usize,
+    at: Patch,
+    clip: Option<(f32, f32)>,
+    out: &mut Image,
+) {
     let inv_ss = 1.0 / ss as f32;
     let norm = 1.0 / (ss * ss) as f32;
     let out_w = out.width;
@@ -576,15 +585,7 @@ mod tests {
 
     #[test]
     fn crop() {
-        let t = Transform {
-            crop: Crop {
-                x: 1.0 / 3.0,
-                y: 0.5,
-                width: 2.0 / 3.0,
-                height: 0.5,
-            },
-            ..transform(false, 0)
-        };
+        let t = Transform { crop: Crop { x: 1.0 / 3.0, y: 0.5, width: 2.0 / 3.0, height: 0.5 }, ..transform(false, 0) };
         let out = apply(&indexed(), &t, 2, 1);
         assert_eq!(reds(&out), [4., 5.]);
     }
@@ -620,7 +621,8 @@ mod tests {
             perspective: Perspective { vertical: 12.0, horizontal: -6.0, shear: 0.05, aspect: 0.2, focal: 0.7 },
             ..t.clone()
         };
-        let framed = [AutoCrop::Aspect, AutoCrop::Area, AutoCrop::Off].map(|auto_crop| Transform { auto_crop, ..tilted.clone() });
+        let framed = [AutoCrop::Aspect, AutoCrop::Area, AutoCrop::Off]
+            .map(|auto_crop| Transform { auto_crop, ..tilted.clone() });
         let strengths = Strengths { distortion: 1.0, tca: 0.0, vignetting: 0.0 };
         for t in [t, tilted].iter().chain(&framed) {
             for lens in [None, Some(LensChoice { profile: profile.clone(), strengths })] {
@@ -629,7 +631,11 @@ mod tests {
                 for (x, y) in [(0.5, 0.5), (0.0, 0.0), (1.0, 0.3), (0.2, 0.9)] {
                     let (u, v) = m.to_sensor(x, y);
                     let (bx, by) = m.from_sensor(u, v);
-                    assert!((bx - x).abs() < 1e-4 && (by - y).abs() < 1e-4, "{:?} ({x}, {y}) → ({u}, {v}) → ({bx}, {by})", t.lens);
+                    assert!(
+                        (bx - x).abs() < 1e-4 && (by - y).abs() < 1e-4,
+                        "{:?} ({x}, {y}) → ({u}, {v}) → ({bx}, {by})",
+                        t.lens
+                    );
                 }
             }
         }
@@ -654,7 +660,10 @@ mod tests {
             let binned = Mapping::new(1500.0, 1000.0, &t, 300, 450);
             for (x, y) in [(0.0, 0.0), (300.0, 0.0), (150.0, 225.0), (20.0, 440.0)] {
                 let (a, b) = (full.at(x, y), binned.at(x, y));
-                assert!((a.0 / 4.0 - b.0).abs() < 1e-2 && (a.1 / 4.0 - b.1).abs() < 1e-2, "{auto_crop:?} ({x}, {y}): {a:?} / 4 vs {b:?}");
+                assert!(
+                    (a.0 / 4.0 - b.0).abs() < 1e-2 && (a.1 / 4.0 - b.1).abs() < 1e-2,
+                    "{auto_crop:?} ({x}, {y}): {a:?} / 4 vs {b:?}"
+                );
             }
         }
     }
@@ -674,7 +683,12 @@ mod tests {
         // Rotate 90° CW then mirror == transpose (EXIF 5).
         assert_eq!(Orient::default().then(1, true), Orient::from_exif(5));
         assert_eq!(
-            reds(&apply(&indexed(), &Transform { orient: Orient::default().then(1, true), ..transform(false, 0) }, 2, 3)),
+            reds(&apply(
+                &indexed(),
+                &Transform { orient: Orient::default().then(1, true), ..transform(false, 0) },
+                2,
+                3
+            )),
             [0., 3., 1., 4., 2., 5.]
         );
     }

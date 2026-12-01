@@ -85,7 +85,10 @@ pub fn other_region(base: &RawPhoto, other: &RawPhoto, factor: usize, at: Region
         return demosaic::develop_base_region(other, factor, at);
     }
     let scale = (base.width as f32 / other.width as f32).max(base.height as f32 / other.height as f32);
-    let offset = ((base.width as f32 - scale * other.width as f32) / 2.0, (base.height as f32 - scale * other.height as f32) / 2.0);
+    let offset = (
+        (base.width as f32 - scale * other.width as f32) / 2.0,
+        (base.height as f32 - scale * other.height as f32) / 2.0,
+    );
     // Binned as much as possible while keeping at least the resolution needed.
     let other_factor = ((factor as f32 / scale).floor() as usize).clamp(1, 64);
     let (ow, oh) = demosaic::base_size(other, other_factor);

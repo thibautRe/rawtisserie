@@ -185,12 +185,8 @@ mod tests {
     }
 
     /// Sony ILCE-7RM5 (Adobe DNG converter).
-    const A7RM5: [[f32; 3]; 4] = [
-        [0.8200, -0.2976, -0.0719],
-        [-0.4296, 1.2053, 0.2532],
-        [-0.0429, 0.1282, 0.5774],
-        [0.0, 0.0, 0.0],
-    ];
+    const A7RM5: [[f32; 3]; 4] =
+        [[0.8200, -0.2976, -0.0719], [-0.4296, 1.2053, 0.2532], [-0.0429, 0.1282, 0.5774], [0.0, 0.0, 0.0]];
 
     #[test]
     fn reference_wb_is_d65() {
@@ -208,12 +204,8 @@ mod tests {
     #[test]
     fn camera_matrix_preserves_neutral() {
         // Some plausible camera matrix (Sony ILCE-7RM5 from Adobe DNG converter).
-        let xyz_to_cam = [
-            [0.8200, -0.2976, -0.0719],
-            [-0.4296, 1.2053, 0.2532],
-            [-0.0429, 0.1282, 0.5774],
-            [0.0, 0.0, 0.0],
-        ];
+        let xyz_to_cam =
+            [[0.8200, -0.2976, -0.0719], [-0.4296, 1.2053, 0.2532], [-0.0429, 0.1282, 0.5774], [0.0, 0.0, 0.0]];
         let m = working_from_camera(&xyz_to_cam);
         let white = mul_vec(&m, [1.0, 1.0, 1.0]);
         for c in white {

@@ -4,10 +4,11 @@
 
 use std::time::Instant;
 
-use rawtisserie_pipeline::params::{
-    BlendMode, ColorBalance, ColorCalibration, ColorPrimaries, ContrastEqualizer, Diffuse, DrawnShape, EditParams, Exposure, Filmic, Geometry, Glow, GlowShape, Illuminant, Mask, Module, Shape, ToneCurve,
-};
 use rawtisserie_pipeline::ops::clipping::{DisplayClipping, Overlays};
+use rawtisserie_pipeline::params::{
+    BlendMode, ColorBalance, ColorCalibration, ColorPrimaries, ContrastEqualizer, Diffuse, DrawnShape, EditParams,
+    Exposure, Filmic, Geometry, Glow, GlowShape, Illuminant, Mask, Module, Shape, ToneCurve,
+};
 use rawtisserie_pipeline::{Developer, Quality, Region, RenderSize};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -22,7 +23,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let photo = rawtisserie_pipeline::decode::decode(&bytes)?;
     let t = Instant::now();
     let base = rawtisserie_pipeline::demosaic::develop_base(&photo, 1);
-    println!("{:<34} {:>7.1} ms  ({}×{})", "full-resolution base", t.elapsed().as_secs_f64() * 1e3, base.width, base.height);
+    println!(
+        "{:<34} {:>7.1} ms  ({}×{})",
+        "full-resolution base",
+        t.elapsed().as_secs_f64() * 1e3,
+        base.width,
+        base.height
+    );
     drop(base);
     let tile = Region { x: photo.width / 3, y: photo.height / 3, width: 512, height: 512 };
     let t = Instant::now();
@@ -63,7 +70,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         p.get_mut::<Exposure>().ev += 0.1;
         let t = Instant::now();
         let img = dev.render(&p, draft, Quality::Interactive);
-        println!("{:<34} {:>7.1} ms  ({}×{})", if i == 0 { "drag (draft, first)" } else { "drag (draft)" }, t.elapsed().as_secs_f64() * 1e3, img.width, img.height);
+        println!(
+            "{:<34} {:>7.1} ms  ({}×{})",
+            if i == 0 { "drag (draft, first)" } else { "drag (draft)" },
+            t.elapsed().as_secs_f64() * 1e3,
+            img.width,
+            img.height
+        );
     }
     time("release (full, cached)", &mut dev, &p);
 
@@ -73,7 +86,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         p.get_mut::<ColorCalibration>().temperature += 100.0;
         let t = Instant::now();
         let img = dev.render(&p, draft, Quality::Interactive);
-        println!("{:<34} {:>7.1} ms  ({}×{})", "temperature drag (draft)", t.elapsed().as_secs_f64() * 1e3, img.width, img.height);
+        println!(
+            "{:<34} {:>7.1} ms  ({}×{})",
+            "temperature drag (draft)",
+            t.elapsed().as_secs_f64() * 1e3,
+            img.width,
+            img.height
+        );
     }
 
     // Colour balance: drag the saturation (the dt UCS path), then a range's mixer alone.
@@ -87,7 +106,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         p.get_mut::<ColorBalance>().highlights.temperature = 5000.0 - 200.0 * i as f32;
         time("balance mixer drag (mixer only)", &mut dev, &p);
     }
-    *p.get_mut::<ColorBalance>() = ColorBalance { highlights: p.get_mut::<ColorBalance>().highlights.clone(), ..graded };
+    *p.get_mut::<ColorBalance>() =
+        ColorBalance { highlights: p.get_mut::<ColorBalance>().highlights.clone(), ..graded };
     time("balance, mixer and grading", &mut dev, &p);
 
     // Colour primaries: drag a slider, release, then other sliders.
@@ -95,7 +115,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         p.get_mut::<ColorPrimaries>().red.hue += 5.0;
         let t = Instant::now();
         let img = dev.render(&p, draft, Quality::Interactive);
-        println!("{:<34} {:>7.1} ms  ({}×{})", if i == 0 { "primaries drag (draft, first)" } else { "primaries drag (draft)" }, t.elapsed().as_secs_f64() * 1e3, img.width, img.height);
+        println!(
+            "{:<34} {:>7.1} ms  ({}×{})",
+            if i == 0 { "primaries drag (draft, first)" } else { "primaries drag (draft)" },
+            t.elapsed().as_secs_f64() * 1e3,
+            img.width,
+            img.height
+        );
     }
     time("primaries release", &mut dev, &p);
     p.get_mut::<Exposure>().ev += 0.1;
@@ -134,7 +160,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         p.get_mut::<ContrastEqualizer>().luma[3] = 0.6 + 0.02 * i as f32;
         let t = Instant::now();
         let img = dev.render(&p, draft, Quality::Interactive);
-        println!("{:<34} {:>7.1} ms  ({}×{})", "equalizer drag (draft)", t.elapsed().as_secs_f64() * 1e3, img.width, img.height);
+        println!(
+            "{:<34} {:>7.1} ms  ({}×{})",
+            "equalizer drag (draft)",
+            t.elapsed().as_secs_f64() * 1e3,
+            img.width,
+            img.height
+        );
     }
     time("equalizer release (full)", &mut dev, &p);
     p.get_mut::<Exposure>().ev += 0.1;
@@ -149,7 +181,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let t = Instant::now();
         let img = dev.render(&p, draft, Quality::Interactive);
-        println!("{:<34} {:>7.1} ms  ({}×{})", "glow drag (draft)", t.elapsed().as_secs_f64() * 1e3, img.width, img.height);
+        println!(
+            "{:<34} {:>7.1} ms  ({}×{})",
+            "glow drag (draft)",
+            t.elapsed().as_secs_f64() * 1e3,
+            img.width,
+            img.height
+        );
     }
     time("glow release (full)", &mut dev, &p);
     if let Module::Glow(g) = &mut p.modules[glow].module {
@@ -230,7 +268,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let t = Instant::now();
     let id = dev.luts_mut().load(&lut)?;
     println!("{:<34} {:>7.1} ms", "LUT loaded", t.elapsed().as_secs_f64() * 1e3);
-    let l = p.add(rawtisserie_pipeline::params::Lut { lut: Some(rawtisserie_pipeline::params::LutRef { id, name: String::new(), path: None }), ..Default::default() });
+    let l = p.add(rawtisserie_pipeline::params::Lut {
+        lut: Some(rawtisserie_pipeline::params::LutRef { id, name: String::new(), path: None }),
+        ..Default::default()
+    });
     time("LUT added", &mut dev, &p);
     for _ in 0..2 {
         p.get_mut::<Exposure>().ev += 0.1;
@@ -250,7 +291,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     time("exposure slider with LUT range", &mut dev, &p);
     p.modules.remove(l);
 
-    let overlays = Overlays { display: Some(DisplayClipping::default()), sensor: true, stripes: 0.0, ..Default::default() };
+    let overlays =
+        Overlays { display: Some(DisplayClipping::default()), sensor: true, stripes: 0.0, ..Default::default() };
     for label in ["clipping indicators (first)", "clipping indicators"] {
         let t = Instant::now();
         let img = dev.render_with_overlays(&p, fit, Quality::Interactive, &overlays);
@@ -260,9 +302,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Masks: a gradient with an edge-aware feather and a luminance range on a second
     // exposure, then a saturation boost through an ellipse.
     p.shapes.insert("sky".into(), Shape::Gradient { anchor: [0.5, 0.4], angle: -1.57, feather: 0.2, opacity: 1.0 });
-    p.shapes.insert("spot".into(), Shape::Ellipse { center: [0.5, 0.55], radii: [0.2, 0.15], rotation: 0.0, feather: 0.03, opacity: 1.0 });
+    p.shapes.insert(
+        "spot".into(),
+        Shape::Ellipse { center: [0.5, 0.55], radii: [0.2, 0.15], rotation: 0.0, feather: 0.03, opacity: 1.0 },
+    );
     let sky = p.add(Exposure { ev: -1.0, black: 0.0 });
-    p.modules[sky].mask = Some(Mask { drawn: vec![DrawnShape { shape: "sky".into(), ..Default::default() }], luminance: Some([-1.0, 0.0, 8.0, 10.0]), feather: 40.0, ..Mask::default() });
+    p.modules[sky].mask = Some(Mask {
+        drawn: vec![DrawnShape { shape: "sky".into(), ..Default::default() }],
+        luminance: Some([-1.0, 0.0, 8.0, 10.0]),
+        feather: 40.0,
+        ..Mask::default()
+    });
     time("mask added (drawn, guided)", &mut dev, &p);
     for _ in 0..3 {
         if let rawtisserie_pipeline::params::Module::Exposure(e) = &mut p.modules[sky].module {
@@ -283,7 +333,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     p.modules[sky].mask.as_mut().unwrap().blend = BlendMode::Normal;
     let i = p.add(ColorBalance { chroma: [0.5; 3], ..Default::default() });
-    p.modules[i].mask = Some(Mask { drawn: vec![DrawnShape { shape: "spot".into(), ..Default::default() }], ..Mask::default() });
+    p.modules[i].mask =
+        Some(Mask { drawn: vec![DrawnShape { shape: "spot".into(), ..Default::default() }], ..Mask::default() });
     time("second mask added", &mut dev, &p);
     p.get_mut::<Exposure>().ev += 0.1;
     time("exposure slider with 2 masks", &mut dev, &p);
@@ -301,18 +352,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let at = |x: usize, y: usize| RenderSize::fit(w, h).with_region(Region { x, y, width: 1300, height: 900 });
         let (cx, cy) = (w as usize / 2 - 650, h as usize / 2 - 450);
         let pct = (zoom * 100.0).round();
-        for (label, size) in [("first", at(cx, cy)), ("pan 100 px", at(cx + 100, cy)), ("pan 1000 px", at(cx + 1000, cy))] {
+        for (label, size) in
+            [("first", at(cx, cy)), ("pan 100 px", at(cx + 100, cy)), ("pan 1000 px", at(cx + 1000, cy))]
+        {
             let t = Instant::now();
             dev.spatial_image(&p, size);
             let spatial = t.elapsed().as_secs_f64() * 1e3;
             let img = dev.render(&p, size, Quality::Interactive);
             let total = t.elapsed().as_secs_f64() * 1e3;
-            println!("{:<34} {total:>7.1} ms  ({}×{}, spatial {spatial:.1} ms)", format!("zoom {pct} %, {label}"), img.width, img.height);
+            println!(
+                "{:<34} {total:>7.1} ms  ({}×{}, spatial {spatial:.1} ms)",
+                format!("zoom {pct} %, {label}"),
+                img.width,
+                img.height
+            );
         }
         p.get_mut::<Exposure>().ev += 0.1;
         let t = Instant::now();
         let img = dev.render(&p, at(cx + 1000, cy), Quality::Interactive);
-        println!("{:<34} {:>7.1} ms  ({}×{})", format!("zoom {pct} %, exposure slider"), t.elapsed().as_secs_f64() * 1e3, img.width, img.height);
+        println!(
+            "{:<34} {:>7.1} ms  ({}×{})",
+            format!("zoom {pct} %, exposure slider"),
+            t.elapsed().as_secs_f64() * 1e3,
+            img.width,
+            img.height
+        );
     }
     Ok(())
 }

@@ -79,7 +79,9 @@ impl Size {
             Size::ShortEdge { size } => within(size, width.min(height)),
             Size::Fit { width: w, height: h } => within(w, width) && within(h, height),
             Size::Megapixels { megapixels } => {
-                megapixels.is_nan() || megapixels <= 0.0 || (width * height) as f64 <= (f64::from(megapixels) * 1e6).round()
+                megapixels.is_nan()
+                    || megapixels <= 0.0
+                    || (width * height) as f64 <= (f64::from(megapixels) * 1e6).round()
             }
         }
     }
@@ -231,7 +233,12 @@ fn framed<T: Sample>(px: Pixels<T>, frame: Option<&Frame>, space: ColorSpace) ->
 }
 
 /// A final-quality export of `params`, encoded as `options` say, with `metadata`.
-pub fn render(dev: &mut Developer, params: &EditParams, options: &ExportOptions, metadata: &ExportMetadata) -> Result<Vec<u8>> {
+pub fn render(
+    dev: &mut Developer,
+    params: &EditParams,
+    options: &ExportOptions,
+    metadata: &ExportMetadata,
+) -> Result<Vec<u8>> {
     let size = render_size(dev, params, options.size, options.frame.as_ref());
     let space = options.color_space;
     let ops = dev.export_ops(params, space);
@@ -346,7 +353,10 @@ mod tests {
         assert!(Size::LongEdge { size: 100 }.fits(100, 50) && !Size::LongEdge { size: 100 }.fits(101, 50));
         assert!(Size::ShortEdge { size: 50 }.fits(100, 50) && !Size::ShortEdge { size: 49 }.fits(100, 50));
         assert!(Size::Fit { width: 0, height: 50 }.fits(1000, 50) && !Size::Fit { width: 10, height: 0 }.fits(11, 1));
-        assert!(Size::Megapixels { megapixels: 0.01 }.fits(100, 100) && !Size::Megapixels { megapixels: 0.01 }.fits(101, 100));
+        assert!(
+            Size::Megapixels { megapixels: 0.01 }.fits(100, 100)
+                && !Size::Megapixels { megapixels: 0.01 }.fits(101, 100)
+        );
     }
 
     #[test]
@@ -367,7 +377,8 @@ mod tests {
 
     #[test]
     fn metadata_parses() {
-        let m: ExportMetadata = serde_json::from_str(r#"{"photo":{"make":"Sony","rating":1},"rating":3,"tags":["a"]}"#).unwrap();
+        let m: ExportMetadata =
+            serde_json::from_str(r#"{"photo":{"make":"Sony","rating":1},"rating":3,"tags":["a"]}"#).unwrap();
         assert_eq!((m.photo.make.as_deref(), m.rating, m.tags.len()), (Some("Sony"), 3, 1));
     }
 }

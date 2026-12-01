@@ -46,7 +46,10 @@ use crate::color::{LUMA_REC2020, MIDDLE_GREY};
 use crate::image::{Image, Rgb};
 use crate::ops::lut::{BitsLut, CEILING, FINE, FLOOR, log2_fast};
 use crate::ops::{equalizer, filters};
-use crate::params::{CurveChannels, RgbNorm, TONE_CURVE_MAX_OFFSET, TONE_CURVE_MIN_RANGE, TONE_CURVE_NODES, TONE_EDGE_RANGE, TONE_SMOOTHING_RANGE, ToneCurve};
+use crate::params::{
+    CurveChannels, RgbNorm, TONE_CURVE_MAX_OFFSET, TONE_CURVE_MIN_RANGE, TONE_CURVE_NODES, TONE_EDGE_RANGE,
+    TONE_SMOOTHING_RANGE, ToneCurve,
+};
 
 /// The offset (EV) a curve gives at input exposure `ev` (EV relative to middle grey),
 /// with its first and last nodes at `[lo, hi]`.
@@ -109,7 +112,11 @@ impl Local {
     pub fn of(p: &ToneCurve) -> Option<Self> {
         let [s0, s1] = TONE_SMOOTHING_RANGE;
         let [e0, e1] = TONE_EDGE_RANGE;
-        p.preserve_detail.then(|| Local { norm: p.local_norm(), smoothing: p.smoothing.clamp(s0, s1), feathering: 1.0 / p.edge_refinement.clamp(e0, e1) })
+        p.preserve_detail.then(|| Local {
+            norm: p.local_norm(),
+            smoothing: p.smoothing.clamp(s0, s1),
+            feathering: 1.0 / p.edge_refinement.clamp(e0, e1),
+        })
     }
 
     /// The Gaussian's sigma in a frame of `frame` pixels: Ansel's radius, from the
@@ -167,7 +174,13 @@ impl Local {
     /// The mask's statistics over an image of `size` at `origin` in its frame, from
     /// `input`, the module's input at `samples` (row-major, a row per sampled row): the
     /// smoothed mean and variance of the norm at each pixel (see [`Local::mask`]).
-    pub fn stats(&self, samples: &Samples, input: &[Rgb], origin: (usize, usize), size: (usize, usize)) -> [Vec<f32>; 2] {
+    pub fn stats(
+        &self,
+        samples: &Samples,
+        input: &[Rgb],
+        origin: (usize, usize),
+        size: (usize, usize),
+    ) -> [Vec<f32>; 2] {
         let ((ox, oy), (w, h)) = (origin, size);
         let d = 1usize << samples.level;
         let per = d / d.min(MAX_STEP);
@@ -234,7 +247,12 @@ impl Local {
     /// or `None` without smoothing).
     pub fn mask(&self, input: &[Rgb], stats: Option<[&[f32]; 2]>) -> Vec<f32> {
         match stats {
-            Some([mean, var]) => input.iter().zip(mean).zip(var).map(|((&c, &m), &v)| Self::blend(self.feathering, rgb_norm(c, self.norm), m, v)).collect(),
+            Some([mean, var]) => input
+                .iter()
+                .zip(mean)
+                .zip(var)
+                .map(|((&c, &m), &v)| Self::blend(self.feathering, rgb_norm(c, self.norm), m, v))
+                .collect(),
             None => input.iter().map(|&c| rgb_norm(c, self.norm).max(MASK_FLOOR)).collect(),
         }
     }
@@ -246,7 +264,11 @@ impl Local {
     pub fn plane(&self, img: &Image, origin: (usize, usize), frame: (usize, usize)) -> Vec<f32> {
         let size = (img.width, img.height);
         let Some(samples) = self.samples(origin, size, frame) else { return self.mask(&img.pixels, None) };
-        let input: Vec<Rgb> = samples.rows.iter().flat_map(|&y| samples.cols.iter().map(move |&x| img.pixels[y * img.width + x])).collect();
+        let input: Vec<Rgb> = samples
+            .rows
+            .iter()
+            .flat_map(|&y| samples.cols.iter().map(move |&x| img.pixels[y * img.width + x]))
+            .collect();
         let [mean, var] = self.stats(&samples, &input, origin, size);
         self.mask(&img.pixels, Some([&mean, &var]))
     }
@@ -284,7 +306,8 @@ pub struct InputHistogram {
 fn bin_of(v: f32) -> Option<usize> {
     let [lo, hi] = HISTOGRAM_RANGE;
     let scale = HISTOGRAM_BINS as f32 / (hi - lo);
-    (v > 0.0).then(|| ((log2_fast(v) - MIDDLE_GREY.log2() - lo) * scale).clamp(0.0, (HISTOGRAM_BINS - 1) as f32) as usize)
+    (v > 0.0)
+        .then(|| ((log2_fast(v) - MIDDLE_GREY.log2() - lo) * scale).clamp(0.0, (HISTOGRAM_BINS - 1) as f32) as usize)
 }
 
 /// What a curve reads, by how it reads it.
@@ -384,7 +407,10 @@ pub fn measure(p: &ToneCurve, pixels: &[Rgb], mask: Option<&[f32]>) -> Option<In
         (a, b) = (mid - TONE_CURVE_MIN_RANGE / 2.0, mid + TONE_CURVE_MIN_RANGE / 2.0);
     }
     let max = counts.iter().flatten().copied().max().unwrap_or(1).max(1) as f32;
-    Some(InputHistogram { bins: counts.iter().map(|h| h.iter().map(|&n| n as f32 / max).collect()).collect(), fit: [a, b] })
+    Some(InputHistogram {
+        bins: counts.iter().map(|h| h.iter().map(|&n| n as f32 / max).collect()).collect(),
+        fit: [a, b],
+    })
 }
 
 /// What `p` reads on one pixel of its input (`input`), in EV relative to middle grey, as
@@ -404,7 +430,13 @@ pub fn read_ev(p: &ToneCurve, input: Rgb, mask: Option<f32>) -> Vec<f32> {
 /// `node` tinted like a mask, by how much that node moves them. A curve per channel shows
 /// each channel in its own; independent curves show `channel`; a curve preserving
 /// detail shows its mask (`mask`, over the same pixels).
-pub fn view_colors(p: &ToneCurve, input: &[Rgb], mask: Option<&[f32]>, channel: usize, node: Option<usize>) -> Vec<[u8; 3]> {
+pub fn view_colors(
+    p: &ToneCurve,
+    input: &[Rgb],
+    mask: Option<&[f32]>,
+    channel: usize,
+    node: Option<usize>,
+) -> Vec<[u8; 3]> {
     let [lo, hi] = p.range();
     let grey = MIDDLE_GREY.log2();
     let last = (TONE_CURVE_NODES - 1) as f32;
@@ -465,7 +497,11 @@ impl ToneCurveStage {
         }
         let (r, k) = (p.range(), p.strength());
         let mode = match reads(p) {
-            Reads::Channels => Mode::Channels(Box::new([gain_table(&p.red, r, k), gain_table(&p.green, r, k), gain_table(&p.blue, r, k)])),
+            Reads::Channels => Mode::Channels(Box::new([
+                gain_table(&p.red, r, k),
+                gain_table(&p.green, r, k),
+                gain_table(&p.blue, r, k),
+            ])),
             Reads::Linked => Mode::Linked(gain_table(&p.rgb, r, k)),
             Reads::Norm(norm) => Mode::Norm(norm, gain_table(&p.rgb, r, k)),
             Reads::Mask => Mode::Norm(p.local_norm(), gain_table(&p.rgb, r, k)),
@@ -592,7 +628,11 @@ mod tests {
         assert!((h.fit[0] - -7.0).abs() <= 0.11 && (h.fit[1] - 4.0).abs() <= 0.11, "{:?}", h.fit);
         // A flat image still gets a usable range.
         let h = measure(&ToneCurve::default(), &[[MIDDLE_GREY; 3]; 10], None).unwrap();
-        assert!((h.fit[1] - h.fit[0] - TONE_CURVE_MIN_RANGE).abs() < 1e-5 && h.fit[0] < 0.0 && h.fit[1] > 0.0, "{:?}", h.fit);
+        assert!(
+            (h.fit[1] - h.fit[0] - TONE_CURVE_MIN_RANGE).abs() < 1e-5 && h.fit[0] < 0.0 && h.fit[1] > 0.0,
+            "{:?}",
+            h.fit
+        );
         assert!(measure(&ToneCurve::default(), &[[0.0; 3]; 4], None).is_none());
     }
 
@@ -669,7 +709,11 @@ mod tests {
             assert!((ev(mask[row + x]) - want).abs() < 0.08, "{x}: {} EV", ev(mask[row + x]));
         }
         // …and the 5 EV edge stays sharp (next to it, the mask is the pixel, texture and all).
-        assert!(ev(mask[row + w / 2 - 4]) < -2.5 && ev(mask[row + w / 2 + 3]) > 0.3, "{:?}", mask[row + w / 2 - 6..row + w / 2 + 6].iter().map(|&v| ev(v)).collect::<Vec<_>>());
+        assert!(
+            ev(mask[row + w / 2 - 4]) < -2.5 && ev(mask[row + w / 2 + 3]) > 0.3,
+            "{:?}",
+            mask[row + w / 2 - 6..row + w / 2 + 6].iter().map(|&v| ev(v)).collect::<Vec<_>>()
+        );
         // Without edge refinement it's a blur: the edge spreads.
         let blurred = local(0.1, 0.01).plane(&img, (0, 0), (w, h));
         assert!(ev(blurred[row + w / 2 - 4]) > -1.0, "{}", ev(blurred[row + w / 2 - 4]));
@@ -702,7 +746,13 @@ mod tests {
         assert!(reach > 0 && reach < 100, "{reach}");
         // A region with the reach around it, not on a cell boundary.
         let region = Region { x: 101, y: 53, width: 40, height: 30 }.padded(reach, w, h);
-        let part = Image { width: region.width, height: region.height, pixels: (region.y..region.bottom()).flat_map(|y| img.pixels[y * w + region.x..y * w + region.right()].to_vec()).collect() };
+        let part = Image {
+            width: region.width,
+            height: region.height,
+            pixels: (region.y..region.bottom())
+                .flat_map(|y| img.pixels[y * w + region.x..y * w + region.right()].to_vec())
+                .collect(),
+        };
         let mask = l.plane(&part, (region.x, region.y), (w, h));
         for y in 53..83 {
             for x in 101..141 {
@@ -716,11 +766,16 @@ mod tests {
     fn the_stage_blends_the_statistics_like_the_mask() {
         let (w, h) = (96, 40);
         let img = halves(w, h);
-        let p = ToneCurve { preserve_detail: true, rgb: [0.5, 0.4, 0.3, 0.2, 0.0, -0.2, -0.4, -0.5, -0.6], ..Default::default() };
+        let p = ToneCurve {
+            preserve_detail: true,
+            rgb: [0.5, 0.4, 0.3, 0.2, 0.0, -0.2, -0.4, -0.5, -0.6],
+            ..Default::default()
+        };
         let l = Local::of(&p).unwrap();
         let samples = l.samples((0, 0), (w, h), (w, h)).unwrap();
         let px = &img.pixels;
-        let input: Vec<Rgb> = samples.rows.iter().flat_map(|&y| samples.cols.iter().map(move |&x| px[y * w + x])).collect();
+        let input: Vec<Rgb> =
+            samples.rows.iter().flat_map(|&y| samples.cols.iter().map(move |&x| px[y * w + x])).collect();
         let [mean, var] = l.stats(&samples, &input, (0, 0), (w, h));
         let mask = l.plane(&img, (0, 0), (w, h));
         let s = ToneCurveStage::new(&p, "t").unwrap();
@@ -736,7 +791,13 @@ mod tests {
     fn preserving_detail_reads_the_mask() {
         let mut rgb = [0.0; TONE_CURVE_NODES];
         rgb[6] = 1.0;
-        let p = ToneCurve { rgb, preserve_detail: true, channels: CurveChannels::Independent, preserve_colors: RgbNorm::None, ..Default::default() };
+        let p = ToneCurve {
+            rgb,
+            preserve_detail: true,
+            channels: CurveChannels::Independent,
+            preserve_colors: RgbNorm::None,
+            ..Default::default()
+        };
         let s = ToneCurveStage::new(&p, "t").unwrap();
         assert_eq!(s.planes, Some(["t#tones-mean".into(), "t#tones-var".into()]));
         // A dark pixel in a flat grey area gets the grey's gain (+1 EV), all channels alike.

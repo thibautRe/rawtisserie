@@ -20,19 +20,19 @@
 //! that come the same way (`crate::ops::tone_curve::plane_ids`).
 
 use crate::color::{MIDDLE_GREY, Mat3, mul_vec};
+use crate::image::{Image, Rgb, Rgba8};
 use crate::ops::blend::Blend;
 use crate::ops::calibration::CalibrationStage;
-use crate::ops::color_balance::ColorBalanceStage;
 use crate::ops::clut::{Clut, ClutStore, Interpolation};
-use crate::image::{Image, Rgb, Rgba8};
+use crate::ops::color_balance::ColorBalanceStage;
 use crate::ops::filmic::Filmic;
 use crate::ops::lut::{BitsLut, CEILING, FINE, FLOOR, Lut3d};
 use crate::ops::mask::{self, Drawn, MaskPlane, MaskStage};
 use crate::ops::primaries::ColorPrimariesStage;
 use crate::ops::tone_curve::ToneCurveStage;
 use crate::output::ColorSpace;
-use std::rc::Rc;
 use crate::params::{self, EditParams, Module};
+use std::rc::Rc;
 
 /// Grid size of filmic's 3D lookup table. 65³ keeps 99.9 % of pixels within 1–2
 /// levels (8-bit) of the exact computation; smaller grids show visible errors.
@@ -78,7 +78,9 @@ pub fn bakeable(looks: &[Look]) -> &[Look] {
 fn same_looks(a: &[Look], b: &[Look]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(x, y)| {
-            x.interpolation == y.interpolation && x.lut.id() == y.lut.id() && x.mask.as_ref().map(|m| &m.1) == y.mask.as_ref().map(|m| &m.1)
+            x.interpolation == y.interpolation
+                && x.lut.id() == y.lut.id()
+                && x.mask.as_ref().map(|m| &m.1) == y.mask.as_ref().map(|m| &m.1)
         })
 }
 
@@ -189,7 +191,11 @@ struct LookMask {
 
 impl CompiledLook {
     fn new(look: &Look) -> Self {
-        let mask = look.mask.as_ref().map(|(id, m, drawn)| LookMask { stage: MaskStage::new(m, *drawn), blend: Blend::display(m), id: id.clone() });
+        let mask = look.mask.as_ref().map(|(id, m, drawn)| LookMask {
+            stage: MaskStage::new(m, *drawn),
+            blend: Blend::display(m),
+            id: id.clone(),
+        });
         Self { lut: look.lut.clone(), interpolation: look.interpolation, mask }
     }
 
@@ -301,7 +307,10 @@ impl Looks {
 enum Step {
     /// `(x - offset) × gain` per channel: exposure (black level, gain). Consecutive
     /// ones are folded into one.
-    Affine { offset: Rgb, gain: Rgb },
+    Affine {
+        offset: Rgb,
+        gain: Rgb,
+    },
     Calibration(Box<CalibrationStage>),
     ColorBalance(Box<ColorBalanceStage>),
     ColorPrimaries(Rc<ColorPrimariesStage>),
@@ -435,7 +444,8 @@ impl Chain {
         if masked || !steps.windows(2).all(|w| w[0].rank() < w[1].rank()) {
             return Chain::Steps(steps);
         }
-        let (mut affine, mut calibration, mut color_balance, mut primaries, mut tone_curve) = (([0.0; 3], [1.0; 3]), None, None, None, None);
+        let (mut affine, mut calibration, mut color_balance, mut primaries, mut tone_curve) =
+            (([0.0; 3], [1.0; 3]), None, None, None, None);
         for step in steps {
             match step {
                 Step::Affine { offset, gain } => affine = (offset, gain),
@@ -517,12 +527,19 @@ impl PointOps {
             let step = match mask::active(instance) {
                 Some(m) => {
                     let drawn = Drawn::of(p, m).is_some();
-                    Step::Masked(Box::new(Masked { step, mask: MaskStage::new(m, drawn), blend: Blend::scene(m), id: instance.id.clone() }))
+                    Step::Masked(Box::new(Masked {
+                        step,
+                        mask: MaskStage::new(m, drawn),
+                        blend: Blend::scene(m),
+                        id: instance.id.clone(),
+                    }))
                 }
                 None => step,
             };
             // (x - o1)·g1 then (y - o2)·g2  =  (x - (o1 + o2/g1))·g1·g2
-            if let (Some(Step::Affine { offset, gain }), Step::Affine { offset: o2, gain: g2 }) = (steps.last_mut(), &step) {
+            if let (Some(Step::Affine { offset, gain }), Step::Affine { offset: o2, gain: g2 }) =
+                (steps.last_mut(), &step)
+            {
                 if gain.iter().all(|&g| g > 0.0) {
                     *offset = [0, 1, 2].map(|i| offset[i] + o2[i] / gain[i]);
                     *gain = [0, 1, 2].map(|i| gain[i] * g2[i]);
@@ -577,7 +594,9 @@ impl PointOps {
     #[inline(always)]
     pub fn adjust(&self, px: Rgb) -> Rgb {
         match &self.chain {
-            Chain::Fixed { affine, calibration, color_balance, primaries, tone_curve } => fixed_chain(px, affine, calibration, color_balance, primaries, tone_curve),
+            Chain::Fixed { affine, calibration, color_balance, primaries, tone_curve } => {
+                fixed_chain(px, affine, calibration, color_balance, primaries, tone_curve)
+            }
             Chain::Steps(steps) => apply_steps(steps, px),
         }
     }
@@ -672,7 +691,9 @@ impl PointOps {
                 })
                 .collect(),
         };
-        let looks = self.looks.as_ref().map_or_else(Vec::new, |l| l.luts.iter().map(|l| l.mask.as_ref().and_then(|m| find(&m.stage, &m.id))).collect());
+        let looks = self.looks.as_ref().map_or_else(Vec::new, |l| {
+            l.luts.iter().map(|l| l.mask.as_ref().and_then(|m| find(&m.stage, &m.id))).collect()
+        });
         Planes { steps, looks }
     }
 
@@ -725,7 +746,9 @@ impl PointOps {
         match &self.filmic {
             // Filmic's table has the first LUTs: only the pixels it doesn't cover need them.
             Some(filmic) if self.baked > 0 => encoded.iter_mut().zip(pixels).for_each(|(e, c)| {
-                *e = filmic.lut_encoded(*c).unwrap_or_else(|| looks.apply_uniform(self.baked, self.encode_srgb(looks, *c)));
+                *e = filmic
+                    .lut_encoded(*c)
+                    .unwrap_or_else(|| looks.apply_uniform(self.baked, self.encode_srgb(looks, *c)));
             }),
             _ => encoded.iter_mut().zip(pixels).for_each(|(e, c)| *e = self.encode_srgb(looks, *c)),
         }
@@ -769,7 +792,13 @@ impl PointOps {
 
     /// Rows `rows` of `img` (with the drawn planes of its masks), exactly, as encoded
     /// output values in [0, 1]: what exports quantise to 8 or 16 bits, row-major.
-    pub fn render_encoded_rows(&self, img: &Image, masks: &[MaskPlane], rows: std::ops::Range<usize>, out: &mut Vec<Rgb>) {
+    pub fn render_encoded_rows(
+        &self,
+        img: &Image,
+        masks: &[MaskPlane],
+        rows: std::ops::Range<usize>,
+        out: &mut Vec<Rgb>,
+    ) {
         const CHUNK: usize = MAX_CHUNK;
         let planes = self.planes(masks);
         let start = rows.start * img.width;
@@ -786,7 +815,10 @@ impl PointOps {
                 Some(looks) => {
                     let mut encoded = [[0.0f32; 3]; CHUNK];
                     let encoded = &mut encoded[..buffer.len()];
-                    encoded.iter_mut().zip(buffer.iter()).for_each(|(e, c)| *e = looks.linear_srgb(self.to_display(*c)).map(crate::color::srgb_oetf));
+                    encoded
+                        .iter_mut()
+                        .zip(buffer.iter())
+                        .for_each(|(e, c)| *e = looks.linear_srgb(self.to_display(*c)).map(crate::color::srgb_oetf));
                     looks.apply_from(0, encoded, buffer, &planes.looks, start + i * CHUNK);
                     out.extend(encoded.iter().map(|&e| looks.to_output(e, self.space)));
                 }
@@ -842,7 +874,11 @@ mod tests {
 
     #[test]
     fn exposure_doubles() {
-        assert!(approx(ops(|p| p.get_mut::<params::Exposure>().ev = 1.0).adjust([0.1, 0.2, 0.3]), [0.2, 0.4, 0.6], 1e-6));
+        assert!(approx(
+            ops(|p| p.get_mut::<params::Exposure>().ev = 1.0).adjust([0.1, 0.2, 0.3]),
+            [0.2, 0.4, 0.6],
+            1e-6
+        ));
     }
 
     #[test]
@@ -853,7 +889,10 @@ mod tests {
             p.add(params::Exposure { ev: 3.0, black: 0.0 });
             p.modules.last_mut().unwrap().enabled = false;
         });
-        assert!(matches!(o.chain, Chain::Fixed { calibration: None, color_balance: None, primaries: None, tone_curve: None, .. }));
+        assert!(matches!(
+            o.chain,
+            Chain::Fixed { calibration: None, color_balance: None, primaries: None, tone_curve: None, .. }
+        ));
         // ((0.1 - 0.01) - 0.02) · 2
         assert!(approx(o.adjust([0.1; 3]), [0.14; 3], 1e-6));
     }
@@ -906,7 +945,10 @@ mod tests {
         assert!(matches!(o.chain, Chain::Fixed { color_balance: Some(_), tone_curve: Some(_), .. }));
         let [r, g, b] = o.adjust([0.3, 0.1, 0.05]);
         let grey = ops(|p| p.get_mut::<params::ColorBalance>().chroma = [-1.0; 3]).adjust([0.3, 0.1, 0.05]);
-        assert!((r - g).abs() < 1e-4 * r && (g - b).abs() < 1e-4 * r && (r / grey[1] - 2.0).abs() < 1e-2, "{r} {grey:?}");
+        assert!(
+            (r - g).abs() < 1e-4 * r && (g - b).abs() < 1e-4 * r && (r / grey[1] - 2.0).abs() < 1e-2,
+            "{r} {grey:?}"
+        );
     }
 
     #[test]
@@ -925,14 +967,18 @@ mod tests {
 
     /// A LUT instance using `lut`, and point ops for `p` with `luts` loaded.
     fn add_lut(p: &mut EditParams, lut: &Clut, interpolation: Interpolation) {
-        p.add(params::Lut { lut: Some(params::LutRef { id: lut.id().into(), name: "test".into(), path: None }), interpolation });
+        p.add(params::Lut {
+            lut: Some(params::LutRef { id: lut.id().into(), name: "test".into(), path: None }),
+            interpolation,
+        });
     }
 
     fn ops_with_luts(p: &EditParams, luts: &[&Clut], lut_size: Option<usize>, space: ColorSpace) -> PointOps {
         let mut store = ClutStore::default();
         luts.iter().for_each(|l| store.insert((*l).clone()));
         let filmic = p.get::<params::Filmic>().map(|f| Rc::new(FilmicStage::for_space(f, lut_size, space)));
-        PointOps::with_stages(p, None, filmic, &mut |cp| Rc::new(ColorPrimariesStage::build(cp)), &store).for_space(space)
+        PointOps::with_stages(p, None, filmic, &mut |cp| Rc::new(ColorPrimariesStage::build(cp)), &store)
+            .for_space(space)
     }
 
     fn test_image() -> Image {
@@ -1007,10 +1053,13 @@ mod tests {
         store.insert(swap.clone());
         store.insert(darken.clone());
         let looks = looks_of(&with, &store);
-        let baked = Rc::new(FilmicStage::with_looks(with.get::<params::Filmic>().unwrap(), Some(FILMIC_LUT_SIZE), &looks));
-        let baked = PointOps::with_stages(&with, None, Some(baked), &mut |cp| Rc::new(ColorPrimariesStage::build(cp)), &store);
+        let baked =
+            Rc::new(FilmicStage::with_looks(with.get::<params::Filmic>().unwrap(), Some(FILMIC_LUT_SIZE), &looks));
+        let baked =
+            PointOps::with_stages(&with, None, Some(baked), &mut |cp| Rc::new(ColorPrimariesStage::build(cp)), &store);
         assert_eq!(baked.baked, 2);
-        let renders = [None, Some(FILMIC_LUT_SIZE)].map(|lut_size| ops_with_luts(&with, &[&swap, &darken], lut_size, ColorSpace::Srgb).render(&img));
+        let renders = [None, Some(FILMIC_LUT_SIZE)]
+            .map(|lut_size| ops_with_luts(&with, &[&swap, &darken], lut_size, ColorSpace::Srgb).render(&img));
         for rgba in renders.iter().chain([&baked.render(&img)]) {
             for (e, px) in out.iter().zip(rgba.data.chunks_exact(4)) {
                 let diff = (0..3).map(|i| ((e[i] * 255.0).round() - px[i] as f32).abs()).fold(0.0, f32::max);
@@ -1042,7 +1091,8 @@ mod tests {
         let blended = |blend, fulcrum| {
             ops(|p| {
                 p.get_mut::<params::Exposure>().ev = 1.0;
-                p.modules[0].mask = Some(params::Mask { blend, blend_fulcrum: fulcrum, opacity: 0.5, ..params::Mask::default() });
+                p.modules[0].mask =
+                    Some(params::Mask { blend, blend_fulcrum: fulcrum, opacity: 0.5, ..params::Mask::default() });
             })
         };
         // Multiply by the doubled pixel, around middle grey; half of it.
@@ -1076,8 +1126,15 @@ mod tests {
         let swap = Clut::from_fn(9, |c| [c[2], c[1], c[0]]);
         let p = EditParams::default();
         let plain = encoded_rows(&ops_with_luts(&p, &[], None, ColorSpace::Srgb), &img);
-        let full = encoded_rows(&ops_with_luts(&masked_lut(&p, &swap, params::Mask::default()), &[&swap], None, ColorSpace::Srgb), &img);
-        let half = masked_lut(&p, &swap, params::Mask { opacity: 0.5, blend: params::BlendMode::SoftLight, ..params::Mask::default() });
+        let full = encoded_rows(
+            &ops_with_luts(&masked_lut(&p, &swap, params::Mask::default()), &[&swap], None, ColorSpace::Srgb),
+            &img,
+        );
+        let half = masked_lut(
+            &p,
+            &swap,
+            params::Mask { opacity: 0.5, blend: params::BlendMode::SoftLight, ..params::Mask::default() },
+        );
         let out = encoded_rows(&ops_with_luts(&half, &[&swap], None, ColorSpace::Srgb), &img);
         let blend = Blend::display(&half.modules.last().unwrap().mask.clone().unwrap());
         for ((a, b), o) in plain.iter().zip(&full).zip(&out) {
@@ -1089,10 +1146,17 @@ mod tests {
         store.insert(swap.clone());
         let looks = looks_of(&half, &store);
         assert_eq!(bakeable(&looks).len(), 1);
-        let filmic = Rc::new(FilmicStage::with_looks(half.get::<params::Filmic>().unwrap(), Some(FILMIC_LUT_SIZE), bakeable(&looks)));
-        let baked = PointOps::with_stages(&half, None, Some(filmic), &mut |cp| Rc::new(ColorPrimariesStage::build(cp)), &store);
+        let filmic = Rc::new(FilmicStage::with_looks(
+            half.get::<params::Filmic>().unwrap(),
+            Some(FILMIC_LUT_SIZE),
+            bakeable(&looks),
+        ));
+        let baked =
+            PointOps::with_stages(&half, None, Some(filmic), &mut |cp| Rc::new(ColorPrimariesStage::build(cp)), &store);
         assert_eq!(baked.baked, 1);
-        for rgba in [baked.render(&img), ops_with_luts(&half, &[&swap], Some(FILMIC_LUT_SIZE), ColorSpace::Srgb).render(&img)] {
+        for rgba in
+            [baked.render(&img), ops_with_luts(&half, &[&swap], Some(FILMIC_LUT_SIZE), ColorSpace::Srgb).render(&img)]
+        {
             for (e, px) in out.iter().zip(rgba.data.chunks_exact(4)) {
                 let diff = (0..3).map(|i| ((e[i] * 255.0).round() - px[i] as f32).abs()).fold(0.0, f32::max);
                 assert!(diff <= 2.0, "{e:?} vs {px:?}");
@@ -1106,8 +1170,14 @@ mod tests {
         let swap = Clut::from_fn(9, |c| [c[2], c[1], c[0]]);
         let darken = Clut::from_fn(9, |c| c.map(|v| v * 0.5));
         let mut p = EditParams::default();
-        p.shapes.insert("s".into(), Shape::Ellipse { center: [0.5, 0.5], radii: [0.1, 0.1], rotation: 0.0, feather: 0.0, opacity: 1.0 });
-        let drawn = params::Mask { drawn: vec![params::DrawnShape { shape: "s".into(), op: params::ShapeOp::Union }], ..params::Mask::default() };
+        p.shapes.insert(
+            "s".into(),
+            Shape::Ellipse { center: [0.5, 0.5], radii: [0.1, 0.1], rotation: 0.0, feather: 0.0, opacity: 1.0 },
+        );
+        let drawn = params::Mask {
+            drawn: vec![params::DrawnShape { shape: "s".into(), op: params::ShapeOp::Union }],
+            ..params::Mask::default()
+        };
         let with = masked_lut(&p, &swap, drawn);
         let mut with = with.clone();
         add_lut(&mut with, &darken, Interpolation::Tetrahedral);
@@ -1133,7 +1203,11 @@ mod tests {
         assert!(plain.iter().zip(&skipped).all(|(a, o)| approx(a.map(|v| v * 0.5), *o, 1e-4)));
 
         // Ranges are measured on filmic's input: here, scene-referred pixels above middle grey.
-        let bright = masked_lut(&EditParams::default(), &swap, params::Mask { luminance: Some([0.0, 0.0, 20.0, 20.0]), ..params::Mask::default() });
+        let bright = masked_lut(
+            &EditParams::default(),
+            &swap,
+            params::Mask { luminance: Some([0.0, 0.0, 20.0, 20.0]), ..params::Mask::default() },
+        );
         let out = encoded_rows(&ops_with_luts(&bright, &[&swap], None, ColorSpace::Srgb), &img);
         let adjust = ops_with_luts(&bright, &[], None, ColorSpace::Srgb);
         for ((px, a), o) in img.pixels.iter().zip(&plain).zip(&out) {

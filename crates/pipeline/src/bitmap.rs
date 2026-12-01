@@ -82,7 +82,10 @@ fn plain_tiff(bytes: &[u8]) -> bool {
     if !matches!(number(first, TiffCommonTag::PhotometricInt), Some(0..=2)) {
         return false;
     }
-    let area = |ifd| number(ifd, TiffCommonTag::ImageWidth).unwrap_or(0) as u64 * number(ifd, TiffCommonTag::ImageLength).unwrap_or(0) as u64;
+    let area = |ifd| {
+        number(ifd, TiffCommonTag::ImageWidth).unwrap_or(0) as u64
+            * number(ifd, TiffCommonTag::ImageLength).unwrap_or(0) as u64
+    };
     let own = area(first);
     own > 0 && chain.iter().skip(1).all(|ifd| area(ifd) <= own)
 }
@@ -251,12 +254,16 @@ fn to_srgb(profile: &ColorProfile, samples: &mut Samples) -> bool {
     let options = TransformOptions::default();
     match samples {
         Samples::U8(d) => {
-            let Ok(t) = profile.create_transform_8bit(CmsLayout::Rgb, &srgb, CmsLayout::Rgb, options) else { return false };
+            let Ok(t) = profile.create_transform_8bit(CmsLayout::Rgb, &srgb, CmsLayout::Rgb, options) else {
+                return false;
+            };
             let src = d.clone();
             t.transform(&src, d).is_ok()
         }
         Samples::U16(d) => {
-            let Ok(t) = profile.create_transform_16bit(CmsLayout::Rgb, &srgb, CmsLayout::Rgb, options) else { return false };
+            let Ok(t) = profile.create_transform_16bit(CmsLayout::Rgb, &srgb, CmsLayout::Rgb, options) else {
+                return false;
+            };
             let src = d.clone();
             t.transform(&src, d).is_ok()
         }

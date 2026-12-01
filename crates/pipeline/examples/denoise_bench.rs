@@ -15,7 +15,11 @@ fn planes(n: usize, channels: usize) -> Vec<f32> {
         for x in 0..n {
             let i = y * n + x;
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            let c = match (y % 2, x % 2) { (0, 0) => 0, (1, 1) => 2, _ => 1 };
+            let c = match (y % 2, x % 2) {
+                (0, 0) => 0,
+                (1, 1) => 2,
+                _ => 1,
+            };
             v[i] = 0.2 + 0.05 * (seed >> 8) as f32 / (1 << 24) as f32;
             v[(1 + c) * plane + i] = 1.0;
             v[4 * plane + i] = 0.02;
@@ -29,7 +33,8 @@ fn planes(n: usize, channels: usize) -> Vec<f32> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let tile: usize = if args.first().is_some_and(|a| a.parse::<usize>().is_ok()) { args.remove(0).parse()? } else { 512 };
+    let tile: usize =
+        if args.first().is_some_and(|a| a.parse::<usize>().is_ok()) { args.remove(0).parse()? } else { 512 };
     for path in &args {
         let model = Model::from_bytes(&std::fs::read(path)?)?;
         let n = tile.div_ceil(model.alignment()) * model.alignment();
@@ -47,7 +52,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coarse = t.elapsed().as_secs_f64();
         }
         let mp = (n * n) as f64 / 1e6;
-        println!("{name:<36} {n}²: fine {:>7.0} ms, coarse {:>5.0} ms → {:>6.2} s/MP", fine * 1e3, coarse * 1e3, (fine + coarse) / mp);
+        println!(
+            "{name:<36} {n}²: fine {:>7.0} ms, coarse {:>5.0} ms → {:>6.2} s/MP",
+            fine * 1e3,
+            coarse * 1e3,
+            (fine + coarse) / mp
+        );
     }
     Ok(())
 }

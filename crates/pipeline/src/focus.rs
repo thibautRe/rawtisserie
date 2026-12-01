@@ -112,7 +112,10 @@ impl<'a> Luma<'a> {
         let picks = match &photo.layout {
             Layout::Mosaic(cfa) => {
                 // Blocks repeat with the CFA (Bayer 2 × 2: one; X-Trans 6 × 6: nine).
-                let (px, py) = (cfa.width.max(1) / gcd(cfa.width.max(1), factor), cfa.height.max(1) / gcd(cfa.height.max(1), factor));
+                let (px, py) = (
+                    cfa.width.max(1) / gcd(cfa.width.max(1), factor),
+                    cfa.height.max(1) / gcd(cfa.height.max(1), factor),
+                );
                 let offsets = (0..py)
                     .flat_map(|by| (0..px).map(move |bx| (bx, by)))
                     .map(|(bx, by)| {
@@ -171,7 +174,6 @@ impl<'a> Luma<'a> {
     }
 }
 
-
 fn gcd(a: usize, b: usize) -> usize {
     if b == 0 { a } else { gcd(b, a % b) }
 }
@@ -180,7 +182,8 @@ pub fn encode_base64(bytes: &[u8]) -> String {
     const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let n = (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
+        let n =
+            (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
         for i in 0..4 {
             if i <= chunk.len() {
                 out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
@@ -191,7 +194,6 @@ pub fn encode_base64(bytes: &[u8]) -> String {
     }
     out
 }
-
 
 #[cfg(test)]
 mod tests {

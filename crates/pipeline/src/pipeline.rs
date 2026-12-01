@@ -11,24 +11,27 @@ use std::sync::Arc;
 
 use crate::lens::LensProfile;
 
-use crate::ops::clut::ClutStore;
-use crate::ops::point::{self, FILMIC_LUT_SIZE, FilmicStage, PointOps};
+use crate::Result;
+use crate::ops::blend::Blend;
 use crate::ops::calibration::{self, Detection};
 use crate::ops::clipping::{self, MaskPart, MaskView, Overlays};
-use crate::ops::blend::Blend;
-use crate::ops::mask::{self, Drawn, MaskPlane, MaskStage, RasterParts, SourceMask};
-use crate::ops::primaries::{ColorPrimariesStage, FieldWeights, WeightsKey};
-use crate::ops::retouch::{self, Saved, Stamp};
+use crate::ops::clut::ClutStore;
 use crate::ops::color_balance;
-use crate::ops::tone_curve::{self, InputHistogram, Local};
-use crate::ops::lines::{self, GuideLine, Segment};
-use crate::ops::perspective::{self, Fit, FitMode, Guide, Perspective};
 use crate::ops::diffuse::{DiffuseOp, Planes};
 use crate::ops::glow::GlowOp;
+use crate::ops::lines::{self, GuideLine, Segment};
+use crate::ops::mask::{self, Drawn, MaskPlane, MaskStage, RasterParts, SourceMask};
 use crate::ops::multiple_exposure::{ExposureStore, Layer};
+use crate::ops::perspective::{self, Fit, FitMode, Guide, Perspective};
+use crate::ops::point::{self, FILMIC_LUT_SIZE, FilmicStage, PointOps};
+use crate::ops::primaries::{ColorPrimariesStage, FieldWeights, WeightsKey};
+use crate::ops::retouch::{self, Saved, Stamp};
+use crate::ops::tone_curve::{self, InputHistogram, Local};
 use crate::ops::{equalizer, filmic, geometry};
-use crate::params::{self, ColorPrimaries, ContrastEqualizer, EditParams, Filmic, Geometry, Glow, Lens, Module, ModuleInstance, ModuleKind};
-use crate::Result;
+use crate::params::{
+    self, ColorPrimaries, ContrastEqualizer, EditParams, Filmic, Geometry, Glow, Lens, Module, ModuleInstance,
+    ModuleKind,
+};
 
 mod denoising;
 mod sample;
@@ -423,26 +426,32 @@ impl PointOpsCache {
         let mut weights = self.primaries_weights.take();
         let mut used = Vec::new();
         let luts = &self.luts;
-        let ops = PointOps::with_stages(params, as_shot, filmic, &mut |p| {
-            let stage = match cache.iter().find(|(q, _)| q == p) {
-                Some((_, stage)) => stage.clone(),
-                None => {
-                    // Moving a primary keeps the weights; only gamut coverage and
-                    // smoothing rebuild them (~10× the cost of a table).
-                    let w = match &weights {
-                        Some(w) if w.key() == WeightsKey::of(p) => w.clone(),
-                        _ => Rc::new(FieldWeights::new(p)),
-                    };
-                    // While a slider is dragged, most of the previous table carries over.
-                    let prev = cache.iter().map(|(_, s)| &**s).find(|s| s.key() == w.key());
-                    let stage = Rc::new(ColorPrimariesStage::update(prev, p, &w));
-                    weights = Some(w);
-                    stage
-                }
-            };
-            used.push((p.clone(), stage.clone()));
-            stage
-        }, luts);
+        let ops = PointOps::with_stages(
+            params,
+            as_shot,
+            filmic,
+            &mut |p| {
+                let stage = match cache.iter().find(|(q, _)| q == p) {
+                    Some((_, stage)) => stage.clone(),
+                    None => {
+                        // Moving a primary keeps the weights; only gamut coverage and
+                        // smoothing rebuild them (~10× the cost of a table).
+                        let w = match &weights {
+                            Some(w) if w.key() == WeightsKey::of(p) => w.clone(),
+                            _ => Rc::new(FieldWeights::new(p)),
+                        };
+                        // While a slider is dragged, most of the previous table carries over.
+                        let prev = cache.iter().map(|(_, s)| &**s).find(|s| s.key() == w.key());
+                        let stage = Rc::new(ColorPrimariesStage::update(prev, p, &w));
+                        weights = Some(w);
+                        stage
+                    }
+                };
+                used.push((p.clone(), stage.clone()));
+                stage
+            },
+            luts,
+        );
         self.primaries = used;
         self.primaries_weights = weights;
         ops
@@ -603,7 +612,8 @@ impl Developer {
     fn unwarped(params: &EditParams) -> EditParams {
         let g = params.get::<Geometry>().cloned().unwrap_or_default();
         let mut plain = params.clone();
-        *plain.get_mut::<Geometry>() = Geometry { rotation: g.rotation, flip_horizontal: g.flip_horizontal, ..Geometry::default() };
+        *plain.get_mut::<Geometry>() =
+            Geometry { rotation: g.rotation, flip_horizontal: g.flip_horizontal, ..Geometry::default() };
         plain
     }
 
@@ -619,7 +629,8 @@ impl Developer {
         self.ensure_base(Self::binning(scale), layer.as_ref());
         let (_, base) = self.base.as_ref().expect("base was just built");
         let img = geometry::apply(base, &transform, width, height);
-        let found = lines::detect(&img, self.focal_length() * width.max(height) as f32, 0.04 * width.max(height) as f32);
+        let found =
+            lines::detect(&img, self.focal_length() * width.max(height) as f32, 0.04 * width.max(height) as f32);
         let mapping = self.sensor_mapping(&plain);
         let to_sensor = |p: (f32, f32)| mapping.to_sensor(p.0 / width as f32, p.1 / height as f32);
         found.into_iter().map(|s| Segment { a: to_sensor(s.a), b: to_sensor(s.b), ..s }).collect()
@@ -635,7 +646,8 @@ impl Developer {
             let (x, y) = mapping.from_sensor(p.0, p.1);
             (((x - 0.5) * ow) as f64, ((y - 0.5) * oh) as f64)
         };
-        let guides: Vec<Guide> = guides.iter().map(|g| Guide { a: centred(g.a), b: centred(g.b), vertical: g.vertical }).collect();
+        let guides: Vec<Guide> =
+            guides.iter().map(|g| Guide { a: centred(g.a), b: centred(g.b), vertical: g.vertical }).collect();
         perspective::fit(&guides, mode, (self.focal_length() * ow.max(oh)) as f64)
     }
 
@@ -676,9 +688,14 @@ impl Developer {
         let patch = size.region.is_some();
         let padding = if patch {
             let detail = steps.iter().map(|s| s.margin((width, height))).sum::<usize>();
-            let whole = params.modules.iter().filter(|m| m.enabled).filter_map(mask::active).filter(|m| m.feathers_whole());
+            let whole =
+                params.modules.iter().filter(|m| m.enabled).filter_map(mask::active).filter(|m| m.feathers_whole());
             let whole = whole.map(|m| mask::feather_margin(m.feather, m.edge_aware, scale));
-            let tones = params.modules.iter().filter(|m| m.enabled).filter_map(|m| Local::of(<params::ToneCurve as params::ModuleParams>::get(&m.module)?));
+            let tones = params
+                .modules
+                .iter()
+                .filter(|m| m.enabled)
+                .filter_map(|m| Local::of(<params::ToneCurve as params::ModuleParams>::get(&m.module)?));
             let tones = tones.map(|l| l.reach((width, height)));
             let feather = drawn.iter().map(|(_, d)| d.margin(scale)).chain(whole).chain(tones).max().unwrap_or(0);
             // A raster shape reads its source's mask, feathered too, before its own feather.
@@ -686,7 +703,8 @@ impl Developer {
             let padding = (detail + feather).next_multiple_of(32);
             // Light from past the margin would be missing from a glow, unevenly from one
             // region to the next: a wide one gets all it reaches, up to the whole frame.
-            let wide_glow = steps.iter().any(|s| matches!(s.op, DetailOp::Glow { .. }) && s.margin((width, height)) > MAX_PADDING);
+            let wide_glow =
+                steps.iter().any(|s| matches!(s.op, DetailOp::Glow { .. }) && s.margin((width, height)) > MAX_PADDING);
             if wide_glow { padding } else { padding.min(MAX_PADDING) }
         } else {
             0
@@ -714,7 +732,13 @@ impl Developer {
     }
 
     /// [`render`](Self::render), with clipping indicators painted on top.
-    pub fn render_with_overlays(&mut self, params: &EditParams, size: RenderSize, quality: Quality, overlays: &Overlays) -> Rgba8 {
+    pub fn render_with_overlays(
+        &mut self,
+        params: &EditParams,
+        size: RenderSize,
+        quality: Quality,
+        overlays: &Overlays,
+    ) -> Rgba8 {
         self.sync_source(params);
         let mut img = self.render(params, size, quality);
         self.paint_overlays(params, size, &mut img, overlays);
@@ -751,14 +775,24 @@ impl Developer {
         if plan.patch {
             let factor = Self::binning(plan.scale);
             let base = demosaic::base_size(&self.photo, factor);
-            let gkey = GeometryKey { base_factor: factor, layer: 0, retouch: 0, transform: transform.clone(), width, height, region: plan.region };
+            let gkey = GeometryKey {
+                base_factor: factor,
+                layer: 0,
+                retouch: 0,
+                transform: transform.clone(),
+                width,
+                height,
+                region: plan.region,
+            };
             if self.slots[0].sensor_clip.as_ref().map(|(k, _)| k) != Some(&gkey) {
                 // The slot's geometry may come from cache, built from another patch.
                 let bounds = geometry::source_bounds(base, &transform, width, height, plan.region);
                 let layer = self.layer(params);
                 self.ensure_patch(factor, bounds, layer.as_ref());
                 let patch = self.patch.as_mut().expect("patch was just built");
-                let src = patch.sensor_clip.get_or_insert_with(|| demosaic::clipped_photosites_region(&self.photo, factor, patch.at));
+                let src = patch
+                    .sensor_clip
+                    .get_or_insert_with(|| demosaic::clipped_photosites_region(&self.photo, factor, patch.at));
                 let mask = geometry::apply_mask_region(src, patch.at, base, &transform, width, height, plan.region);
                 self.slots[0].sensor_clip = Some((gkey, mask));
             }
@@ -799,8 +833,18 @@ impl Developer {
         let (width, height) = plan.frame;
         let retouch = retouch::key(&retouch::stamps(params));
         let layer = Layer::key_of(self.layer(params).as_ref());
-        let gkey = GeometryKey { base_factor, layer, retouch, transform: self.transform(params), width, height, region: plan.padded };
-        let Some(slot) = self.slots.iter().find(|s| s.frame == plan.frame && s.region == plan.region) else { return false };
+        let gkey = GeometryKey {
+            base_factor,
+            layer,
+            retouch,
+            transform: self.transform(params),
+            width,
+            height,
+            region: plan.padded,
+        };
+        let Some(slot) = self.slots.iter().find(|s| s.frame == plan.frame && s.region == plan.region) else {
+            return false;
+        };
         if slot.geometry.as_ref().map(|(k, _)| k) != Some(&gkey) {
             return false;
         }
@@ -808,7 +852,9 @@ impl Developer {
         if masks.map_or(!plan.drawn.is_empty(), |k| k.geometry != gkey || k.drawn != plan.drawn) {
             return false;
         }
-        if plan.has_detail() && !slot.detail.as_ref().is_some_and(|d| d.key.geometry == gkey && d.key.steps == plan.steps) {
+        if plan.has_detail()
+            && !slot.detail.as_ref().is_some_and(|d| d.key.geometry == gkey && d.key.steps == plan.steps)
+        {
             return false;
         }
         slot.point_masks.as_ref().map(|(k, _)| k) == point_masks_key(params, &plan, gkey).as_ref()
@@ -852,10 +898,13 @@ impl Developer {
                         }
                     })
                 };
-                let pass = detail_pass(img, &dkey.steps, &plan, drawn, guide, inner, diffuse).expect("every step is computed");
+                let pass =
+                    detail_pass(img, &dkey.steps, &plan, drawn, guide, inner, diffuse).expect("every step is computed");
                 let img = pass.image;
-                let (padded, image) = if plan.padded != plan.region { (Some(img.clone()), img.crop(inner)) } else { (None, img) };
-                slot.detail = Some(Detail { key: dkey, padded, image, step_masks: pass.step_masks, sources: pass.sources });
+                let (padded, image) =
+                    if plan.padded != plan.region { (Some(img.clone()), img.crop(inner)) } else { (None, img) };
+                slot.detail =
+                    Some(Detail { key: dkey, padded, image, step_masks: pass.step_masks, sources: pass.sources });
                 changed = true;
             }
         }
@@ -882,18 +931,39 @@ impl Developer {
     fn prepare_slot(&mut self, params: &EditParams, size: RenderSize) -> (Plan, GeometryKey, Region, bool) {
         let plan = self.plan(params, size);
         let layer = self.layer(params);
-        let base_factor = if plan.patch { Self::binning(plan.scale) } else { self.ensure_base(Self::binning(plan.scale), layer.as_ref()) };
+        let base_factor = if plan.patch {
+            Self::binning(plan.scale)
+        } else {
+            self.ensure_base(Self::binning(plan.scale), layer.as_ref())
+        };
         let (width, height) = plan.frame;
         let stamps = retouch::stamps(params);
         let retouch = retouch::key(&stamps);
-        let gkey = GeometryKey { base_factor, layer: Layer::key_of(layer.as_ref()), retouch, transform: self.transform(params), width, height, region: plan.padded };
+        let gkey = GeometryKey {
+            base_factor,
+            layer: Layer::key_of(layer.as_ref()),
+            retouch,
+            transform: self.transform(params),
+            width,
+            height,
+            region: plan.padded,
+        };
 
         // Pick (or create) the cache slot for this output size, and make it the most recent.
         let slot = match self.slots.iter().position(|s| s.frame == plan.frame && s.region == plan.region) {
             Some(i) => self.slots.remove(i),
             None => {
                 self.last_id += 1;
-                Slot { frame: plan.frame, region: plan.region, id: self.last_id, geometry: None, masks: None, detail: None, point_masks: None, sensor_clip: None }
+                Slot {
+                    frame: plan.frame,
+                    region: plan.region,
+                    id: self.last_id,
+                    geometry: None,
+                    masks: None,
+                    detail: None,
+                    point_masks: None,
+                    sensor_clip: None,
+                }
             }
         };
         self.slots.insert(0, slot);
@@ -918,25 +988,35 @@ impl Developer {
         if self.slots[0].masks.as_ref().map(|m| &m.key) != Some(&mkey) {
             // Planes whose shapes didn't change are kept (one mask is edited at a time).
             let old = self.slots[0].masks.take().filter(|m| m.key.geometry == gkey);
-            let unchanged = |id: &str, drawn: &Drawn| old.as_ref().is_some_and(|m| m.key.drawn.iter().any(|(i, d)| i == id && d == drawn));
+            let unchanged = |id: &str, drawn: &Drawn| {
+                old.as_ref().is_some_and(|m| m.key.drawn.iter().any(|(i, d)| i == id && d == drawn))
+            };
             let reuse = |id: &str, drawn: &Drawn| {
                 let m = old.as_ref().filter(|_| unchanged(id, drawn))?;
                 Some(m.planes.iter().find(|q| q.id == id)?.alpha.clone())
             };
-            let reuse_parts = |id: &str, drawn: &Drawn| old.as_ref().filter(|_| unchanged(id, drawn))?.raster(id).cloned();
+            let reuse_parts =
+                |id: &str, drawn: &Drawn| old.as_ref().filter(|_| unchanged(id, drawn))?.raster(id).cloned();
             let guide = &self.slots[0].geometry.as_ref().expect("geometry was just built").1;
             let mut planes = Vec::new();
             let mut rasters = Vec::new();
             for (id, drawn) in &mkey.drawn {
                 if drawn.has_raster() {
-                    let parts = reuse_parts(id, drawn).unwrap_or_else(|| RasterParts::new(drawn, |d| self.unfeathered_plane(d, &plan, &gkey.transform)));
+                    let parts = reuse_parts(id, drawn).unwrap_or_else(|| {
+                        RasterParts::new(drawn, |d| self.unfeathered_plane(d, &plan, &gkey.transform))
+                    });
                     rasters.push((id.clone(), parts));
                 } else {
-                    let alpha = reuse(id, drawn).unwrap_or_else(|| self.drawn_plane(drawn, &plan, &gkey.transform, guide));
+                    let alpha =
+                        reuse(id, drawn).unwrap_or_else(|| self.drawn_plane(drawn, &plan, &gkey.transform, guide));
                     planes.push(MaskPlane { id: id.clone(), alpha });
                 }
             }
-            let cropped = if inner == Region::full(p.width, p.height) { planes.clone() } else { planes.iter().map(|m| m.crop(p.width, inner)).collect() };
+            let cropped = if inner == Region::full(p.width, p.height) {
+                planes.clone()
+            } else {
+                planes.iter().map(|m| m.crop(p.width, inner)).collect()
+            };
             // Masked detail steps read them, but their key holds their drawn parts:
             // the detail stage only runs again if those changed.
             self.slots[0].masks = Some(DrawnMasks { key: mkey, planes, cropped, rasters });
@@ -963,7 +1043,9 @@ impl Developer {
         }
         let (plan, gkey, inner, _) = self.prepare_slot(params, size);
         let missing = (0..=last).find(|&i| {
-            plan.steps[i].active && matches!(plan.steps[i].op, DetailOp::Diffuse { .. }) && !self.diffused.iter().any(|(k, _)| *k == diffuse_key(&gkey, &plan, i))
+            plan.steps[i].active
+                && matches!(plan.steps[i].op, DetailOp::Diffuse { .. })
+                && !self.diffused.iter().any(|(k, _)| *k == diffuse_key(&gkey, &plan, i))
         })?;
         let slot = &self.slots[0];
         let guide = &slot.geometry.as_ref().expect("geometry was just built").1;
@@ -1025,15 +1107,21 @@ impl Developer {
         let guide = &slot.geometry.as_ref().expect("geometry was built").1;
         let mut planes = drawn.planes.clone();
         // The masks raster shapes read: the spatial steps', then the point modules' (in order).
-        let mut sources: Vec<(String, SourceMask)> = slot.detail.as_ref().map(|d| d.sources.clone()).unwrap_or_default();
+        let mut sources: Vec<(String, SourceMask)> =
+            slot.detail.as_ref().map(|d| d.sources.clone()).unwrap_or_default();
         for (id, before, m) in &key.masks {
             let mut input_ops = || {
-                let before = EditParams { version: params.version, modules: before.clone(), shapes: params.shapes.clone() };
+                let before =
+                    EditParams { version: params.version, modules: before.clone(), shapes: params.shapes.clone() };
                 self.point_ops.input_ops(&before, self.photo.as_shot_illuminant)
             };
             let m = match m {
                 PointMask::Raster => {
-                    let Some((parts, d)) = drawn.raster(id).zip(drawn.key.drawn.iter().find(|(i, _)| i == id).map(|(_, d)| d)) else { continue };
+                    let Some((parts, d)) =
+                        drawn.raster(id).zip(drawn.key.drawn.iter().find(|(i, _)| i == id).map(|(_, d)| d))
+                    else {
+                        continue;
+                    };
                     let alpha = complete_raster(parts, d, &sources, guide, plan.scale);
                     planes.push(MaskPlane { id: id.clone(), alpha });
                     continue;
@@ -1061,13 +1149,24 @@ impl Developer {
                     // Its statistics read the input at samples only.
                     let (origin, size) = ((plan.padded.x, plan.padded.y), (img.width, img.height));
                     let Some(samples) = local.samples(origin, size, plan.frame) else { continue };
-                    let pick = |v: &[f32]| samples.rows.iter().flat_map(|&y| samples.cols.iter().map(move |&x| v[y * img.width + x])).collect();
+                    let pick = |v: &[f32]| {
+                        samples
+                            .rows
+                            .iter()
+                            .flat_map(|&y| samples.cols.iter().map(move |&x| v[y * img.width + x]))
+                            .collect()
+                    };
                     let sampled = Image {
                         width: samples.cols.len(),
                         height: samples.rows.len(),
-                        pixels: samples.rows.iter().flat_map(|&y| samples.cols.iter().map(move |&x| img.pixels[y * img.width + x])).collect(),
+                        pixels: samples
+                            .rows
+                            .iter()
+                            .flat_map(|&y| samples.cols.iter().map(move |&x| img.pixels[y * img.width + x]))
+                            .collect(),
                     };
-                    let sampled_planes: Vec<MaskPlane> = planes.iter().map(|q| MaskPlane { id: q.id.clone(), alpha: pick(&q.alpha) }).collect();
+                    let sampled_planes: Vec<MaskPlane> =
+                        planes.iter().map(|q| MaskPlane { id: q.id.clone(), alpha: pick(&q.alpha) }).collect();
                     let input = input_ops().adjust_image(&sampled, &sampled_planes);
                     let stats = local.stats(&samples, &input, origin, size);
                     for (id, alpha) in tone_curve::plane_ids(id).into_iter().zip(stats) {
@@ -1079,7 +1178,11 @@ impl Developer {
             let input = input_ops().adjust_image(img, &planes);
             let at = planes.iter().position(|q| &q.id == id);
             let stage = MaskStage::parametric(m);
-            let mut values: Vec<f32> = input.iter().enumerate().map(|(k, px)| stage.eval(*px, at.map_or(1.0, |i| planes[i].alpha[k]))).collect();
+            let mut values: Vec<f32> = input
+                .iter()
+                .enumerate()
+                .map(|(k, px)| stage.eval(*px, at.map_or(1.0, |i| planes[i].alpha[k])))
+                .collect();
             let guide = Image { width: img.width, height: img.height, pixels: input };
             mask::feather(&mut values, &guide, m.feather, m.edge_aware, plan.scale);
             let plane = MaskPlane { id: id.clone(), alpha: values };
@@ -1168,7 +1271,11 @@ impl Developer {
         if kind < ModuleKind::Exposure {
             return Some(self.output().0.pixels.clone());
         }
-        let before = EditParams { version: params.version, modules: params.modules[..at].to_vec(), shapes: params.shapes.clone() };
+        let before = EditParams {
+            version: params.version,
+            modules: params.modules[..at].to_vec(),
+            shapes: params.shapes.clone(),
+        };
         let ops = self.point_ops.input_ops(&before, as_shot);
         let (img, masks) = self.output();
         Some(ops.adjust_image(img, masks))
@@ -1196,7 +1303,11 @@ impl Developer {
         let spatial = kind < ModuleKind::Exposure;
         self.spatial(params, size);
         // A point module's input: the point modules before it.
-        let before = EditParams { version: params.version, modules: params.modules[..at].to_vec(), shapes: params.shapes.clone() };
+        let before = EditParams {
+            version: params.version,
+            modules: params.modules[..at].to_vec(),
+            shapes: params.shapes.clone(),
+        };
         let ops = (!spatial).then(|| self.point_ops.input_ops(&before, as_shot));
         let (img, masks) = self.output();
         if spatial {
@@ -1207,13 +1318,29 @@ impl Developer {
             }
             // The step is inactive (it would change nothing): measured on the spatial image.
             // A mask feathered whole shows unfeathered there.
-            let stage = if m.feathers_whole() { MaskStage::new(&params::Mask { feather: 0.0, ..m.clone() }, drawn) } else { stage };
+            let stage = if m.feathers_whole() {
+                MaskStage::new(&params::Mask { feather: 0.0, ..m.clone() }, drawn)
+            } else {
+                stage
+            };
             let plane = masks.iter().find(|q| q.id == id);
-            return Some(img.pixels.iter().enumerate().map(|(k, px)| stage.eval(*px, plane.map_or(1.0, |q| q.alpha[k]))).collect());
+            return Some(
+                img.pixels
+                    .iter()
+                    .enumerate()
+                    .map(|(k, px)| stage.eval(*px, plane.map_or(1.0, |q| q.alpha[k])))
+                    .collect(),
+            );
         }
         let input = ops.expect("built for point modules").adjust_image(img, masks);
         let plane = masks.iter().find(|q| q.id == id);
-        Some(input.iter().enumerate().map(|(k, px)| stage.eval(*px, if stage.drawn { plane.map_or(0.0, |q| q.alpha[k]) } else { 1.0 })).collect())
+        Some(
+            input
+                .iter()
+                .enumerate()
+                .map(|(k, px)| stage.eval(*px, if stage.drawn { plane.map_or(0.0, |q| q.alpha[k]) } else { 1.0 }))
+                .collect(),
+        )
     }
 
     /// What instance `id`'s mask ranges measure on its input over a render of `params`
@@ -1242,7 +1369,14 @@ impl Developer {
         if !patch {
             let (factor, base) = self.base.as_mut().expect("base was just built");
             let frame = (base.width, base.height);
-            self.base_retouch.update(base, Region::full(frame.0, frame.1), frame, stamps, key.retouch, 1.0 / *factor as f32);
+            self.base_retouch.update(
+                base,
+                Region::full(frame.0, frame.1),
+                frame,
+                stamps,
+                key.retouch,
+                1.0 / *factor as f32,
+            );
             return geometry::apply(base, &key.transform, key.width, key.height);
         }
         let base = demosaic::base_size(&self.photo, key.base_factor);
@@ -1304,10 +1438,20 @@ impl Developer {
     /// Estimate the scene's light on the input of colour calibration instance `id` (the
     /// image after the modules before it), as Ansel's auto-detection does. Returns its
     /// xy chromaticity, or `None` without such an instance or anything to measure.
-    pub fn detect_illuminant(&mut self, params: &EditParams, id: &str, size: RenderSize, method: Detection) -> Option<[f32; 2]> {
+    pub fn detect_illuminant(
+        &mut self,
+        params: &EditParams,
+        id: &str,
+        size: RenderSize,
+        method: Detection,
+    ) -> Option<[f32; 2]> {
         self.sync_source(params);
         let at = params.modules.iter().position(|m| m.id == id && m.module.kind() == ModuleKind::ColorCalibration)?;
-        let before = EditParams { version: params.version, modules: params.modules[..at].to_vec(), shapes: params.shapes.clone() };
+        let before = EditParams {
+            version: params.version,
+            modules: params.modules[..at].to_vec(),
+            shapes: params.shapes.clone(),
+        };
         let ops = self.point_ops.ops(&before, self.photo.as_shot_illuminant, None);
         // The spatial modules all come before calibration: same image, from cache.
         let (_, img, masks) = self.spatial(params, size);
@@ -1317,25 +1461,41 @@ impl Developer {
 
     /// Paint what tone curve instance `view.id` reads on its input over `img`, a render
     /// of `params` within `size` (see [`tone_curve::view_colors`]).
-    fn paint_tone_curve_view(&mut self, params: &EditParams, view: &clipping::ToneCurveView, size: RenderSize, img: &mut Rgba8) {
+    fn paint_tone_curve_view(
+        &mut self,
+        params: &EditParams,
+        view: &clipping::ToneCurveView,
+        size: RenderSize,
+        img: &mut Rgba8,
+    ) {
         let Some(instance) = params.modules.iter().find(|m| m.id == view.id) else { return };
         let Some(p) = <params::ToneCurve as params::ModuleParams>::get(&instance.module).cloned() else { return };
         let Some(input) = self.module_input(params, &view.id, size) else { return };
         let mask = self.tone_mask(&p, &view.id, &input);
         if input.len() == img.width * img.height {
-            clipping::paint_colors(img, &tone_curve::view_colors(&p, &input, mask.as_deref(), view.channel.unwrap_or(0), view.node));
+            clipping::paint_colors(
+                img,
+                &tone_curve::view_colors(&p, &input, mask.as_deref(), view.channel.unwrap_or(0), view.node),
+            );
         }
     }
 
     /// Paint where one range of colour balance instance `view.id` applies on `img`, a
     /// render of `params` within `size`: the range's weight on the instance's input.
-    fn paint_tone_range_view(&mut self, params: &EditParams, view: &clipping::ToneRangeView, size: RenderSize, img: &mut Rgba8) {
+    fn paint_tone_range_view(
+        &mut self,
+        params: &EditParams,
+        view: &clipping::ToneRangeView,
+        size: RenderSize,
+        img: &mut Rgba8,
+    ) {
         let Some(instance) = params.modules.iter().find(|m| m.id == view.id) else { return };
         let Some(p) = <params::ColorBalance as params::ModuleParams>::get(&instance.module).cloned() else { return };
         let Some(input) = self.module_input(params, &view.id, size) else { return };
         if input.len() == img.width * img.height {
             let range = view.range.min(2);
-            let weights: Vec<f32> = input.iter().map(|c| color_balance::range_weights(&p, crate::color::luminance(*c))[range]).collect();
+            let weights: Vec<f32> =
+                input.iter().map(|c| color_balance::range_weights(&p, crate::color::luminance(*c))[range]).collect();
             clipping::paint_mask(img, &weights);
         }
     }
@@ -1414,17 +1574,25 @@ fn point_masks_key(params: &EditParams, plan: &Plan, geometry: GeometryKey) -> O
         .enumerate()
         .filter(|(_, m)| is_point(m))
         .flat_map(|(i, m)| {
-            let before = move || params.modules[..i].iter().filter(|b| is_before_filmic(b)).cloned().collect::<Vec<_>>();
+            let before =
+                move || params.modules[..i].iter().filter(|b| is_before_filmic(b)).cloned().collect::<Vec<_>>();
             // Its drawn part reads the sources' masks, computed before it (and keyed there).
             let raster = plan.drawn.iter().any(|(id, d)| id == &m.id && d.has_raster()).then_some(PointMask::Raster);
             // Invert, opacity and the blend apply afterwards, per pixel.
-            let whole = mask::active(m).filter(|mask| mask.feathers_whole()).map(|mask| PointMask::Whole(params::Mask { invert: false, opacity: 1.0, ..mask.selection() }));
+            let whole = mask::active(m)
+                .filter(|mask| mask.feathers_whole())
+                .map(|mask| PointMask::Whole(params::Mask { invert: false, opacity: 1.0, ..mask.selection() }));
             // Even with flat curves, for the histogram and the overlay.
-            let tones = <params::ToneCurve as params::ModuleParams>::get(&m.module).and_then(Local::of).map(PointMask::Tones);
-            let read = m.module.kind().maskable() && plan.drawn.iter().any(|(id, d)| params.modules[i + 1..].iter().any(|c| &c.id == id) && d.sources().any(|s| s == m.id));
+            let tones =
+                <params::ToneCurve as params::ModuleParams>::get(&m.module).and_then(Local::of).map(PointMask::Tones);
+            let read = m.module.kind().maskable()
+                && plan.drawn.iter().any(|(id, d)| {
+                    params.modules[i + 1..].iter().any(|c| &c.id == id) && d.sources().any(|s| s == m.id)
+                });
             let source = read.then(|| PointMask::Source(mask::active(m).map(params::Mask::selection)));
             [raster, whole, tones, source].into_iter().flatten().map(move |p| {
-                let before = if matches!(p, PointMask::Raster | PointMask::Source(None)) { Vec::new() } else { before() };
+                let before =
+                    if matches!(p, PointMask::Raster | PointMask::Source(None)) { Vec::new() } else { before() };
                 (m.id.clone(), before, p)
             })
         })
@@ -1454,8 +1622,15 @@ struct DetailPass {
 
 /// A drawn part with raster shapes (`parts`, of `drawn`), completed with the masks of
 /// `sources` and feathered, steered by `guide` (the geometry stage's output).
-fn complete_raster(parts: &RasterParts, drawn: &Drawn, sources: &[(String, SourceMask)], guide: &Image, scale: f32) -> Vec<f32> {
-    let mut plane = parts.combine(guide.width * guide.height, |id| sources.iter().find(|(s, _)| s == id).map(|(_, m)| m));
+fn complete_raster(
+    parts: &RasterParts,
+    drawn: &Drawn,
+    sources: &[(String, SourceMask)],
+    guide: &Image,
+    scale: f32,
+) -> Vec<f32> {
+    let mut plane =
+        parts.combine(guide.width * guide.height, |id| sources.iter().find(|(s, _)| s == id).map(|(_, m)| m));
     mask::feather(&mut plane, guide, drawn.feather, drawn.edge_aware, scale);
     plane
 }
@@ -1480,8 +1655,12 @@ fn detail_pass(
         let before = step.mask.as_ref().map(|_| img.clone());
         if step.active {
             match step.op {
-                DetailOp::Equalizer { params, scale } => equalizer::apply_in_frame(&mut img, &params, scale, plan.frame),
-                DetailOp::Glow { params, scale } => GlowOp::new(&params, scale).apply(&mut img, (plan.padded.x, plan.padded.y)),
+                DetailOp::Equalizer { params, scale } => {
+                    equalizer::apply_in_frame(&mut img, &params, scale, plan.frame)
+                }
+                DetailOp::Glow { params, scale } => {
+                    GlowOp::new(&params, scale).apply(&mut img, (plan.padded.x, plan.padded.y))
+                }
                 DetailOp::Diffuse { params, scale } => img = diffuse(i, &params, scale, &img)?,
             }
         }
@@ -1496,10 +1675,12 @@ fn detail_pass(
             (Some(d), Some(parts)) => Some(complete_raster(parts, d, &sources, guide, plan.scale)),
             _ => None,
         };
-        let plane = completed.as_deref().or_else(|| drawn.planes.iter().find(|q| q.id == m.id).map(|q| q.alpha.as_slice()));
+        let plane =
+            completed.as_deref().or_else(|| drawn.planes.iter().find(|q| q.id == m.id).map(|q| q.alpha.as_slice()));
         let values = if m.mask.feathers_whole() {
             let stage = MaskStage::parametric(&m.mask);
-            let mut v: Vec<f32> = before.pixels.iter().enumerate().map(|(k, px)| stage.eval(*px, plane.map_or(1.0, |q| q[k]))).collect();
+            let mut v: Vec<f32> =
+                before.pixels.iter().enumerate().map(|(k, px)| stage.eval(*px, plane.map_or(1.0, |q| q[k]))).collect();
             mask::feather(&mut v, &before, m.mask.feather, m.mask.edge_aware, plan.scale);
             v.into_iter().map(|a| stage.finish(a)).collect()
         } else {
@@ -1537,7 +1718,11 @@ fn detail_steps(params: &EditParams, scale: f32) -> Vec<DetailStep> {
     // The instances raster shapes of later masks read.
     let read = |i: usize| {
         let id = &params.modules[i].id;
-        params.modules[i + 1..].iter().filter(|c| c.enabled).filter_map(mask::active).any(|c| Drawn::of(params, c).is_some_and(|d| d.sources().any(|s| s == id)))
+        params.modules[i + 1..]
+            .iter()
+            .filter(|c| c.enabled)
+            .filter_map(mask::active)
+            .any(|c| Drawn::of(params, c).is_some_and(|d| d.sources().any(|s| s == id)))
     };
     params
         .modules
@@ -1556,10 +1741,11 @@ fn detail_steps(params: &EditParams, scale: f32) -> Vec<DetailStep> {
                 DetailOp::Glow { params, scale } => GlowOp::new(&params, scale).active(),
                 DetailOp::Diffuse { params, scale } => DiffuseOp::new(&params, scale).active(),
             };
-            let mask = mask::active(m).map(|mask| Box::new(StepMask { id: m.id.clone(), mask: mask.clone(), drawn: Drawn::of(params, mask) }));
+            let mask = mask::active(m).map(|mask| {
+                Box::new(StepMask { id: m.id.clone(), mask: mask.clone(), drawn: Drawn::of(params, mask) })
+            });
             let source = read(i);
             (active || source).then_some(DetailStep { op, mask, active, source, id: m.id.clone() })
         })
         .collect()
 }
-

@@ -12,7 +12,8 @@ use rawtisserie_pipeline::{Developer, EditParams, Quality, Region, RenderSize};
 
 fn developer() -> Developer {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/raws/sony-ilce-7m3.arw");
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run ./scripts/fetch-golden-raws.sh)", path.display()));
+    let bytes =
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run ./scripts/fetch-golden-raws.sh)", path.display()));
     Developer::from_bytes(&bytes).unwrap()
 }
 
@@ -35,9 +36,22 @@ fn render_with_jobs(dev: &mut Developer, p: &EditParams, size: RenderSize) -> (V
 fn diffusing_channels_elsewhere_gives_the_same_render() {
     let mut p = EditParams::default_for(developer().metadata());
     p.add(Diffuse { iterations: 3.0, radius: 8.0, ..Diffuse::default() });
-    let masked = p.add(Diffuse { iterations: 2.0, radius: 32.0, speed1: 0.5, speed2: 0.5, speed3: 0.5, speed4: 0.5, luminance_threshold: 0.8, ..Diffuse::default() });
+    let masked = p.add(Diffuse {
+        iterations: 2.0,
+        radius: 32.0,
+        speed1: 0.5,
+        speed2: 0.5,
+        speed3: 0.5,
+        speed4: 0.5,
+        luminance_threshold: 0.8,
+        ..Diffuse::default()
+    });
     p.shapes.insert("half".into(), Shape::Gradient { anchor: [0.5, 0.5], angle: 0.0, feather: 0.1, opacity: 1.0 });
-    p.modules[masked].mask = Some(Mask { drawn: vec![DrawnShape { shape: "half".into(), ..Default::default() }], feather: 10.0, ..Default::default() });
+    p.modules[masked].mask = Some(Mask {
+        drawn: vec![DrawnShape { shape: "half".into(), ..Default::default() }],
+        feather: 10.0,
+        ..Default::default()
+    });
     p.get_mut::<ContrastEqualizer>().luma = [0.7, 0.6, 0.55, 0.5, 0.65, 0.7];
 
     for (name, size) in [

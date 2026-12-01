@@ -21,7 +21,9 @@ fn render(bytes: &[u8]) -> Rgba8 {
 }
 
 fn pattern() -> RgbImage {
-    RgbImage::from_fn(W, H, |x, y| image::Rgb([(x * 255 / (W - 1)) as u8, (y * 255 / (H - 1)) as u8, ((x + y) * 3 % 256) as u8]))
+    RgbImage::from_fn(W, H, |x, y| {
+        image::Rgb([(x * 255 / (W - 1)) as u8, (y * 255 / (H - 1)) as u8, ((x + y) * 3 % 256) as u8])
+    })
 }
 
 fn assert_close(out: &Rgba8, expected: &[[u8; 3]], tolerance: u8) {
@@ -62,12 +64,14 @@ fn jpeg_round_trips() {
 
 #[test]
 fn png_16_bit_round_trips() {
-    let data: Vec<u16> = (0..W * H).flat_map(|i| [(i * 41) as u16, (i * 977) as u16, 65535 - (i * 13) as u16]).collect();
+    let data: Vec<u16> =
+        (0..W * H).flat_map(|i| [(i * 41) as u16, (i * 977) as u16, 65535 - (i * 13) as u16]).collect();
     let mut bytes = Vec::new();
     image::codecs::png::PngEncoder::new(&mut bytes)
         .write_image(bytemuck(&data), W, H, image::ExtendedColorType::Rgb16)
         .unwrap();
-    let expected: Vec<[u8; 3]> = data.chunks_exact(3).map(|p| [0, 1, 2].map(|c| ((p[c] as u32 * 255 + 32767) / 65535) as u8)).collect();
+    let expected: Vec<[u8; 3]> =
+        data.chunks_exact(3).map(|p| [0, 1, 2].map(|c| ((p[c] as u32 * 255 + 32767) / 65535) as u8)).collect();
     assert_close(&render(&bytes), &expected, 1);
 }
 
@@ -110,7 +114,8 @@ fn icc_profile_is_applied() {
         .unwrap();
     let out = render(&bytes);
     // Out of sRGB's gamut, both clip: compare only what's inside.
-    let inside: Vec<usize> = (0..srgb.len() / 3).filter(|&i| srgb[i * 3..i * 3 + 3].iter().all(|&v| v > 2 && v < 253)).collect();
+    let inside: Vec<usize> =
+        (0..srgb.len() / 3).filter(|&i| srgb[i * 3..i * 3 + 3].iter().all(|&v| v > 2 && v < 253)).collect();
     assert!(inside.len() > 200, "{}", inside.len());
     for i in inside {
         for c in 0..3 {

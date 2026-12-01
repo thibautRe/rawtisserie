@@ -23,7 +23,7 @@ use rawler::CFA;
 
 use crate::decode::{Layout, RawPhoto};
 use crate::image::Region;
-use crate::nn::{self, Model, FUSION_COARSEST, FUSION_FINEST};
+use crate::nn::{self, FUSION_COARSEST, FUSION_FINEST, Model};
 
 /// Side of the grid's tiles, in photosites: a multiple of every model's alignment
 /// (192 for the multiscale ones). Each is denoised with a margin on every side
@@ -90,11 +90,15 @@ fn aliases() -> &'static [[String; 4]] {
 /// ignoring case (the database has "COOLPIX P950", rawspeed and rawler "Coolpix P950").
 pub fn noise_profile(make: Option<&str>, model: Option<&str>, iso: Option<u32>) -> NoiseProfile {
     let (Some(make), Some(model)) = (make, model) else { return GENERIC_PROFILE };
-    let (make, model) = aliases().iter().find(|[m, mo, ..]| m == make && mo == model).map_or((make, model), |[.., m, mo]| (m.as_str(), mo.as_str()));
+    let (make, model) = aliases()
+        .iter()
+        .find(|[m, mo, ..]| m == make && mo == model)
+        .map_or((make, model), |[.., m, mo]| (m.as_str(), mo.as_str()));
     let Some(profiles) = find_profiles(make, model) else { return GENERIC_PROFILE };
     let iso = iso.unwrap_or(0) as f32;
     let at = |i: usize| {
-        let v: [f32; 7] = std::array::from_fn(|j| f32::from_le_bytes(profiles[i * 28 + j * 4..][..4].try_into().unwrap()));
+        let v: [f32; 7] =
+            std::array::from_fn(|j| f32::from_le_bytes(profiles[i * 28 + j * 4..][..4].try_into().unwrap()));
         (v[0], NoiseProfile { a: [v[1], v[2], v[3]], b: [v[4], v[5], v[6]], matched: true })
     };
     let n = profiles.len() / 28;
@@ -134,7 +138,10 @@ fn find_profiles(make: &str, model: &str) -> Option<&'static [u8]> {
         let n = u16::from_le_bytes(data.get(at..at + 2)?.try_into().ok()?) as usize;
         let profiles = data.get(at + 2..at + 2 + n * 28)?;
         at += 2 + n * 28;
-        if make.to_lowercase().contains(&db_make.to_lowercase()) && model.to_lowercase() == db_model.to_lowercase() && n > 0 {
+        if make.to_lowercase().contains(&db_make.to_lowercase())
+            && model.to_lowercase() == db_model.to_lowercase()
+            && n > 0
+        {
             return Some(profiles);
         }
     }
@@ -160,7 +167,10 @@ pub fn tiles(width: usize, height: usize) -> Vec<Region> {
 
 /// The grid's tiles that `region` (of the sensor) touches.
 pub fn tiles_in(width: usize, height: usize, region: Region) -> Vec<Region> {
-    tiles(width, height).into_iter().filter(|t| t.x < region.right() && region.x < t.right() && t.y < region.bottom() && region.y < t.bottom()).collect()
+    tiles(width, height)
+        .into_iter()
+        .filter(|t| t.x < region.right() && region.x < t.right() && t.y < region.bottom() && region.y < t.bottom())
+        .collect()
 }
 
 /// Mirrors `v` into `[0, n)` without repeating the edge (upstream's `_reflect`).
@@ -219,7 +229,13 @@ pub struct TileInput {
 
 /// The input of one tile of the grid (`core`, from [`tiles`]) for a model with this
 /// `margin` ([`margin`]). `None` if the photo can't be denoised.
-pub fn tile_input(photo: &RawPhoto, profile: &NoiseProfile, conditioning: &Conditioning, margin: usize, core: Region) -> Option<TileInput> {
+pub fn tile_input(
+    photo: &RawPhoto,
+    profile: &NoiseProfile,
+    conditioning: &Conditioning,
+    margin: usize,
+    core: Region,
+) -> Option<TileInput> {
     let Layout::Mosaic(cfa) = &photo.layout else { return None };
     if !supported(photo) {
         return None;
@@ -228,7 +244,15 @@ pub fn tile_input(photo: &RawPhoto, profile: &NoiseProfile, conditioning: &Condi
     let scale = conditioning.scale();
     let mut planes = vec![0.0f32; 5 * size * size];
     let sensor = Sensor { photo, cfa };
-    assemble(&sensor, profile, scale, core.x as isize - margin as isize, core.y as isize - margin as isize, size, &mut planes);
+    assemble(
+        &sensor,
+        profile,
+        scale,
+        core.x as isize - margin as isize,
+        core.y as isize - margin as isize,
+        size,
+        &mut planes,
+    );
     Some(TileInput { core, size, planes, xtrans: is_xtrans(cfa), profile: *profile, scale })
 }
 
@@ -262,14 +286,28 @@ pub fn run_tile(model: &Model, input: TileInput) -> Option<Vec<f32>> {
 }
 
 /// [`tile_input`] then [`run_tile`].
-pub fn denoise_tile(model: &Model, photo: &RawPhoto, profile: &NoiseProfile, conditioning: &Conditioning, core: Region) -> Option<Vec<f32>> {
+pub fn denoise_tile(
+    model: &Model,
+    photo: &RawPhoto,
+    profile: &NoiseProfile,
+    conditioning: &Conditioning,
+    core: Region,
+) -> Option<Vec<f32>> {
     run_tile(model, tile_input(photo, profile, conditioning, margin(model), core)?)
 }
 
 /// The fine net's first five planes for the `n × n` window at (`x0`, `y0`): mosaic, R,
 /// G, B one-hot and σ (upstream's `_k_assemble`), mirrored beyond the sensor. The CFA
 /// colour is the mirrored source photosite's.
-fn assemble(sensor: &Sensor, profile: &NoiseProfile, scale: [f32; 3], x0: isize, y0: isize, n: usize, planes: &mut [f32]) {
+fn assemble(
+    sensor: &Sensor,
+    profile: &NoiseProfile,
+    scale: [f32; 3],
+    x0: isize,
+    y0: isize,
+    n: usize,
+    planes: &mut [f32],
+) {
     let plane = n * n;
     let (w, h) = (sensor.photo.width, sensor.photo.height);
     for y in 0..n {
@@ -289,7 +327,14 @@ fn assemble(sensor: &Sensor, profile: &NoiseProfile, scale: [f32; 3], x0: isize,
 
 /// The coarse stage: bins the mosaic into superpixels, denoises them, and returns them
 /// nearest-upsampled as the fine net's guide planes (R, G, B).
-fn coarse_guide(model: &Model, planes: &[f32], n: usize, bin: usize, profile: &NoiseProfile, scale: [f32; 3]) -> Option<Vec<f32>> {
+fn coarse_guide(
+    model: &Model,
+    planes: &[f32],
+    n: usize,
+    bin: usize,
+    profile: &NoiseProfile,
+    scale: [f32; 3],
+) -> Option<Vec<f32>> {
     let cn = n / bin;
     let cplane = cn * cn;
     let mut input = vec![0.0f32; 6 * cplane];
@@ -404,7 +449,11 @@ fn avg2x2(input: &[f32], out: &mut [f32], sw: usize, sh: usize, p0: usize) {
         let dst = &mut out[c * p0..];
         for y in 0..h2 {
             for x in 0..w2 {
-                dst[y * w2 + x] = 0.25 * (src[2 * y * sw + 2 * x] + src[2 * y * sw + 2 * x + 1] + src[(2 * y + 1) * sw + 2 * x] + src[(2 * y + 1) * sw + 2 * x + 1]);
+                dst[y * w2 + x] = 0.25
+                    * (src[2 * y * sw + 2 * x]
+                        + src[2 * y * sw + 2 * x + 1]
+                        + src[(2 * y + 1) * sw + 2 * x]
+                        + src[(2 * y + 1) * sw + 2 * x + 1]);
             }
         }
     }
@@ -474,7 +523,20 @@ fn floor_fuse(m: &[f32], d: &[f32], v: &[f32], fused: &mut [f32], sw: usize, sh:
 /// One finer band (`_k_fuse_step`): the running fusion upsampled, plus the band's
 /// detail, weighted per cell by a Wiener gain on the model/measurement discrepancy.
 #[allow(clippy::too_many_arguments)]
-fn fuse_step(fused_c: &[f32], mf: &[f32], df: &[f32], vf: &[f32], mc: &[f32], dc: &[f32], fused_f: &mut [f32], ups: &mut [f32], sw: usize, sh: usize, p0: usize, sc: usize) {
+fn fuse_step(
+    fused_c: &[f32],
+    mf: &[f32],
+    df: &[f32],
+    vf: &[f32],
+    mc: &[f32],
+    dc: &[f32],
+    fused_f: &mut [f32],
+    ups: &mut [f32],
+    sw: usize,
+    sh: usize,
+    p0: usize,
+    sc: usize,
+) {
     let (fw, fh) = (sw * 2, sh * 2);
     let clampi = |v: isize, n: usize| v.clamp(0, n as isize - 1) as usize;
     for c in 0..3 {
@@ -511,7 +573,17 @@ fn fuse_step(fused_c: &[f32], mf: &[f32], df: &[f32], vf: &[f32], mc: &[f32], dc
 /// Adds `fused − D16`, upsampled bilinearly from the 16-photosite grid, to each
 /// photosite of the denoised plane, from its colour's plane (`_k_bilerp_add`).
 #[allow(clippy::too_many_arguments)]
-fn bilerp_add(fused: &[f32], d16: &[f32], scratch: &mut [f32], planes: &[f32], denoised: &mut [f32], n: usize, p0: usize, cw0: usize, ch0: usize) {
+fn bilerp_add(
+    fused: &[f32],
+    d16: &[f32],
+    scratch: &mut [f32],
+    planes: &[f32],
+    denoised: &mut [f32],
+    n: usize,
+    p0: usize,
+    cw0: usize,
+    ch0: usize,
+) {
     let plane = n * n;
     for i in 0..3 * p0 {
         scratch[i] = fused[i] - d16[i];
@@ -550,8 +622,14 @@ mod tests {
         assert_eq!(sony(1), sony(2));
         assert_eq!(sony(10_000_000), sony(20_000_000));
         assert_eq!(noise_profile(Some("Fujifilm Corporation"), Some("X-T30"), Some(400)).matched, true);
-        assert_eq!(noise_profile(Some("Sony"), Some("ILCE-7RM3A"), Some(400)), noise_profile(Some("Sony"), Some("ILCE-7RM3"), Some(400)));
-        assert_eq!(noise_profile(Some("Nikon"), Some("Z 6 2"), Some(400)), noise_profile(Some("Nikon"), Some("Z 6_2"), Some(400)));
+        assert_eq!(
+            noise_profile(Some("Sony"), Some("ILCE-7RM3A"), Some(400)),
+            noise_profile(Some("Sony"), Some("ILCE-7RM3"), Some(400))
+        );
+        assert_eq!(
+            noise_profile(Some("Nikon"), Some("Z 6 2"), Some(400)),
+            noise_profile(Some("Nikon"), Some("Z 6_2"), Some(400))
+        );
         assert!(noise_profile(Some("OM Digital Solutions"), Some("OM-1"), Some(400)).matched);
         assert!(noise_profile(Some("Nikon"), Some("Coolpix P950"), Some(400)).matched);
         assert_eq!(noise_profile(Some("Sony"), Some("No Such Camera"), Some(400)), GENERIC_PROFILE);

@@ -26,7 +26,11 @@ fn raw() -> Vec<u8> {
 
 fn recipe(dev: &Developer, strength: f32) -> EditParams {
     let mut p = EditParams::default_for(dev.metadata());
-    p.add(RawDenoise { strength, model: DenoiseModel { version: 1, size: DenoiseSize::Quarter, variant: DenoiseVariant::Single }, ..RawDenoise::default() });
+    p.add(RawDenoise {
+        strength,
+        model: DenoiseModel { version: 1, size: DenoiseSize::Quarter, variant: DenoiseVariant::Single },
+        ..RawDenoise::default()
+    });
     p
 }
 
@@ -69,7 +73,8 @@ fn denoised_photo_replaces_the_original_once_every_tile_is_in() {
     let params = recipe(&dev, 1.0);
     let (w, h) = (dev.photo().width as u32, dev.photo().height as u32);
     // 100 %, a region in the middle (the photo isn't rotated).
-    let size = RenderSize::fit(w, h).with_region(Region { x: w as usize / 2, y: h as usize / 2, width: 400, height: 300 });
+    let size =
+        RenderSize::fit(w, h).with_region(Region { x: w as usize / 2, y: h as usize / 2, width: 400, height: 300 });
 
     assert_eq!(dev.denoise_status(&params), DenoiseStatus::NeedsModel(MODEL.into()));
     let plain = dev.render(&EditParams::default_for(dev.metadata()), size, Quality::Final);

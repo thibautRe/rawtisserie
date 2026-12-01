@@ -186,7 +186,14 @@ modules! {
 impl ModuleKind {
     /// Kinds whose extra instances are dropped on load.
     pub fn single_instance(self) -> bool {
-        matches!(self, ModuleKind::RawDenoise | ModuleKind::MultipleExposure | ModuleKind::Lens | ModuleKind::Geometry | ModuleKind::Filmic)
+        matches!(
+            self,
+            ModuleKind::RawDenoise
+                | ModuleKind::MultipleExposure
+                | ModuleKind::Lens
+                | ModuleKind::Geometry
+                | ModuleKind::Filmic
+        )
     }
 
     /// Kinds with an auto-tune a preset or style can ask for: filmic's white and black
@@ -413,14 +420,16 @@ impl TryFrom<Value> for EditParams {
             };
             let modules = raw
                 .into_iter()
-                .map(|m| Ok(ModuleInstance {
+                .map(|m| {
+                    Ok(ModuleInstance {
                         id: m.id,
                         label: m.label,
                         enabled: m.enabled,
                         module: Module::from_json(m.kind, m.params)?,
                         mask: m.mask,
                         auto_tune: m.auto_tune,
-                    }))
+                    })
+                })
                 .collect::<serde_json::Result<_>>()?;
             let shapes = match json.get("shapes") {
                 Some(Value::Null) | None => BTreeMap::new(),
@@ -433,7 +442,14 @@ impl TryFrom<Value> for EditParams {
         if version < 6 {
             // The base image used to be balanced as shot; now colour calibration does it.
             let calibration = ColorCalibration::from_white_balance(&white_balance);
-            params.modules.push(ModuleInstance { id: String::new(), label: None, enabled: true, module: calibration.into(), mask: None, auto_tune: false });
+            params.modules.push(ModuleInstance {
+                id: String::new(),
+                label: None,
+                enabled: true,
+                module: calibration.into(),
+                mask: None,
+                auto_tune: false,
+            });
         }
         params.normalize();
         Ok(params)
@@ -449,7 +465,10 @@ const RETIRED_KINDS: [&str; 2] = ["blur", "sharpen"];
 fn retire_kinds(modules: &Value) -> Value {
     match modules {
         Value::Array(list) => Value::Array(
-            list.iter().filter(|m| !m.get("kind").and_then(Value::as_str).is_some_and(|k| RETIRED_KINDS.contains(&k))).cloned().collect(),
+            list.iter()
+                .filter(|m| !m.get("kind").and_then(Value::as_str).is_some_and(|k| RETIRED_KINDS.contains(&k)))
+                .cloned()
+                .collect(),
         ),
         other => other.clone(),
     }
@@ -464,7 +483,11 @@ fn take_white_balance(json: &mut Value) -> Vec<(f32, f32)> {
     };
     if let Some(modules) = json.get_mut("modules").and_then(Value::as_array_mut) {
         let is_wb = |m: &Value| m.get("kind").and_then(Value::as_str) == Some("whiteBalance");
-        let found = modules.iter().filter(|m| is_wb(m) && m.get("enabled").and_then(Value::as_bool) != Some(false)).map(|m| read(m.get("params"))).collect();
+        let found = modules
+            .iter()
+            .filter(|m| is_wb(m) && m.get("enabled").and_then(Value::as_bool) != Some(false))
+            .map(|m| read(m.get("params")))
+            .collect();
         modules.retain(|m| !is_wb(m));
         found
     } else {
@@ -619,7 +642,12 @@ impl BlendMode {
     pub fn uses_fulcrum(self) -> bool {
         matches!(
             self,
-            BlendMode::Multiply | BlendMode::Divide | BlendMode::Screen | BlendMode::Overlay | BlendMode::SoftLight | BlendMode::HardLight
+            BlendMode::Multiply
+                | BlendMode::Divide
+                | BlendMode::Screen
+                | BlendMode::Overlay
+                | BlendMode::SoftLight
+                | BlendMode::HardLight
         )
     }
 }
@@ -650,7 +678,11 @@ impl Mask {
     /// applies as if unmasked).
     pub fn is_identity(&self) -> bool {
         !self.enabled
-            || (self.drawn.is_empty() && !self.has_ranges() && !self.invert && self.opacity >= 1.0 && self.blend == BlendMode::Normal)
+            || (self.drawn.is_empty()
+                && !self.has_ranges()
+                && !self.invert
+                && self.opacity >= 1.0
+                && self.blend == BlendMode::Normal)
     }
 
     /// The same mask with the normal blend: what selects where it applies, without how.
@@ -659,7 +691,10 @@ impl Mask {
     }
 
     pub fn has_ranges(&self) -> bool {
-        self.luminance.is_some() || self.saturation.is_some() || self.hue.is_some() || self.channels().iter().any(Option::is_some)
+        self.luminance.is_some()
+            || self.saturation.is_some()
+            || self.hue.is_some()
+            || self.channels().iter().any(Option::is_some)
     }
 
     /// The red, green and blue ranges.
@@ -734,7 +769,14 @@ pub struct Spot {
 
 impl Default for Spot {
     fn default() -> Self {
-        Self { shape: String::new(), mode: SpotMode::Heal, source: [0.0, 0.0], opacity: 1.0, color: [0.18, 0.18, 0.18], radius: 4.0 }
+        Self {
+            shape: String::new(),
+            mode: SpotMode::Heal,
+            source: [0.0, 0.0],
+            opacity: 1.0,
+            color: [0.18, 0.18, 0.18],
+            radius: 4.0,
+        }
     }
 }
 
@@ -1425,7 +1467,11 @@ impl ContrastEqualizer {
     /// Whether the curves change the image (the edges curve alone doesn't).
     pub fn is_identity(&self) -> bool {
         let d = Self::default();
-        self.mix == 0.0 || (self.luma == d.luma && self.chroma == d.chroma && self.luma_denoise == d.luma_denoise && self.chroma_denoise == d.chroma_denoise)
+        self.mix == 0.0
+            || (self.luma == d.luma
+                && self.chroma == d.chroma
+                && self.luma_denoise == d.luma_denoise
+                && self.chroma_denoise == d.chroma_denoise)
     }
 }
 
@@ -1450,7 +1496,12 @@ pub struct RawDenoise {
 
 impl Default for RawDenoise {
     fn default() -> Self {
-        Self { strength: crate::denoise::DEFAULT_STRENGTH, model: DenoiseModel::default(), noise_level: 1.0, corrections: crate::denoise::DEFAULT_CORRECTIONS }
+        Self {
+            strength: crate::denoise::DEFAULT_STRENGTH,
+            model: DenoiseModel::default(),
+            noise_level: 1.0,
+            corrections: crate::denoise::DEFAULT_CORRECTIONS,
+        }
     }
 }
 
@@ -1712,7 +1763,11 @@ impl EditParams {
 
     /// The other photos the enabled instances use (multiple exposure), by SHA-256.
     pub fn exposure_photos(&self) -> Vec<&str> {
-        self.all::<MultipleExposure>().filter_map(|m| m.photo.as_ref()).map(|p| p.sha256.as_str()).filter(|s| !s.is_empty()).collect()
+        self.all::<MultipleExposure>()
+            .filter_map(|m| m.photo.as_ref())
+            .map(|p| p.sha256.as_str())
+            .filter(|s| !s.is_empty())
+            .collect()
     }
 }
 
@@ -1856,12 +1911,7 @@ pub struct Crop {
 
 impl Default for Crop {
     fn default() -> Self {
-        Self {
-            x: 0.0,
-            y: 0.0,
-            width: 1.0,
-            height: 1.0,
-        }
+        Self { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }
     }
 }
 
@@ -1871,12 +1921,7 @@ impl Crop {
         const MIN: f32 = 0.01;
         let x = self.x.clamp(0.0, 1.0 - MIN);
         let y = self.y.clamp(0.0, 1.0 - MIN);
-        Crop {
-            x,
-            y,
-            width: self.width.clamp(MIN, 1.0 - x),
-            height: self.height.clamp(MIN, 1.0 - y),
-        }
+        Crop { x, y, width: self.width.clamp(MIN, 1.0 - x), height: self.height.clamp(MIN, 1.0 - y) }
     }
 }
 
@@ -1891,7 +1936,10 @@ mod tests {
     #[test]
     fn default_is_exposure_calibration_balance_and_filmic() {
         let p = EditParams::default();
-        assert_eq!(kinds(&p), [ModuleKind::Exposure, ModuleKind::ColorCalibration, ModuleKind::ColorBalance, ModuleKind::Filmic]);
+        assert_eq!(
+            kinds(&p),
+            [ModuleKind::Exposure, ModuleKind::ColorCalibration, ModuleKind::ColorBalance, ModuleKind::Filmic]
+        );
         assert_eq!(p.modules[1].id, "colorCalibration");
         assert_eq!(p.modules[0].id, "exposure");
         assert_eq!(p.get::<Exposure>().unwrap().ev, 0.7);
@@ -1905,7 +1953,16 @@ mod tests {
         assert_eq!(EditParams::default_for(&plain), EditParams::default());
         let sony = PhotoMetadata { lens_correction: Some("sony".into()), ..Default::default() };
         let p = EditParams::default_for(&sony);
-        assert_eq!(kinds(&p), [ModuleKind::Lens, ModuleKind::Exposure, ModuleKind::ColorCalibration, ModuleKind::ColorBalance, ModuleKind::Filmic]);
+        assert_eq!(
+            kinds(&p),
+            [
+                ModuleKind::Lens,
+                ModuleKind::Exposure,
+                ModuleKind::ColorCalibration,
+                ModuleKind::ColorBalance,
+                ModuleKind::Filmic
+            ]
+        );
         assert_eq!(p.modules[0].id, "lens");
     }
 
@@ -1942,7 +1999,12 @@ mod tests {
         p.get_mut::<Glow>().strength = 0.5;
         p.add(Exposure { ev: -1.0, black: 0.0 });
         let json = serde_json::to_string(&p).unwrap();
-        assert!(json.starts_with(r#"{"version":8,"modules":[{"id":"glow","label":null,"enabled":true,"kind":"glow","params":"#), "{json}");
+        assert!(
+            json.starts_with(
+                r#"{"version":8,"modules":[{"id":"glow","label":null,"enabled":true,"kind":"glow","params":"#
+            ),
+            "{json}"
+        );
         assert_eq!(EditParams::from_json(&json).unwrap(), p);
     }
 
@@ -1952,7 +2014,10 @@ mod tests {
             r#"{"version":3,"modules":[{"kind":"filmic","params":{"bleach":"extra"}},{"kind":"exposure","params":{"black":0.01}},{"kind":"glow"}]}"#,
         )
         .unwrap();
-        assert_eq!(kinds(&p), [ModuleKind::Glow, ModuleKind::Exposure, ModuleKind::ColorCalibration, ModuleKind::Filmic]);
+        assert_eq!(
+            kinds(&p),
+            [ModuleKind::Glow, ModuleKind::Exposure, ModuleKind::ColorCalibration, ModuleKind::Filmic]
+        );
         assert_eq!(p.get::<Exposure>(), Some(&Exposure { ev: 0.7, black: 0.01 }));
         assert_eq!(p.get::<Filmic>().unwrap().bleach, Bleach::Extra);
         assert!(p.modules.iter().all(|m| m.enabled && m.label.is_none()));
@@ -2039,7 +2104,10 @@ mod tests {
             r#"{"version":2,"exposure":{"ev":1.5},"geometry":{"rotation":1},"filmic":{"enabled":false,"bleach":"extra"},"sharpen":{"amount":0}}"#,
         )
         .unwrap();
-        assert_eq!(kinds(&p), [ModuleKind::Geometry, ModuleKind::Exposure, ModuleKind::ColorCalibration, ModuleKind::Filmic]);
+        assert_eq!(
+            kinds(&p),
+            [ModuleKind::Geometry, ModuleKind::Exposure, ModuleKind::ColorCalibration, ModuleKind::Filmic]
+        );
         assert_eq!(p.get::<Geometry>().unwrap().rotation, 1);
         assert_eq!(p.get::<Exposure>(), Some(&Exposure { ev: 1.5, black: 0.0 }));
         assert_eq!(p.get::<Filmic>(), None);
@@ -2083,8 +2151,17 @@ mod tests {
         .unwrap();
         let mask = p.modules[0].mask.as_ref().unwrap();
         // Parts without their shape go; the rest keeps its defaults.
-        assert_eq!(mask.drawn, [DrawnShape { shape: "a".into(), op: ShapeOp::Union }, DrawnShape { shape: "b".into(), op: ShapeOp::Intersection }]);
-        assert_eq!((mask.luminance, mask.hue, mask.feather, mask.edge_aware, mask.opacity), (Some([-2.0, -1.0, 1.0, 2.0]), None, 8.0, true, 1.0));
+        assert_eq!(
+            mask.drawn,
+            [
+                DrawnShape { shape: "a".into(), op: ShapeOp::Union },
+                DrawnShape { shape: "b".into(), op: ShapeOp::Intersection }
+            ]
+        );
+        assert_eq!(
+            (mask.luminance, mask.hue, mask.feather, mask.edge_aware, mask.opacity),
+            (Some([-2.0, -1.0, 1.0, 2.0]), None, 8.0, true, 1.0)
+        );
         assert_eq!(p.modules[1].mask, None);
         // Filmic can't be masked: its mask goes, and so does the shape only it used.
         assert_eq!(p.modules[2].mask, None);
@@ -2104,11 +2181,16 @@ mod tests {
         )
         .unwrap();
         let t = p.get::<ToneCurve>().unwrap();
-        assert_eq!((t.channels, t.preserve_colors, t.rgb, t.green[4]), (CurveChannels::Independent, RgbNorm::Max, [0.0; TONE_CURVE_NODES], 0.5));
+        assert_eq!(
+            (t.channels, t.preserve_colors, t.rgb, t.green[4]),
+            (CurveChannels::Independent, RgbNorm::Max, [0.0; TONE_CURVE_NODES], 0.5)
+        );
         assert!(!t.is_identity());
         assert_eq!(t.strength, 1.0, "full strength when absent");
         assert!(ToneCurve { strength: 0.0, ..t.clone() }.is_identity());
-        assert!(EditParams::from_json(r#"{"version":6,"modules":[{"kind":"toneCurve","params":{"rgb":[1,2]}}]}"#).is_err());
+        assert!(
+            EditParams::from_json(r#"{"version":6,"modules":[{"kind":"toneCurve","params":{"rgb":[1,2]}}]}"#).is_err()
+        );
     }
 
     #[test]
@@ -2123,10 +2205,19 @@ mod tests {
                 {"kind":"filmic"}]}"#,
         )
         .unwrap();
-        assert_eq!(kinds(&p), [ModuleKind::Filmic, ModuleKind::Lut, ModuleKind::Lut, ModuleKind::Lut, ModuleKind::Lut, ModuleKind::Lut]);
+        assert_eq!(
+            kinds(&p),
+            [ModuleKind::Filmic, ModuleKind::Lut, ModuleKind::Lut, ModuleKind::Lut, ModuleKind::Lut, ModuleKind::Lut]
+        );
         let lut = p.get::<Lut>().unwrap();
-        assert_eq!((lut.lut.as_ref().unwrap().name.as_str(), lut.interpolation), ("Vivid", crate::ops::clut::Interpolation::Pyramid));
-        assert_eq!(p.all::<Lut>().nth(1).unwrap().lut, Some(LutRef { id: "a".into(), name: String::new(), path: None }));
+        assert_eq!(
+            (lut.lut.as_ref().unwrap().name.as_str(), lut.interpolation),
+            ("Vivid", crate::ops::clut::Interpolation::Pyramid)
+        );
+        assert_eq!(
+            p.all::<Lut>().nth(1).unwrap().lut,
+            Some(LutRef { id: "a".into(), name: String::new(), path: None })
+        );
         assert_eq!(p.all::<Lut>().nth(2).unwrap().lut, None);
         assert_eq!(p.lut_ids(), ["b", "a"]);
         // Maskable, with a blend mode; filmic isn't.
@@ -2151,13 +2242,18 @@ mod tests {
         assert_eq!(kinds(&p), [ModuleKind::ColorBalance; 3]);
         let [a, b, c] = [0, 1, 2].map(|i| ColorBalance::get(&p.modules[i].module).unwrap().clone());
         assert_eq!((a.chroma, a.vibrance), ([0.4; 3], -0.2));
-        assert_eq!((p.modules[0].id.as_str(), p.modules[0].label.as_deref(), p.modules[0].mask.as_ref().map(|m| m.opacity)), ("pop", Some("pop"), Some(0.5)));
+        assert_eq!(
+            (p.modules[0].id.as_str(), p.modules[0].label.as_deref(), p.modules[0].mask.as_ref().map(|m| m.opacity)),
+            ("pop", Some("pop"), Some(0.5))
+        );
         assert_eq!((b.brilliance, p.modules[1].enabled), ([0.3, 0.0, -1.0], false));
         assert_eq!(c, ColorBalance::from_color(0.0, 0.0));
         // Migrated instances keep the ranges they were made with.
         assert_eq!((c.fulcrum, c.midtones_range, c.shadows_falloff), (0.0, 4.0, 2.0));
 
-        let p = EditParams::from_json(r#"{"version":2,"color":{"vibrance":0.2},"shadowsHighlights":{"highlights":-0.4}}"#).unwrap();
+        let p =
+            EditParams::from_json(r#"{"version":2,"color":{"vibrance":0.2},"shadowsHighlights":{"highlights":-0.4}}"#)
+                .unwrap();
         let balances: Vec<_> = p.all::<ColorBalance>().collect();
         assert_eq!(balances, [&ColorBalance::from_color(0.0, 0.2), &ColorBalance::from_shadows_highlights(0.0, -0.4)]);
         // v7 recipes have no such kinds.
@@ -2178,7 +2274,10 @@ mod tests {
         assert!(close(b.saturation, [1.5, 1.0, 0.0]), "{:?}", b.saturation);
         // Already three: as they are.
         assert!(close(b.brilliance, [0.2, 0.1, 0.3]));
-        assert!(EditParams::from_json(r#"{"version":8,"modules":[{"kind":"colorBalance","params":{"chroma":[0,0]}}]}"#).is_err());
+        assert!(
+            EditParams::from_json(r#"{"version":8,"modules":[{"kind":"colorBalance","params":{"chroma":[0,0]}}]}"#)
+                .is_err()
+        );
     }
 
     #[test]

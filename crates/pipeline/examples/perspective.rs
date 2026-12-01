@@ -45,7 +45,8 @@ fn main() {
     }
     write(&img, &format!("{out}-lines.jpg"));
 
-    let guides: Vec<GuideLine> = segments.iter().filter(|s| s.selected).map(|s| GuideLine { a: s.a, b: s.b, vertical: s.vertical }).collect();
+    let guides: Vec<GuideLine> =
+        segments.iter().filter(|s| s.selected).map(|s| GuideLine { a: s.a, b: s.b, vertical: s.vertical }).collect();
     let Some(fit) = dev.fit_perspective(&params, &guides, mode) else {
         println!("nothing to fit");
         return;

@@ -12,7 +12,8 @@ use rawtisserie_pipeline::{Developer, EditParams, RenderSize};
 
 fn developer(name: &str) -> Developer {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/raws").join(name);
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run ./scripts/fetch-golden-raws.sh)", path.display()));
+    let bytes =
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run ./scripts/fetch-golden-raws.sh)", path.display()));
     Developer::from_bytes(&bytes).unwrap()
 }
 
@@ -24,7 +25,13 @@ fn frames() -> Vec<Option<Frame>> {
         Some(Frame { size: 0.137, line: 0.01, line_offset: 0.02, ..Frame::default() }),
         Some(Frame { size: 0.03, aspect: 1.0, ..Frame::default() }),
         Some(Frame { size: 0.05, aspect: 1.25, orientation: Orientation::Portrait, ..Frame::default() }),
-        Some(Frame { size: 0.2, aspect: 16.0 / 9.0, orientation: Orientation::Landscape, position: [0.2, 0.9], ..Frame::default() }),
+        Some(Frame {
+            size: 0.2,
+            aspect: 16.0 / 9.0,
+            orientation: Orientation::Landscape,
+            position: [0.2, 0.9],
+            ..Frame::default()
+        }),
     ]
 }
 
@@ -70,7 +77,11 @@ fn exports_fit_their_bounds() {
                 // Unbounded, or bounds larger than the framed photo: full resolution.
                 for size in [Size::Full, Size::LongEdge { size: 100_000 }, Size::Megapixels { megapixels: 1000.0 }] {
                     let render = export::render_size(&dev, &params, size, f);
-                    assert_eq!(exported(&dev, &params, render, f), exported(&dev, &params, RenderSize::FULL, f), "{size:?}");
+                    assert_eq!(
+                        exported(&dev, &params, render, f),
+                        exported(&dev, &params, RenderSize::FULL, f),
+                        "{size:?}"
+                    );
                 }
             }
         }
@@ -123,7 +134,12 @@ fn sixteen_bits_match_eight_bits() {
     let mut dev = developer("sony-ilce-7m3.arw");
     let params = EditParams::default();
     let png = |dev: &mut Developer, depth| {
-        let options = ExportOptions { format: Format::Png, depth, size: Size::LongEdge { size: 400 }, ..ExportOptions::default() };
+        let options = ExportOptions {
+            format: Format::Png,
+            depth,
+            size: Size::LongEdge { size: 400 },
+            ..ExportOptions::default()
+        };
         decode_png(&export::render(dev, &params, &options, &ExportMetadata::default()).unwrap()).3
     };
     let (eight, sixteen) = (png(&mut dev, 8), png(&mut dev, 16));
@@ -142,10 +158,15 @@ fn sixteen_bits_match_eight_bits() {
 fn tiff_and_sharpened_jpeg_encode() {
     let mut dev = developer("sony-ilce-7m3.arw");
     let params = EditParams::default();
-    let options = ExportOptions { format: Format::Tiff, size: Size::LongEdge { size: 200 }, ..ExportOptions::default() };
+    let options =
+        ExportOptions { format: Format::Tiff, size: Size::LongEdge { size: 200 }, ..ExportOptions::default() };
     let tiff = export::render(&mut dev, &params, &options, &ExportMetadata::default()).unwrap();
     assert_eq!(&tiff[..4], b"II*\0");
-    let options = ExportOptions { size: Size::LongEdge { size: 200 }, sharpening: export::Sharpening::High, ..ExportOptions::default() };
+    let options = ExportOptions {
+        size: Size::LongEdge { size: 200 },
+        sharpening: export::Sharpening::High,
+        ..ExportOptions::default()
+    };
     let jpeg = export::render(&mut dev, &params, &options, &ExportMetadata::default()).unwrap();
     assert_eq!(&jpeg[..2], [0xff, 0xd8]);
 }

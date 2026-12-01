@@ -73,7 +73,8 @@ fn golden_images() {
         // The photos multiple exposures blend in: golden RAWs, by their hash.
         for sha in recipes.iter().flat_map(|(_, case)| case.recipe.exposure_photos()) {
             let (_, name) = listed.iter().find(|(s, _)| s == sha).unwrap_or_else(|| panic!("{sha} isn't a golden RAW"));
-            let photo = rawtisserie_pipeline::decode::decode(&std::fs::read(root.join("raws").join(name)).unwrap()).unwrap();
+            let photo =
+                rawtisserie_pipeline::decode::decode(&std::fs::read(root.join("raws").join(name)).unwrap()).unwrap();
             dev.exposures_mut().insert(sha, photo);
         }
         let stem = Path::new(raw).file_stem().unwrap().to_string_lossy().into_owned();
@@ -96,7 +97,8 @@ fn golden_images() {
                 continue;
             }
             let diff = Diff::new(&expected, &rgb(&img));
-            writeln!(report, "  {name:<32} ΔE00 mean {:.3}, 99.9% {:.2}, max {:.2}", diff.mean, diff.p999, diff.max).unwrap();
+            writeln!(report, "  {name:<32} ΔE00 mean {:.3}, 99.9% {:.2}, max {:.2}", diff.mean, diff.p999, diff.max)
+                .unwrap();
             if diff.mean > MAX_MEAN || diff.p999 > MAX_P999 {
                 let actual = out_dir.join(format!("{name}.actual.png"));
                 let heatmap = out_dir.join(format!("{name}.diff.png"));
@@ -234,7 +236,9 @@ fn delta_e_2000([l1, a1, b1]: [f64; 3], [l2, a2, b2]: [f64; 3]) -> f64 {
     } else {
         (h1 + h2 - 360.0) / 2.0
     };
-    let t = 1.0 - 0.17 * (rad(h_bar - 30.0)).cos() + 0.24 * (rad(2.0 * h_bar)).cos() + 0.32 * (rad(3.0 * h_bar + 6.0)).cos()
+    let t = 1.0 - 0.17 * (rad(h_bar - 30.0)).cos()
+        + 0.24 * (rad(2.0 * h_bar)).cos()
+        + 0.32 * (rad(3.0 * h_bar + 6.0)).cos()
         - 0.20 * (rad(4.0 * h_bar - 63.0)).cos();
     let d_theta = 30.0 * (-((h_bar - 275.0) / 25.0).powi(2)).exp();
     let r_c = 2.0 * (c_bar.powi(7) / (c_bar.powi(7) + 25f64.powi(7))).sqrt();

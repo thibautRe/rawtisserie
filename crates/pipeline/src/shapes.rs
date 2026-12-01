@@ -141,7 +141,12 @@ impl Frame {
             return None;
         }
         let (rx0, rx1, ry0, ry1) = (lo(x0, fw), hi(x1, fw), lo(y0, fh), hi(y1, fh));
-        (rx1 > rx0 && ry1 > ry0).then(|| Region { x: rx0 as usize, y: ry0 as usize, width: (rx1 - rx0) as usize, height: (ry1 - ry0) as usize })
+        (rx1 > rx0 && ry1 > ry0).then(|| Region {
+            x: rx0 as usize,
+            y: ry0 as usize,
+            width: (rx1 - rx0) as usize,
+            height: (ry1 - ry0) as usize,
+        })
     }
 }
 
@@ -190,7 +195,10 @@ impl Shape {
                 }
                 // A Bézier curve stays inside the hull of its control points.
                 let pad = feather.max(0.0) * f.unit;
-                let all = points.iter().flat_map(|p| [(p[0], p[1]), (p[2], p[3]), (p[4], p[5])]).map(|(x, y)| f.point([x, y]));
+                let all = points
+                    .iter()
+                    .flat_map(|p| [(p[0], p[1]), (p[2], p[3]), (p[4], p[5])])
+                    .map(|(x, y)| f.point([x, y]));
                 let (x0, y0, x1, y1) = extent(all);
                 f.region(x0 - pad, y0 - pad, x1 + pad, y1 + pad)
             }
@@ -326,7 +334,9 @@ fn ellipse_radii(f: &Frame, radii: [f32; 2], feather: f32) -> (f32, f32) {
 }
 
 fn extent(points: impl Iterator<Item = (f32, f32)>) -> (f32, f32, f32, f32) {
-    points.fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |(x0, y0, x1, y1), (x, y)| (x0.min(x), y0.min(y), x1.max(x), y1.max(y)))
+    points.fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |(x0, y0, x1, y1), (x, y)| {
+        (x0.min(x), y0.min(y), x1.max(x), y1.max(y))
+    })
 }
 
 /// A closed path's outline as a polygon in pixel coordinates (the last point joins the first).
@@ -486,7 +496,13 @@ mod tests {
     #[test]
     fn rotated_ellipse() {
         // 20 × 5 px half-axes, turned a quarter: tall and thin.
-        let s = Shape::Ellipse { center: [0.5, 0.5], radii: [0.2, 0.05], rotation: std::f32::consts::FRAC_PI_2, feather: 0.0, opacity: 0.5 };
+        let s = Shape::Ellipse {
+            center: [0.5, 0.5],
+            radii: [0.2, 0.05],
+            rotation: std::f32::consts::FRAC_PI_2,
+            feather: 0.0,
+            opacity: 0.5,
+        };
         assert_eq!(alpha_at(&s, 100, 65), 0.5);
         assert_eq!(alpha_at(&s, 110, 50), 0.0);
         let r = s.bounds(FRAME).unwrap();
@@ -555,7 +571,8 @@ mod tests {
         assert_eq!(circle(2.0, 2.0, 0.1, 0.0).bounds(FRAME), None);
         let clipped = circle(0.0, 0.0, 0.1, 0.0).bounds(FRAME).unwrap();
         assert_eq!((clipped.x, clipped.y), (0, 0));
-        let invisible = Shape::Ellipse { center: [0.5, 0.5], radii: [0.1, 0.1], rotation: 0.0, feather: 0.0, opacity: 0.0 };
+        let invisible =
+            Shape::Ellipse { center: [0.5, 0.5], radii: [0.1, 0.1], rotation: 0.0, feather: 0.0, opacity: 0.0 };
         assert_eq!(invisible.bounds(FRAME), None);
     }
 
@@ -563,7 +580,10 @@ mod tests {
     fn serialises_with_a_type_tag() {
         let json = r#"{"type":"ellipse","center":[0.4,0.3],"radii":[0.05,0.05]}"#;
         let s: Shape = serde_json::from_str(json).unwrap();
-        assert_eq!(s, Shape::Ellipse { center: [0.4, 0.3], radii: [0.05, 0.05], rotation: 0.0, feather: 0.0, opacity: 1.0 });
+        assert_eq!(
+            s,
+            Shape::Ellipse { center: [0.4, 0.3], radii: [0.05, 0.05], rotation: 0.0, feather: 0.0, opacity: 1.0 }
+        );
         let back = serde_json::to_value(&s).unwrap();
         assert_eq!(back["type"], "ellipse");
         assert_eq!(back["opacity"], 1.0);

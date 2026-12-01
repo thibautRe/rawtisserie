@@ -80,7 +80,8 @@ impl GlowOp {
         let threshold = GREY * p.threshold.clamp(-12.0, 12.0).exp2();
         let widest = (p.radius * scale).max(0.0);
         let falloff = p.falloff.clamp(-1.0, 1.0);
-        let weights: [f32; OCTAVES] = std::array::from_fn(|i| (FALLOFF_OCTAVES * falloff * (0.5 * (OCTAVES - 1) as f32 - i as f32)).exp2());
+        let weights: [f32; OCTAVES] =
+            std::array::from_fn(|i| (FALLOFF_OCTAVES * falloff * (0.5 * (OCTAVES - 1) as f32 - i as f32)).exp2());
         let total: f32 = weights.iter().sum();
         let octaves = std::array::from_fn(|i| {
             let sigma = widest * 0.5f32.powi(i as i32);
@@ -141,7 +142,8 @@ impl GlowOp {
         if let Some(axis) = &self.axis {
             // The blurs, the offset, and the steps onto the turned grid and back.
             let each = axis.octaves.iter().map(|&(along, across, offset, _)| {
-                ((offset.ceil() as usize + filters::box_reach(along) + 2) * axis.step).max(filters::box_reach(across) + 2)
+                ((offset.ceil() as usize + filters::box_reach(along) + 2) * axis.step)
+                    .max(filters::box_reach(across) + 2)
             });
             return each.max().unwrap_or(0);
         }
@@ -193,7 +195,10 @@ impl GlowOp {
             let src = &img.pixels[at(fy, oy, h) * w..][..w];
             // Pixels before and after the image repeat its edges.
             let (first, last) = (ox.clamp(fx0, fx1), (ox + w).clamp(fx0, fx1));
-            row[first - fx0..last - fx0].iter_mut().zip(&src[first - ox..last - ox]).for_each(|(r, &p)| *r = self.bright(p));
+            row[first - fx0..last - fx0]
+                .iter_mut()
+                .zip(&src[first - ox..last - ox])
+                .for_each(|(r, &p)| *r = self.bright(p));
             if first > fx0 {
                 row[..first - fx0].fill(self.bright(src[0]));
             }
@@ -250,7 +255,14 @@ impl GlowOp {
     /// between the 4 points around it), whose points are `step` pixels apart along the
     /// axis and 1 across, at whole steps from the frame's origin: a region's grid is the
     /// whole's. Blurred there, it's read back bilinearly.
-    fn apply_along(&self, axis: &Axis, img: &mut Image, origin: (usize, usize), corner: (usize, usize), bright: &Level) {
+    fn apply_along(
+        &self,
+        axis: &Axis,
+        img: &mut Image,
+        origin: (usize, usize),
+        corner: (usize, usize),
+        bright: &Level,
+    ) {
         let (c, s, d) = (axis.cos, axis.sin, axis.step as f32);
         // Frame (x right, y down) to the grid: u along the axis (in steps), v across it.
         let to_grid = |x: f32, y: f32| ((x * c - y * s) / d, x * s + y * c);
@@ -273,7 +285,12 @@ impl GlowOp {
                 let (u, v) = (u - u0, v - v0);
                 let (i, j) = (u as usize, v as usize);
                 let (tu, tv) = (u - i as f32, v - j as f32);
-                for (k, wk) in [(j * gw + i, (1.0 - tu) * (1.0 - tv)), (j * gw + i + 1, tu * (1.0 - tv)), ((j + 1) * gw + i, (1.0 - tu) * tv), ((j + 1) * gw + i + 1, tu * tv)] {
+                for (k, wk) in [
+                    (j * gw + i, (1.0 - tu) * (1.0 - tv)),
+                    (j * gw + i + 1, tu * (1.0 - tv)),
+                    ((j + 1) * gw + i, (1.0 - tu) * tv),
+                    ((j + 1) * gw + i + 1, tu * tv),
+                ] {
                     let g = &mut grid[k];
                     (0..3).for_each(|ch| g[ch] += p[ch] * wk);
                 }
@@ -439,7 +456,15 @@ mod tests {
         let mut img = Image { width: w, height: h, pixels: vec![[0.1; 3]; w * h] };
         img.pixels[50 * w + 50] = [100.0; 3];
         let before = img.clone();
-        let g = op(Glow { threshold: 2.0, softness: 0.0, radius: 8.0, strength: 1.0, hue: 0.0, saturation: 1.0, ..Glow::default() });
+        let g = op(Glow {
+            threshold: 2.0,
+            softness: 0.0,
+            radius: 8.0,
+            strength: 1.0,
+            hue: 0.0,
+            saturation: 1.0,
+            ..Glow::default()
+        });
         g.apply(&mut img, (0, 0));
         // Light around the highlight, in the tint's colour (red), falling off.
         let near = img.get(53, 50);
@@ -513,7 +538,8 @@ mod tests {
         let glow = |falloff: f32| {
             let mut img = Image { width: w, height: h, pixels: vec![[0.0; 3]; w * h] };
             img.pixels[80 * w + 80] = [100.0; 3];
-            op(Glow { threshold: 2.0, softness: 0.0, radius: 16.0, strength: 1.0, falloff, ..Glow::default() }).apply(&mut img, (0, 0));
+            op(Glow { threshold: 2.0, softness: 0.0, radius: 16.0, strength: 1.0, falloff, ..Glow::default() })
+                .apply(&mut img, (0, 0));
             img.pixels[80 * w + 80][1] -= 100.0;
             img
         };
@@ -576,25 +602,30 @@ mod tests {
             }
         }
         // A grid as fine as the frame's pixels, and a coarser one.
-        for (shape, radius) in [(GlowShape::Streak, 100.0)].into_iter().chain( [(GlowShape::Streak, 20.0), (GlowShape::Motion, 20.0), (GlowShape::Streak, 80.0), (GlowShape::Motion, 90.0)]) {
+        for (shape, radius) in [(GlowShape::Streak, 100.0)].into_iter().chain([
+            (GlowShape::Streak, 20.0),
+            (GlowShape::Motion, 20.0),
+            (GlowShape::Streak, 80.0),
+            (GlowShape::Motion, 90.0),
+        ]) {
             let mut whole = whole.clone();
             for angle in [33.0, -125.0, 160.0, -60.0] {
-            let mut whole = whole.clone();
-            let g = op(Glow { radius, strength: 2.0, shape, angle, thickness: 0.1, ..Glow::default() });
-            let reach = g.reach();
-            let (rx, ry, rw, rh) = REGION;
-            let mut part = whole.crop(crate::image::Region { x: rx, y: ry, width: rw, height: rh });
-            g.apply(&mut whole, (0, 0));
-            g.apply(&mut part, (rx, ry));
-            assert!(reach < 350, "{reach}");
-            let mut worst = 0.0f32;
-            for y in reach..rh - reach {
-                for x in reach..rw - reach {
-                    let (a, b) = (part.get(x, y), whole.get(rx + x, ry + y));
-                    worst = (0..3).fold(worst, |m, c| m.max((a[c] - b[c]).abs()));
+                let mut whole = whole.clone();
+                let g = op(Glow { radius, strength: 2.0, shape, angle, thickness: 0.1, ..Glow::default() });
+                let reach = g.reach();
+                let (rx, ry, rw, rh) = REGION;
+                let mut part = whole.crop(crate::image::Region { x: rx, y: ry, width: rw, height: rh });
+                g.apply(&mut whole, (0, 0));
+                g.apply(&mut part, (rx, ry));
+                assert!(reach < 350, "{reach}");
+                let mut worst = 0.0f32;
+                for y in reach..rh - reach {
+                    for x in reach..rw - reach {
+                        let (a, b) = (part.get(x, y), whole.get(rx + x, ry + y));
+                        worst = (0..3).fold(worst, |m, c| m.max((a[c] - b[c]).abs()));
+                    }
                 }
-            }
-            assert!(worst < 1e-4, "{shape:?} {radius} {angle}: {worst}");
+                assert!(worst < 1e-4, "{shape:?} {radius} {angle}: {worst}");
             }
         }
     }
@@ -606,7 +637,15 @@ mod tests {
         let (w, h) = (801, 41);
         let mut img = Image { width: w, height: h, pixels: vec![[0.0; 3]; w * h] };
         img.pixels[20 * w + 400] = [100.0; 3];
-        let p = Glow { threshold: 2.0, softness: 0.0, radius: 80.0, strength: 1.0, shape: GlowShape::Streak, thickness: 0.0, ..Glow::default() };
+        let p = Glow {
+            threshold: 2.0,
+            softness: 0.0,
+            radius: 80.0,
+            strength: 1.0,
+            shape: GlowShape::Streak,
+            thickness: 0.0,
+            ..Glow::default()
+        };
         assert!(op(p).axis.unwrap().step >= 4);
         op(p).apply(&mut img, (0, 0));
         let light = 100.0 - GREY * 4.0;

@@ -155,7 +155,10 @@ mod tests {
         // Tetrahedral interpolation is exact for functions affine in the grid coordinates.
         let f = |c: Rgb| c.map(|v| v.log2());
         // Map log₂ ∈ [-8, 4] affinely into [0, 1] outputs.
-        let g = |c: Rgb| { let l = f(c).map(|v| (v + 8.0) / 12.0); [(l[0] + 2.0 * l[1]) / 3.0, l[2], (l[0] + 1.0 - l[2]) / 2.0] };
+        let g = |c: Rgb| {
+            let l = f(c).map(|v| (v + 8.0) / 12.0);
+            [(l[0] + 2.0 * l[1]) / 3.0, l[2], (l[0] + 1.0 - l[2]) / 2.0]
+        };
         let lut = Lut3d::new(9, -8.0, 4.0, g);
         for rgb in [[0.01f32, 0.2, 3.0], [0.5, 0.5, 0.5], [0.004, 9.0, 0.1]] {
             let want = g(rgb);

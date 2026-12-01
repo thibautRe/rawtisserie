@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use rawtisserie_pipeline::denoise::{self, Conditioning};
 use rawtisserie_pipeline::nn::Model;
-use rawtisserie_pipeline::{decode, encode, Developer, EditParams, Quality, Region, RenderSize};
+use rawtisserie_pipeline::{Developer, EditParams, Quality, Region, RenderSize, decode, encode};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
@@ -23,11 +23,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let full = args.get(5).is_some_and(|a| a == "full");
     let meta = &photo.metadata;
     let profile = denoise::noise_profile(meta.make.as_deref(), meta.model.as_deref(), meta.iso);
-    eprintln!("{:?} {:?} ISO {:?}: profile {}", meta.make, meta.model, meta.iso, if profile.matched { "matched" } else { "generic" });
+    eprintln!(
+        "{:?} {:?} ISO {:?}: profile {}",
+        meta.make,
+        meta.model,
+        meta.iso,
+        if profile.matched { "matched" } else { "generic" }
+    );
 
     let (w, h) = (photo.width, photo.height);
     let crop = Region { x: w / 2 - 600, y: h / 2 - 400, width: 1200, height: 800 };
-    let todo = if full { denoise::tiles(w, h) } else { denoise::tiles_in(w, h, Region { x: crop.x - 8, y: crop.y - 8, width: crop.width + 16, height: crop.height + 16 }) };
+    let todo = if full {
+        denoise::tiles(w, h)
+    } else {
+        denoise::tiles_in(
+            w,
+            h,
+            Region { x: crop.x - 8, y: crop.y - 8, width: crop.width + 16, height: crop.height + 16 },
+        )
+    };
     let conditioning = Conditioning::default();
     let t = Instant::now();
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -46,7 +60,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mp = todo.iter().map(|t| t.width * t.height).sum::<usize>() as f64 / 1e6;
     eprintln!("{} tiles ({mp:.1} MP) in {secs:.1} s", todo.len());
 
-    let mut samples: Vec<f32> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| photo.sample_unclamped(x, y, 0)).collect();
+    let mut samples: Vec<f32> =
+        (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| photo.sample_unclamped(x, y, 0)).collect();
     for (tile, out) in done.into_inner()? {
         for y in 0..tile.height {
             for x in 0..tile.width {

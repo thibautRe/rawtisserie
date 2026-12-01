@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use rawtisserie_pipeline::nn::{bin_planes, Model};
+use rawtisserie_pipeline::nn::{Model, bin_planes};
 
 fn dir() -> Option<PathBuf> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/nn");
@@ -14,7 +14,11 @@ fn dir() -> Option<PathBuf> {
 }
 
 fn floats(path: PathBuf) -> Vec<f32> {
-    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
+    std::fs::read(&path)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+        .collect()
 }
 
 #[test]

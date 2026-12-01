@@ -769,10 +769,10 @@ Ideas, roughly by value for effort:
   (findings so far: [PERFORMANCE.md](PERFORMANCE.md)).
   Point modules must not use transcendental functions per pixel; anything nontrivial
   gets baked into a lookup table.
-- **Rust tooling:** install `rustfmt` and `clippy` (`rustup component add rustfmt clippy`),
-  run `cargo fmt --all` and `cargo clippy --workspace --all-targets` once and fix what
-  they find (the retouch and shapes code was formatted by hand and never linted), then
-  add both to `npm test` or a pre-commit check so they stay clean.
+- **Rust tooling:** the code is formatted with `cargo fmt --all` (`rustfmt.toml`: 120
+  columns, done 2026-12-01). Still to do: run `cargo clippy --workspace --all-targets`
+  once (`rustup component add clippy`) and fix what it finds, then add `cargo fmt --check`
+  and clippy to `npm test`, CI or a pre-commit check so they stay clean.
 - **Slider perf budget:** `npm run test:perf -w @rawtisserie/web` is over its 50 %
   main-thread budget on "primaries hue" (~52 %) and "equalizer mix" (~51–55 %), on the
   code from before retouch too. On 2026-11-18 more rows were over on the same machine,

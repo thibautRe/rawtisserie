@@ -28,19 +28,13 @@ const XYZ_FROM_REC2020: Mat3 = [
 ];
 
 /// CIE XYZ (D65) → CIE 2006 LMS, Kirk's approximation.
-const LMS_FROM_XYZ: Mat3 = [
-    [0.257_085, 0.859_943, -0.031_061],
-    [-0.394_427, 1.175_800, 0.106_423],
-    [0.064_856, -0.076_250, 0.559_067],
-];
+const LMS_FROM_XYZ: Mat3 =
+    [[0.257_085, 0.859_943, -0.031_061], [-0.394_427, 1.175_800, 0.106_423], [0.064_856, -0.076_250, 0.559_067]];
 
 /// Filmlight "grading RGB" ↔ LMS.
 const LMS_FROM_GRADING: Mat3 = [[0.95, 0.38, 0.00], [0.05, 0.62, 0.03], [0.00, 0.00, 0.97]];
-const GRADING_FROM_LMS: Mat3 = [
-    [1.087_719_3, -0.666_666_67, 0.020_618_56],
-    [-0.087_719_3, 1.666_666_67, -0.051_546_39],
-    [0.0, 0.0, 1.030_927_84],
-];
+const GRADING_FROM_LMS: Mat3 =
+    [[1.087_719_3, -0.666_666_67, 0.020_618_56], [-0.087_719_3, 1.666_666_67, -0.051_546_39], [0.0, 0.0, 1.030_927_84]];
 
 /// Chromaticity of the D65 white point in Yrg.
 const WHITE_R: f32 = 0.219_021_43;
@@ -241,7 +235,10 @@ pub fn auto_tune(pixels: impl Iterator<Item = Rgb>, dynamic_range_scaling: f32) 
     let mut max_rgb = Vec::new();
     let mut lum = Vec::new();
     for c in pixels {
-        let (m, y) = (c[0].max(c[1]).max(c[2]), c[0] * XYZ_FROM_REC2020[1][0] + c[1] * XYZ_FROM_REC2020[1][1] + c[2] * XYZ_FROM_REC2020[1][2]);
+        let (m, y) = (
+            c[0].max(c[1]).max(c[2]),
+            c[0] * XYZ_FROM_REC2020[1][0] + c[1] * XYZ_FROM_REC2020[1][1] + c[2] * XYZ_FROM_REC2020[1][2],
+        );
         if m.is_finite() && y.is_finite() {
             max_rgb.push(m);
             lum.push(y);
@@ -323,11 +320,8 @@ fn displaced_primaries(rgb_to_xyz: &Mat3, xyz_to_rgb: &Mat3, inset: [f32; 3], ro
         let (dr, dg) = (primary[1] - white[1], primary[2] - white[2]);
         let scale = 1.0 - inset[i].clamp(0.0, 0.9);
         let (sin, cos) = rotation[i].sin_cos();
-        let displaced = [
-            primary[0],
-            white[1] + scale * (cos * dr - sin * dg),
-            white[2] + scale * (sin * dr + cos * dg),
-        ];
+        let displaced =
+            [primary[0], white[1] + scale * (cos * dr - sin * dg), white[2] + scale * (sin * dr + cos * dg)];
         let xyz = mul_vec(&lms_to_xyz, yrg_to_lms(displaced));
         for r in 0..3 {
             p[r][i] = xyz[r];
@@ -418,7 +412,10 @@ impl Filmic {
         let xyz_to_2020 = color::invert(&XYZ_FROM_REC2020).expect("invertible");
         let b = bracket_constants(p.bleach);
         let (inset, outset) = displaced_primaries(&XYZ_FROM_REC2020, &xyz_to_2020, b.inset, b.inset_rotation)
-            .zip(displaced_primaries(&XYZ_FROM_REC2020, &xyz_to_2020, b.outset, b.outset_rotation).and_then(|m| color::invert(&m)))
+            .zip(
+                displaced_primaries(&XYZ_FROM_REC2020, &xyz_to_2020, b.outset, b.outset_rotation)
+                    .and_then(|m| color::invert(&m)),
+            )
             .unwrap_or((color::IDENTITY, color::IDENTITY));
         let lms_to_xyz = color::invert(&LMS_FROM_XYZ).expect("invertible");
         Self {
@@ -666,7 +663,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod ts_parity {
     use super::*;
@@ -692,7 +688,8 @@ mod ts_parity {
                 [0.001, 0.05, 0.1845, 2.0, 12.0],
             ),
         ];
-        let expected = [[0.000_151_76, 0.065_090_7, 0.1845, 0.807_588_5, 1.0], [0.005, 0.020_303_1, 0.1845, 0.851_754, 0.9]];
+        let expected =
+            [[0.000_151_76, 0.065_090_7, 0.1845, 0.807_588_5, 1.0], [0.005, 0.020_303_1, 0.1845, 0.851_754, 0.9]];
         for ((p, xs), want) in cases.iter().zip(expected) {
             let s = Spline::new(p);
             for (x, w) in xs.iter().zip(want) {

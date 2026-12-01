@@ -255,8 +255,16 @@ mod tests {
 
     /// One row of pixels, painted with `mode`; returns the resulting colours.
     fn painted(mode: ClipMode, pixels: &[[u8; 3]]) -> Vec<[u8; 3]> {
-        let mut img = Rgba8 { width: pixels.len(), height: 1, data: pixels.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect() };
-        paint(&mut img, &Overlays { display: Some(DisplayClipping { mode, ..Default::default() }), ..Default::default() }, None);
+        let mut img = Rgba8 {
+            width: pixels.len(),
+            height: 1,
+            data: pixels.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        };
+        paint(
+            &mut img,
+            &Overlays { display: Some(DisplayClipping { mode, ..Default::default() }), ..Default::default() },
+            None,
+        );
         img.data.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect()
     }
 
@@ -268,7 +276,10 @@ mod tests {
 
     #[test]
     fn any_channel() {
-        assert_eq!(painted(ClipMode::AnyChannel, &[WHITE, BLACK, GREY, ORANGE, NEAR_WHITE]), [OVER, UNDER, GREY, OVER, NEAR_WHITE]);
+        assert_eq!(
+            painted(ClipMode::AnyChannel, &[WHITE, BLACK, GREY, ORANGE, NEAR_WHITE]),
+            [OVER, UNDER, GREY, OVER, NEAR_WHITE]
+        );
     }
 
     #[test]
@@ -278,7 +289,10 @@ mod tests {
 
     #[test]
     fn saturation_flags_only_colours() {
-        assert_eq!(painted(ClipMode::Saturation, &[WHITE, BLACK, GREY, ORANGE, [0, 0, 200]]), [WHITE, BLACK, GREY, OVER, UNDER]);
+        assert_eq!(
+            painted(ClipMode::Saturation, &[WHITE, BLACK, GREY, ORANGE, [0, 0, 200]]),
+            [WHITE, BLACK, GREY, OVER, UNDER]
+        );
     }
 
     #[test]

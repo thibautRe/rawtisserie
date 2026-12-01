@@ -20,7 +20,8 @@ const SIZE: RenderSize = RenderSize::fit(900, 900);
 
 fn developer() -> Developer {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/raws/sony-ilce-7m3.arw");
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run ./scripts/fetch-golden-raws.sh)", path.display()));
+    let bytes =
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run ./scripts/fetch-golden-raws.sh)", path.display()));
     Developer::from_bytes(&bytes).unwrap()
 }
 
@@ -52,7 +53,8 @@ fn strips_match_the_full_render() {
         // Twice: the second render of the same recipe goes through filmic's 3D table.
         for pass in 0..2 {
             let want = dev.render(&case.recipe, SIZE, Quality::Interactive);
-            let got: Vec<u8> = parts.iter_mut().flat_map(|p| p.render(&case.recipe, Quality::Interactive).data).collect();
+            let got: Vec<u8> =
+                parts.iter_mut().flat_map(|p| p.render(&case.recipe, Quality::Interactive).data).collect();
             assert!(got == want.data, "{} (pass {pass}): strips differ from the full render", path.display());
         }
     }
@@ -88,10 +90,17 @@ fn spatial_cache_and_ids_follow_the_spatial_parameters() {
 fn masks_are_spatial_only_through_their_shapes() {
     let mut dev = developer();
     let mut p = EditParams::default_for(dev.metadata());
-    p.shapes.insert("s".into(), Shape::Ellipse { center: [0.5, 0.5], radii: [0.2, 0.2], rotation: 0.0, feather: 0.02, opacity: 1.0 });
+    p.shapes.insert(
+        "s".into(),
+        Shape::Ellipse { center: [0.5, 0.5], radii: [0.2, 0.2], rotation: 0.0, feather: 0.02, opacity: 1.0 },
+    );
     p.add(Exposure { ev: 1.0, black: 0.0 });
     let masked = p.modules.iter().rposition(|m| m.id == "exposure-2").unwrap();
-    p.modules[masked].mask = Some(Mask { drawn: vec![DrawnShape { shape: "s".into(), ..Default::default() }], feather: 20.0, ..Mask::default() });
+    p.modules[masked].mask = Some(Mask {
+        drawn: vec![DrawnShape { shape: "s".into(), ..Default::default() }],
+        feather: 20.0,
+        ..Mask::default()
+    });
     let (id, _) = dev.spatial_image_id(&p, SIZE);
     assert!(dev.is_spatial_cached(&p, SIZE));
 
@@ -130,7 +139,8 @@ fn masks_are_spatial_only_through_their_shapes() {
     // A LUT's mask is measured on filmic's input: filmic and the LUTs before it aren't
     // what it's computed from.
     p.add(rawtisserie_pipeline::params::Lut::default());
-    p.modules.last_mut().unwrap().mask = Some(Mask { luminance: Some([-2.0, -1.0, 3.0, 4.0]), feather: 10.0, ..Mask::default() });
+    p.modules.last_mut().unwrap().mask =
+        Some(Mask { luminance: Some([-2.0, -1.0, 3.0, 4.0]), feather: 10.0, ..Mask::default() });
     assert!(!dev.is_spatial_cached(&p, SIZE));
     dev.spatial_image_id(&p, SIZE);
     p.get_mut::<rawtisserie_pipeline::params::Filmic>().white_exposure += 1.0;
@@ -140,7 +150,10 @@ fn masks_are_spatial_only_through_their_shapes() {
     dev.spatial_image_id(&p, SIZE);
 
     // The shape, its feather, and the drawn list are spatial.
-    p.shapes.insert("s".into(), Shape::Ellipse { center: [0.4, 0.5], radii: [0.2, 0.2], rotation: 0.0, feather: 0.02, opacity: 1.0 });
+    p.shapes.insert(
+        "s".into(),
+        Shape::Ellipse { center: [0.4, 0.5], radii: [0.2, 0.2], rotation: 0.0, feather: 0.02, opacity: 1.0 },
+    );
     assert!(!dev.is_spatial_cached(&p, SIZE), "moving the shape changes the drawn plane");
     let (moved, _) = dev.spatial_image_id(&p, SIZE);
     assert_ne!(moved, id);
@@ -167,10 +180,14 @@ fn a_masked_exposure_applies_inside_its_shape_only() {
     let mut p = EditParams::default_for(dev.metadata());
     let before = dev.render(&p, SIZE, Quality::Final);
     // The left half of the sensor (no geometry: the left half of the image).
-    p.shapes.insert("left".into(), Shape::Gradient { anchor: [0.5, 0.5], angle: std::f32::consts::PI, feather: 0.0, opacity: 1.0 });
+    p.shapes.insert(
+        "left".into(),
+        Shape::Gradient { anchor: [0.5, 0.5], angle: std::f32::consts::PI, feather: 0.0, opacity: 1.0 },
+    );
     p.add(Exposure { ev: 2.0, black: 0.0 });
     let i = p.modules.iter().rposition(|m| m.id == "exposure-2").unwrap();
-    p.modules[i].mask = Some(Mask { drawn: vec![DrawnShape { shape: "left".into(), ..Default::default() }], ..Mask::default() });
+    p.modules[i].mask =
+        Some(Mask { drawn: vec![DrawnShape { shape: "left".into(), ..Default::default() }], ..Mask::default() });
     let after = dev.render(&p, SIZE, Quality::Final);
     let w = after.width;
     let luma = |img: &rawtisserie_pipeline::Rgba8, x0: usize, x1: usize| -> f64 {
@@ -197,10 +214,18 @@ fn a_masked_exposure_applies_inside_its_shape_only() {
 fn a_switched_off_mask_applies_everywhere() {
     let mut dev = developer();
     let mut p = EditParams::default_for(dev.metadata());
-    p.shapes.insert("s".into(), Shape::Ellipse { center: [0.5, 0.5], radii: [0.1, 0.1], rotation: 0.0, feather: 0.0, opacity: 1.0 });
+    p.shapes.insert(
+        "s".into(),
+        Shape::Ellipse { center: [0.5, 0.5], radii: [0.1, 0.1], rotation: 0.0, feather: 0.0, opacity: 1.0 },
+    );
     let i = p.add(Exposure { ev: 1.0, black: 0.0 });
     let plain = dev.render(&p, SIZE, Quality::Final);
-    p.modules[i].mask = Some(Mask { drawn: vec![DrawnShape { shape: "s".into(), ..Default::default() }], luminance: Some([-1.0, 0.0, 1.0, 2.0]), feather: 10.0, ..Mask::default() });
+    p.modules[i].mask = Some(Mask {
+        drawn: vec![DrawnShape { shape: "s".into(), ..Default::default() }],
+        luminance: Some([-1.0, 0.0, 1.0, 2.0]),
+        feather: 10.0,
+        ..Mask::default()
+    });
     assert_ne!(dev.render(&p, SIZE, Quality::Final).data, plain.data);
     p.modules[i].mask.as_mut().unwrap().enabled = false;
     assert_eq!(dev.render(&p, SIZE, Quality::Final).data, plain.data);
@@ -213,7 +238,13 @@ fn tone_curve_fit_follows_the_modules_before_it() {
     let mut dev = developer();
     let mut p = EditParams::default();
     p.add(ToneCurve::default());
-    let id = p.modules.iter().find(|m| matches!(m.module, rawtisserie_pipeline::params::Module::ToneCurve(_))).unwrap().id.clone();
+    let id = p
+        .modules
+        .iter()
+        .find(|m| matches!(m.module, rawtisserie_pipeline::params::Module::ToneCurve(_)))
+        .unwrap()
+        .id
+        .clone();
     let a = dev.tone_curve_input(&p, &id, SIZE).unwrap();
     assert!(a.fit[0] < a.fit[1] - 1.0, "{:?}", a.fit);
     p.get_mut::<Exposure>().ev += 1.0;
@@ -239,7 +270,10 @@ fn preserving_detail_is_spatial_only_through_its_mask() {
         t
     }
     let (first, _, masks) = dev.spatial(&p, SIZE);
-    assert!(masks.iter().any(|m| m.id == format!("{id}#tones-mean")), "the mask comes with the spatial image, even with flat curves");
+    assert!(
+        masks.iter().any(|m| m.id == format!("{id}#tones-mean")),
+        "the mask comes with the spatial image, even with flat curves"
+    );
     let plain = dev.render(&p, SIZE, Quality::Final);
 
     tones(&mut p, at).rgb[4] = 1.5;
@@ -288,7 +322,10 @@ fn luts_render_the_same_in_strips_and_survive_releasing_the_cache() {
     let mut p = EditParams::default_for(dev.metadata());
     let plain = dev.render(&p, SIZE, Quality::Final);
     let id = dev.luts_mut().load(file.as_bytes()).unwrap();
-    p.add(Lut { lut: Some(LutRef { id: id.clone(), name: "test".into(), path: None }), interpolation: Interpolation::Tetrahedral });
+    p.add(Lut {
+        lut: Some(LutRef { id: id.clone(), name: "test".into(), path: None }),
+        interpolation: Interpolation::Tetrahedral,
+    });
     let looked = dev.render(&p, SIZE, Quality::Final);
     assert_ne!(looked.data, plain.data);
 
@@ -312,10 +349,23 @@ fn luts_render_the_same_in_strips_and_survive_releasing_the_cache() {
     p.modules[lut].mask = Some(Mask { opacity: 0.5, blend: BlendMode::SoftLight, ..Mask::default() });
     let half = dev.render(&p, SIZE, Quality::Final);
     assert!(half.data != looked.data && half.data != plain.data);
-    p.shapes.insert("s".into(), Shape::Ellipse { center: [0.4, 0.5], radii: [0.2, 0.3], rotation: 0.0, feather: 0.1, opacity: 1.0 });
-    p.add(Lut { lut: Some(LutRef { id: id.clone(), name: "test".into(), path: None }), interpolation: Interpolation::Trilinear });
-    p.modules.last_mut().unwrap().mask = Some(Mask { drawn: vec![DrawnShape { shape: "s".into(), ..Default::default() }], blend: BlendMode::Multiply, ..Mask::default() });
-    p.add(Lut { lut: Some(LutRef { id: id.clone(), name: "test".into(), path: None }), interpolation: Interpolation::Tetrahedral });
+    p.shapes.insert(
+        "s".into(),
+        Shape::Ellipse { center: [0.4, 0.5], radii: [0.2, 0.3], rotation: 0.0, feather: 0.1, opacity: 1.0 },
+    );
+    p.add(Lut {
+        lut: Some(LutRef { id: id.clone(), name: "test".into(), path: None }),
+        interpolation: Interpolation::Trilinear,
+    });
+    p.modules.last_mut().unwrap().mask = Some(Mask {
+        drawn: vec![DrawnShape { shape: "s".into(), ..Default::default() }],
+        blend: BlendMode::Multiply,
+        ..Mask::default()
+    });
+    p.add(Lut {
+        lut: Some(LutRef { id: id.clone(), name: "test".into(), path: None }),
+        interpolation: Interpolation::Tetrahedral,
+    });
     p.modules.last_mut().unwrap().mask = Some(Mask { opacity: 0.3, ..Mask::default() });
     // A fresh developer, like the strips (see `strips_match_the_full_render`).
     let mut dev = developer();
@@ -333,7 +383,6 @@ fn luts_render_the_same_in_strips_and_survive_releasing_the_cache() {
         assert!(got == want.data, "masked, pass {pass}: strips differ from the full render");
     }
 }
-
 
 /// A raster shape is another instance's mask as it applies it (roadmap 4.15).
 #[test]
@@ -356,7 +405,13 @@ fn raster_shapes_are_their_sources_masks() {
     p.shapes.insert("r".into(), raster(false));
     p.modules[consumer].mask = Some(Mask { drawn: vec![drawn("r", ShapeOp::Union)], ..Mask::default() });
     assert!(dev.render(&p, SIZE, Quality::Final).data == want.data, "a raster shape is its source's mask");
-    assert!(strips(&mut dev, &p, 3).iter_mut().flat_map(|s| s.render(&p, Quality::Final).data).eq(want.data.iter().copied()), "strips get its plane");
+    assert!(
+        strips(&mut dev, &p, 3)
+            .iter_mut()
+            .flat_map(|s| s.render(&p, Quality::Final).data)
+            .eq(want.data.iter().copied()),
+        "strips get its plane"
+    );
     // …as the source applies it: its invert too.
     p.modules[source].mask.as_mut().unwrap().invert = true;
     assert!(!dev.is_spatial_cached(&p, SIZE), "the source's mask is what the raster shape reads");
@@ -389,9 +444,13 @@ fn raster_shapes_are_their_sources_masks() {
     p.modules[source].mask = Some(Mask { drawn: vec![drawn("left", ShapeOp::Union)], ..Mask::default() });
 
     // Combined with other shapes in their order, as drawn ones are.
-    p.modules[consumer].mask = Some(Mask { drawn: vec![drawn("left", ShapeOp::Union), drawn("left", ShapeOp::Intersection)], ..Mask::default() });
+    p.modules[consumer].mask = Some(Mask {
+        drawn: vec![drawn("left", ShapeOp::Union), drawn("left", ShapeOp::Intersection)],
+        ..Mask::default()
+    });
     let squared = dev.render(&p, SIZE, Quality::Final);
-    p.modules[consumer].mask = Some(Mask { drawn: vec![drawn("left", ShapeOp::Union), drawn("r", ShapeOp::Intersection)], ..Mask::default() });
+    p.modules[consumer].mask =
+        Some(Mask { drawn: vec![drawn("left", ShapeOp::Union), drawn("r", ShapeOp::Intersection)], ..Mask::default() });
     // (Drawn shapes combine on the sensor, before resampling: about the same.)
     let got = dev.render(&p, SIZE, Quality::Final);
     assert!(got.data.iter().zip(&squared.data).all(|(a, b)| a.abs_diff(*b) <= 1), "combined in order");

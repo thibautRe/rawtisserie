@@ -79,11 +79,8 @@ pub fn read(bytes: &[u8]) -> Result<PhotoMetadata> {
 }
 
 pub(crate) fn extract(source: &RawSource, raw: &RawImage) -> PhotoMetadata {
-    let mut meta = PhotoMetadata {
-        make: non_empty(&raw.clean_make),
-        model: non_empty(&raw.clean_model),
-        ..Default::default()
-    };
+    let mut meta =
+        PhotoMetadata { make: non_empty(&raw.clean_make), model: non_empty(&raw.clean_model), ..Default::default() };
 
     let raw_meta = rawler::get_decoder(source).and_then(|d| d.raw_metadata(source, &RawDecodeParams::default()));
     let exif_orientation = raw_meta.as_ref().ok().and_then(|rm| rm.exif.orientation);
@@ -123,10 +120,7 @@ pub(crate) fn extract(source: &RawSource, raw: &RawImage) -> PhotoMetadata {
 /// others (ARW, CR2, NEF, …), so `Normal` from the decoder doesn't override the EXIF tag.
 fn resolve_orientation(decoder: u16, exif: Option<u16>) -> Option<u16> {
     let valid = |o: &u16| (1..=8).contains(o);
-    Some(decoder)
-        .filter(|o| valid(o) && *o != 1)
-        .or(exif.filter(valid))
-        .or(Some(decoder).filter(valid))
+    Some(decoder).filter(|o| valid(o) && *o != 1).or(exif.filter(valid)).or(Some(decoder).filter(valid))
 }
 
 /// [`extract`], plus the lens correction data embedded in the file.
@@ -138,12 +132,8 @@ pub(crate) fn extract_with_lens(source: &RawSource, raw: &RawImage) -> (PhotoMet
 }
 
 pub(crate) fn apply_exif(meta: &mut PhotoMetadata, exif: &Exif) {
-    meta.iso = exif
-        .iso_speed_ratings
-        .map(u32::from)
-        .or(exif.iso_speed)
-        .or(exif.recommended_exposure_index)
-        .filter(|v| *v > 0);
+    meta.iso =
+        exif.iso_speed_ratings.map(u32::from).or(exif.iso_speed).or(exif.recommended_exposure_index).filter(|v| *v > 0);
     meta.exposure_time = exif.exposure_time.and_then(rational);
     meta.f_number = exif.fnumber.and_then(rational);
     meta.focal_length = exif.focal_length.and_then(rational);
@@ -173,10 +163,8 @@ pub(crate) fn apply_exif(meta: &mut PhotoMetadata, exif: &Exif) {
         };
         meta.gps_latitude = coord(gps.gps_latitude, gps.gps_latitude_ref.as_deref(), "S");
         meta.gps_longitude = coord(gps.gps_longitude, gps.gps_longitude_ref.as_deref(), "W");
-        meta.gps_altitude = gps
-            .gps_altitude
-            .and_then(rational)
-            .map(|a| if gps.gps_altitude_ref == Some(1) { -a } else { a });
+        meta.gps_altitude =
+            gps.gps_altitude.and_then(rational).map(|a| if gps.gps_altitude_ref == Some(1) { -a } else { a });
     }
 }
 
@@ -186,7 +174,10 @@ fn exif_datetime_to_iso(date: &str, subsec: Option<&str>, offset: Option<&str>) 
     let (d, t) = date.split_once(' ')?;
     let d: Vec<&str> = d.split(':').collect();
     let t: Vec<&str> = t.split(':').collect();
-    if d.len() != 3 || t.len() != 3 || d.iter().chain(t.iter()).any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit())) {
+    if d.len() != 3
+        || t.len() != 3
+        || d.iter().chain(t.iter()).any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+    {
         return None;
     }
     if d[0] == "0000" {

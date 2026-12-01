@@ -275,7 +275,8 @@ fn table(k1: &Kernels, k2: &Kernels) -> Vec<f32> {
                 let at = |k: &Kernels, c: usize| -> f32 {
                     k.d.iter().enumerate().map(|(t, d)| d * profile[c + t - k.radius]).sum()
                 };
-                let c = (HALF - 2..=HALF + 2).map(|c| c as usize).max_by(|&a, &b| at(k2, a).total_cmp(&at(k2, b))).unwrap();
+                let c =
+                    (HALF - 2..=HALF + 2).map(|c| c as usize).max_by(|&a, &b| at(k2, a).total_cmp(&at(k2, b))).unwrap();
                 sum += at(k1, c) / at(k2, c);
             }
             sum / phases.len() as f32
@@ -306,7 +307,10 @@ fn normal_cdf(z: f64) -> f64 {
 /// Abramowitz & Stegun 7.1.26 (error below 1.5 × 10⁻⁷).
 fn erf(x: f64) -> f64 {
     let t = 1.0 / (1.0 + 0.3275911 * x.abs());
-    let y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * (-x * x).exp();
+    let y = 1.0
+        - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592)
+            * t
+            * (-x * x).exp();
     y.copysign(x)
 }
 

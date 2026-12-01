@@ -13,7 +13,8 @@ use rawtisserie_pipeline::{Developer, EditParams, Quality, RenderSize, Rgba8};
 
 fn developer(name: &str) -> Developer {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/raws").join(name);
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run ./scripts/fetch-golden-raws.sh)", path.display()));
+    let bytes =
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run ./scripts/fetch-golden-raws.sh)", path.display()));
     Developer::from_bytes(&bytes).unwrap()
 }
 
@@ -22,7 +23,8 @@ fn fitted_guides_are_straight_where_they_are_drawn() {
     let mut dev = developer("leica-m10.dng");
     let mut params = EditParams::default_for(dev.metadata());
     let detected = dev.detect_lines(&params, RenderSize::fit(1600, 1600));
-    let guides: Vec<GuideLine> = detected.iter().filter(|s| s.selected).map(|s| GuideLine { a: s.a, b: s.b, vertical: s.vertical }).collect();
+    let guides: Vec<GuideLine> =
+        detected.iter().filter(|s| s.selected).map(|s| GuideLine { a: s.a, b: s.b, vertical: s.vertical }).collect();
     for mode in [FitMode::Vertical, FitMode::Both] {
         let fit = dev.fit_perspective(&params, &guides, mode).expect("a fit");
         let g: &mut Geometry = params.get_mut();
@@ -84,6 +86,9 @@ fn renders_bend_the_same_at_every_size() {
         (g.vertical, g.horizontal, g.shear) = (0.0, 0.0, 0.0);
         let small_plain = dev.render(&plain, RenderSize::fit(600, 600), Quality::Final);
         let base = difference(&small_plain, &dev.render(&plain, RenderSize::fit(2400, 2400), Quality::Final));
-        assert!(diff < 1.5 * base, "{auto_crop:?}: renders differ by {diff:.1} levels on average ({base:.1} without perspective)");
+        assert!(
+            diff < 1.5 * base,
+            "{auto_crop:?}: renders differ by {diff:.1} levels on average ({base:.1} without perspective)"
+        );
     }
 }

@@ -101,7 +101,11 @@ fn bands(p: &ContrastEqualizer, width: usize, height: usize, scale: f32) -> (Vec
         let gain = |c: &[f32; EQUALIZER_NODES]| (2.0 * curve(c, t)).powi(2);
         let fade = (-7.0 * (1.0 - t)).exp2();
         let edge = 0.0025 * curve(&edges, t);
-        l.push(Band { boost: gain(&luma), threshold: fade * 10.0 * curve(&luma_denoise, t) / L_PER_EV, sharpen: edge * L_PER_EV * L_PER_EV });
+        l.push(Band {
+            boost: gain(&luma),
+            threshold: fade * 10.0 * curve(&luma_denoise, t) / L_PER_EV,
+            sharpen: edge * L_PER_EV * L_PER_EV,
+        });
         c.push(Band {
             boost: gain(&chroma),
             threshold: fade * 20.0 * curve(&chroma_denoise, t) / AB_PER_CHROMA,
@@ -206,7 +210,14 @@ fn filter_rows<const N: usize>(src: &[[f32; N]], dst: &mut [[f32; N]], width: us
 
 /// One edge-aware 5-tap pass along the columns, taps `mult` rows apart, a row at a
 /// time. `emit` receives each row's index and filtered values.
-fn filter_columns<const N: usize>(src: &[[f32; N]], width: usize, height: usize, mult: usize, sharpen: f32, mut emit: impl FnMut(usize, &[[f32; N]])) {
+fn filter_columns<const N: usize>(
+    src: &[[f32; N]],
+    width: usize,
+    height: usize,
+    mult: usize,
+    sharpen: f32,
+    mut emit: impl FnMut(usize, &[[f32; N]]),
+) {
     let mut out = vec![[0.0; N]; width];
     for y in 0..height {
         let [a, b, c, d, e] = clamped_taps(y, height, mult).map(|j| &src[j * width..(j + 1) * width]);
@@ -309,7 +320,14 @@ mod tests {
 
     #[test]
     fn split_join_round_trips() {
-        for px in [[0.18f32, 0.18, 0.18], [0.5, 0.1, 0.02], [0.0, 0.0, 0.0], [1e-5, 2e-5, 0.0], [-0.001, 0.002, 0.001], [20.0, 3.0, 1.0]] {
+        for px in [
+            [0.18f32, 0.18, 0.18],
+            [0.5, 0.1, 0.02],
+            [0.0, 0.0, 0.0],
+            [1e-5, 2e-5, 0.0],
+            [-0.001, 0.002, 0.001],
+            [20.0, 3.0, 1.0],
+        ] {
             let back = join(split(px));
             assert!(back.iter().zip(px).all(|(a, b)| (a - b).abs() < 1e-5 * b.abs().max(1.0)), "{px:?} → {back:?}");
         }

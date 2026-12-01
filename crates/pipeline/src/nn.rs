@@ -107,7 +107,9 @@ impl Tensors<'_> {
             if t.get("name").and_then(Value::as_str) != Some(name) {
                 continue;
             }
-            let (Some(offset), Some(size)) = (t.get("offset").and_then(Value::as_u64), t.get("size").and_then(Value::as_u64)) else {
+            let (Some(offset), Some(size)) =
+                (t.get("offset").and_then(Value::as_u64), t.get("size").and_then(Value::as_u64))
+            else {
                 return err(format!("tensor {name} without offset or size"));
             };
             let (offset, size) = (offset as usize, size as usize);
@@ -156,10 +158,16 @@ impl Tensors<'_> {
 
 fn net_config(cfg: Option<&Value>, out_max: usize) -> Result<NetConfig, ModelError> {
     let get = |k: &str| cfg.and_then(|c| c.get(k)).and_then(Value::as_u64).map(|v| v as usize);
-    let (Some(base), Some(depth), Some(in_channels), Some(out_channels)) = (get("base"), get("depth"), get("in_channels"), get("out_channels")) else {
+    let (Some(base), Some(depth), Some(in_channels), Some(out_channels)) =
+        (get("base"), get("depth"), get("in_channels"), get("out_channels"))
+    else {
         return err("incomplete net configuration");
     };
-    if !(1..=512).contains(&base) || !(1..=MAX_DEPTH).contains(&depth) || !(1..=16).contains(&in_channels) || !(1..=out_max).contains(&out_channels) {
+    if !(1..=512).contains(&base)
+        || !(1..=MAX_DEPTH).contains(&depth)
+        || !(1..=16).contains(&in_channels)
+        || !(1..=out_max).contains(&out_channels)
+    {
         return err("net configuration out of the supported range");
     }
     Ok(NetConfig { base, depth, in_channels, out_channels })
@@ -182,7 +190,8 @@ impl Model {
         if header_len == 0 || header_len > 64 << 20 || bytes.len() < 12 + header_len {
             return err("truncated header");
         }
-        let header: Value = serde_json::from_slice(&bytes[12..12 + header_len]).map_err(|e| ModelError(format!("header: {e}")))?;
+        let header: Value =
+            serde_json::from_slice(&bytes[12..12 + header_len]).map_err(|e| ModelError(format!("header: {e}")))?;
         let payload = &bytes[12 + header_len..];
         let (Some(cfg), Some(list)) = (header.get("cfg"), header.get("tensors").and_then(Value::as_array)) else {
             return err("header without cfg or tensors");
@@ -198,7 +207,12 @@ impl Model {
                 if !(2..=16).contains(&bayer) || !(2..=16).contains(&xtrans) {
                     return err("bin factors out of the supported range");
                 }
-                let anchor = cfg.get("anchor").and_then(Value::as_u64).map(|a| a as usize).filter(|a| (8..=256).contains(a)).unwrap_or(0);
+                let anchor = cfg
+                    .get("anchor")
+                    .and_then(Value::as_u64)
+                    .map(|a| a as usize)
+                    .filter(|a| (8..=256).contains(a))
+                    .unwrap_or(0);
                 let fine = tensors.unet("fine.", net_config(cfg.get("fine"), 1)?)?;
                 let coarse = tensors.unet("coarse.", net_config(cfg.get("coarse"), 8)?)?;
                 (fine, Some(coarse), bayer, xtrans, anchor)
@@ -223,7 +237,12 @@ impl Model {
     }
 
     pub fn coarse_config(&self) -> Option<NetConfig> {
-        self.coarse.as_ref().map(|u| NetConfig { base: u.base, depth: u.depth, in_channels: u.in_ch, out_channels: u.out_ch })
+        self.coarse.as_ref().map(|u| NetConfig {
+            base: u.base,
+            depth: u.depth,
+            in_channels: u.in_ch,
+            out_channels: u.out_ch,
+        })
     }
 
     /// Superpixel size of the coarse stage for the sensor's CFA family, 1 without one.
@@ -260,10 +279,22 @@ impl Model {
     /// output: 3 planes), else the fine one (output: 1 plane). With `residual` the head
     /// is subtracted from the matching input planes (the denoised signal), else the raw
     /// head (the predicted noise) is returned.
-    pub fn forward(&self, coarse: bool, input: &[f32], width: usize, height: usize, residual: bool) -> Option<Vec<f32>> {
+    pub fn forward(
+        &self,
+        coarse: bool,
+        input: &[f32],
+        width: usize,
+        height: usize,
+        residual: bool,
+    ) -> Option<Vec<f32>> {
         let u = if coarse { self.coarse.as_ref()? } else { &self.fine };
         let align = 1 << u.depth;
-        if width == 0 || height == 0 || width % align != 0 || height % align != 0 || input.len() < u.in_ch * width * height {
+        if width == 0
+            || height == 0
+            || width % align != 0
+            || height % align != 0
+            || input.len() < u.in_ch * width * height
+        {
             return None;
         }
         Some(self.unet_forward(u, input, width, height, residual))
@@ -376,7 +407,8 @@ impl Model {
             for ic in 0..in_ch {
                 for t in 0..9 {
                     for o in 0..KB_OC {
-                        packed[((blk * in_ch + ic) * 9 + t) * KB_OC + o] = self.blob[cv.w + ((blk * KB_OC + o) * in_ch + ic) * 9 + t];
+                        packed[((blk * in_ch + ic) * 9 + t) * KB_OC + o] =
+                            self.blob[cv.w + ((blk * KB_OC + o) * in_ch + ic) * 9 + t];
                     }
                 }
             }
@@ -418,7 +450,8 @@ impl Model {
                             for ic in 0..in_ch {
                                 for ky in 0..3 {
                                     for kx in 0..3 {
-                                        a += wb[(ic * 9 + ky * 3 + kx) * KB_OC + o] * band[ic * pplane + (oy + ky) * pw + x + kx];
+                                        a += wb[(ic * 9 + ky * 3 + kx) * KB_OC + o]
+                                            * band[ic * pplane + (oy + ky) * pw + x + kx];
                                     }
                                 }
                             }
@@ -555,7 +588,17 @@ impl Model {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn accumulate_strided(&self, cv: &Conv, wi: usize, nb: usize, ow: usize, row: &[f32], shift: isize, stride: usize, acc: &mut [f32]) {
+    fn accumulate_strided(
+        &self,
+        cv: &Conv,
+        wi: usize,
+        nb: usize,
+        ow: usize,
+        row: &[f32],
+        shift: isize,
+        stride: usize,
+        acc: &mut [f32],
+    ) {
         let wstride = cv.in_ch * cv.k * cv.k;
         for r in 0..nb {
             let wr = self.blob[wi + r * wstride];
@@ -574,7 +617,15 @@ impl Model {
 /// starting at `base` in the padded planes, accumulated in (ic, ky, kx) order.
 #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
 #[inline(always)]
-fn kernel_block(wb: &[f32], padded: &[f32], base: usize, pw: usize, pplane: usize, in_ch: usize, bias: &[f32; KB_OC]) -> [[f32; KB_PX]; KB_OC] {
+fn kernel_block(
+    wb: &[f32],
+    padded: &[f32],
+    base: usize,
+    pw: usize,
+    pplane: usize,
+    in_ch: usize,
+    bias: &[f32; KB_OC],
+) -> [[f32; KB_PX]; KB_OC] {
     let mut acc: [[f32; KB_PX]; KB_OC] = std::array::from_fn(|o| [bias[o]; KB_PX]);
     for ic in 0..in_ch {
         let wic = &wb[ic * 9 * KB_OC..][..9 * KB_OC];
@@ -598,7 +649,15 @@ fn kernel_block(wb: &[f32], padded: &[f32], base: usize, pw: usize, pplane: usiz
 /// accumulators in registers. Separate multiply and add, so the results are the same.
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 #[inline(always)]
-fn kernel_block(wb: &[f32], padded: &[f32], base: usize, pw: usize, pplane: usize, in_ch: usize, bias: &[f32; KB_OC]) -> [[f32; KB_PX]; KB_OC] {
+fn kernel_block(
+    wb: &[f32],
+    padded: &[f32],
+    base: usize,
+    pw: usize,
+    pplane: usize,
+    in_ch: usize,
+    bias: &[f32; KB_OC],
+) -> [[f32; KB_PX]; KB_OC] {
     use std::arch::wasm32::*;
     const _: () = assert!(KB_PX == 4 && KB_OC == 8);
     let mut acc: [v128; KB_OC] = std::array::from_fn(|o| f32x4_splat(bias[o]));
@@ -616,7 +675,9 @@ fn kernel_block(wb: &[f32], padded: &[f32], base: usize, pw: usize, pplane: usiz
             }
         }
     }
-    acc.map(|a| [f32x4_extract_lane::<0>(a), f32x4_extract_lane::<1>(a), f32x4_extract_lane::<2>(a), f32x4_extract_lane::<3>(a)])
+    acc.map(|a| {
+        [f32x4_extract_lane::<0>(a), f32x4_extract_lane::<1>(a), f32x4_extract_lane::<2>(a), f32x4_extract_lane::<3>(a)]
+    })
 }
 
 /// Exact GELU, as PyTorch's `nn.GELU(approximate='none')`.
@@ -702,12 +763,55 @@ pub fn erf(x: f32) -> f32 {
     const EFX8: f32 = 1.0270333290e+00;
     const PP: [f32; 5] = [1.2837916613e-01, -3.2504209876e-01, -2.8481749818e-02, -5.7702702470e-03, -2.3763017452e-05];
     const QQ: [f32; 5] = [3.9791721106e-01, 6.5022252500e-02, 5.0813062117e-03, 1.3249473704e-04, -3.9602282413e-06];
-    const PA: [f32; 7] = [-2.3621185683e-03, 4.1485610604e-01, -3.7220788002e-01, 3.1834661961e-01, -1.1089469492e-01, 3.5478305072e-02, -2.1663755178e-03];
-    const QA: [f32; 6] = [1.0642088205e-01, 5.4039794207e-01, 7.1828655899e-02, 1.2617121637e-01, 1.3637083583e-02, 1.1984500103e-02];
-    const RA: [f32; 8] = [-9.8649440333e-03, -6.9385856390e-01, -1.0558626175e+01, -6.2375331879e+01, -1.6239666748e+02, -1.8460508728e+02, -8.1287437439e+01, -9.8143291473e+00];
-    const SA: [f32; 8] = [1.9651271820e+01, 1.3765776062e+02, 4.3456588745e+02, 6.4538726807e+02, 4.2900814819e+02, 1.0863500214e+02, 6.5702495575e+00, -6.0424413532e-02];
-    const RB: [f32; 7] = [-9.8649431020e-03, -7.9928326607e-01, -1.7757955551e+01, -1.6063638306e+02, -6.3756646729e+02, -1.0250950928e+03, -4.8351919556e+02];
-    const SB: [f32; 7] = [3.0338060379e+01, 3.2579251099e+02, 1.5367296143e+03, 3.1998581543e+03, 2.5530502930e+03, 4.7452853394e+02, -2.2440952301e+01];
+    const PA: [f32; 7] = [
+        -2.3621185683e-03,
+        4.1485610604e-01,
+        -3.7220788002e-01,
+        3.1834661961e-01,
+        -1.1089469492e-01,
+        3.5478305072e-02,
+        -2.1663755178e-03,
+    ];
+    const QA: [f32; 6] =
+        [1.0642088205e-01, 5.4039794207e-01, 7.1828655899e-02, 1.2617121637e-01, 1.3637083583e-02, 1.1984500103e-02];
+    const RA: [f32; 8] = [
+        -9.8649440333e-03,
+        -6.9385856390e-01,
+        -1.0558626175e+01,
+        -6.2375331879e+01,
+        -1.6239666748e+02,
+        -1.8460508728e+02,
+        -8.1287437439e+01,
+        -9.8143291473e+00,
+    ];
+    const SA: [f32; 8] = [
+        1.9651271820e+01,
+        1.3765776062e+02,
+        4.3456588745e+02,
+        6.4538726807e+02,
+        4.2900814819e+02,
+        1.0863500214e+02,
+        6.5702495575e+00,
+        -6.0424413532e-02,
+    ];
+    const RB: [f32; 7] = [
+        -9.8649431020e-03,
+        -7.9928326607e-01,
+        -1.7757955551e+01,
+        -1.6063638306e+02,
+        -6.3756646729e+02,
+        -1.0250950928e+03,
+        -4.8351919556e+02,
+    ];
+    const SB: [f32; 7] = [
+        3.0338060379e+01,
+        3.2579251099e+02,
+        1.5367296143e+03,
+        3.1998581543e+03,
+        2.5530502930e+03,
+        4.7452853394e+02,
+        -2.2440952301e+01,
+    ];
 
     let bits = x.to_bits();
     let sign = bits >> 31 != 0;
@@ -738,8 +842,12 @@ pub fn erf(x: f32) -> f32 {
             let s = 1.0 / (ax * ax);
             let (r, ss) = if ix < 0x4036_db6d {
                 (
-                    RA[0] + s * (RA[1] + s * (RA[2] + s * (RA[3] + s * (RA[4] + s * (RA[5] + s * (RA[6] + s * RA[7])))))),
-                    1.0 + s * (SA[0] + s * (SA[1] + s * (SA[2] + s * (SA[3] + s * (SA[4] + s * (SA[5] + s * (SA[6] + s * SA[7]))))))),
+                    RA[0]
+                        + s * (RA[1] + s * (RA[2] + s * (RA[3] + s * (RA[4] + s * (RA[5] + s * (RA[6] + s * RA[7])))))),
+                    1.0 + s
+                        * (SA[0]
+                            + s * (SA[1]
+                                + s * (SA[2] + s * (SA[3] + s * (SA[4] + s * (SA[5] + s * (SA[6] + s * SA[7]))))))),
                 )
             } else {
                 (
@@ -763,14 +871,25 @@ mod tests {
 
     #[test]
     fn fast_erf_is_close_to_erf() {
-        let max = (-60_000..=60_000).map(|i| i as f32 / 10_000.0).map(|x| (fast_erf(x) - erf(x)).abs()).fold(0.0f32, f32::max);
+        let max = (-60_000..=60_000)
+            .map(|i| i as f32 / 10_000.0)
+            .map(|x| (fast_erf(x) - erf(x)).abs())
+            .fold(0.0f32, f32::max);
         eprintln!("fast_erf max abs error {max:e}");
         assert!(max < 1e-6, "{max}");
     }
 
     #[test]
     fn erf_matches_known_values() {
-        for (x, e) in [(0.0f32, 0.0f64), (0.1, 0.1124629160), (0.5, 0.5204998778), (1.0, 0.8427007929), (2.0, 0.9953222650), (3.5, 0.9999992569), (-0.7, -0.6778011938)] {
+        for (x, e) in [
+            (0.0f32, 0.0f64),
+            (0.1, 0.1124629160),
+            (0.5, 0.5204998778),
+            (1.0, 0.8427007929),
+            (2.0, 0.9953222650),
+            (3.5, 0.9999992569),
+            (-0.7, -0.6778011938),
+        ] {
             assert!((erf(x) as f64 - e).abs() < 2e-7, "erf({x}) = {} vs {e}", erf(x));
         }
     }

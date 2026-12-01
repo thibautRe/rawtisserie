@@ -62,7 +62,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let i = l.len() * 99 / 100;
             *l.select_nth_unstable_by(i, |a, b| a.total_cmp(b)).1
         };
-        let grey = |p: [f32; 3]| ((0.25 * p[0] + 0.5 * p[1] + 0.25 * p[2]) / peak).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0;
+        let grey =
+            |p: [f32; 3]| ((0.25 * p[0] + 0.5 * p[1] + 0.25 * p[2]) / peak).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0;
         let mut img = Rgba8 { width: w, height: h, data: vec![255; w * h * 4] };
         for (i, p) in base.pixels.iter().enumerate() {
             let c = over(&map, grey(*p) * 0.5, (i % w) as f32 / w as f32, (i / w) as f32 / h as f32);
@@ -73,16 +74,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let name = Path::new(path).file_stem().unwrap().to_string_lossy().to_string();
         std::fs::write(out.join(format!("{name}.jpg")), encode::jpeg(&img, 88)?)?;
 
-        for (i, point) in std::env::var("FOCUS_CROPS").unwrap_or_default().split(';').filter(|s| !s.is_empty()).enumerate() {
-            let [x, y] = <[f32; 2]>::try_from(point.split(',').map(|v| v.parse().unwrap()).collect::<Vec<f32>>()).unwrap();
+        for (i, point) in
+            std::env::var("FOCUS_CROPS").unwrap_or_default().split(';').filter(|s| !s.is_empty()).enumerate()
+        {
+            let [x, y] =
+                <[f32; 2]>::try_from(point.split(',').map(|v| v.parse().unwrap()).collect::<Vec<f32>>()).unwrap();
             let size = 500;
             let rx = ((x * photo.width as f32) as usize).saturating_sub(size / 2).min(photo.width - size);
             let ry = ((y * photo.height as f32) as usize).saturating_sub(size / 2).min(photo.height - size);
-            let crop = demosaic::develop_base_region(&photo, 1, rawtisserie_pipeline::Region { x: rx, y: ry, width: size, height: size });
+            let crop = demosaic::develop_base_region(
+                &photo,
+                1,
+                rawtisserie_pipeline::Region { x: rx, y: ry, width: size, height: size },
+            );
             let mut plain = Rgba8 { width: size, height: size, data: vec![255; size * size * 4] };
             let mut marked = plain.clone();
             for (j, p) in crop.pixels.iter().enumerate() {
-                let (u, v) = ((rx + j % size) as f32 / photo.width as f32, (ry + j / size) as f32 / photo.height as f32);
+                let (u, v) =
+                    ((rx + j % size) as f32 / photo.width as f32, (ry + j / size) as f32 / photo.height as f32);
                 let c = over(&map, grey(*p) * 0.5, u, v);
                 for k in 0..3 {
                     plain.data[j * 4 + k] = ((p[k] / peak).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0) as u8;

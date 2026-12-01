@@ -36,8 +36,10 @@ const NORM_MIN: f32 = 1.525_878_9e-5;
 const INVERSE_SQRT_3: f32 = 0.577_350_26;
 
 /// XYZ → CAT16 LMS (CIECAM16).
-pub(crate) const XYZ_TO_CAT16: Mat3 = [[0.401288, 0.650173, -0.051461], [-0.250268, 1.204414, 0.045854], [-0.002079, 0.048952, 0.953127]];
-pub(crate) const CAT16_TO_XYZ: Mat3 = [[1.862068, -1.011255, 0.149187], [0.38752, 0.621447, -0.008974], [-0.015841, -0.034123, 1.049964]];
+pub(crate) const XYZ_TO_CAT16: Mat3 =
+    [[0.401288, 0.650173, -0.051461], [-0.250268, 1.204414, 0.045854], [-0.002079, 0.048952, 0.953127]];
+pub(crate) const CAT16_TO_XYZ: Mat3 =
+    [[1.862068, -1.011255, 0.149187], [0.38752, 0.621447, -0.008974], [-0.015841, -0.034123, 1.049964]];
 /// XYZ → Bradford LMS.
 const XYZ_TO_BRADFORD: Mat3 = [[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]];
 const BRADFORD_TO_XYZ: Mat3 = [[0.9870, -0.1471, 0.1600], [0.4323, 0.5184, 0.0493], [-0.0085, 0.0400, 0.9685]];
@@ -206,7 +208,8 @@ impl CalibrationStage {
         };
         let mix = [row(p.red, p.normalize_red), row(p.green, p.normalize_green), row(p.blue, p.normalize_blue)];
         let mean = |v: &[f32; 3], normalize: bool| if normalize { sum(v) / 3.0 } else { 0.0 };
-        let (norm_sat, norm_light) = (mean(&p.colorfulness, p.normalize_colorfulness), mean(&p.brightness, p.normalize_brightness));
+        let (norm_sat, norm_light) =
+            (mean(&p.colorfulness, p.normalize_colorfulness), mean(&p.brightness, p.normalize_brightness));
         let saturation = p.colorfulness.map(|v| -v + norm_sat);
         let lightness = p.brightness.map(|v| v - norm_light);
         let grey_sum = sum(&p.grey);
@@ -227,7 +230,13 @@ impl CalibrationStage {
         };
 
         let identity_mix = mix == color::IDENTITY;
-        if identity_mix && scale.iter().all(|&s| (s - 1.0).abs() < 1e-6) && p.gamut == 0.0 && !p.clip && luma_chroma.is_none() && grey.is_none() {
+        if identity_mix
+            && scale.iter().all(|&s| (s - 1.0).abs() < 1e-6)
+            && p.gamut == 0.0
+            && !p.clip
+            && luma_chroma.is_none()
+            && grey.is_none()
+        {
             return None;
         }
 
@@ -406,23 +415,37 @@ pub fn detect_illuminant(img: &Image, adjust: impl Fn(Rgb) -> Rgb, method: Detec
     let at = |gx: usize, gy: usize, c: usize| grid[gy * gw + gx][c];
     let (mut acc, mut elements) = ([0.0f64; 2], 0.0f64);
     // Ansel's bounds: 2·OFF ≤ i < height − 4·OFF.
-    let (y_end, x_end) = ((img.height.saturating_sub(4 * OFF)).div_ceil(OFF), (img.width.saturating_sub(4 * OFF)).div_ceil(OFF));
+    let (y_end, x_end) =
+        ((img.height.saturating_sub(4 * OFF)).div_ceil(OFF), (img.width.saturating_sub(4 * OFF)).div_ceil(OFF));
     for gy in 2..y_end {
         for gx in 2..x_end {
             let n = |dx: isize, dy: isize, c: usize| at((gx as isize + dx) as usize, (gy as isize + dy) as usize, c);
             let mut average = [0.0f32; 2];
             for (c, a) in average.iter_mut().enumerate() {
                 // B-spline local average.
-                *a = (n(-1, -1, c) + 2.0 * n(0, -1, c) + n(1, -1, c) + 2.0 * n(-1, 0, c) + 4.0 * n(0, 0, c) + 2.0 * n(1, 0, c) + n(-1, 1, c) + 2.0 * n(0, 1, c) + n(1, 1, c)) / 16.0;
+                *a = (n(-1, -1, c)
+                    + 2.0 * n(0, -1, c)
+                    + n(1, -1, c)
+                    + 2.0 * n(-1, 0, c)
+                    + 4.0 * n(0, 0, c)
+                    + 2.0 * n(1, 0, c)
+                    + n(-1, 1, c)
+                    + 2.0 * n(0, 1, c)
+                    + n(1, 1, c))
+                    / 16.0;
             }
             let p_norm = |v: [f32; 2]| (v[0].abs().powi(8) + v[1].abs().powi(8)).powf(1.0 / 8.0) + NORM_MIN;
             match method {
                 Detection::Surfaces => {
                     let average = average.map(|a| a.max(0.0));
                     let neighbours = || (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy)));
-                    let var = |c: usize| neighbours().map(|(dx, dy)| (n(dx, dy, c) - average[c]).powi(2)).sum::<f32>() / 9.0;
+                    let var =
+                        |c: usize| neighbours().map(|(dx, dy)| (n(dx, dy, c) - average[c]).powi(2)).sum::<f32>() / 9.0;
                     // Covariance of the chroma channels: ~0 for noise or chromatic aberration.
-                    let covar = neighbours().map(|(dx, dy)| (n(dx, dy, 0) - average[0]) * (n(dx, dy, 1) - average[1])).sum::<f32>() / 9.0;
+                    let covar = neighbours()
+                        .map(|(dx, dy)| (n(dx, dy, 0) - average[0]) * (n(dx, dy, 1) - average[1]))
+                        .sum::<f32>()
+                        / 9.0;
                     let weight = var(0) * var(1) * covar;
                     let p = p_norm(average);
                     for c in 0..2 {
@@ -466,7 +489,12 @@ mod tests {
         for (a, b) in [(XYZ_TO_CAT16, CAT16_TO_XYZ), (XYZ_TO_BRADFORD, BRADFORD_TO_XYZ)] {
             let m = mul(&a, &b);
             // Ansel's Bradford matrices have 4 decimals.
-            assert!(approx(m[0], [1.0, 0.0, 0.0], 2e-4) && approx(m[1], [0.0, 1.0, 0.0], 2e-4) && approx(m[2], [0.0, 0.0, 1.0], 2e-4), "{m:?}");
+            assert!(
+                approx(m[0], [1.0, 0.0, 0.0], 2e-4)
+                    && approx(m[1], [0.0, 1.0, 0.0], 2e-4)
+                    && approx(m[2], [0.0, 0.0, 1.0], 2e-4),
+                "{m:?}"
+            );
         }
     }
 
@@ -484,9 +512,16 @@ mod tests {
 
     #[test]
     fn pipeline_illuminant_without_extras_is_identity() {
-        let neutral = ColorCalibration { illuminant: Illuminant::Pipeline, gamut: 0.0, clip: false, ..Default::default() };
+        let neutral =
+            ColorCalibration { illuminant: Illuminant::Pipeline, gamut: 0.0, clip: false, ..Default::default() };
         assert!(CalibrationStage::new(&neutral, None).is_none());
-        let none = ColorCalibration { adaptation: Adaptation::None, illuminant: Illuminant::Daylight, gamut: 0.0, clip: false, ..Default::default() };
+        let none = ColorCalibration {
+            adaptation: Adaptation::None,
+            illuminant: Illuminant::Daylight,
+            gamut: 0.0,
+            clip: false,
+            ..Default::default()
+        };
         assert!(CalibrationStage::new(&none, None).is_none());
         // As shot, without a known as-shot light, still compresses the gamut.
         let s = CalibrationStage::new(&ColorCalibration::default(), None).unwrap();

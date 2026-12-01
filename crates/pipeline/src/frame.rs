@@ -11,7 +11,6 @@
 
 use serde::{Deserialize, Serialize};
 
-
 /// Orientation of the frame when it has an aspect ratio.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,7 +115,14 @@ impl Frame {
     /// A `width × height` image of interleaved samples (`color.len()` per pixel) in
     /// this frame, with the border and line colours given as samples too. Returns the
     /// framed image's size and samples.
-    pub fn apply_pixels<T: Copy>(&self, img: &[T], width: usize, height: usize, color: &[T], line: &[T]) -> (usize, usize, Vec<T>) {
+    pub fn apply_pixels<T: Copy>(
+        &self,
+        img: &[T],
+        width: usize,
+        height: usize,
+        color: &[T],
+        line: &[T],
+    ) -> (usize, usize, Vec<T>) {
         let channels = color.len();
         assert_eq!(line.len(), channels);
         assert_eq!(img.len(), width * height * channels);
@@ -205,7 +211,13 @@ mod tests {
     #[test]
     fn apply_paints_border_line_and_image() {
         let img = [9u8, 9, 9, 255].repeat(100);
-        let f = Frame { line: 0.1, line_offset: 0.1, color: "#102030".into(), line_color: "#ff0000".into(), ..frame(0.5, 0.0) };
+        let f = Frame {
+            line: 0.1,
+            line_offset: 0.1,
+            color: "#102030".into(),
+            line_color: "#ff0000".into(),
+            ..frame(0.5, 0.0)
+        };
         let [[r, g, b], [lr, lg, lb]] = f.colors();
         let (width, height, out) = f.apply_pixels(&img, 10, 10, &[r, g, b, 255], &[lr, lg, lb, 255]);
         assert_eq!((width, height), (20, 20));

@@ -124,7 +124,11 @@ pub struct Clut {
 
 impl std::fmt::Debug for Clut {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Clut").field("id", &self.id).field("size", &self.size).field("bit_depth", &self.bit_depth()).finish()
+        f.debug_struct("Clut")
+            .field("id", &self.id)
+            .field("size", &self.size)
+            .field("bit_depth", &self.bit_depth())
+            .finish()
     }
 }
 
@@ -210,7 +214,8 @@ impl Clut {
         match &self.data {
             Data::U8(_) => {
                 let body = &canonical[HEADER_LEN..];
-                deltas.extend(body.iter().enumerate().map(|(i, &v)| if i < 3 { v } else { v.wrapping_sub(body[i - 3]) }));
+                deltas
+                    .extend(body.iter().enumerate().map(|(i, &v)| if i < 3 { v } else { v.wrapping_sub(body[i - 3]) }));
             }
             Data::U16(d) => {
                 let samples: Vec<u16> = d.iter().flatten().copied().collect();
@@ -283,9 +288,7 @@ impl Clut {
         let data = match depth {
             8 if body.len() == nodes * 3 => Data::U8(body.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()),
             16 if body.len() == nodes * 6 => Data::U16(
-                body.chunks_exact(6)
-                    .map(|c| [0, 1, 2].map(|i| u16::from_le_bytes([c[2 * i], c[2 * i + 1]])))
-                    .collect(),
+                body.chunks_exact(6).map(|c| [0, 1, 2].map(|i| u16::from_le_bytes([c[2 * i], c[2 * i + 1]]))).collect(),
             ),
             8 | 16 => return Err(err("wrong data length")),
             _ => return Err(err("unknown bit depth")),
@@ -308,7 +311,9 @@ impl Clut {
             let mut words = line.split_whitespace();
             let first = words.next().unwrap_or_default();
             let floats = |words: std::str::SplitWhitespace| -> Result<Vec<f32>, ClutError> {
-                words.map(|w| w.parse::<f32>().ok().filter(|v| v.is_finite()).ok_or_else(|| err("expected a number"))).collect()
+                words
+                    .map(|w| w.parse::<f32>().ok().filter(|v| v.is_finite()).ok_or_else(|| err("expected a number")))
+                    .collect()
             };
             let triple = |words| -> Result<Rgb, ClutError> {
                 let v = floats(words)?;
@@ -328,7 +333,8 @@ impl Clut {
                     if size.is_some() {
                         return Err(err("LUT_3D_SIZE given twice"));
                     }
-                    let n = words.next().and_then(|w| w.parse::<usize>().ok()).ok_or_else(|| err("invalid LUT_3D_SIZE"))?;
+                    let n =
+                        words.next().and_then(|w| w.parse::<usize>().ok()).ok_or_else(|| err("invalid LUT_3D_SIZE"))?;
                     size = Some(check_size(n)?);
                     values.reserve(n * n * n);
                 }
@@ -363,7 +369,8 @@ impl Clut {
         let header = decoder.read_header_info().map_err(|e| err(&e))?;
         let (width, height) = (header.width as usize, header.height as usize);
         let level = (1..=16).find(|l| l * l * l == width).filter(|_| width == height);
-        let level = level.ok_or_else(|| ClutError::Hald(format!("{width}×{height} isn't a Hald CLUT (L³ × L³ pixels)")))?;
+        let level =
+            level.ok_or_else(|| ClutError::Hald(format!("{width}×{height} isn't a Hald CLUT (L³ × L³ pixels)")))?;
         let size = check_size(level * level)?;
         let mut reader = decoder.read_info().map_err(|e| err(&e))?;
         let mut buf = vec![0; reader.output_buffer_size().ok_or_else(|| ClutError::Hald("too large".into()))?];
@@ -443,9 +450,7 @@ impl Clut {
         let base = coord.map(|c| (c as usize).min(n - 2));
         let [r, g, b]: Rgb = std::array::from_fn(|i| coord[i] - base[i] as f32);
         let origin = base[0] + n * (base[1] + n * base[2]);
-        let at = |dr: usize, dg: usize, db: usize| -> Rgb {
-            data[origin + dr + n * (dg + n * db)].map(|v| v.value())
-        };
+        let at = |dr: usize, dg: usize, db: usize| -> Rgb { data[origin + dr + n * (dg + n * db)].map(|v| v.value()) };
         let out = match interpolation {
             Interpolation::Tetrahedral => {
                 let (c000, c111) = (at(0, 0, 0), at(1, 1, 1));
@@ -466,7 +471,9 @@ impl Clut {
                 } else {
                     (at(0, 1, 0), at(1, 1, 0), g, r, b)
                 };
-                std::array::from_fn(|i| c000[i] + (p1[i] - c000[i]) * t1 + (p2[i] - p1[i]) * t2 + (c111[i] - p2[i]) * t3)
+                std::array::from_fn(|i| {
+                    c000[i] + (p1[i] - c000[i]) * t1 + (p2[i] - p1[i]) * t2 + (c111[i] - p2[i]) * t3
+                })
             }
             Interpolation::Trilinear => {
                 let lerp = |a: Rgb, b: Rgb, t: f32| -> Rgb { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) };
@@ -483,19 +490,28 @@ impl Clut {
                 if g > r && b > r {
                     let (c010, c001, c011) = (at(0, 1, 0), at(0, 0, 1), at(0, 1, 1));
                     std::array::from_fn(|i| {
-                        c000[i] + (c111[i] - c011[i]) * r + (c010[i] - c000[i]) * g + (c001[i] - c000[i]) * b
+                        c000[i]
+                            + (c111[i] - c011[i]) * r
+                            + (c010[i] - c000[i]) * g
+                            + (c001[i] - c000[i]) * b
                             + (c011[i] - c001[i] - c010[i] + c000[i]) * g * b
                     })
                 } else if r > g && b > g {
                     let (c100, c001, c101) = (at(1, 0, 0), at(0, 0, 1), at(1, 0, 1));
                     std::array::from_fn(|i| {
-                        c000[i] + (c100[i] - c000[i]) * r + (c111[i] - c101[i]) * g + (c001[i] - c000[i]) * b
+                        c000[i]
+                            + (c100[i] - c000[i]) * r
+                            + (c111[i] - c101[i]) * g
+                            + (c001[i] - c000[i]) * b
                             + (c101[i] - c001[i] - c100[i] + c000[i]) * r * b
                     })
                 } else {
                     let (c100, c010, c110) = (at(1, 0, 0), at(0, 1, 0), at(1, 1, 0));
                     std::array::from_fn(|i| {
-                        c000[i] + (c100[i] - c000[i]) * r + (c010[i] - c000[i]) * g + (c111[i] - c110[i]) * b
+                        c000[i]
+                            + (c100[i] - c000[i]) * r
+                            + (c010[i] - c000[i]) * g
+                            + (c111[i] - c110[i]) * b
                             + (c110[i] - c100[i] - c010[i] + c000[i]) * r * g
                     })
                 }
@@ -566,7 +582,8 @@ impl ClutStore {
 mod tests {
     use super::*;
 
-    const INTERPOLATIONS: [Interpolation; 3] = [Interpolation::Tetrahedral, Interpolation::Trilinear, Interpolation::Pyramid];
+    const INTERPOLATIONS: [Interpolation; 3] =
+        [Interpolation::Tetrahedral, Interpolation::Trilinear, Interpolation::Pyramid];
 
     fn close(a: Rgb, b: Rgb, tol: f32) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() <= tol)
@@ -691,7 +708,8 @@ mod tests {
     fn same_table_same_id_whatever_the_file() {
         let f = |c: Rgb| [c[1], c[2], c[0]];
         let a = Clut::parse(cube(5, "", f).as_bytes()).unwrap();
-        let b = Clut::parse(format!("# other comments\r\n{}", cube(5, "", f).replace('\n', "\r\n")).as_bytes()).unwrap();
+        let b =
+            Clut::parse(format!("# other comments\r\n{}", cube(5, "", f).replace('\n', "\r\n")).as_bytes()).unwrap();
         assert_eq!(a.id(), b.id());
         assert_eq!(a.id().len(), 64);
         let c = Clut::parse(cube(5, "", |c| c).as_bytes()).unwrap();
@@ -700,7 +718,9 @@ mod tests {
 
     #[test]
     fn canonical_form_round_trips() {
-        for lut in [Clut::parse(&hald_png(2, false, |c| c.map(|v| v * v))).unwrap(), Clut::from_fn(4, |c| [c[2], c[0], c[1]])] {
+        for lut in
+            [Clut::parse(&hald_png(2, false, |c| c.map(|v| v * v))).unwrap(), Clut::from_fn(4, |c| [c[2], c[0], c[1]])]
+        {
             let bytes = lut.to_canonical();
             assert_eq!(bytes.len(), HEADER_LEN + lut.byte_size());
             let back = Clut::parse(&bytes).unwrap();
@@ -715,7 +735,11 @@ mod tests {
     #[test]
     fn packed_form_round_trips_and_is_small() {
         let smooth = |c: Rgb| [c[0].powf(0.8), (c[1] + c[2]) / 2.0, c[2] * c[2]];
-        let luts = [Clut::parse(&hald_png(4, false, smooth)).unwrap(), Clut::parse(&hald_png(3, true, smooth)).unwrap(), Clut::from_fn(33, smooth)];
+        let luts = [
+            Clut::parse(&hald_png(4, false, smooth)).unwrap(),
+            Clut::parse(&hald_png(3, true, smooth)).unwrap(),
+            Clut::from_fn(33, smooth),
+        ];
         for lut in luts {
             let packed = lut.to_packed();
             let back = Clut::parse(&packed).unwrap();

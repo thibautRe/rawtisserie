@@ -26,11 +26,17 @@ fn a_sample_is_the_rendered_pixel() {
         let s = dev.sample(&p, size, x, y, false).expect("cached");
         let at = (y * img.width + x) * 4;
         for c in 0..3 {
-            assert!(s.display[c].abs_diff(img.data[at + c]) <= 1, "{x},{y}: {:?} vs {:?}", s.display, &img.data[at..at + 3]);
+            assert!(
+                s.display[c].abs_diff(img.data[at + c]) <= 1,
+                "{x},{y}: {:?} vs {:?}",
+                s.display,
+                &img.data[at..at + 3]
+            );
         }
         // One read per tone curve and colour balance instance (the default recipe has a
         // colour balance of its own).
-        let tone = p.modules.iter().find(|m| m.module.kind() == rawtisserie_pipeline::params::ModuleKind::ToneCurve).unwrap();
+        let tone =
+            p.modules.iter().find(|m| m.module.kind() == rawtisserie_pipeline::params::ModuleKind::ToneCurve).unwrap();
         assert!(s.reads.iter().any(|r| r.id == tone.id && !r.ev.is_empty()));
         assert!(s.reads.iter().all(|r| r.ev.iter().all(|v| v.is_finite())));
         assert!(s.scene_ev.is_finite());
@@ -87,7 +93,8 @@ fn picked_values_are_what_the_mask_views_measure() {
         // An area: its own pixels.
         let area = Region { x: 50, y: 40, width: 3, height: 2 };
         let picked = dev.pick_mask_values(&p, &id, size, area).unwrap();
-        let expected: Vec<_> = (40..42).flat_map(|y| (50..53).map(move |x| y * img.width + x)).map(|i| measures[i]).collect();
+        let expected: Vec<_> =
+            (40..42).flat_map(|y| (50..53).map(move |x| y * img.width + x)).map(|i| measures[i]).collect();
         assert_eq!(picked.len(), 6);
         for (a, b) in picked.iter().zip(&expected) {
             assert!(a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4 || x == y), "{kind:?}: {a:?} vs {b:?}");
@@ -107,7 +114,11 @@ fn large_areas_are_read_evenly_skipped() {
     let img = dev.render(&p, size, Quality::Interactive);
     let all = Region { x: 0, y: 0, width: img.width, height: img.height };
     let picked = dev.pick_mask_values(&p, &id_of(&p, ModuleKind::ColorBalance), size, all).unwrap();
-    assert!(picked.len() <= rawtisserie_pipeline::PICK_PIXELS && picked.len() > rawtisserie_pipeline::PICK_PIXELS / 4, "{}", picked.len());
+    assert!(
+        picked.len() <= rawtisserie_pipeline::PICK_PIXELS && picked.len() > rawtisserie_pipeline::PICK_PIXELS / 4,
+        "{}",
+        picked.len()
+    );
 }
 
 #[test]

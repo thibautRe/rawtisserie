@@ -10,12 +10,12 @@
 use serde::Serialize;
 
 use super::{Developer, RenderSize};
+use crate::Quality;
 use crate::color::{self, MIDDLE_GREY, luminance};
 use crate::image::{Image, Region, Rgb};
 use crate::ops::mask::{MaskPlane, MaskStage};
 use crate::ops::tone_curve::{self, Local};
 use crate::params::{self, EditParams, ModuleKind, ModuleParams};
-use crate::Quality;
 
 /// One pixel of a render.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -44,7 +44,14 @@ impl Developer {
     /// Pixel `(x, y)` of the render of `params` within `size` (in the whole frame of that
     /// size, not the region's), or `None` outside the region rendered or when the spatial
     /// stages would have to run, unless `warm` (then they do, as for a render).
-    pub fn sample(&mut self, params: &EditParams, size: RenderSize, x: usize, y: usize, warm: bool) -> Option<PixelSample> {
+    pub fn sample(
+        &mut self,
+        params: &EditParams,
+        size: RenderSize,
+        x: usize,
+        y: usize,
+        warm: bool,
+    ) -> Option<PixelSample> {
         if !warm && !self.is_spatial_cached(params, size) {
             return None;
         }
@@ -59,7 +66,8 @@ impl Developer {
         let (_, img, masks) = self.spatial(params, size);
         let i = (y - region.y) * img.width + (x - region.x);
         let pixel = Image { width: 1, height: 1, pixels: vec![img.pixels[i]] };
-        let planes: Vec<MaskPlane> = masks.iter().map(|m| MaskPlane { id: m.id.clone(), alpha: vec![m.alpha[i]] }).collect();
+        let planes: Vec<MaskPlane> =
+            masks.iter().map(|m| MaskPlane { id: m.id.clone(), alpha: vec![m.alpha[i]] }).collect();
 
         let rendered = ops.render_masked(&pixel, &planes);
         let display = [rendered.data[0], rendered.data[1], rendered.data[2]];
@@ -73,7 +81,11 @@ impl Developer {
             if tone.is_none() && balance.is_none() {
                 continue;
             }
-            let before = EditParams { version: params.version, modules: params.modules[..at].to_vec(), shapes: params.shapes.clone() };
+            let before = EditParams {
+                version: params.version,
+                modules: params.modules[..at].to_vec(),
+                shapes: params.shapes.clone(),
+            };
             let input = self.point_ops.input_ops(&before, as_shot).adjust_image(&pixel, &planes)[0];
             let read = match (tone, balance) {
                 (Some(p), _) => {
@@ -103,7 +115,13 @@ impl Developer {
     /// to the region rendered), at most [`PICK_PIXELS`] of them, evenly skipped. As for
     /// the mask views, a spatial module's input is the spatial stages' output. `None`
     /// without such an instance, or when the area misses the region rendered.
-    pub fn module_input_in(&mut self, params: &EditParams, id: &str, size: RenderSize, area: Region) -> Option<Vec<Rgb>> {
+    pub fn module_input_in(
+        &mut self,
+        params: &EditParams,
+        id: &str,
+        size: RenderSize,
+        area: Region,
+    ) -> Option<Vec<Rgb>> {
         self.sync_source(params);
         let at = params.modules.iter().position(|m| m.id == id)?;
         let kind = params.modules[at].module.kind();
@@ -112,18 +130,27 @@ impl Developer {
         let step = ((area.width * area.height) as f32 / PICK_PIXELS as f32).sqrt().ceil().max(1.0) as usize;
         let as_shot = self.photo.as_shot_illuminant;
         let ops = (kind >= ModuleKind::Exposure).then(|| {
-            let before = EditParams { version: params.version, modules: params.modules[..at].to_vec(), shapes: params.shapes.clone() };
+            let before = EditParams {
+                version: params.version,
+                modules: params.modules[..at].to_vec(),
+                shapes: params.shapes.clone(),
+            };
             self.point_ops.input_ops(&before, as_shot)
         });
         let (_, img, masks) = self.spatial(params, size);
         let index: Vec<usize> = (area.y..area.bottom())
             .step_by(step)
-            .flat_map(|y| (area.x..area.right()).step_by(step).map(move |x| (y - region.y) * img.width + (x - region.x)))
+            .flat_map(|y| {
+                (area.x..area.right()).step_by(step).map(move |x| (y - region.y) * img.width + (x - region.x))
+            })
             .collect();
         let pixels = Image { width: index.len(), height: 1, pixels: index.iter().map(|&i| img.pixels[i]).collect() };
         Some(match ops {
             Some(ops) => {
-                let planes: Vec<MaskPlane> = masks.iter().map(|m| MaskPlane { id: m.id.clone(), alpha: index.iter().map(|&i| m.alpha[i]).collect() }).collect();
+                let planes: Vec<MaskPlane> = masks
+                    .iter()
+                    .map(|m| MaskPlane { id: m.id.clone(), alpha: index.iter().map(|&i| m.alpha[i]).collect() })
+                    .collect();
                 ops.adjust_image(&pixels, &planes)
             }
             None => pixels.pixels,
@@ -135,7 +162,13 @@ impl Developer {
     /// middle grey), saturation, hue (degrees), red, green and blue (EV), as
     /// [`mask_measures`](Self::mask_measures) gives them. `None` unless the instance is
     /// of a maskable kind and the area is on the render.
-    pub fn pick_mask_values(&mut self, params: &EditParams, id: &str, size: RenderSize, area: Region) -> Option<Vec<[f32; 6]>> {
+    pub fn pick_mask_values(
+        &mut self,
+        params: &EditParams,
+        id: &str,
+        size: RenderSize,
+        area: Region,
+    ) -> Option<Vec<[f32; 6]>> {
         let instance = params.modules.iter().find(|m| m.id == id)?;
         if !instance.module.kind().maskable() {
             return None;

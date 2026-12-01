@@ -87,7 +87,8 @@ pub fn clipped_photosites_region(photo: &RawPhoto, factor: usize, region: Region
     for (my, oy) in (region.y..region.bottom()).enumerate() {
         for (mx, ox) in (region.x..region.right()).enumerate() {
             let clipped = (oy * factor..((oy + 1) * factor).min(photo.height)).any(|y| {
-                (ox * factor..((ox + 1) * factor).min(photo.width)).any(|x| (0..channels).any(|c| photo.saturated(x, y, c)))
+                (ox * factor..((ox + 1) * factor).min(photo.width))
+                    .any(|x| (0..channels).any(|c| photo.saturated(x, y, c)))
             });
             if clipped {
                 mask.set(mx, my);
@@ -146,7 +147,11 @@ fn xtrans(photo: &RawPhoto, cfa: &CFA) -> Option<markesteijn::XTrans> {
 /// The samples of `x0..x1 × y0..y1`, balanced with the reference multipliers (RCD and
 /// Markesteijn interpolate colour differences, as upstream after white balance) and
 /// normalised to the largest of them; with the gains to undo it.
-fn balanced(photo: &RawPhoto, (x0, y0, x1, y1): (usize, usize, usize, usize), colour: impl Fn(usize, usize) -> usize) -> (Vec<f32>, [f32; 3]) {
+fn balanced(
+    photo: &RawPhoto,
+    (x0, y0, x1, y1): (usize, usize, usize, usize),
+    colour: impl Fn(usize, usize) -> usize,
+) -> (Vec<f32>, [f32; 3]) {
     let wb = photo.wb_reference;
     let scaler = wb.iter().copied().fold(f32::MIN, f32::max).max(f32::MIN_POSITIVE);
     let gain = wb.map(|m| m / scaler);

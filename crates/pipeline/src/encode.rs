@@ -13,8 +13,6 @@ pub fn jpeg(img: &Rgba8, quality: u8) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut encoder = Encoder::new(&mut out, quality.clamp(1, 100));
     encoder.set_progressive(true);
-    encoder
-        .encode(&img.data, w, h, ColorType::Rgba)
-        .map_err(|e| Error::Encode(e.to_string()))?;
+    encoder.encode(&img.data, w, h, ColorType::Rgba).map_err(|e| Error::Encode(e.to_string()))?;
     Ok(out)
 }

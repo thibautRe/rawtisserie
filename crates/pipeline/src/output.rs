@@ -35,7 +35,8 @@ const BT_ALPHA: f32 = 1.099_296_8;
 const BT_BETA: f32 = 0.018_053_968;
 
 impl ColorSpace {
-    pub const ALL: [ColorSpace; 4] = [ColorSpace::Srgb, ColorSpace::DisplayP3, ColorSpace::AdobeRgb, ColorSpace::Rec2020];
+    pub const ALL: [ColorSpace; 4] =
+        [ColorSpace::Srgb, ColorSpace::DisplayP3, ColorSpace::AdobeRgb, ColorSpace::Rec2020];
 
     /// Human-readable name, also the ICC profile's description.
     pub fn name(self) -> &'static str {
@@ -91,11 +92,19 @@ impl ColorSpace {
         let v = v.clamp(0.0, 1.0);
         match self {
             ColorSpace::Srgb | ColorSpace::DisplayP3 => {
-                if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+                if v <= 0.040_45 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
             }
             ColorSpace::AdobeRgb => v.powf(ADOBE_RGB_GAMMA),
             ColorSpace::Rec2020 => {
-                if v < 4.5 * BT_BETA { v / 4.5 } else { ((v + BT_ALPHA - 1.0) / BT_ALPHA).powf(1.0 / 0.45) }
+                if v < 4.5 * BT_BETA {
+                    v / 4.5
+                } else {
+                    ((v + BT_ALPHA - 1.0) / BT_ALPHA).powf(1.0 / 0.45)
+                }
             }
         }
     }

@@ -218,7 +218,10 @@ fn rectangle(region: &[usize], gw: usize, magnitude: &[f32], min_length: f32) ->
         whi = whi.max(across);
     }
     let (len, width) = (hi - lo + 1.0, whi - wlo + 1.0);
-    if (len as f32) < min_length || width > (len / 6.0).max(3.0) || (region.len() as f64 / (len * width)) < MIN_DENSITY as f64 {
+    if (len as f32) < min_length
+        || width > (len / 6.0).max(3.0)
+        || (region.len() as f64 / (len * width)) < MIN_DENSITY as f64
+    {
         return None;
     }
     let a = ((cx + dx * lo) as f32, (cy + dy * lo) as f32);
@@ -358,7 +361,10 @@ fn select_consistent(segments: &mut [Segment], vertical: bool, (w, h): (f32, f32
             state ^= state << 17;
             state
         };
-        (0..3000).map(|_| ((next() % n as u64) as usize, (next() % n as u64) as usize)).filter(|(i, j)| i != j).collect()
+        (0..3000)
+            .map(|_| ((next() % n as u64) as usize, (next() % n as u64) as usize))
+            .filter(|(i, j)| i != j)
+            .collect()
     };
     let mut best: (f64, Option<[f64; 3]>) = (0.0, None);
     for (i, j) in pairs {

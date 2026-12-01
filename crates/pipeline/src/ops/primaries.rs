@@ -35,11 +35,8 @@ const AXIS_ANCHORS: usize = 64;
 const SQRT3: f32 = 1.732_050_8;
 
 /// Linear Rec.2020 → CIE XYZ (D65).
-const XYZ_FROM_REC2020: [[f32; 3]; 3] = [
-    [0.636_958, 0.144_617, 0.168_881],
-    [0.262_700, 0.677_998, 0.059_302],
-    [0.0, 0.028_073, 1.060_985],
-];
+const XYZ_FROM_REC2020: [[f32; 3]; 3] =
+    [[0.636_958, 0.144_617, 0.168_881], [0.262_700, 0.677_998, 0.059_302], [0.0, 0.028_073, 1.060_985]];
 
 // BT.2100 hybrid log-gamma.
 const HLG_A: f32 = 0.178_832_77;
@@ -50,7 +47,11 @@ const HLG_C: f32 = 0.559_910_73;
 #[inline]
 fn hlg_encode(v: f32) -> f32 {
     let a = v.abs();
-    let e = if a <= 1.0 / 12.0 { (3.0 * a).sqrt() } else { HLG_A * std::f32::consts::LN_2 * log2_fast(12.0 * a - HLG_B) + HLG_C };
+    let e = if a <= 1.0 / 12.0 {
+        (3.0 * a).sqrt()
+    } else {
+        HLG_A * std::f32::consts::LN_2 * log2_fast(12.0 * a - HLG_B) + HLG_C
+    };
     e.copysign(v)
 }
 
@@ -58,7 +59,8 @@ fn hlg_encode(v: f32) -> f32 {
 #[inline]
 fn hlg_decode(e: f32) -> f32 {
     let a = e.abs();
-    let v = if a <= 0.5 { a * a / 3.0 } else { (exp2_fast((a - HLG_C) / HLG_A * std::f32::consts::LOG2_E) + HLG_B) / 12.0 };
+    let v =
+        if a <= 0.5 { a * a / 3.0 } else { (exp2_fast((a - HLG_C) / HLG_A * std::f32::consts::LOG2_E) + HLG_B) / 12.0 };
     v.copysign(e)
 }
 
@@ -95,7 +97,8 @@ fn rgb_to_hsb(rgb: Rgb) -> Rgb {
         0.318_707_28 * x + 2.167_437 * y + 0.291_320_55,
     ];
     let uv = [uvd[0] / uvd[2], uvd[1] / uvd[2]];
-    let uv_star = [1.396_562_3 * uv[0] / (uv[0].abs() + 1.492_173_5), 1.451_395_4 * uv[1] / (uv[1].abs() + 1.524_886_4)];
+    let uv_star =
+        [1.396_562_3 * uv[0] / (uv[0].abs() + 1.492_173_5), 1.451_395_4 * uv[1] / (uv[1].abs() + 1.524_886_4)];
     let u = -1.124_983_9 * uv_star[0] - 0.980_483_7 * uv_star[1];
     let v = 1.863_233_2 * uv_star[0] + 1.971_853_1 * uv_star[1];
 
@@ -223,14 +226,8 @@ impl Edit {
     }
 }
 
-const CORNERS: [Rgb; 6] = [
-    [1.0, 0.0, 0.0],
-    [1.0, 1.0, 0.0],
-    [0.0, 1.0, 0.0],
-    [0.0, 1.0, 1.0],
-    [0.0, 0.0, 1.0],
-    [1.0, 0.0, 1.0],
-];
+const CORNERS: [Rgb; 6] =
+    [[1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0]];
 
 /// A cube corner pulled toward the grey of the same average (`_node_base_rgb`).
 fn node_rgb(node: usize, coverage: f32) -> Rgb {
@@ -253,7 +250,15 @@ fn anchor_at(rgb: Rgb, edit: Edit) -> Option<Anchor> {
     let source_axis_l = to_cyl([brightness_to_axis(source_brightness); 3]).0;
     let target_axis_l = to_cyl([brightness_to_axis(target_brightness); 3]).0;
     let chroma_scale = if hsb[1] > 1e-6 { (hsb[1] + edit.saturation).max(0.0) / hsb[1] } else { 1.0 };
-    Some(Anchor { l, rho, theta, delta_l: target_axis_l - source_axis_l, chroma_scale, delta_theta: wrap_pi(edit.hue), weight: 1.0 })
+    Some(Anchor {
+        l,
+        rho,
+        theta,
+        delta_l: target_axis_l - source_axis_l,
+        chroma_scale,
+        delta_theta: wrap_pi(edit.hue),
+        weight: 1.0,
+    })
 }
 
 /// The share of an edit that applies at `mid`, between `source` (full edit) and
@@ -296,7 +301,14 @@ fn edge_edit(nodes: &[Rgb; 6], edits: &[Edit; 6], a: usize) -> (Rgb, Edit) {
     let (wa, wb) = if da + db > 1e-6 { (db / (da + db), da / (da + db)) } else { (0.5, 0.5) };
     let (ea, eb) = (edits[a], edits[b]);
     let hue = (wa * ea.hue.sin() + wb * eb.hue.sin()).atan2(wa * ea.hue.cos() + wb * eb.hue.cos());
-    (mid, Edit { hue, saturation: wa * ea.saturation + wb * eb.saturation, brightness: wa * ea.brightness + wb * eb.brightness })
+    (
+        mid,
+        Edit {
+            hue,
+            saturation: wa * ea.saturation + wb * eb.saturation,
+            brightness: wa * ea.brightness + wb * eb.brightness,
+        },
+    )
 }
 
 /// The anchors that carry edits, in Ansel's order (`_build_clut`). Where they sit
@@ -342,7 +354,11 @@ fn anchor_weight(a: &Anchor, (l, rho, theta): (f32, f32, f32), inv_sigma: [f32; 
 }
 
 fn inv_sigma(p: &params::ColorPrimaries) -> [f32; 3] {
-    [1.0 / (p.brightness_smoothing * 0.01).max(1e-6), 1.0 / p.saturation_smoothing.max(1e-6), 1.0 / p.hue_smoothing.max(1e-6)]
+    [
+        1.0 / (p.brightness_smoothing * 0.01).max(1e-6),
+        1.0 / p.saturation_smoothing.max(1e-6),
+        1.0 / p.hue_smoothing.max(1e-6),
+    ]
 }
 
 /// The end of `dt_colorrings_eval_sparse_local_field`: the averaged transform, faded
@@ -381,7 +397,13 @@ impl Field {
     fn new(p: &params::ColorPrimaries) -> Self {
         let i = inv_sigma(p);
         let anchors = edited_anchors(p).into_iter().chain(axis_anchors()).collect();
-        Self { anchors, inv_sigma_l: i[0], inv_sigma_rho: i[1], inv_sigma_theta: i[2], rho0: p.neutral_protection.max(1e-6) }
+        Self {
+            anchors,
+            inv_sigma_l: i[0],
+            inv_sigma_rho: i[1],
+            inv_sigma_theta: i[2],
+            rho0: p.neutral_protection.max(1e-6),
+        }
     }
 
     fn eval(&self, x: Rgb) -> Rgb {
@@ -470,7 +492,11 @@ impl FieldWeights {
                                 reach |= 1 << i;
                             }
                         }
-                        axis_weight = axis.iter().map(|a| anchor_weight(a, cyl, inv_sigma)).filter(|&w| w > f32::MIN_POSITIVE).sum();
+                        axis_weight = axis
+                            .iter()
+                            .map(|a| anchor_weight(a, cyl, inv_sigma))
+                            .filter(|&w| w > f32::MIN_POSITIVE)
+                            .sum();
                     }
                     nodes.push(NodeWeights { cyl, axis: axis_weight, reach, end: entries.len() as u32 });
                 }
@@ -515,13 +541,15 @@ impl ColorPrimariesStage {
         let rho0 = p.neutral_protection.max(1e-6);
         // Anchors sit where gamut coverage puts them (part of the weights key), so the
         // previous ones line up with these; only what they carry can differ.
-        let reuse = prev.filter(|q| q.key == weights.key && q.rho0 == rho0 && q.anchors.len() == anchors.len()).map(|q| {
-            let changed = anchors.iter().zip(&q.anchors).enumerate().fold(0u64, |mask, (i, (a, b))| {
-                let differs = a.delta_l != b.delta_l || a.chroma_scale != b.chroma_scale || a.delta_theta != b.delta_theta;
-                mask | (u64::from(differs) << i)
+        let reuse =
+            prev.filter(|q| q.key == weights.key && q.rho0 == rho0 && q.anchors.len() == anchors.len()).map(|q| {
+                let changed = anchors.iter().zip(&q.anchors).enumerate().fold(0u64, |mask, (i, (a, b))| {
+                    let differs =
+                        a.delta_l != b.delta_l || a.chroma_scale != b.chroma_scale || a.delta_theta != b.delta_theta;
+                    mask | (u64::from(differs) << i)
+                });
+                (q, changed)
             });
-            (q, changed)
-        });
         let level = LEVEL;
         let last = (level - 1) as f32;
         // Node coordinates take `level` values per channel: decode them once.

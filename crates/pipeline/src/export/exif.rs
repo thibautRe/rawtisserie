@@ -111,7 +111,9 @@ fn exif_date(iso: &str) -> Option<(String, Option<String>)> {
     let rest = iso[19..].trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
     let offset = match rest {
         "Z" => Some("+00:00".to_string()),
-        r if r.len() == 6 && (r.starts_with('+') || r.starts_with('-')) && r.as_bytes()[3] == b':' => Some(r.to_string()),
+        r if r.len() == 6 && (r.starts_with('+') || r.starts_with('-')) && r.as_bytes()[3] == b':' => {
+            Some(r.to_string())
+        }
         _ => None,
     };
     Some((date, offset))
@@ -386,7 +388,9 @@ mod tests {
         assert!(x.contains("Harbour &lt;night&gt;"));
         // Every level once, then the paths.
         assert!(x.contains("<dc:subject><rdf:Bag><rdf:li>sydney</rdf:li><rdf:li>Places</rdf:li><rdf:li>Australia</rdf:li><rdf:li>Sydney</rdf:li></rdf:Bag>"));
-        assert!(x.contains("<lr:hierarchicalSubject><rdf:Bag><rdf:li>sydney</rdf:li><rdf:li>Places|Australia|Sydney</rdf:li></rdf:Bag>"));
+        assert!(x.contains(
+            "<lr:hierarchicalSubject><rdf:Bag><rdf:li>sydney</rdf:li><rdf:li>Places|Australia|Sydney</rdf:li></rdf:Bag>"
+        ));
         assert!(x.contains("© Ada"));
         let c = xmp(&meta, MetadataMode::Copyright).unwrap();
         assert!(c.contains("Ada") && !c.contains("Rating") && !c.contains("Harbour"));

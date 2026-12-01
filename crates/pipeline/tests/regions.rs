@@ -20,7 +20,11 @@ fn golden_raw(name: &str) -> Vec<u8> {
 }
 
 const OVERLAYS: Overlays = Overlays {
-    display: Some(DisplayClipping { mode: rawtisserie_pipeline::ops::clipping::ClipMode::AnyChannel, upper: 0.9, lower_ev: -8.0 }),
+    display: Some(DisplayClipping {
+        mode: rawtisserie_pipeline::ops::clipping::ClipMode::AnyChannel,
+        upper: 0.9,
+        lower_ev: -8.0,
+    }),
     sensor: true,
     stripes: 5.0,
     mask: None,
@@ -30,7 +34,10 @@ const OVERLAYS: Overlays = Overlays {
 };
 
 fn crop(img: &Rgba8, r: Region) -> Vec<u8> {
-    (r.y..r.bottom()).flat_map(|y| &img.data[(y * img.width + r.x) * 4..(y * img.width + r.right()) * 4]).copied().collect()
+    (r.y..r.bottom())
+        .flat_map(|y| &img.data[(y * img.width + r.x) * 4..(y * img.width + r.right()) * 4])
+        .copied()
+        .collect()
 }
 
 /// Render `params` whole and by regions, at `size`, and compare.
@@ -90,8 +97,23 @@ fn regions_match_the_whole_render() {
     check("glow", &glowing, RenderSize::fit(1500, 1500));
     // Along an axis: on a turned grid fixed in the frame.
     let mut streaks = p.clone();
-    streaks.add(Glow { threshold: 0.5, radius: 200.0, strength: 2.0, shape: GlowShape::Streak, angle: 20.0, thickness: 0.02, ..Glow::default() });
-    streaks.add(Glow { threshold: 1.0, radius: 60.0, strength: 2.0, shape: GlowShape::Motion, angle: -125.0, ..Glow::default() });
+    streaks.add(Glow {
+        threshold: 0.5,
+        radius: 200.0,
+        strength: 2.0,
+        shape: GlowShape::Streak,
+        angle: 20.0,
+        thickness: 0.02,
+        ..Glow::default()
+    });
+    streaks.add(Glow {
+        threshold: 1.0,
+        radius: 60.0,
+        strength: 2.0,
+        shape: GlowShape::Motion,
+        angle: -125.0,
+        ..Glow::default()
+    });
     // Without the display indicator, as for perspective below: a pixel within the level
     // allowed lands on either side of its threshold.
     let no_display = Overlays { display: None, ..OVERLAYS };
@@ -274,7 +296,8 @@ fn masked_regions_match() {
     let case: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut p: EditParams = serde_json::from_value(case["recipe"].clone()).unwrap();
     // With the camera's lens correction too.
-    p.modules.extend(base.modules.into_iter().filter(|m| m.module.kind() == rawtisserie_pipeline::params::ModuleKind::Lens));
+    p.modules
+        .extend(base.modules.into_iter().filter(|m| m.module.kind() == rawtisserie_pipeline::params::ModuleKind::Lens));
     p.normalize();
     check("masks", &p, RenderSize::fit(1200, 1200));
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/recipes/blend.json");
@@ -305,7 +328,8 @@ fn masked_regions_match() {
     let size = RenderSize::fit(1000, 1000);
     let region = Region { x: 300, y: 200, width: 250, height: 200 };
     let plain = dev.render(&p, size.with_region(region), Quality::Final);
-    let mut views = vec![("subject", MaskView::default()), ("sky", MaskView { part: MaskPart::Luminance, values: false })];
+    let mut views =
+        vec![("subject", MaskView::default()), ("sky", MaskView { part: MaskPart::Luminance, values: false })];
     for part in [MaskPart::Luminance, MaskPart::Saturation, MaskPart::Hue, MaskPart::Red, MaskPart::Blue] {
         views.push(("sky", MaskView { part, values: true }));
     }
@@ -319,7 +343,14 @@ fn masked_regions_match() {
     }
     // The tone curve overlay too, with a node tinted.
     p.add(rawtisserie_pipeline::params::ToneCurve { range: [-4.0, 3.0], ..Default::default() });
-    let id = p.modules.iter().rev().find(|m| m.module.kind() == rawtisserie_pipeline::params::ModuleKind::ToneCurve).unwrap().id.clone();
+    let id = p
+        .modules
+        .iter()
+        .rev()
+        .find(|m| m.module.kind() == rawtisserie_pipeline::params::ModuleKind::ToneCurve)
+        .unwrap()
+        .id
+        .clone();
     let view = rawtisserie_pipeline::ops::clipping::ToneCurveView { id, channel: None, node: Some(4) };
     let overlays = Overlays { tone_curve: Some(view), ..OVERLAYS };
     let whole = dev.render_with_overlays(&p, size, Quality::Final, &overlays);
@@ -329,7 +360,13 @@ fn masked_regions_match() {
     assert_ne!(part.data, plain.data, "the tone curve overlay shows");
     // And colour balance's ranges.
     p.add(rawtisserie_pipeline::params::ColorBalance { chroma: [0.2; 3], ..Default::default() });
-    let id = p.modules.iter().find(|m| m.module.kind() == rawtisserie_pipeline::params::ModuleKind::ColorBalance).unwrap().id.clone();
+    let id = p
+        .modules
+        .iter()
+        .find(|m| m.module.kind() == rawtisserie_pipeline::params::ModuleKind::ColorBalance)
+        .unwrap()
+        .id
+        .clone();
     for range in 0..3 {
         let view = rawtisserie_pipeline::ops::clipping::ToneRangeView { id: id.clone(), range };
         let overlays = Overlays { tone_range: Some(view), ..OVERLAYS };
@@ -344,7 +381,8 @@ fn masked_regions_match() {
 fn x_trans_base_regions_match() {
     // Markesteijn's tiles are fixed on the sensor: a region runs the ones holding it.
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/raws/fujifilm-x-t30.raf");
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run ./scripts/fetch-golden-raws.sh)", path.display()));
+    let bytes =
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run ./scripts/fetch-golden-raws.sh)", path.display()));
     let photo = rawtisserie_pipeline::decode::decode(&bytes).unwrap();
     let whole = rawtisserie_pipeline::demosaic::develop_base(&photo, 1);
     let (w, h) = (whole.width, whole.height);
@@ -365,8 +403,8 @@ fn x_trans_base_regions_match() {
 
 #[test]
 fn multiple_exposure_regions_match() {
-    use rawtisserie_pipeline::params::{ExposureBlend, MultipleExposure, PhotoRef};
     use rawtisserie_pipeline::decode;
+    use rawtisserie_pipeline::params::{ExposureBlend, MultipleExposure, PhotoRef};
     // The same sensor size, then another one (scaled to cover, centred).
     for (other, blend) in [("sony-ilce-7m3.arw", ExposureBlend::Lighten), ("nikon-z6.nef", ExposureBlend::Average)] {
         let bytes = golden_raw(other);
@@ -392,7 +430,11 @@ fn multiple_exposure_changes_the_render() {
     let mut p = EditParams::default_for(dev.metadata());
     let size = RenderSize::fit(600, 600);
     let plain = dev.render(&p, size, Quality::Final);
-    p.add(MultipleExposure { photo: Some(PhotoRef { sha256: "ab".into(), name: String::new() }), blend: ExposureBlend::Additive, ev: 0.0 });
+    p.add(MultipleExposure {
+        photo: Some(PhotoRef { sha256: "ab".into(), name: String::new() }),
+        blend: ExposureBlend::Additive,
+        ev: 0.0,
+    });
     // Not loaded: skipped.
     assert_eq!(dev.render(&p, size, Quality::Final).data, plain.data);
     dev.exposures_mut().insert("ab", rawtisserie_pipeline::decode::decode(&golden_raw("canon-eos-r6.cr3")).unwrap());

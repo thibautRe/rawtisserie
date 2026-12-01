@@ -17,12 +17,12 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::Developer;
+use crate::Result;
 use crate::decode::{self, RawPhoto};
 use crate::denoise::{self, Conditioning, NoiseProfile, TileInput};
 use crate::image::Region;
 use crate::nn::Model;
 use crate::params::{DenoiseModel, EditParams, RawDenoise};
-use crate::Result;
 
 /// What a denoised mosaic depends on, besides the photo: the model and the σ map's
 /// conditioning. Strength isn't part of it (it's applied afterwards).
@@ -36,13 +36,17 @@ impl DenoiseKey {
     /// The key and strength of the recipe's raw denoise, if it has one that does
     /// something.
     pub fn of(params: &EditParams) -> Option<(DenoiseKey, f32)> {
-        let m = params.modules.iter().find(|m| m.enabled && matches!(m.module, crate::params::Module::RawDenoise(_)))?;
+        let m =
+            params.modules.iter().find(|m| m.enabled && matches!(m.module, crate::params::Module::RawDenoise(_)))?;
         let crate::params::Module::RawDenoise(p) = &m.module else { return None };
         (p.strength > 0.0).then(|| (DenoiseKey::from_params(p), p.strength.min(1.0)))
     }
 
     fn from_params(p: &RawDenoise) -> Self {
-        DenoiseKey { model: p.model, conditioning: Conditioning { noise_level: p.noise_level, corrections: p.corrections } }
+        DenoiseKey {
+            model: p.model,
+            conditioning: Conditioning { noise_level: p.noise_level, corrections: p.corrections },
+        }
     }
 
     /// A string naming the key and `strength`: what a stored denoised photo is for.
@@ -324,7 +328,10 @@ fn parse_name(name: &str) -> Option<(DenoiseKey, f32)> {
     let strength = parts.next()?.strip_prefix('s')?.parse::<u32>().ok()?;
     let model = parse_model_id(id)?;
     let corrections = [r.parse::<u32>().ok()?, g.parse::<u32>().ok()?, b.parse::<u32>().ok()?].map(f32::from_bits);
-    Some((DenoiseKey { model, conditioning: Conditioning { noise_level: f32::from_bits(noise), corrections } }, f32::from_bits(strength)))
+    Some((
+        DenoiseKey { model, conditioning: Conditioning { noise_level: f32::from_bits(noise), corrections } },
+        f32::from_bits(strength),
+    ))
 }
 
 fn parse_model_id(id: &str) -> Option<DenoiseModel> {
@@ -352,7 +359,10 @@ mod tests {
 
     #[test]
     fn names_round_trip() {
-        let key = DenoiseKey { model: DenoiseModel::default(), conditioning: Conditioning { noise_level: 1.2, corrections: [2.82, 3.94, 2.96] } };
+        let key = DenoiseKey {
+            model: DenoiseModel::default(),
+            conditioning: Conditioning { noise_level: 1.2, corrections: [2.82, 3.94, 2.96] },
+        };
         assert_eq!(parse_name(&key.name(0.85)), Some((key, 0.85)));
         assert_eq!(parse_name("nonsense"), None);
     }

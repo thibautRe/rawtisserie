@@ -205,7 +205,8 @@ impl DiffuseOp {
     /// filled with noise (when there is one).
     pub fn prepare(&self, img: &Image, origin: (usize, usize)) -> Planes {
         let (width, height) = (img.width, img.height);
-        let mut planes: [Vec<f32>; 3] = std::array::from_fn(|c| img.pixels.iter().map(|px| px[c] * EXPOSURE_REF).collect());
+        let mut planes: [Vec<f32>; 3] =
+            std::array::from_fn(|c| img.pixels.iter().map(|px| px[c] * EXPOSURE_REF).collect());
         let mask = (self.threshold > 0.0).then(|| {
             let mask: Vec<bool> = (0..width * height).map(|i| planes.iter().any(|p| p[i] > self.threshold)).collect();
             inpaint(&mut planes, &mask, width, origin);
@@ -221,7 +222,14 @@ impl DiffuseOp {
         }
     }
 
-    fn diffuse_plane_with(&self, plane: &mut Vec<f32>, mask: Option<&[bool]>, width: usize, height: usize, work: &mut Work) {
+    fn diffuse_plane_with(
+        &self,
+        plane: &mut Vec<f32>,
+        mask: Option<&[bool]>,
+        width: usize,
+        height: usize,
+        work: &mut Work,
+    ) {
         for _ in 0..self.iterations {
             self.wavelets(plane, work, mask, width, height);
         }
@@ -489,7 +497,19 @@ struct SumsChunk {
 impl Default for SumsChunk {
     fn default() -> Self {
         let z = [0.0; CHUNK];
-        Self { cross: z, corners: z, vertical: z, horizontal: z, center: z, gx: z, gy: z, cc: z, ss: z, cs: z, magnitude: z }
+        Self {
+            cross: z,
+            corners: z,
+            vertical: z,
+            horizontal: z,
+            center: z,
+            gx: z,
+            gy: z,
+            cc: z,
+            ss: z,
+            cs: z,
+            magnitude: z,
+        }
     }
 }
 
@@ -520,7 +540,8 @@ impl SumsChunk {
     #[inline(always)]
     fn orient(&mut self, n: usize) {
         let (gx, gy) = (&self.gx[..n], &self.gy[..n]);
-        let (cc, ss, cs, magnitude) = (&mut self.cc[..n], &mut self.ss[..n], &mut self.cs[..n], &mut self.magnitude[..n]);
+        let (cc, ss, cs, magnitude) =
+            (&mut self.cc[..n], &mut self.ss[..n], &mut self.cs[..n], &mut self.magnitude[..n]);
         for i in 0..n {
             (cc[i], ss[i], cs[i], magnitude[i]) = orientation_of(gx[i], gy[i]);
         }
@@ -530,7 +551,8 @@ impl SumsChunk {
 /// `update += speed × (Oono & Puri's isotropic Laplacian of the neighbourhoods)`.
 #[inline(always)]
 fn add_isotropic(update: &mut [f32], s: &SumsChunk, speed: f32, n: usize) {
-    let (update, corners, vertical, horizontal, center) = (&mut update[..n], &s.corners[..n], &s.vertical[..n], &s.horizontal[..n], &s.center[..n]);
+    let (update, corners, vertical, horizontal, center) =
+        (&mut update[..n], &s.corners[..n], &s.vertical[..n], &s.horizontal[..n], &s.center[..n]);
     for i in 0..n {
         update[i] += speed * (0.25 * corners[i] + 0.5 * (vertical[i] + horizontal[i]) - 3.0 * center[i]);
     }
@@ -541,7 +563,14 @@ fn add_isotropic(update: &mut [f32], s: &SumsChunk, speed: f32, n: usize) {
 /// the gradient: upstream's rotated anisotropic kernel, expanded (its reference form,
 /// `Kernels::derivative`, is checked against upstream's in the tests).
 #[inline(always)]
-fn add_anisotropic<const GRADIENT: bool>(update: &mut [f32], s: &SumsChunk, o: &SumsChunk, c2: &[f32], speed: f32, n: usize) {
+fn add_anisotropic<const GRADIENT: bool>(
+    update: &mut [f32],
+    s: &SumsChunk,
+    o: &SumsChunk,
+    c2: &[f32],
+    speed: f32,
+    n: usize,
+) {
     let (update, c2) = (&mut update[..n], &c2[..n]);
     let (cross, vertical, horizontal, center) = (&s.cross[..n], &s.vertical[..n], &s.horizontal[..n], &s.center[..n]);
     let (cc, ss, cs) = (&o.cc[..n], &o.ss[..n], &o.cs[..n]);
@@ -628,18 +657,38 @@ impl Rows {
 /// One à-trous step (upstream's `decompose_2D_Bspline`): `lf` is `input` blurred with the
 /// 5-tap B-spline, taps `mult` apart, clamped at the edges and to ≥ 0 after each pass;
 /// `hf = input − lf`.
-fn decompose(input: &[f32], hf: &mut [f32], lf: &mut [f32], width: usize, height: usize, mult: usize, row: &mut Vec<f32>) {
+fn decompose(
+    input: &[f32],
+    hf: &mut [f32],
+    lf: &mut [f32],
+    width: usize,
+    height: usize,
+    mult: usize,
+    row: &mut Vec<f32>,
+) {
     let mut column = vec![0.0f32; width];
     for y in 0..height {
-        let taps: [usize; 5] = std::array::from_fn(|k| (y as isize + (k as isize - 2) * mult as isize).clamp(0, height as isize - 1) as usize);
+        let taps: [usize; 5] = std::array::from_fn(|k| {
+            (y as isize + (k as isize - 2) * mult as isize).clamp(0, height as isize - 1) as usize
+        });
         let rows: [&[f32]; 5] = taps.map(|t| &input[t * width..(t + 1) * width]);
         for (x, v) in column.iter_mut().enumerate() {
-            *v = (FILTER[0] * rows[0][x] + FILTER[1] * rows[1][x] + FILTER[2] * rows[2][x] + FILTER[3] * rows[3][x] + FILTER[4] * rows[4][x]).max(0.0);
+            *v = (FILTER[0] * rows[0][x]
+                + FILTER[1] * rows[1][x]
+                + FILTER[2] * rows[2][x]
+                + FILTER[3] * rows[3][x]
+                + FILTER[4] * rows[4][x])
+                .max(0.0);
         }
         padded_row(row, &column, 2 * mult);
         let out = &mut lf[y * width..(y + 1) * width];
         for (x, o) in out.iter_mut().enumerate() {
-            *o = (FILTER[0] * row[x] + FILTER[1] * row[x + mult] + FILTER[2] * row[x + 2 * mult] + FILTER[3] * row[x + 3 * mult] + FILTER[4] * row[x + 4 * mult]).max(0.0);
+            *o = (FILTER[0] * row[x]
+                + FILTER[1] * row[x + mult]
+                + FILTER[2] * row[x + 2 * mult]
+                + FILTER[3] * row[x + 3 * mult]
+                + FILTER[4] * row[x + 4 * mult])
+                .max(0.0);
         }
         let inp = &input[y * width..(y + 1) * width];
         for ((h, &i), &l) in hf[y * width..(y + 1) * width].iter_mut().zip(inp).zip(out.iter()) {
@@ -734,8 +783,11 @@ mod tests {
         let kernel: [f32; 9] = if anisotropy == 0.0 {
             [0.25, 0.5, 0.25, 0.5, -3.0, 0.5, 0.25, 0.5, 0.25]
         } else {
-            let (a00, a11, a01) =
-                if anisotropy > 0.0 { (cc + c2 * ss, c2 * cc + ss, (c2 - 1.0) * cs) } else { (c2 * cc + ss, cc + c2 * ss, (1.0 - c2) * cs) };
+            let (a00, a11, a01) = if anisotropy > 0.0 {
+                (cc + c2 * ss, c2 * cc + ss, (c2 - 1.0) * cs)
+            } else {
+                (c2 * cc + ss, cc + c2 * ss, (1.0 - c2) * cs)
+            };
             let b11 = a01 * 0.5;
             [b11, a11, -b11, a00, -2.0 * (a00 + a11), a00, -b11, a11, b11]
         };
@@ -760,7 +812,15 @@ mod tests {
 
     #[test]
     fn chunks_match_pixels() {
-        let p = Diffuse { anisotropy1: 2.0, anisotropy2: -1.0, anisotropy3: 0.0, anisotropy4: 3.0, edge_sensitivity: 1.5, sharpness: 0.3, ..deblur() };
+        let p = Diffuse {
+            anisotropy1: 2.0,
+            anisotropy2: -1.0,
+            anisotropy3: 0.0,
+            anisotropy4: 3.0,
+            edge_sensitivity: 1.5,
+            sharpness: 0.3,
+            ..deblur()
+        };
         let op = DiffuseOp::new(&p, 1.0);
         let k = Kernels::new(&op, &op.bands[1]);
         let n = 70;
@@ -768,11 +828,17 @@ mod tests {
         let l: Vec<Vec<f32>> = (0..9).map(|t| (0..n).map(|i| value(t, i, 1)).collect()).collect();
         let h: Vec<Vec<f32>> = (0..9).map(|t| (0..n).map(|i| value(t, i, 2) - 0.25).collect()).collect();
         let r: Vec<Vec<f32>> = (0..9).map(|t| (0..n).map(|i| value(t, i, 3)).collect()).collect();
-        let slices = |v: &Vec<Vec<f32>>, s: usize, e: usize| -> [Vec<f32>; 9] { std::array::from_fn(|t| v[t][s..e].to_vec()) };
+        let slices =
+            |v: &Vec<Vec<f32>>, s: usize, e: usize| -> [Vec<f32>; 9] { std::array::from_fn(|t| v[t][s..e].to_vec()) };
         for (s, e) in [(0, 64), (64, 70)] {
             let (lc, hc, rc) = (slices(&l, s, e), slices(&h, s, e), slices(&r, s, e));
             let mut out = vec![0.0; e - s];
-            k.chunk(&lc.each_ref().map(|v| v.as_slice()), &hc.each_ref().map(|v| v.as_slice()), &rc.each_ref().map(|v| v.as_slice()), &mut out);
+            k.chunk(
+                &lc.each_ref().map(|v| v.as_slice()),
+                &hc.each_ref().map(|v| v.as_slice()),
+                &rc.each_ref().map(|v| v.as_slice()),
+                &mut out,
+            );
             for i in 0..e - s {
                 let lp: [f32; 9] = std::array::from_fn(|t| lc[t][i]);
                 let hp: [f32; 9] = std::array::from_fn(|t| hc[t][i]);
@@ -784,7 +850,15 @@ mod tests {
     }
 
     fn deblur() -> Diffuse {
-        Diffuse { iterations: 16.0, radius: 10.0, speed1: -0.25, speed2: 0.125, speed3: -0.125, speed4: 0.0625, ..Diffuse::default() }
+        Diffuse {
+            iterations: 16.0,
+            radius: 10.0,
+            speed1: -0.25,
+            speed2: 0.125,
+            speed3: -0.125,
+            speed4: 0.0625,
+            ..Diffuse::default()
+        }
     }
 
     #[test]
@@ -828,7 +902,10 @@ mod tests {
 
     #[test]
     fn neutral_parameters_do_nothing() {
-        let op = DiffuseOp::new(&Diffuse { speed1: 0.0, speed2: 0.0, speed3: 0.0, speed4: 0.0, sharpness: 0.0, ..Diffuse::default() }, 1.0);
+        let op = DiffuseOp::new(
+            &Diffuse { speed1: 0.0, speed2: 0.0, speed3: 0.0, speed4: 0.0, sharpness: 0.0, ..Diffuse::default() },
+            1.0,
+        );
         assert!(!op.active());
         assert_eq!(op.reach(), 0);
         let mut img = edge(40, 30);
@@ -839,7 +916,8 @@ mod tests {
 
     #[test]
     fn positive_speeds_diffuse_and_negative_ones_sharpen() {
-        let base = Diffuse { iterations: 4.0, radius: 4.0, radius_center: 0.0, edge_sensitivity: 0.0, ..Diffuse::default() };
+        let base =
+            Diffuse { iterations: 4.0, radius: 4.0, radius_center: 0.0, edge_sensitivity: 0.0, ..Diffuse::default() };
         let original = edge(64, 48);
         let run = |speed: f32| {
             let p = Diffuse { speed1: speed, speed2: speed, speed3: speed, speed4: speed, ..base };
@@ -856,7 +934,14 @@ mod tests {
     #[test]
     fn regions_get_the_same_inpainting_noise() {
         // Every pixel above the threshold: the noise must depend on frame coordinates.
-        let p = Diffuse { luminance_threshold: 0.01, speed4: 0.5, anisotropy4: 2.0, iterations: 1.0, radius: 2.0, ..Diffuse::default() };
+        let p = Diffuse {
+            luminance_threshold: 0.01,
+            speed4: 0.5,
+            anisotropy4: 2.0,
+            iterations: 1.0,
+            radius: 2.0,
+            ..Diffuse::default()
+        };
         let op = DiffuseOp::new(&p, 1.0);
         let whole = image(48, 48, |_, _| [0.5, 0.5, 0.5]);
         let mut a = whole.clone();
