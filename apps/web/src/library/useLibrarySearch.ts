@@ -93,11 +93,28 @@ function useSearchOps(params: URLSearchParams, update: Update, current: () => UR
 }
 
 /**
+ * The address's parameter for the photo selected, when it's one (`/?collection=…&selected=<version id>`):
+ * a link to a photo among the filters. Not a filter: left out of the library's search.
+ */
+export const SELECTED_PARAM = 'selected';
+
+const withoutSelected = (params: URLSearchParams) => {
+  if (!params.has(SELECTED_PARAM)) return params;
+  const next = new URLSearchParams(params);
+  next.delete(SELECTED_PARAM);
+  return next;
+};
+
+/**
  * Library filters live in the URL (shareable, survive reloads) and use the same
- * parameter names as `GET /api/versions`, so the query string is passed through as-is.
+ * parameter names as `GET /api/versions`, so the query string is passed through as-is
+ * (but `selected`, the photo selected, which `useSelectedInAddress` keeps).
  */
 export function useLibrarySearch() {
-  const [params, setParams] = useSearchParams();
+  const [address, setParams] = useSearchParams();
+  const addressSearch = address.toString();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const params = useMemo(() => withoutSelected(address), [addressSearch]);
   const update = useCallback<Update>(
     (change, { push = false } = {}) =>
       setParams(
@@ -110,8 +127,34 @@ export function useLibrarySearch() {
       ),
     [setParams],
   );
-  const current = useCallback(() => latest(params), [params]);
+  const current = useCallback(() => withoutSelected(latest(params)), [params]);
   return useSearchOps(params, update, current);
+}
+
+/**
+ * The photo selected, as the address has it (`SELECTED_PARAM`), and how to change it:
+ * in place, never an entry of the browser's history of its own.
+ */
+export function useSelectedInAddress() {
+  const [address, setParams] = useSearchParams();
+  const selected = address.get(SELECTED_PARAM);
+  const setSelected = useCallback(
+    (id: string | null) => {
+      if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get(SELECTED_PARAM) === id)
+        return;
+      setParams(
+        (prev) => {
+          const next = latest(prev);
+          if (id) next.set(SELECTED_PARAM, id);
+          else next.delete(SELECTED_PARAM);
+          return next;
+        },
+        { replace: true, preventScrollReset: true },
+      );
+    },
+    [setParams],
+  );
+  return [selected, setSelected] as const;
 }
 
 /**

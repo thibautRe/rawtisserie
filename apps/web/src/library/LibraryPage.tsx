@@ -25,6 +25,7 @@ import { useLocation, useNavigate } from 'react-router';
 import {
   fetchTargetIds,
   fetchTargetPhotos,
+  fetchVersionPosition,
   useBatchEdit,
   useBulkUpdate,
   useCollections,
@@ -70,7 +71,7 @@ import { useImporter } from './useImporter.tsx';
 import { useTagShortcuts } from './useTagShortcuts.tsx';
 import { displayTag } from '../lib/tags.ts';
 import { fromDrop, fromDropHandles, fromInput, keepsHandles, pickFiles, pickFolder } from './pickedFiles.ts';
-import { useLibrarySearch } from './useLibrarySearch.ts';
+import { useLibrarySearch, useSelectedInAddress } from './useLibrarySearch.ts';
 import { useNarrow } from '../lib/useNarrow.ts';
 import { useStableCallback } from '../develop/useStableCallback.ts';
 
@@ -92,10 +93,13 @@ export function LibraryPage() {
   const outside = library.latest?.outside ?? 0;
 
   const location = useLocation();
+  // The photo selected, when it's one, is in the address (`?selected=`): a link to it.
+  const [selectedInAddress, setSelectedInAddress] = useSelectedInAddress();
   // Coming back with the filters it was left with (from the developer): restore the
-  // scroll position and selection, and show the version that was being developed.
+  // scroll position and selection, and show the version that was being developed. Or
+  // opened on a link to a photo: select it.
   const [restored] = useState(() => {
-    const focus = (location.state as LibraryReturnState | null)?.focus ?? null;
+    const focus = selectedInAddress ?? (location.state as LibraryReturnState | null)?.focus ?? null;
     const view = savedLibraryView();
     const same = view?.search === search.search;
     const selection = same && (!focus || view.selection.includes(focus)) ? view.selection : focus ? [focus] : [];
@@ -135,6 +139,28 @@ export function LibraryPage() {
   useEffect(() => latestSave.current(), [search.search, selection, focusedId, loupe]);
   // The scroll position only matters when coming back: saved on the way out.
   useEffect(() => () => latestSave.current(), []);
+  // The address follows the selection when it's one photo.
+  const single = !grid.allMatching && grid.count === 1 ? ([...selection][0] ?? null) : null;
+  useEffect(() => setSelectedInAddress(single), [single, search.search, setSelectedInAddress]);
+  // A photo linked to whose page isn't in: ask where it is, and for its page (the grid
+  // then scrolls to it). One the filters don't list isn't selected.
+  const [linked] = useState(() => selectedInAddress);
+  useEffect(() => {
+    if (!linked || items.some((p) => p?.id === linked)) return;
+    let cancelled = false;
+    void fetchVersionPosition(search.search, linked)
+      .then(({ index }) => {
+        if (cancelled) return;
+        if (index !== null) return library.want(index, index);
+        grid.clear();
+        toaster.create({ type: 'info', title: 'The photo linked to isn’t among those the filters list' });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // Once, when the library opens on a link.
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [columns, setColumns, columnRange] = useColumns(narrow);
   useEffect(() => {
     if (!grid.count) setInfoOpen(false);

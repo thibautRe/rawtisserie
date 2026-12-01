@@ -11,7 +11,7 @@ import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { SessionUser } from '../auth/sessions.ts';
 import { RATE_LIMITS } from '../limits.ts';
-import { resourceMetadataUrl } from '../oauth/routes.ts';
+import { originOf, resourceMetadataUrl } from '../oauth/routes.ts';
 import { tokenAccess } from '../transfer/tokens.ts';
 import { Api } from './api.ts';
 import { INSTRUCTIONS, registerTools } from './tools.ts';
@@ -42,7 +42,13 @@ export async function mcpRoutes(app: FastifyInstance) {
     ({ authInfo }) => {
       const access = authInfo!.extra!.access as Access;
       const server = new McpServer({ name: 'rawtisserie', version: VERSION }, { instructions: INSTRUCTIONS });
-      registerTools(server, new Api(app, access.user), access.scopes, access.tokenName);
+      registerTools(
+        server,
+        new Api(app, access.user),
+        access.scopes,
+        access.tokenName,
+        authInfo!.extra!.origin as string,
+      );
       return server;
     },
     { onerror: (err) => app.log.warn({ err }, 'mcp') },
@@ -79,7 +85,12 @@ export async function mcpRoutes(app: FastifyInstance) {
     const ac = new AbortController();
     reply.raw.on('close', () => !reply.raw.writableFinished && ac.abort());
     const response = await handler.fetch(new Request(url, { method: request.method, headers, signal: ac.signal }), {
-      authInfo: { token: '', clientId: access.tokenId, scopes: access.scopes, extra: { access } },
+      authInfo: {
+        token: '',
+        clientId: access.tokenId,
+        scopes: access.scopes,
+        extra: { access, origin: originOf(request) },
+      },
       ...(request.body !== undefined && { parsedBody: request.body }),
     });
     reply.code(response.status);

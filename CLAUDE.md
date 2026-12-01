@@ -174,6 +174,9 @@ documentation site) are in docs/guide/.
   is the app's `/oauth/authorize`. The developer follows edits made elsewhere
   (`useAutosave`'s `follow`): a new way to change a version's history must bump its
   `revision`, or an open developer won't see it.
+  Tools answer links into the app (`appLinks`): the library's address has its filters and,
+  when one photo is selected, `selected` (`useSelectedInAddress`; not a filter, kept out
+  of `useLibrarySearch`'s search), which a link opens on (`/api/versions/position`).
 - Storage quotas count original files only (`accounts/quota.ts`); anything new that
   stores user files must decide whether it counts, and check `fits` before storing.
   Admin-only routes use `requireAdmin` (and the page checks `isAdmin` too).

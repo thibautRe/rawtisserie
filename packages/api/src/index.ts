@@ -422,6 +422,15 @@ export interface Transfer {
  */
 export type Target = { ids: string[] } | { filter: string; except: string[]; keep?: string[] };
 
+/**
+ * Where a version is in the library's list (`GET /api/versions/position`, the filters and
+ * sort with `version`): its index, or null when the filters don't list it. A link to a
+ * photo (`?selected=`) scrolls the grid there.
+ */
+export interface VersionPosition {
+  index: number | null;
+}
+
 /** A page of the library (`GET /api/versions`, or `POST /api/versions/list` with `keep`). */
 export interface VersionPage {
   versions: Photo[];

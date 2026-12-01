@@ -37,3 +37,14 @@ test('a filter under another name is refused, not dropped', async () => {
   assert.equal(wrong.success, false);
   assert.match(wrong.error?.issues[0]?.message ?? '', /No filter “tags”: the filters are .*\btag\b/);
 });
+
+test('links open the library on the filters, a photo selected among them, or the developer', async () => {
+  const { appLinks } = await import('./tools.ts');
+  const links = appLinks('https://photos.test');
+  assert.equal(links.library(''), 'https://photos.test/');
+  assert.equal(
+    links.library('collection=c1&tag=Cats&sort=capturedAsc&limit=50&offset=0&', 'v1'),
+    'https://photos.test/?collection=c1&tag=Cats&sort=capturedAsc&selected=v1',
+  );
+  assert.equal(links.develop('v1'), 'https://photos.test/versions/v1/develop');
+});

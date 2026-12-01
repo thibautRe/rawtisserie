@@ -22,7 +22,7 @@ const ROUTELESS = ['describe_module'];
 function tools() {
   const found = new Map<string, { inputSchema?: { shape?: Record<string, unknown> } }>();
   const server = { registerTool: (name: string, config: never) => void found.set(name, config) };
-  registerTools(server as unknown as McpServer, {} as Api, AGENT_SCOPES, 'test');
+  registerTools(server as unknown as McpServer, {} as Api, AGENT_SCOPES, 'test', 'https://example.test');
   return found;
 }
 

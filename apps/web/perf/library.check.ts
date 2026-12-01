@@ -327,6 +327,12 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
     }
     if (path === '/api/auth/me') return json({ user: { id: 'u', email: 'a@b.c', displayName: 'A', isAdmin: false } });
     if (path === '/api/account/storage') return json({ used: 0, quota: null });
+    if (path === '/api/versions/position') {
+      const q = url.searchParams.get('q') ?? '';
+      const listed = (q.startsWith('many') ? MANY : PHOTOS).filter((p) => p.filename.includes(q));
+      const index = listed.findIndex((p) => p.id === url.searchParams.get('version'));
+      return json({ index: index < 0 ? null : index });
+    }
     if (path === '/api/versions' || path === '/api/versions/list') {
       const listed =
         path === '/api/versions' ? null : (route.request().postDataJSON() as { query: string; keep: string[] });
@@ -476,6 +482,27 @@ test('the film roll lists the photos of a filter set just before opening one', a
   await cards().first().dblclick();
   await page.waitForURL(/\/versions\/v\d\/develop/);
   assert.deepEqual(await rollIds(), ['v1', 'v3', 'v5']);
+});
+
+test('the address says the photo selected, when it is one; a link to one selects it and scrolls to it', async () => {
+  await open('/?q=beach');
+  await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
+  await cards().nth(1).click();
+  await page.waitForURL((u) => u.searchParams.get('selected') === 'v3');
+  assert.equal(new URL(page.url()).searchParams.get('q'), 'beach');
+  await cards()
+    .nth(2)
+    .click({ modifiers: ['ControlOrMeta'] });
+  await page.waitForURL((u) => !u.searchParams.has('selected'));
+  // Opened on a link to a photo pages away: selected, and in view.
+  await open('/?q=many&selected=v650');
+  const linked = page.locator('[data-photo-id="v650"][data-selected]');
+  await linked.waitFor();
+  assert.ok(await linked.isVisible());
+  // One the filters don't list isn't selected.
+  await open('/?q=beach&selected=v2');
+  await page.getByText('The photo linked to isn’t among those the filters list').waitFor();
+  await page.waitForURL((u) => !u.searchParams.has('selected'));
 });
 
 test('the loupe opened on several photos goes through them only; on one, through the list', async () => {
@@ -667,10 +694,11 @@ test("T focuses the tag input, which completes from the library's tags", async (
   await page.goto(`${URL_}/?ratingMin=2`);
   await cards().first().click();
   await page.locator('[data-photo-collection]').getByText('Japan').click();
-  await page.waitForURL((u) => u.search === '?collection=cjapan');
+  // The photo stays selected (and in the address).
+  await page.waitForURL((u) => u.search === '?collection=cjapan&selected=v1');
   // A history entry of its own: Back returns to the filters before.
   await page.goBack();
-  await page.waitForURL((u) => u.search === '?ratingMin=2');
+  await page.waitForURL((u) => u.searchParams.get('ratingMin') === '2' && !u.searchParams.has('collection'));
 });
 
 test('tags are a tree: a parent picks what is under it, and `|` types a level', async () => {

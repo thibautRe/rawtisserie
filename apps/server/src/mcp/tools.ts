@@ -88,7 +88,10 @@ input, what the modules before it made: before colour calibration, colours are a
 of a module that runs earlier. To try a look without touching a photo, duplicate it first (create_version).
 Some looks have no module of their own: a vignette is the built-in Vignette preset of exposure (list_presets), halation
 is glow with a red hue, a split-tone is colour balance's per-range mixers or tone curves. Crop with set_crop, and compare
-a change with view_photo's compare.`;
+a change with view_photo's compare.
+To show the user something in the app, give them a link: search_photos and library_overview answer one to the library
+with their filters, get_photo one to the photo selected in the library and one to it in the developer. To point at a
+photo among filtered ones, add "&selected=<its id>" to the filters' link.`;
 
 // ── Inputs ──────────────────────────────────────────────────────────────────
 
@@ -721,8 +724,30 @@ const short = (value: unknown) => {
 
 // ── Tools ───────────────────────────────────────────────────────────────────
 
-export function registerTools(server: McpServer, api: Api, scopes: readonly TokenScope[], agent: string) {
+/** Links to the app at `origin` (the server's, as the client reached it). */
+export function appLinks(origin: string) {
+  return {
+    /** The library with the filters in `query` (its query string), and the version `selected` selected. */
+    library(query: string, selected?: string) {
+      const params = new URLSearchParams(query);
+      for (const key of ['limit', 'offset']) params.delete(key);
+      if (selected) params.set('selected', selected);
+      const search = params.toString();
+      return `${origin}/${search ? `?${search}` : ''}`;
+    },
+    develop: (id: string) => `${origin}/versions/${id}/develop`,
+  };
+}
+
+export function registerTools(
+  server: McpServer,
+  api: Api,
+  scopes: readonly TokenScope[],
+  agent: string,
+  origin: string,
+) {
   const has = (scope: TokenScope) => scopes.includes(scope);
+  const links = appLinks(origin);
   /** History labels say the agent made the entry, by its token's name. */
   const labelled = (label: string) => agentLabel(label, agent);
   const read = { readOnlyHint: true, openWorldHint: false } as const;
@@ -735,7 +760,7 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         title: 'Search photos',
         description:
           'Photos (versions) of the library matching the filters, with their metadata and curation. ' +
-          'Answers the total and a page of them.',
+          'Answers the total, a page of them, and a link to the library showing them.',
         inputSchema: z.object({
           filters: Filters.optional(),
           sort: z
@@ -748,12 +773,18 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         annotations: read,
       },
       handle(async ({ filters, sort, limit, offset }) => {
-        const query = `${await filterQuery(api, filters ?? {})}&${queryString({ sort, limit: limit ?? 50, offset })}`;
+        const filtered = `${await filterQuery(api, filters ?? {})}&${queryString({ sort })}`;
+        const query = `${filtered}&${queryString({ limit: limit ?? 50, offset })}`;
         const [page, paths] = await Promise.all([
           api.get<{ versions: Photo[]; total: number }>(`/api/versions?${query}`),
           collectionPaths(api),
         ]);
-        return json({ total: page.total, offset: offset ?? 0, photos: page.versions.map((p) => brief(p, paths)) });
+        return json({
+          total: page.total,
+          offset: offset ?? 0,
+          link: links.library(filtered),
+          photos: page.versions.map((p) => brief(p, paths)),
+        });
       }),
     );
 
@@ -763,16 +794,19 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         title: 'Library overview',
         description:
           'Counts under the filters (or of the whole library): per tag, camera, lens, file format, rating and ' +
-          'collection, the capture dates and settings they span, and how many have no tag.',
+          'collection, the capture dates and settings they span, and how many have no tag; and a link to the library ' +
+          'showing them.',
         inputSchema: z.object({ filters: Filters.optional() }),
         annotations: read,
       },
       handle(async ({ filters }) => {
+        const query = await filterQuery(api, filters ?? {});
         const [facets, pathOf] = await Promise.all([
-          api.get<Facets>(`/api/versions/facets?${await filterQuery(api, filters ?? {})}`),
+          api.get<Facets>(`/api/versions/facets?${query}`),
           collectionPaths(api),
         ]);
         return json({
+          link: links.library(query),
           ...facets.ranges,
           tags: facets.tags,
           cameras: facets.cameras,
@@ -793,7 +827,7 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         title: 'Photo details',
         description:
           'A version: its metadata, curation, other versions of the photo, its edit history (labels), and its current ' +
-          'recipe (each module instance with its parameters).',
+          'recipe (each module instance with its parameters); links to it in the library and in the developer.',
         inputSchema: z.object({ id: Uuid }),
         annotations: read,
       },
@@ -802,6 +836,8 @@ export function registerTools(server: McpServer, api: Api, scopes: readonly Toke
         const recipe = d.editParams;
         return json({
           ...brief(d, paths),
+          link: links.library('', id),
+          developLink: links.develop(id),
           metadata: d.exif,
           versions: d.versions.map((v) => ({ id: v.id, name: v.name, index: v.index, edited: v.edited })),
           history: d.history.map((h) => ({ step: h.seq, label: h.label, at: h.createdAt })),

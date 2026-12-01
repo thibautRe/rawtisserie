@@ -103,7 +103,8 @@ export function PhotoGrid({
     onRange(Math.max(0, first - ahead) * columns, Math.min(rows, last + 1 + ahead) * columns - 1);
   }, [first, last, rows, columns, rowHeight, view.width, view.height, onRange]);
 
-  // Keep the keyboard focus visible.
+  // Keep the keyboard focus visible, and show it once its page is in (a link to a photo).
+  const focusedIn = focusedIndex >= 0;
   useEffect(() => {
     const el = scroller.current;
     if (!el || focusedIndex < 0 || !view.width) return;
@@ -111,7 +112,7 @@ export function PhotoGrid({
     if (top < el.scrollTop) el.scrollTop = top - PADDING;
     else if (top + rowHeight - GRID_GAP > el.scrollTop + el.clientHeight)
       el.scrollTop = top + rowHeight - GRID_GAP + PADDING - el.clientHeight;
-  }, [focusedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [focusedId, focusedIn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Versions next to each other on a row share a box, highlighted together on hover. The
   // hovered card's box is by its own CSS (`PhotoCard`); its other versions' by a style

@@ -41,6 +41,7 @@ import type {
   InstancePatch,
   RemoteInstance,
   VersionListRequest,
+  VersionPosition,
   VersionPage,
   StorageUsage,
   Transfer,
@@ -177,6 +178,13 @@ const fetchPage = (search: string, offset: number) => {
   if (!keep) return api.get<PhotoPage>(`/api/versions?${params}`);
   const body: VersionListRequest = { query: params.toString(), keep };
   return api.post<PhotoPage>('/api/versions/list', body);
+};
+
+/** Where `version` is in the library's list for `search` (its filters and sort): null if it isn't listed. */
+export const fetchVersionPosition = (search: string, version: string) => {
+  const params = new URLSearchParams(search);
+  params.set('version', version);
+  return api.get<VersionPosition>(`/api/versions/position?${params}`);
 };
 
 /**

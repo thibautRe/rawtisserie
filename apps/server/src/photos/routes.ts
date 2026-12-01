@@ -13,6 +13,7 @@ import {
   type VersionSharpness,
   type OutputMeasures,
   type VersionPage,
+  type VersionPosition,
   type ZoomInfo,
 } from '@rawtisserie/api';
 import path from 'node:path';
@@ -263,6 +264,23 @@ export async function photoRoutes(
 
   app.get('/api/versions', { config: { mcp: agents('search_photos') } }, async (request) =>
     listPage(currentUser(request).id, PhotoListQuery.parse(request.query)),
+  );
+
+  /** Where a version is in the list the filters and sort make (`VersionPosition`). */
+  app.get(
+    '/api/versions/position',
+    { config: { mcp: notForAgents('the library grid scrolling to a linked photo: agents search by id') } },
+    async (request): Promise<VersionPosition> => {
+      const user = currentUser(request);
+      const q = PhotoListQuery.parse(request.query);
+      const { version } = z.object({ version: z.uuid() }).parse(request.query);
+      const [row] = await db.query(sql`
+        SELECT n FROM (
+          SELECT v.id, (row_number() OVER (ORDER BY ${SORTS[q.sort]}) - 1)::int AS n
+          FROM ${VERSIONS_FROM} WHERE ${whereClause(user.id, q)}
+        ) listed WHERE id = ${version}`);
+      return { index: (row?.n as number | undefined) ?? null };
+    },
   );
 
   /**

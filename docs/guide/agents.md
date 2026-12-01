@@ -67,6 +67,9 @@ instances (Other instances, Receiving) can't be used by agents, nor the other wa
   them, and says what changed. If you were changing it at the same moment, your change is
   refused (the version changed elsewhere) until you reload. Neither side's edits are lost.
 - Retouching and crops are done in the app; exports and imports stay in the app too.
+- An agent can give you links into the app: to the library with the filters it searched
+  with, to a photo selected there (among those filters or in the whole library), or to a
+  photo in the developer.
 - An agent's requests are limited to 120 a minute per token.
 
 ## Looking and measuring
