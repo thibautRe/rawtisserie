@@ -11,7 +11,8 @@ Desktop, and others.
 **Claude (claude.ai, Desktop, mobile):** in Claude's **Settings → Connectors**, add a
 custom connector with the address `https://<your instance>/mcp`. Claude sends you here to
 sign in: you see who asks and where you'll be sent back, and tick what it may do (see
-below). The connection appears in RAWtisserie's **Settings → Agents**, where you revoke it.
+below). The connection appears in RAWtisserie's **Settings → Agents**, where its menu
+changes its name and what it may do, or revokes it.
 
 **Claude Code** signs in the same way:
 
@@ -52,7 +53,9 @@ What an agent may do:
   collection). No photo is ever deleted for good through an agent: emptying the trash
   stays in the app.
 
-Revoke a connection or a token in Settings → Agents to cut the agent off. Tokens for other
+Change what a connection or a token may do from its menu in Settings → Agents: it applies
+from the agent's next request (some apps read the tools when a conversation starts: start a
+new one). Revoke it there to cut the agent off. Tokens for other
 instances (Other instances, Receiving) can't be used by agents, nor the other way round.
 
 ## What it does

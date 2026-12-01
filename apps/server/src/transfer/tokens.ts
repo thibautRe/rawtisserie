@@ -4,7 +4,7 @@
  * else), or into an agent, which reaches the library through `/mcp` with the agent's
  * scopes it was given (`mcp/`). Shown once, stored hashed, revocable.
  */
-import { type AccessToken, TOKEN_SCOPES, type TokenScope } from '@rawtisserie/api';
+import { AGENT_SCOPES, type AccessToken, type AccessTokenPatch, TOKEN_SCOPES, type TokenScope } from '@rawtisserie/api';
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -12,7 +12,8 @@ import { currentUser, requireUser } from '../auth/routes.ts';
 import { type SessionUser, toSessionUser } from '../auth/sessions.ts';
 import { db, sql } from '../db.ts';
 import type Users from '../__generated__/users.ts';
-import { notFound } from '../errors.ts';
+import { badRequest, notFound } from '../errors.ts';
+import type { Fits } from '../photos/query.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
 import { notForAgents } from '../mcp/exposure.ts';
 
@@ -62,6 +63,11 @@ export const Scopes = z
   );
 
 const Id = z.object({ id: z.uuid() });
+const Name = z.string().trim().min(1).max(100);
+const Patch = z
+  .object({ name: Name.optional(), scopes: Scopes.optional() })
+  .refine((p) => p.name !== undefined || p.scopes !== undefined, 'Nothing to change');
+type _SentPatch = Fits<AccessTokenPatch, z.input<typeof Patch>>;
 
 export async function tokenRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireUser);
@@ -101,7 +107,7 @@ export async function tokenRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const { name, scopes } = z
         .object({
-          name: z.string().trim().min(1).max(100),
+          name: Name,
           // Tokens made before scopes were all for transfers.
           scopes: Scopes.default(['transfer']),
         })
@@ -123,6 +129,47 @@ export async function tokenRoutes(app: FastifyInstance) {
         lastUsedAt: null,
       };
       return reply.code(201).send(created);
+    },
+  );
+
+  /**
+   * An agent's token renamed or given other scopes (an application's connection too: its
+   * renewals keep them). It applies to the agent's next request: `/mcp` is stateless.
+   */
+  app.patch(
+    '/api/access-tokens/:id',
+    { config: { mcp: notForAgents('tokens are the user’s to give') } },
+    async (request): Promise<AccessToken> => {
+      const { id } = Id.parse(request.params);
+      const { name, scopes } = Patch.parse(request.body);
+      const user = currentUser(request);
+      const [token] = (await db.query(sql`
+        SELECT scopes FROM access_tokens WHERE id = ${id} AND owner_id = ${user.id}`)) as { scopes: TokenScope[] }[];
+      if (!token) throw notFound('Token not found');
+      const forAgent = (s: TokenScope[]) => s.some((x) => (AGENT_SCOPES as readonly string[]).includes(x));
+      if (scopes && forAgent(scopes) !== forAgent(token.scopes))
+        throw badRequest('A token for another instance can’t become an agent’s, nor the other way round');
+      const [row] = (await db.query(sql`
+        UPDATE access_tokens t SET name = COALESCE(${name ?? null}, t.name), scopes = COALESCE(${scopes ?? null}, t.scopes)
+        WHERE t.id = ${id} AND t.owner_id = ${user.id}
+        RETURNING t.id, t.name, t.scopes, t.created_at, t.last_used_at,
+          (SELECT c.name FROM oauth_clients c WHERE c.id = t.client_id) AS client`)) as {
+        id: string;
+        name: string;
+        scopes: TokenScope[];
+        created_at: Date;
+        last_used_at: Date | null;
+        client: string | null;
+      }[];
+      if (!row) throw notFound('Token not found');
+      return {
+        id: row.id,
+        name: row.name,
+        scopes: row.scopes,
+        createdAt: row.created_at.toISOString(),
+        lastUsedAt: row.last_used_at?.toISOString() ?? null,
+        ...(row.client && { client: row.client }),
+      };
     },
   );
 

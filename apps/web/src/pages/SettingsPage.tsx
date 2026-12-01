@@ -18,7 +18,7 @@ import {
   Stack,
   Text,
 } from '@chakra-ui/react';
-import { Bot, ChevronRight, Copy, Ellipsis, KeyRound, Pencil, Send, Server, Trash2, Unplug } from 'lucide-react';
+import { Ban, Bot, ChevronRight, Copy, Ellipsis, KeyRound, Pencil, Send, Server, Trash2, Unplug } from 'lucide-react';
 import { useState } from 'react';
 import { Link, Outlet } from 'react-router';
 import {
@@ -30,6 +30,7 @@ import {
   useEditInstance,
   useInstances,
   useMe,
+  useEditAccessToken,
   useRevokeAccessToken,
   useStorage,
   useTrashSummary,
@@ -781,11 +782,91 @@ function NewTokenDialog({ open, onClose, agent }: { open: boolean; onClose: () =
   );
 }
 
+/** An agent's name and what it may do, changed: it applies to the agent's next request. */
+function EditAgentDialog({ token, onClose }: { token: AccessToken | null; onClose: () => void }) {
+  const edit = useEditAccessToken();
+  const [name, setName] = useState('');
+  const [scopes, setScopes] = useState<TokenScope[]>([]);
+  // Kept while the dialog closes, so its text doesn't change under the animation.
+  const [shown, setShown] = useState<AccessToken | null>(null);
+  if (token && token !== shown) {
+    setShown(token);
+    setName(token.name);
+    setScopes(token.scopes);
+    edit.reset();
+  }
+  const sameScopes = (a: TokenScope[], b: TokenScope[]) => a.length === b.length && a.every((s) => b.includes(s));
+  const renamed = shown !== null && name.trim() !== shown.name;
+  const rescoped = shown !== null && !sameScopes(scopes, shown.scopes);
+  return (
+    <Dialog.Root open={token !== null} onOpenChange={(e) => !e.open && onClose()} size="sm">
+      <Portal>
+        <Dialog.Backdrop />
+        <Dialog.Positioner>
+          <Dialog.Content asChild>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!shown || !(renamed || rescoped)) return;
+                edit.mutate(
+                  { id: shown.id, ...(renamed && { name }), ...(rescoped && { scopes }) },
+                  {
+                    onSuccess: (t) => {
+                      toaster.create({ type: 'success', title: `Updated “${t.name}”` });
+                      onClose();
+                    },
+                  },
+                );
+              }}
+            >
+              <Dialog.Header>
+                <Dialog.Title>Edit “{shown?.name}”</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Stack gap="4">
+                  <Field.Root invalid={edit.isError}>
+                    <Field.Label>Name</Field.Label>
+                    <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+                    <Field.HelperText>The agent’s edits say it in their history.</Field.HelperText>
+                    <Field.ErrorText>{edit.error?.message}</Field.ErrorText>
+                  </Field.Root>
+                  <ScopeChecklist scopes={scopes} onChange={setScopes} />
+                  <Text textStyle="xs" color="fg.muted">
+                    It applies from the agent’s next request. Some apps read what they may do when a conversation
+                    starts: start a new one there to use what you allowed.
+                  </Text>
+                </Stack>
+              </Dialog.Body>
+              <Dialog.Footer>
+                <Dialog.ActionTrigger asChild>
+                  <Button variant="outline">Cancel</Button>
+                </Dialog.ActionTrigger>
+                <Button
+                  type="submit"
+                  colorPalette="orange"
+                  loading={edit.isPending}
+                  disabled={!(renamed || rescoped) || !name.trim()}
+                >
+                  Save
+                </Button>
+              </Dialog.Footer>
+              <Dialog.CloseTrigger asChild>
+                <CloseButton size="sm" />
+              </Dialog.CloseTrigger>
+            </form>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog.Root>
+  );
+}
+
 /** Tokens for agents (an MCP client such as Claude Code) to reach the library through `/mcp` (roadmap 8.17). */
 function AgentsSection() {
   const { data: tokens } = useAccessTokens();
   const revoke = useRevokeAccessToken();
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<AccessToken | null>(null);
   const [revoking, setRevoking] = useState<AccessToken | null>(null);
   return (
     <Section title="Agents">
@@ -808,17 +889,41 @@ function AgentsSection() {
                 (t.client ? '' : ` · made ${formatDateTime(t.createdAt)}`) +
                 (t.lastUsedAt ? ` · last used ${formatDateTime(t.lastUsedAt)}` : ' · never used')
               }
-            >
-              <Button size="xs" variant="ghost" colorPalette="red" onClick={() => setRevoking(t)}>
-                Revoke
-              </Button>
-            </ItemRow>
+              menu={
+                <Menu.Root
+                  onSelect={({ value }) => {
+                    if (value === 'edit') setEditing(t);
+                    else if (value === 'revoke') setRevoking(t);
+                  }}
+                >
+                  <Menu.Trigger asChild>
+                    <IconButton size="xs" variant="ghost" aria-label={`Manage ${t.name}`}>
+                      <Ellipsis />
+                    </IconButton>
+                  </Menu.Trigger>
+                  <Portal>
+                    <Menu.Positioner>
+                      <Menu.Content minW="44">
+                        <Menu.Item value="edit">
+                          <Pencil /> Edit…
+                        </Menu.Item>
+                        <Menu.Separator />
+                        <Menu.Item value="revoke" color="fg.error" _highlighted={{ bg: 'bg.error', color: 'fg.error' }}>
+                          <Ban /> Revoke…
+                        </Menu.Item>
+                      </Menu.Content>
+                    </Menu.Positioner>
+                  </Portal>
+                </Menu.Root>
+              }
+            />
           ))}
         <Button size="sm" {...SECTION_BUTTON} alignSelf="start" onClick={() => setCreating(true)}>
           New token for an agent…
         </Button>
       </Stack>
       <NewTokenDialog agent open={creating} onClose={() => setCreating(false)} />
+      <EditAgentDialog token={editing} onClose={() => setEditing(null)} />
       <ConfirmDialog
         text={
           revoking && {

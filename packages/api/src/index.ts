@@ -342,6 +342,15 @@ export interface AccessToken {
   client?: string;
 }
 
+/**
+ * `PATCH /api/access-tokens/:id`: an agent's token renamed, or given other scopes (agent
+ * scopes, `read` among them). A token for another instance stays one.
+ */
+export interface AccessTokenPatch {
+  name?: string;
+  scopes?: TokenScope[];
+}
+
 // ── Signing in an application (roadmap 8.17 phase 2: OAuth for MCP clients) ──
 
 /** The authorization request's parameters, as the application sent them to `/oauth/authorize`. */

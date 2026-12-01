@@ -27,6 +27,7 @@ import type { Collection } from '../lib/collections.ts';
 import type { Shortcut } from '../lib/keys.ts';
 import type {
   AccessToken,
+  AccessTokenPatch,
   TokenScope,
   AdminStats,
   AdminUser,
@@ -970,6 +971,16 @@ export function useCreateAccessToken() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (token: { name: string; scopes: TokenScope[] }) => api.post<AccessToken>('/api/access-tokens', token),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['access-tokens'] }),
+  });
+}
+
+/** An agent's token renamed or given other scopes. */
+export function useEditAccessToken() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...patch }: AccessTokenPatch & { id: string }) =>
+      api.patch<AccessToken>(`/api/access-tokens/${id}`, patch),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['access-tokens'] }),
   });
 }
