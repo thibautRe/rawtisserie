@@ -11,6 +11,7 @@ import { currentUser, requireUser } from '../auth/routes.ts';
 import { db, sql } from '../db.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
 import type FilterPresets from '../__generated__/filter_presets.ts';
+import type Shares from '../__generated__/shares.ts';
 import { normalizeFilterQuery } from './query.ts';
 import { SEPARATOR } from './tags.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
@@ -35,6 +36,25 @@ export async function followTagRename(tx: Queryable, ownerId: string, from: stri
     const query = renameInQuery(row.query, from, to);
     if (query === row.query) continue;
     await tx.query(sql`UPDATE filter_presets SET query = ${query}, updated_at = now() WHERE id = ${row.id}`);
+  }
+}
+
+/**
+ * The owner renamed (or moved, or merged) tag `from` to `to`: their shares' filters
+ * follow, as saved searches do (`followTagRename`, roadmap 8.18). A deleted tag (`to` null) stays in
+ * them: no photo has it any more, so a share that asked for it shows nothing rather than
+ * the whole library.
+ */
+export async function followTagRenameInShares(tx: Queryable, ownerId: string, from: string, to: string | null) {
+  if (to === null) return;
+  const rows = (await tx.query(sql`SELECT id, query FROM shares WHERE owner_id = ${ownerId}`)) as Pick<
+    Shares,
+    'id' | 'query'
+  >[];
+  for (const row of rows) {
+    const query = renameInQuery(row.query, from, to);
+    if (query !== row.query)
+      await tx.query(sql`UPDATE shares SET query = ${query}, updated_at = now() WHERE id = ${row.id}`);
   }
 }
 

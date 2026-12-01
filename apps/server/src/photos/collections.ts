@@ -14,6 +14,7 @@ import { db, sql } from '../db.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
 import { VERSIONS_FROM } from './dto.ts';
+import { collectionsIn } from './library.ts';
 import { Target, targetClause } from './query.ts';
 import { agents } from '../mcp/exposure.ts';
 
@@ -164,18 +165,9 @@ export async function collectionRoutes(app: FastifyInstance) {
    * Every collection of the user's, with its photos in the library (not those under it)
    * and their latest capture time (null if none has one): the tree is built by the app.
    */
-  app.get('/api/collections', { config: { mcp: agents('list_collections') } }, async (request) => {
-    const user = currentUser(request);
-    return db.query(sql`
-      SELECT c.id, c.parent_id AS "parentId", c.name, c.created_at AS "createdAt",
-        coalesce(s.photos, 0)::int AS photos, s.latest
-      FROM collections c LEFT JOIN (
-        SELECT p.collection_id, count(DISTINCT p.id) AS photos, max(p.captured_at) AS latest
-        FROM ${VERSIONS_FROM} WHERE p.owner_id = ${user.id} AND v.trashed_at IS NULL GROUP BY 1
-      ) s ON s.collection_id = c.id
-      WHERE c.owner_id = ${user.id}
-      ORDER BY c.name`);
-  });
+  app.get('/api/collections', { config: { mcp: agents('list_collections') } }, async (request) =>
+    collectionsIn({ ownerId: currentUser(request).id }),
+  );
 
   /** A new collection, at the top or under `parentId`. */
   app.post('/api/collections', { config: { mcp: agents('create_collection') } }, async (request, reply) => {

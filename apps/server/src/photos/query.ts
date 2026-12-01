@@ -150,8 +150,34 @@ function formatCondition(formats: string[]): SQLQuery {
   return sql`(${sql.join(either, sql` OR `)})`;
 }
 
-export function whereClause(ownerId: string, f: PhotoFilters): SQLQuery {
+/**
+ * Whose library a request reads, and within what (roadmap 8.18): one's own is just the
+ * owner; a share's is its owner's library within the share's filters, under which the
+ * viewer's own filters go. Every read of the library through a share goes through it
+ * (`whereClause`), so nothing outside the share is counted, listed or served.
+ */
+export interface Scope {
+  ownerId: string;
+  /** A share's filters (`ShareFilters`): only what they match is in scope. */
+  within?: PhotoFilters;
+}
+
+/** A share's filters: the library's, with more versions by id (a hand-picked share isn't in an address). */
+export const ShareFilters = PhotoFilters.extend({
+  id: z
+    .preprocess((v) => (v === undefined || v === '' ? undefined : [v].flat()), z.array(z.uuid()).max(5000).optional())
+    .describe('Only these versions, by id'),
+});
+
+/** A share's stored query string, parsed (`ShareFilters`). */
+export function parseShareQuery(query: string): PhotoFilters {
+  return ShareFilters.parse(queryFields(query));
+}
+
+export function whereClause(owner: string | Scope, f: PhotoFilters): SQLQuery {
+  const { ownerId, within } = typeof owner === 'string' ? { ownerId: owner, within: undefined } : owner;
   const c: SQLQuery[] = [sql`p.owner_id = ${ownerId}`, sql`v.trashed_at IS NULL`];
+  if (within) c.push(sql`(${whereClause(ownerId, within)})`);
   if (f.q) {
     const like = `%${f.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
     c.push(sql`(p.original_filename ILIKE ${like} OR v.name ILIKE ${like} OR v.title ILIKE ${like}

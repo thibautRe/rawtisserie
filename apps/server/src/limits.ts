@@ -73,6 +73,10 @@ export const MAX_COUNT = {
   versionsPerPhoto: 100,
   /** Chunked uploads started and not completed (the app sends one at a time). */
   openUploads: 20,
+  /** Shares of one's library (roadmap 8.18). */
+  shares: 200,
+  /** Accounts and links on one share. */
+  shareMembers: 200,
 } as const;
 
 /** The LUT tables a user's LUTs hold, hidden ones included (they don't count in the storage quota). */

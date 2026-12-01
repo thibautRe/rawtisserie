@@ -126,3 +126,49 @@ export function versionDetailDto(
     })),
   };
 }
+
+/** Where an own version's files are served from (`renderUrl`): a share serves them under its own path instead. */
+const OWN_BASE = '/api';
+const throughShare = (url: string | null, base: string) => url && base + url.slice(OWN_BASE.length);
+
+/**
+ * A version as a share's viewers see it (roadmap 8.18): its files through the share
+ * (`base`, `/api/shared/<key>`), and without the photo's location.
+ */
+export function sharedVersionDto(v: VersionRow, base: string): Photo {
+  const own = versionDto(v);
+  return {
+    ...own,
+    gpsLatitude: null,
+    gpsLongitude: null,
+    thumbUrl: throughShare(own.thumbUrl, base),
+    previewUrl: throughShare(own.previewUrl, base),
+    originalUrl: throughShare(own.originalUrl, base)!,
+  };
+}
+
+/**
+ * A version's detail for a share's viewers: as `sharedVersionDto`, the metadata without
+ * location, and only its current recipe (an entry of its own, nothing of how the owner
+ * got there): the developer starts from it and saves nothing. `siblings` are the photo's
+ * versions in the share.
+ */
+export function sharedVersionDetailDto(
+  v: VersionRow,
+  photo: Pick<Photos, 'exif'>,
+  current: Pick<HistoryEntries, 'label' | 'created_at' | 'recipe'> | null,
+  siblings: Versions[],
+  base: string,
+): PhotoDetail {
+  const own = versionDetailDto(v, photo, current ? [{ ...current, seq: v.history_end }] : [], siblings);
+  const history = own.history.map((h) => ({ ...h, seq: 1 }));
+  return {
+    ...own,
+    ...sharedVersionDto(v, base),
+    exif: own.exif && { ...own.exif, gpsLatitude: null, gpsLongitude: null, gpsAltitude: null },
+    history,
+    historyEnd: history.length,
+    importedEdits: null,
+    versions: own.versions.map((s) => ({ ...s, thumbUrl: throughShare(s.thumbUrl, base) })),
+  };
+}

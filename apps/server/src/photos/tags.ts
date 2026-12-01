@@ -13,7 +13,7 @@ import { currentUser, requireUser } from '../auth/routes.ts';
 import { db, sql } from '../db.ts';
 import { badRequest } from '../errors.ts';
 import { VERSIONS_FROM } from './dto.ts';
-import { followTagRename } from './filterPresets.ts';
+import { followTagRename, followTagRenameInShares } from './filterPresets.ts';
 import { PhotoFilters, whereClause } from './query.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
 import { agents, notForAgents } from '../mcp/exposure.ts';
@@ -203,6 +203,7 @@ export async function tagRoutes(app: FastifyInstance) {
         SELECT ${user.id}, ${moved(from, to)}, shortcut, created_at FROM gone
         ON CONFLICT (owner_id, tag) DO UPDATE SET shortcut = COALESCE(user_tags.shortcut, EXCLUDED.shortcut)`);
         await followTagRename(tx, user.id, from, to);
+        await followTagRenameInShares(tx, user.id, from, to);
         return rows.length;
       }),
     );

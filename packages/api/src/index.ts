@@ -591,3 +591,93 @@ export interface MaskMeasures {
   revision: number;
   areas: MaskAreaMeasures[];
 }
+
+// ── Sharing between accounts (roadmap 8.18) ─────────────────────────────────
+
+/**
+ * What a share's audience may do: `view` the photos (as the owner's current recipes
+ * render them) and open them in the developer, saving nothing. Adopting and editing are
+ * later phases.
+ */
+export type ShareRole = 'view';
+
+/** Who a share is for: an account of this instance, or a link anyone with it can open. */
+export interface ShareMember {
+  id: string;
+  kind: 'account' | 'link';
+  /** The account's (`kind: 'account'`). */
+  displayName: string | null;
+  email: string | null;
+  /** A link's name, for its owner. */
+  label: string | null;
+  /** When a link stops working (null: never). */
+  expiresAt: string | null;
+  /** When the account first opened the share. */
+  acceptedAt: string | null;
+  /** When it was last opened through this member. */
+  lastSeenAt: string | null;
+  createdAt: string;
+}
+
+/** A share, as its owner manages it. */
+export interface Share {
+  id: string;
+  name: string;
+  /** The filters it was made from, as the library's query string: what it shows, live. */
+  query: string;
+  role: ShareRole;
+  /** Viewers may download the originals, and so open photos in the developer. */
+  allowOriginals: boolean;
+  /** The versions it shows now. */
+  photos: number;
+  members: ShareMember[];
+  createdAt: string;
+}
+
+/** `POST /api/shares`: a share of a selection (ids, or what the filters match). */
+export interface NewShare {
+  name: string;
+  target: Target;
+  allowOriginals?: boolean;
+}
+
+export interface SharePatch {
+  name?: string;
+  allowOriginals?: boolean;
+}
+
+/** `POST /api/shares/:id/links`. */
+export interface NewShareLink {
+  label?: string | null;
+  /** ISO date-time; null or absent: it never expires. */
+  expiresAt?: string | null;
+}
+
+/** A new link and its token, shown once: the link is `/shared/<token>`. */
+export interface ShareLinkCreated {
+  member: ShareMember;
+  token: string;
+}
+
+/** A share as one of its audience opens it (`GET /api/shared/:key`). */
+export interface SharedLibrary {
+  id: string;
+  name: string;
+  ownerName: string;
+  role: ShareRole;
+  allowOriginals: boolean;
+  /** The signed-in user is its owner (looking at it as viewers see it). */
+  own: boolean;
+}
+
+/** A share another account made for the signed-in user (`GET /api/shared`). */
+export interface SharedWithMe {
+  id: string;
+  name: string;
+  ownerName: string;
+  role: ShareRole;
+  photos: number;
+  acceptedAt: string | null;
+  lastSeenAt: string | null;
+  createdAt: string;
+}

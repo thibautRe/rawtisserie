@@ -24,6 +24,7 @@ import { receiveRoutes } from './transfer/receive.ts';
 import { TransferRunner, sendRoutes } from './transfer/send.ts';
 import { tokenRoutes } from './transfer/tokens.ts';
 import { presetRoutes } from './presets/routes.ts';
+import { shareRoutes } from './shares/routes.ts';
 import { RenderQueue } from './render/queue.ts';
 import { ZoomRenderer } from './render/zoom.ts';
 import { keepAssets } from './webAssets.ts';
@@ -78,6 +79,7 @@ export async function buildApp() {
   await app.register(uploadRoutes, { renderQueue });
   await app.register(tagRoutes);
   await app.register(collectionRoutes);
+  await app.register(shareRoutes, { zoom });
   const transfers = new TransferRunner(app.log);
   await app.register(tokenRoutes);
   await app.register(receiveRoutes, { renderQueue });

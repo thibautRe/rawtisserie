@@ -17,7 +17,6 @@ import {
   type ZoomInfo,
 } from '@rawtisserie/api';
 import path from 'node:path';
-import type { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
@@ -34,24 +33,31 @@ import { lensfun } from '@rawtisserie/pipeline/node';
 import { currentUser, requireUser } from '../auth/routes.ts';
 import { db, historyEntries, photos, sql, versions } from '../db.ts';
 import type { Queryable } from '@databases/pg';
-import { HttpError, badRequest, conflict, notFound } from '../errors.ts';
+import { badRequest, conflict, notFound } from '../errors.ts';
 import type HistoryEntries from '../__generated__/history_entries.ts';
 import type Photos from '../__generated__/photos.ts';
 import type Versions from '../__generated__/versions.ts';
 import type { RenderQueue } from '../render/queue.ts';
 import { renderSource } from '../render/source.ts';
-import { ZoomError, type ZoomRenderer } from '../render/zoom.ts';
+import type { ZoomRenderer } from '../render/zoom.ts';
 import { ZOOM_TILE } from '../render/zoomTypes.ts';
 import sharp from 'sharp';
 import { gridSvg } from './grid.ts';
 import { paintFocus, sharpnessOf } from './sharpness.ts';
 import { outputMeasures } from '../render/measure.ts';
-import { storage } from '../storage/index.ts';
 import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow, versionDetailDto, versionDto } from './dto.ts';
+import {
+  clientGone,
+  facetsOf,
+  listPage as libraryPage,
+  positionOf,
+  sendOriginal,
+  sendRender,
+  zoomFailed,
+} from './library.ts';
 import { type SkipKind, ingestFile, versionFor } from './ingest.ts';
 import {
   type Fits,
-  FILE_FORMAT,
   Kept,
   ListRequest,
   PhotoFilters,
@@ -62,14 +68,13 @@ import {
   parseLibraryQuery,
   parseListQuery,
   targetClause,
-  whereClause,
 } from './query.ts';
 
 type ListQuery = z.infer<typeof PhotoListQuery>;
 type _SentList = Fits<VersionListRequest, z.input<typeof ListRequest>>;
 import { storeFocus } from './focus.ts';
-import { RENDER_FORMATS, RENDER_SIZES, originalKey, renderKey, type RenderFormat, type RenderSize } from './storage.ts';
-import { TAG_LEVELS, Tag, keepingEmptied } from './tags.ts';
+import { RENDER_SIZES, type RenderSize } from './storage.ts';
+import { Tag, keepingEmptied } from './tags.ts';
 import { MAX_COUNT, RATE_LIMITS, checkCount } from '../limits.ts';
 import { type McpExposure, agents, notForAgents } from '../mcp/exposure.ts';
 
@@ -237,30 +242,9 @@ export async function photoRoutes(
 
   // ── Library (versions) ────────────────────────────────────────────────────
 
-  /**
-   * A page of the library, and how many of the versions kept don't match the filters
-   * (`IS NOT TRUE`, not `NOT`: a filter on a null column, as a flag, is null there).
-   */
-  const listPage = async (ownerId: string, q: ListQuery, keep: readonly string[] = []): Promise<VersionPage> => {
-    const where = listClause(ownerId, q, keep);
-    const [rows, [{ count }], outside] = await Promise.all([
-      db.query(sql`
-        SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM}
-        WHERE ${where} ORDER BY ${SORTS[q.sort]} LIMIT ${q.limit} OFFSET ${q.offset}`),
-      db.query(sql`SELECT count(*)::int AS count FROM ${VERSIONS_FROM} WHERE ${where}`),
-      keep.length
-        ? db.query(sql`
-            SELECT count(*)::int AS count FROM ${VERSIONS_FROM}
-            WHERE p.owner_id = ${ownerId} AND v.trashed_at IS NULL AND v.id = ANY(${keep}::uuid[])
-              AND (${whereClause(ownerId, q)}) IS NOT TRUE`)
-        : null,
-    ]);
-    return {
-      versions: (rows as VersionRow[]).map(versionDto),
-      total: count as number,
-      ...(outside && { outside: outside[0]!.count as number }),
-    };
-  };
+  /** A page of the user's library, the versions kept (`listClause`) listed too. */
+  const listPage = (ownerId: string, q: ListQuery, keep: readonly string[] = []): Promise<VersionPage> =>
+    libraryPage({ ownerId }, q, versionDto, { where: listClause(ownerId, q, keep), keep });
 
   app.get('/api/versions', { config: { mcp: agents('search_photos') } }, async (request) =>
     listPage(currentUser(request).id, PhotoListQuery.parse(request.query)),
@@ -271,15 +255,9 @@ export async function photoRoutes(
     '/api/versions/position',
     { config: { mcp: notForAgents('the library grid scrolling to a linked photo: agents search by id') } },
     async (request): Promise<VersionPosition> => {
-      const user = currentUser(request);
       const q = PhotoListQuery.parse(request.query);
       const { version } = z.object({ version: z.uuid() }).parse(request.query);
-      const [row] = await db.query(sql`
-        SELECT n FROM (
-          SELECT v.id, (row_number() OVER (ORDER BY ${SORTS[q.sort]}) - 1)::int AS n
-          FROM ${VERSIONS_FROM} WHERE ${whereClause(user.id, q)}
-        ) listed WHERE id = ${version}`);
-      return { index: (row?.n as number | undefined) ?? null };
+      return positionOf({ ownerId: currentUser(request).id }, q, version);
     },
   );
 
@@ -301,51 +279,9 @@ export async function photoRoutes(
   );
 
   /** Distinct values (with counts) to populate the filter sidebar. */
-  app.get('/api/versions/facets', { config: { mcp: agents('library_overview') } }, async (request): Promise<Facets> => {
-    const user = currentUser(request);
-    const filters = PhotoFilters.parse(request.query);
-    const where = whereClause(user.id, filters);
-    const facet = (column: SQLColumn) =>
-      db.query(sql`
-        SELECT ${sql.ident('p', column)} AS value, count(*)::int AS count FROM ${VERSIONS_FROM}
-        WHERE ${where} AND ${sql.ident('p', column)} IS NOT NULL
-        GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 100`);
-    // Imports are listed under the other filters, not their own: picking one shows the others still.
-    const notByImport = whereClause(user.id, { ...filters, import: undefined });
-    // Ratings too: the rating filter's bars show what each rating would give.
-    const notByRating = whereClause(user.id, { ...filters, ratingMin: undefined, rating: undefined });
-    // Collections too: each one's photos (not those under it; null for none) under the other filters.
-    const notByCollection = whereClause(user.id, { ...filters, collection: undefined });
-    // Formats too: the filter is a checklist of them.
-    const notByFormat = whereClause(user.id, { ...filters, format: undefined });
-    const [cameras, lenses, formats, tags, ratings, ranges, imports, collections] = await Promise.all([
-      facet('camera_model'),
-      facet('lens'),
-      db.query(sql`
-        SELECT ${FILE_FORMAT} AS value, count(*)::int AS count FROM ${VERSIONS_FROM}
-        WHERE ${notByFormat} GROUP BY 1 ORDER BY 2 DESC, 1`),
-      // Every level of the tree, counting the versions under it once.
-      db.query(sql`
-        SELECT n AS value, count(DISTINCT v.id)::int AS count FROM ${VERSIONS_FROM}, unnest(v.tags) t, ${TAG_LEVELS}
-        WHERE ${where} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 500`),
-      db.query(sql`
-        SELECT v.rating AS value, count(*)::int AS count FROM ${VERSIONS_FROM} WHERE ${notByRating} GROUP BY 1 ORDER BY 1`),
-      db.query(sql`
-        SELECT count(*)::int AS total, min(p.captured_at) AS "capturedFrom", max(p.captured_at) AS "capturedTo",
-          min(p.iso) AS "isoMin", max(p.iso) AS "isoMax", min(p.focal_length) AS "focalMin",
-          max(p.focal_length) AS "focalMax", min(p.f_number) AS "apertureMin", max(p.f_number) AS "apertureMax",
-          (count(*) FILTER (WHERE cardinality(v.tags) = 0))::int AS untagged
-        FROM ${VERSIONS_FROM} WHERE ${where}`),
-      db.query(sql`
-        SELECT i.id AS value, count(*)::int AS count, i.created_at AS "importedAt", i.source
-        FROM ${VERSIONS_FROM} JOIN imports i ON i.owner_id = p.owner_id AND i.id = v.import_id
-        WHERE ${notByImport} GROUP BY i.id, i.created_at, i.source ORDER BY i.created_at DESC LIMIT 50`),
-      db.query(sql`
-        SELECT p.collection_id AS value, count(*)::int AS count FROM ${VERSIONS_FROM}
-        WHERE ${notByCollection} GROUP BY 1`),
-    ]);
-    return { cameras, lenses, formats, tags, ratings, ranges: ranges[0], imports, collections };
-  });
+  app.get('/api/versions/facets', { config: { mcp: agents('library_overview') } }, async (request): Promise<Facets> =>
+    facetsOf({ ownerId: currentUser(request).id }, PhotoFilters.parse(request.query)),
+  );
 
   app.get('/api/versions/:id', { config: { mcp: agents('get_photo') } }, async (request) => {
     const { id } = Id.parse(request.params);
@@ -669,51 +605,18 @@ export async function photoRoutes(
       const { id, size } = Id.extend({ size: z.enum(Object.keys(RENDER_SIZES) as [RenderSize]) }).parse(request.params);
       // Also for the trash page's thumbnails.
       const version = await findVersion(currentUser(request).id, id, { inTrash: true });
-      // In the format recorded, or the other one: a render that just changed format deletes
-      // the old files right after recording the new one, and this may have read either.
-      const formats = [version.render_format, ...(Object.keys(RENDER_FORMATS) as RenderFormat[])];
-      let found: { file: Readable; format: RenderFormat } | null = null;
-      for (const format of new Set(formats)) {
-        const file = await storage.get(renderKey(version.id, size, format));
-        if (file) {
-          found = { file, format };
-          break;
-        }
-      }
-      if (!found) throw notFound('Not rendered yet');
-      const versioned =
-        (request.query as Record<string, string>).v === String(version.render_version) &&
-        found.format === version.render_format;
-      return reply
-        .header('content-type', RENDER_FORMATS[found.format].mimeType)
-        .header('cache-control', versioned ? 'private, max-age=31536000, immutable' : 'private, no-cache')
-        .send(found.file);
+      return sendRender(reply, version, size, (request.query as Record<string, string>).v);
     },
   );
 
   // ── Zoomed-in views (culling loupe) ──────────────────────────────────────
 
-  /**
-   * A signal aborted when the client goes away before the reply (the loupe moved on),
-   * so that its queued renders are dropped.
-   */
-  const clientGone = (reply: FastifyReply) => {
-    const ac = new AbortController();
-    reply.raw.on('close', () => !reply.raw.writableFinished && ac.abort());
-    return ac.signal;
-  };
   const zoomSource = async (ownerId: string, id: string) => {
     await findVersion(ownerId, id);
     const source = await renderSource(id);
     if (!source) throw notFound('Photo not found');
     return source;
   };
-  const zoomFailed = (err: unknown) => {
-    if (!(err instanceof ZoomError) || err.reason === 'failed') return err;
-    // 499: the client closed the request (nginx's code), so nobody reads it and it isn't logged.
-    return err.reason === 'notFound' ? notFound(err.message) : new HttpError(499, err.message);
-  };
-
   /**
    * The zoom levels of a version's current recipe (level 0 is 100 %, each next one half
    * of it), and the key its tiles are cached under (the history revision).
@@ -1047,21 +950,7 @@ export async function photoRoutes(
       return sendOriginal(reply, await photos(db).findOne({ sha256, owner_id: currentUser(request).id }));
     },
   );
-
-  async function sendOriginal(reply: FastifyReply, photo: Photos | null) {
-    if (!photo) throw notFound('Photo not found');
-    const file = await storage.get(originalKey(photo.storage_key));
-    if (!file) throw notFound('Original file not found');
-    return reply
-      .header('content-type', 'application/octet-stream')
-      .header('content-length', photo.file_size)
-      .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(photo.original_filename)}`)
-      .header('cache-control', 'private, max-age=31536000, immutable')
-      .send(file);
-  }
 }
-
-type SQLColumn = 'camera_model' | 'lens';
 
 /**
  * Apply history ops (see `HistoryOp`) to one version, inside `tx`, and mark it for
