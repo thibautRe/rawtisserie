@@ -359,4 +359,4 @@ again from the cache and pushes it to GHCR (`latest` and `sha-<commit>`, see
 it on the VPS ("Deploying from CI" in [On a VPS](#on-a-vps-deploy)).
 
 Not in CI yet: the browser checks (`test:sliders`, `test:library`, `test:ui`,
-`test:perf`), which need Playwright's Chromium; `cargo fmt` and clippy.
+`test:perf`), which need Playwright's Chromium; clippy.

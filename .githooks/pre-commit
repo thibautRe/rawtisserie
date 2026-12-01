@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Prettier on what's being committed (CI runs `npm run format:check` on everything).
-# Staged files are formatted and staged again. A file that also has unstaged changes is
-# only checked: formatting it would put those changes in the commit too.
+# Prettier and rustfmt on what's being committed (CI checks everything: `npm run
+# format:check`, `cargo fmt --check`). Staged files are formatted and staged again. A file
+# that also has unstaged changes is only checked: formatting it would put those changes in
+# the commit too.
 # Set up by `npm install` (the `prepare` script: core.hooksPath = .githooks).
 set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
 prettier="$root/node_modules/.bin/prettier"
-if [ ! -x "$prettier" ]; then
-  echo "pre-commit: Prettier isn't installed (npm install): not checked." >&2
-  exit 0
-fi
+# Git clients may run hooks without the shell's PATH: try rustup's default place too.
+rustfmt=$(command -v rustfmt || echo "$HOME/.cargo/bin/rustfmt")
+# rustup's proxy is there even when the component isn't installed: ask it.
+"$rustfmt" --version >/dev/null 2>&1 || rustfmt=
 
 # Bash 3.2 (macOS's /bin/bash): no mapfile, and "${a[@]}" of an empty array fails under
 # set -u, hence ${a[@]+"${a[@]}"}.
@@ -27,21 +28,53 @@ for f in "${staged[@]}"; do
 done
 
 cd "$root"
-if [ ${#whole[@]} -gt 0 ]; then
-  "$prettier" --write --ignore-unknown --log-level warn -- "${whole[@]}"
-  git add -- "${whole[@]}"
-fi
-# What's staged of them, not the working copy: unstaged lines aren't being committed.
 bad=()
-for f in ${partly[@]+"${partly[@]}"}; do
-  [ -n "$("$prettier" --file-info "$f" | grep -E '"ignored": true|"inferredParser": null')" ] && continue
-  staged_text=$(git show ":$f")
-  formatted=$(printf '%s\n' "$staged_text" | "$prettier" --stdin-filepath "$f")
-  [ "$staged_text" = "$formatted" ] || bad+=("$f")
-done
+
+if [ -x "$prettier" ]; then
+  if [ ${#whole[@]} -gt 0 ]; then
+    "$prettier" --write --ignore-unknown --log-level warn -- "${whole[@]}"
+    git add -- "${whole[@]}"
+  fi
+  # What's staged of them, not the working copy: unstaged lines aren't being committed.
+  for f in ${partly[@]+"${partly[@]}"}; do
+    [ -n "$("$prettier" --file-info "$f" | grep -E '"ignored": true|"inferredParser": null')" ] && continue
+    staged_text=$(git show ":$f")
+    formatted=$(printf '%s\n' "$staged_text" | "$prettier" --stdin-filepath "$f")
+    [ "$staged_text" = "$formatted" ] || bad+=("$f:prettier")
+  done
+else
+  echo "pre-commit: Prettier isn't installed (npm install): not checked." >&2
+fi
+
+# Rust files go through stdin: on a path, rustfmt would also format the modules it declares.
+# It reads rustfmt.toml from here, the repository's root. A syntax error stops the commit.
+rust_whole=()
+for f in ${whole[@]+"${whole[@]}"}; do [[ $f == *.rs ]] && rust_whole+=("$f"); done
+rust_partly=()
+for f in ${partly[@]+"${partly[@]}"}; do [[ $f == *.rs ]] && rust_partly+=("$f"); done
+if [ $((${#rust_whole[@]} + ${#rust_partly[@]})) -gt 0 ]; then
+  if [ -n "$rustfmt" ]; then
+    tmp=$(mktemp)
+    out=$(mktemp)
+    trap 'rm -f "$tmp" "$out"' EXIT
+    for f in ${rust_whole[@]+"${rust_whole[@]}"}; do
+      "$rustfmt" --edition 2024 <"$f" >"$tmp" || { echo "pre-commit: rustfmt failed on $f" >&2; exit 1; }
+      cmp -s "$f" "$tmp" || { cat "$tmp" >"$f"; git add -- "$f"; }
+    done
+    for f in ${rust_partly[@]+"${rust_partly[@]}"}; do
+      # (--check exits 0 on stdin whatever it finds: compare instead.)
+      git show ":$f" >"$tmp"
+      "$rustfmt" --edition 2024 <"$tmp" >"$out" || { echo "pre-commit: rustfmt failed on $f" >&2; exit 1; }
+      cmp -s "$tmp" "$out" || bad+=("$f:rustfmt")
+    done
+  else
+    echo "pre-commit: rustfmt isn't installed (rustup component add rustfmt): Rust not checked." >&2
+  fi
+fi
+
 if [ ${#bad[@]} -gt 0 ]; then
   printf 'pre-commit: not formatted (and with unstaged changes, so not formatted for you):\n' >&2
-  printf '  %s\n' "${bad[@]}" >&2
-  echo "Run 'npx prettier --write <file>' (or 'npm run format'), stage, and commit again." >&2
+  printf '  %s\n' "${bad[@]%:*}" >&2
+  echo "Run 'npm run format' (Prettier) or 'cargo fmt --all' (Rust), stage, and commit again." >&2
   exit 1
 fi
