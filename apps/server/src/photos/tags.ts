@@ -7,6 +7,7 @@
  * (`keepingEmptied`), unless it has a shortcut.
  */
 import type { Queryable } from '@databases/pg';
+import type { TagBatchResult, TagOperation, TagOperationResult } from '@rawtisserie/api';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { currentUser, requireUser } from '../auth/routes.ts';
@@ -14,7 +15,7 @@ import { db, sql } from '../db.ts';
 import { badRequest } from '../errors.ts';
 import { VERSIONS_FROM } from './dto.ts';
 import { followTagRename, followTagRenameInShares } from './filterPresets.ts';
-import { PhotoFilters, whereClause } from './query.ts';
+import { type Fits, PhotoFilters, whereClause } from './query.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
 import { agents, notForAgents } from '../mcp/exposure.ts';
 
@@ -121,6 +122,106 @@ export async function dropEmptied(tx: Queryable, userId: string, tags: readonly 
     WHERE u.owner_id = ${userId} AND u.shortcut IS NULL AND u.tag = ANY(${[...tags]}) AND NOT ${hasPhotos(userId)}`);
 }
 
+/** Versions changed, in the library and in the trash. */
+interface Changed {
+  photos: number;
+  trashedPhotos: number;
+}
+
+const changedOf = (rows: { trashed: boolean }[]): Changed => ({
+  photos: rows.filter((r) => !r.trashed).length,
+  trashedPhotos: rows.filter((r) => r.trashed).length,
+});
+
+/** Whether the user has `tag` or a tag under it: on a version (trashed ones too), or saved (`user_tags`). */
+async function tagExists(tx: Queryable, userId: string, tag: string) {
+  const [row] = await tx.query(sql`
+    SELECT EXISTS (
+      SELECT 1 FROM ${VERSIONS_FROM}, unnest(v.tags) t WHERE p.owner_id = ${userId} AND ${under(tag)}
+    ) OR EXISTS (
+      SELECT 1 FROM user_tags u, LATERAL (SELECT u.tag AS t) x WHERE u.owner_id = ${userId} AND ${under(tag)}
+    ) AS found`);
+  return row!.found as boolean;
+}
+
+/** Why `from` can't be renamed to `to`, whatever the library has. */
+const renameRefused = (from: string, to: string) =>
+  from === to
+    ? 'That’s its name already'
+    : to.startsWith(`${from}${SEPARATOR}`)
+      ? 'A tag can’t go under itself'
+      : undefined;
+
+/** Why `operation` can't be done on the user's tags as they are now, if it can't. */
+async function conflictOf(tx: Queryable, userId: string, operation: TagOperation): Promise<string | undefined> {
+  if (operation.op !== 'delete') {
+    const refused = renameRefused(operation.from, operation.to);
+    if (refused) return refused;
+  }
+  if (!(await tagExists(tx, userId, operation.from))) return `No tag “${operation.from}”`;
+  if (operation.op === 'rename' && (await tagExists(tx, userId, operation.to)))
+    return `“${operation.to}” exists: renaming onto it merges them (a merge)`;
+  return undefined;
+}
+
+/**
+ * Rename (or move, or merge) `from` and the tags under it to `to`, on every version,
+ * trashed ones included (so nothing comes back with a restore), and in the tag manager,
+ * saved filters and shares.
+ */
+async function renameTag(tx: Queryable, userId: string, from: string, to: string): Promise<Changed> {
+  // The levels above `from` may be left without photos (`from` itself moves to `to`).
+  return keepingEmptied(tx, userId, [from], async () => {
+    const rows = (await tx.query(sql`
+      UPDATE versions v SET updated_at = now(), tags = ARRAY(
+        SELECT DISTINCT CASE WHEN ${under(from)} THEN ${moved(from, to)} ELSE t END FROM unnest(v.tags) t ORDER BY 1)
+      FROM photos p
+      WHERE p.id = v.photo_id AND p.owner_id = ${userId}
+        AND EXISTS (SELECT 1 FROM unnest(v.tags) t WHERE ${under(from)})
+      RETURNING v.trashed_at IS NOT NULL AS trashed`)) as { trashed: boolean }[];
+    // Merged onto a tag of the manager: it keeps its shortcut, else gets this one's.
+    await tx.query(sql`
+      WITH gone AS (
+        DELETE FROM user_tags u WHERE u.owner_id = ${userId}
+          AND (u.tag = ${from} OR starts_with(u.tag, ${`${from}${SEPARATOR}`}))
+        RETURNING u.tag AS t, u.shortcut, u.created_at
+      )
+      INSERT INTO user_tags (owner_id, tag, shortcut, created_at)
+      SELECT ${userId}, ${moved(from, to)}, shortcut, created_at FROM gone
+      ON CONFLICT (owner_id, tag) DO UPDATE SET shortcut = COALESCE(user_tags.shortcut, EXCLUDED.shortcut)`);
+    await followTagRename(tx, userId, from, to);
+    await followTagRenameInShares(tx, userId, from, to);
+    return changedOf(rows);
+  });
+}
+
+/** Delete `tag` and the tags under it, from every version (trashed ones too) and the tag manager. */
+async function deleteTag(tx: Queryable, userId: string, tag: string): Promise<Changed> {
+  // The levels above `tag` may be left without photos.
+  return keepingEmptied(tx, userId, [tag], async () => {
+    const rows = (await tx.query(sql`
+      UPDATE versions v SET updated_at = now(),
+        tags = ARRAY(SELECT t FROM unnest(v.tags) t WHERE NOT ${under(tag)} ORDER BY 1)
+      FROM photos p
+      WHERE p.id = v.photo_id AND p.owner_id = ${userId}
+        AND EXISTS (SELECT 1 FROM unnest(v.tags) t WHERE ${under(tag)})
+      RETURNING v.trashed_at IS NOT NULL AS trashed`)) as { trashed: boolean }[];
+    await tx.query(sql`
+      DELETE FROM user_tags WHERE owner_id = ${userId}
+        AND (tag = ${tag} OR starts_with(tag, ${`${tag}${SEPARATOR}`}))`);
+    await followTagRename(tx, userId, tag, null);
+    return changedOf(rows);
+  });
+}
+
+const TagOperationInput = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('rename'), from: Tag, to: Tag }),
+  z.object({ op: z.literal('merge'), from: Tag, to: Tag }),
+  z.object({ op: z.literal('delete'), from: Tag }),
+]);
+const TagBatch = z.object({ operations: z.array(TagOperationInput).min(1).max(500), dryRun: z.boolean().optional() });
+type _SentBatch = Fits<{ operations: TagOperation[]; dryRun?: boolean }, z.input<typeof TagBatch>>;
+
 /** Refuse one more `user_tags` row over `MAX_COUNT` (one for `tag` already isn't more). */
 async function checkUserTags(userId: string, tag: string) {
   const [row] = (await db.query(sql`
@@ -132,7 +233,8 @@ async function checkUserTags(userId: string, tag: string) {
  * The tag manager's routes. Renaming a tag renames those under it too (`People` to
  * `Family` makes `People|Alice` `Family|Alice`); renaming onto an existing tag merges
  * them; moving is renaming its path. Deleting removes the tags under it too. Both apply
- * to every version, trashed ones included, so nothing comes back with a restore.
+ * to every version, trashed ones included, so nothing comes back with a restore. The
+ * batch route does many in a row, all or nothing, or tells what they would change.
  */
 export async function tagRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireUser);
@@ -179,60 +281,58 @@ export async function tagRoutes(app: FastifyInstance) {
   /** Rename (or move, or merge) `from` and the tags under it to `to`. Answers how many versions changed. */
   app.post('/api/tags/rename', { config: { mcp: agents('rename_tag', 'merge_tags') } }, async (request) => {
     const { from, to } = z.object({ from: Tag, to: Tag }).parse(request.body);
-    if (from === to) throw badRequest('That’s its name already');
-    if (to.startsWith(`${from}${SEPARATOR}`)) throw badRequest('A tag can’t go under itself');
+    const refused = renameRefused(from, to);
+    if (refused) throw badRequest(refused);
     const user = currentUser(request);
-    // The levels above `from` may be left without photos (`from` itself moves to `to`).
-    const changed = await db.tx((tx) =>
-      keepingEmptied(tx, user.id, [from], async () => {
-        const rows = await tx.query(sql`
-        UPDATE versions v SET updated_at = now(), tags = ARRAY(
-          SELECT DISTINCT CASE WHEN ${under(from)} THEN ${moved(from, to)} ELSE t END FROM unnest(v.tags) t ORDER BY 1)
-        FROM photos p
-        WHERE p.id = v.photo_id AND p.owner_id = ${user.id}
-          AND EXISTS (SELECT 1 FROM unnest(v.tags) t WHERE ${under(from)})
-        RETURNING v.id`);
-        // Merged onto a tag of the manager: it keeps its shortcut, else gets this one's.
-        await tx.query(sql`
-        WITH gone AS (
-          DELETE FROM user_tags u WHERE u.owner_id = ${user.id}
-            AND (u.tag = ${from} OR starts_with(u.tag, ${`${from}${SEPARATOR}`}))
-          RETURNING u.tag AS t, u.shortcut, u.created_at
-        )
-        INSERT INTO user_tags (owner_id, tag, shortcut, created_at)
-        SELECT ${user.id}, ${moved(from, to)}, shortcut, created_at FROM gone
-        ON CONFLICT (owner_id, tag) DO UPDATE SET shortcut = COALESCE(user_tags.shortcut, EXCLUDED.shortcut)`);
-        await followTagRename(tx, user.id, from, to);
-        await followTagRenameInShares(tx, user.id, from, to);
-        return rows.length;
-      }),
-    );
-    return { versions: changed };
+    const changed = await db.tx((tx) => renameTag(tx, user.id, from, to));
+    return { versions: changed.photos + changed.trashedPhotos, ...changed };
   });
 
   /** Delete `tag` and the tags under it, from every version. Answers how many versions changed. */
   app.post('/api/tags/delete', { config: { mcp: agents('delete_tag') } }, async (request) => {
     const { tag } = z.object({ tag: Tag }).parse(request.body);
     const user = currentUser(request);
-    // The levels above `tag` may be left without photos.
-    const changed = await db.tx((tx) =>
-      keepingEmptied(tx, user.id, [tag], async () => {
-        const rows = await tx.query(sql`
-        UPDATE versions v SET updated_at = now(),
-          tags = ARRAY(SELECT t FROM unnest(v.tags) t WHERE NOT ${under(tag)} ORDER BY 1)
-        FROM photos p
-        WHERE p.id = v.photo_id AND p.owner_id = ${user.id}
-          AND EXISTS (SELECT 1 FROM unnest(v.tags) t WHERE ${under(tag)})
-        RETURNING v.id`);
-        await tx.query(sql`
-        DELETE FROM user_tags WHERE owner_id = ${user.id}
-          AND (tag = ${tag} OR starts_with(tag, ${`${tag}${SEPARATOR}`}))`);
-        await followTagRename(tx, user.id, tag, null);
-        return rows.length;
-      }),
-    );
-    return { versions: changed };
+    const changed = await db.tx((tx) => deleteTag(tx, user.id, tag));
+    return { versions: changed.photos + changed.trashedPhotos, ...changed };
   });
+
+  /**
+   * Many renames, merges and deletions, in the order given (so a tag can be moved out
+   * before its parent goes), all or nothing: an operation that can't be done (its tag
+   * doesn't exist, a rename onto a tag that does…) says why, and then none is kept. With
+   * `dryRun` nothing is kept either, and each answers what it would change, in the
+   * library and in the trash, after those before it.
+   */
+  app.post(
+    '/api/tags/batch',
+    { config: { mcp: agents('bulk_update_tags', 'rename_tag', 'merge_tags', 'delete_tag') } },
+    async (request): Promise<TagBatchResult> => {
+      const { operations, dryRun = false } = TagBatch.parse(request.body);
+      const user = currentUser(request);
+      const results: TagOperationResult[] = [];
+      const rollback = new Error('not kept');
+      try {
+        await db.tx(async (tx) => {
+          for (const operation of operations) {
+            const conflict = await conflictOf(tx, user.id, operation);
+            if (conflict) {
+              results.push({ ...operation, photos: 0, trashedPhotos: 0, conflict });
+              continue;
+            }
+            const changed =
+              operation.op === 'delete'
+                ? await deleteTag(tx, user.id, operation.from)
+                : await renameTag(tx, user.id, operation.from, operation.to);
+            results.push({ ...operation, ...changed });
+          }
+          if (dryRun || results.some((r) => r.conflict)) throw rollback;
+        });
+      } catch (err) {
+        if (err !== rollback) throw err;
+      }
+      return { operations: results, dryRun, applied: !dryRun && !results.some((r) => r.conflict) };
+    },
+  );
 
   /** Set (or, with null, remove) the shortcut toggling `tag`. */
   app.put(

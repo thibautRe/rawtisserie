@@ -94,7 +94,8 @@ documentation site) are in docs/guide/.
   `lr:hierarchicalSubject`). Tags are managed from the library's Tags filter (`library/TagTree.tsx`, each row's menu;
   the tag manager page it replaced redirects there): its editor (`TagEditor.tsx`) sets a
   tag's path, missing levels created with it, and shortcut; it renames, moves, merges and deletes
-  across every version, trashed ones included, the tags under it too; `user_tags` holds
+  across every version, trashed ones included, the tags under it too (`/api/tags/batch` does
+  many in order, all or nothing, with a dry run: agents' tag tools go through it); `user_tags` holds
   tags no photo has yet and the tags' shortcuts. A tag goes with its last photo (unless it
   has a shortcut): whatever takes tags off versions, or deletes versions, goes through
   `keepingEmptied` or `dropEmptied` (`photos/tags.ts`). Anything that stores tag names must

@@ -15,6 +15,8 @@ import {
   type OutputMeasures,
   type Photo,
   type PhotoDetail,
+  type TagBatchResult,
+  type TagOperation,
   type TokenScope,
   type VersionFrame,
   type VersionSharpness,
@@ -413,6 +415,50 @@ async function targetIds(api: Api, target: Target, max: number): Promise<string[
   if (ids.length > max)
     throw new ApiError(400, `That's ${ids.length} photos: at most ${max} at once (narrow the filters)`);
   return ids;
+}
+
+const DryRun = z.boolean().optional().describe('Answer what it would change, changing nothing');
+
+/** Each level of the user's tags, with its photos in the library and in the trash (and saved tags no photo has). */
+async function tagCounts(api: Api) {
+  const { levels, own } = await api.get<{
+    levels: { value: string; photos: number; trashed: number }[];
+    own: { tag: string }[];
+  }>('/api/tags/manage');
+  const counts = new Map(levels.map((l) => [l.value, { photos: l.photos, trashedPhotos: l.trashed }]));
+  for (const { tag } of own) if (!counts.has(tag)) counts.set(tag, { photos: 0, trashedPhotos: 0 });
+  return [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([tag, n]) => ({ tag, ...n }));
+}
+
+/** Tag operations, all or nothing (`/api/tags/batch`): refused, saying why, if one can't be done. */
+async function tagBatch(api: Api, operations: TagOperation[], dryRun: boolean | undefined) {
+  const result = await api.post<TagBatchResult>('/api/tags/batch', { operations, dryRun: !!dryRun });
+  const conflicts = result.operations.flatMap((o, i) => (o.conflict ? [{ operation: i + 1, ...o }] : []));
+  if (conflicts.length && !dryRun)
+    return refused(
+      `Nothing was changed: ${conflicts.map((c) => `operation ${c.operation} (${c.op} “${c.from}”): ${c.conflict}`).join('; ')}`,
+    );
+  const total = (key: 'photos' | 'trashedPhotos') => result.operations.reduce((n, o) => n + o[key], 0);
+  return json({
+    ...(dryRun && {
+      dryRun: conflicts.length ? 'nothing was changed; the conflicts would stop it' : 'nothing was changed',
+    }),
+    operations: result.operations,
+    // A photo changed by several operations counts for each.
+    total: { photos: total('photos'), trashedPhotos: total('trashedPhotos') },
+  });
+}
+
+/** One tag operation, answered as its own result. */
+async function tagOperation(api: Api, operation: TagOperation, dryRun: boolean | undefined) {
+  const result = await api.post<TagBatchResult>('/api/tags/batch', { operations: [operation], dryRun: !!dryRun });
+  const [done] = result.operations;
+  if (done!.conflict) return refused(done!.conflict);
+  return json({
+    ...(dryRun && { dryRun: 'nothing was changed' }),
+    photos: done!.photos,
+    trashedPhotos: done!.trashedPhotos,
+  });
 }
 
 /** A version as an agent reads it in a list: what tells photos apart, without the URLs. */
@@ -1063,19 +1109,14 @@ export function registerTools(
       {
         title: 'List tags',
         description:
-          'Every tag of the library (each level of the paths), with how many photos have it or one under it.',
+          'Every tag of the library (each level of the paths), with how many photos in the library have it or one ' +
+          'under it (photos, what the app shows) and how many in the trash (trashedPhotos). Tags only trashed ' +
+          'photos have are listed too (photos 0), as are tags made without photos (both 0). Renaming, merging and ' +
+          'deleting tags changes trashed photos too.',
         inputSchema: z.object({}),
         annotations: read,
       },
-      handle(async () => {
-        const { levels, own } = await api.get<{
-          levels: { value: string; photos: number }[];
-          own: { tag: string }[];
-        }>('/api/tags/manage');
-        const counts = new Map(levels.filter((l) => l.photos > 0).map((l) => [l.value, l.photos]));
-        for (const { tag } of own) if (!counts.has(tag)) counts.set(tag, 0);
-        return json([...counts].sort(([a], [b]) => a.localeCompare(b)).map(([tag, photos]) => ({ tag, photos })));
-      }),
+      handle(async () => json(await tagCounts(api))),
     );
 
     server.registerTool(
@@ -1208,7 +1249,9 @@ export function registerTools(
         title: 'Rate, flag, label or tag photos',
         description:
           'Set the rating, flag or colour label of photos, and add or remove tags, by ids or by filters (every ' +
-          'photo they match). Answers how many changed.',
+          'photo they match, in the library: not those in the trash). Answers how many changed. To rename, merge ' +
+          'or delete a tag everywhere, trashed photos included, use rename_tag, merge_tags, delete_tag or ' +
+          'bulk_update_tags instead: adding and removing tags here leaves the old one on trashed photos.',
         inputSchema: z.object({ target: Target, ...agentFields(BulkPatchFields.partial().shape) }),
         annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
@@ -1264,27 +1307,58 @@ export function registerTools(
         title: 'Rename or move a tag',
         description:
           'Rename a tag, or move it by giving another path ("Alice" → "People|Alice"), with the tags under it, on ' +
-          'every photo. ' +
+          'every photo, those in the trash too (so a restore brings back none of the old name). Answers how many ' +
+          'changed in the library (photos) and in the trash (trashedPhotos); dryRun answers it changing nothing. ' +
           (has('delete')
-            ? 'Merging into a tag that exists is merge_tags.'
+            ? 'Merging into a tag that exists is merge_tags; many changes at once are bulk_update_tags.'
             : "Renaming onto a tag that exists would merge them, which this connection can't: merging needs the " +
-              'delete scope, which the user grants when connecting.'),
-        inputSchema: z.object({ from: z.string(), to: z.string() }),
+              'delete scope, which the user grants when connecting. Many renames at once are bulk_update_tags.'),
+        inputSchema: z.object({ from: z.string(), to: z.string(), dryRun: DryRun }),
         annotations: { destructiveHint: false, openWorldHint: false },
       },
-      handle(async ({ from, to }) => {
-        const { levels, own } = await api.get<{ levels: { value: string }[]; own: { tag: string }[] }>(
-          '/api/tags/manage',
-        );
-        if ([...levels.map((l) => l.value), ...own.map((o) => o.tag)].includes(to))
-          return refused(
-            has('delete')
-              ? `“${to}” exists: renaming onto it merges them (merge_tags)`
-              : `“${to}” exists: renaming onto it would merge them, which needs the delete scope this connection ` +
-                  "doesn't have (the user can grant it by connecting again). Or curate_photos with filters " +
-                  `{ tag: ["${from}"] }, addTags ["${to}"] and removeTags ["${from}"].`,
-          );
-        return json(await api.post('/api/tags/rename', { from, to }));
+      handle(async ({ from, to, dryRun }) => tagOperation(api, { op: 'rename', from, to }, dryRun)),
+    );
+
+    server.registerTool(
+      'bulk_update_tags',
+      {
+        title: 'Rename, merge or delete tags in bulk',
+        description:
+          'Many tag changes at once (up to 500), in the order given, all or nothing: rename (or move: another path), ' +
+          (has('delete') ? 'merge (into a tag, existing or not) and delete, ' : '') +
+          'each with the tags under it, on every photo, those in the trash too. Order matters: move a tag out ' +
+          '("People|Alice|Kids" → "People|Kids") before renaming or deleting its parent. Check with dryRun first ' +
+          '(nothing is kept): each operation answers how many photos it changes in the library (photos) and in the ' +
+          'trash (trashedPhotos), after those before it, or the conflict that stops the batch (a tag that does not ' +
+          'exist, a rename onto one that does). Read the tags with list_tags.' +
+          (has('delete')
+            ? ''
+            : " Merging and deleting need the delete scope, which this connection doesn't have (the user grants it " +
+              'when connecting).'),
+        inputSchema: z.object({
+          operations: z
+            .array(
+              z.object({
+                op: z.enum(has('delete') ? ['rename', 'merge', 'delete'] : ['rename']),
+                from: z.string().describe('The tag, as a path ("People|Alice")'),
+                to: z.string().optional().describe('Its new path (rename), or the tag it merges into (merge)'),
+              }),
+            )
+            .min(1)
+            .max(500),
+          dryRun: DryRun,
+        }),
+        annotations: { destructiveHint: has('delete'), openWorldHint: false },
+      },
+      handle(async ({ operations, dryRun }) => {
+        const ops: TagOperation[] = [];
+        for (const [i, { op, from, to }] of operations.entries()) {
+          if (op !== 'delete' && to === undefined) return refused(`Operation ${i + 1} (${op}) needs “to”`);
+          if (op !== 'rename' && !has('delete'))
+            return refused(`Operation ${i + 1}: ${op} needs the delete scope, which this connection doesn't have`);
+          ops.push(op === 'delete' ? { op, from } : { op, from, to: to! });
+        }
+        return tagBatch(api, ops, dryRun);
       }),
     );
 
@@ -2115,23 +2189,32 @@ export function registerTools(
       'list_trash',
       {
         title: 'List the trash',
-        description: 'Versions in the trash, most recently trashed first, with when they go for good.',
+        description:
+          'Versions in the trash, most recently trashed first, with when they go for good. With compact, only ' +
+          "each one's id, file name and tags, up to 500 a page. How many trashed photos have each tag is in " +
+          'list_tags (trashedPhotos).',
         inputSchema: z.object({
-          limit: z.number().int().min(1).max(100).optional(),
+          limit: z.number().int().min(1).max(500).optional().describe('At most 100 unless compact (default 50)'),
           offset: z.number().int().min(0).optional(),
+          compact: z.boolean().optional().describe('Only ids, file names and tags'),
         }),
         annotations: read,
       },
-      handle(async ({ limit, offset }) => {
+      handle(async ({ limit, offset, compact }) => {
+        if (!compact && limit && limit > 100) return refused('At most 100 a page, or 500 with compact');
         const [page, paths] = await Promise.all([
           api.get<{ versions: (Photo & { trashedAt: string; deleteAt: string })[]; total: number }>(
             `/api/trash?${queryString({ limit: limit ?? 50, offset })}`,
           ),
-          collectionPaths(api),
+          compact ? undefined : collectionPaths(api),
         ]);
         return json({
           total: page.total,
-          photos: page.versions.map((v) => ({ ...brief(v, paths), trashedAt: v.trashedAt, deleteAt: v.deleteAt })),
+          photos: page.versions.map((v) =>
+            compact
+              ? { id: v.id, filename: v.filename, tags: v.tags }
+              : { ...brief(v, paths), trashedAt: v.trashedAt, deleteAt: v.deleteAt },
+          ),
         });
       }),
     );
@@ -2154,28 +2237,27 @@ export function registerTools(
       'delete_tag',
       {
         title: 'Delete a tag',
-        description: 'Remove a tag, and the tags under it, from every photo (the photos stay).',
-        inputSchema: z.object({ tag: z.string() }),
+        description:
+          'Remove a tag, and the tags under it, from every photo, those in the trash too (the photos stay). Answers ' +
+          'how many changed in the library (photos) and in the trash (trashedPhotos); check with dryRun first.',
+        inputSchema: z.object({ tag: z.string(), dryRun: DryRun }),
         annotations: { destructiveHint: true, openWorldHint: false },
       },
-      handle(async ({ tag }) =>
-        json({ photosChanged: (await api.post<{ versions: number }>('/api/tags/delete', { tag })).versions }),
-      ),
+      handle(async ({ tag, dryRun }) => tagOperation(api, { op: 'delete', from: tag }, dryRun)),
     );
 
     server.registerTool(
       'merge_tags',
       {
         title: 'Merge tags',
-        description: 'Merge a tag into another (it and those under it get its name, on every photo).',
-        inputSchema: z.object({ from: z.string(), into: z.string() }),
+        description:
+          'Merge a tag into another (it and those under it get its name, on every photo, those in the trash too). ' +
+          'Answers how many changed in the library (photos) and in the trash (trashedPhotos); dryRun answers it ' +
+          'changing nothing.',
+        inputSchema: z.object({ from: z.string(), into: z.string(), dryRun: DryRun }),
         annotations: { destructiveHint: true, openWorldHint: false },
       },
-      handle(async ({ from, into }) =>
-        json({
-          photosChanged: (await api.post<{ versions: number }>('/api/tags/rename', { from, to: into })).versions,
-        }),
-      ),
+      handle(async ({ from, into, dryRun }) => tagOperation(api, { op: 'merge', from, to: into }, dryRun)),
     );
 
     server.registerTool(

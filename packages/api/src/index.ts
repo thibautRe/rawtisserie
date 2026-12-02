@@ -232,6 +232,29 @@ export interface BulkPatch {
   removeTags?: string[];
 }
 
+/** One change of `POST /api/tags/batch`: a tag (with those under it) renamed, merged into another, or deleted. */
+export type TagOperation =
+  | { op: 'rename'; from: string; to: string }
+  | { op: 'merge'; from: string; to: string }
+  | { op: 'delete'; from: string };
+
+/** What one operation of a batch did (or would do), after those before it. */
+export type TagOperationResult = TagOperation & {
+  /** Versions it changes in the library… */
+  photos: number;
+  /** …and in the trash. */
+  trashedPhotos: number;
+  /** Why it can't be done: then nothing of the batch is. */
+  conflict?: string;
+};
+
+/** `POST /api/tags/batch`'s answer: applied only if no operation has a conflict and it wasn't a dry run. */
+export interface TagBatchResult {
+  operations: TagOperationResult[];
+  dryRun: boolean;
+  applied: boolean;
+}
+
 export interface FacetValue<T = string> {
   value: T;
   count: number;
