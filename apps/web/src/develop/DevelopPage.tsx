@@ -35,6 +35,7 @@ import { type LibraryReturnState, libraryPath } from '../library/libraryView.ts'
 import { PHOTO_ACCEPT, versionLabel } from '../lib/format.ts';
 import type { PhotoDetail } from '@rawtisserie/api';
 import type { CompareVersion } from './compare.ts';
+import type { PhotoLoading } from './DeveloperView.tsx';
 import { useLeaveWarning } from '../lib/useLeaveWarning.ts';
 import { DeveloperView } from './DeveloperView.tsx';
 import { chooseLocalExposure, localExposure, useExposurePicker } from './ExposurePicker.tsx';
@@ -354,7 +355,8 @@ function LibraryDeveloper({ id }: { id: string }) {
   const save = useSaveHistory(id);
   const follow = useFollowVersion(id);
   const navigate = useNavigate();
-  const [progress, setProgress] = useState(0);
+  // Where the original's load stands, by URL: another photo's starts from nothing.
+  const [phase, setPhase] = useState<{ url: string; loading: PhotoLoading } | null>(null);
   const [loaded, setLoaded] = useState<{ url: string; metadata: PhotoMetadata } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const originalUrl = photo?.originalUrl;
@@ -389,19 +391,22 @@ function LibraryDeveloper({ id }: { id: string }) {
     loadedUrl.current = originalUrl;
     setLoaded(null);
     setError(null);
+    const at = (loading: PhotoLoading) => !signal.aborted && setPhase({ url: originalUrl, loading });
+    at({ state: 'downloading', progress: 0 });
     const key = opening.current;
     (key ? fetchDenoised(originalUrl, key) : Promise.resolve(null))
       .then(async (denoised) => {
         live();
         if (denoised) {
-          setProgress(1);
+          at({ state: 'decoding', progress: 1 });
           return backend.loadDenoised(denoised);
         }
         const bytes = await fetchOriginal(originalUrl, {
           signal,
-          onProgress: (p) => !signal.aborted && setProgress(p),
+          onProgress: (progress) => at({ state: 'downloading', progress }),
         });
         live();
+        at({ state: 'decoding', progress: 1 });
         return backend.load(bytes);
       })
       // For `autoApplied`, if the server hasn't recorded the first entry yet.
@@ -416,6 +421,8 @@ function LibraryDeveloper({ id }: { id: string }) {
     };
   }, [backend, originalUrl]);
   const metadata = loaded && loaded.url === originalUrl ? loaded.metadata : null;
+  // Until it's decoded, what the server read of the file when it rendered it (if it has).
+  const known = metadata ?? photo?.exif ?? null;
   const userLuts = useUserLutNames();
   const startWith = useStartingHistory(
     photo?.id,
@@ -429,7 +436,7 @@ function LibraryDeveloper({ id }: { id: string }) {
   const queryClient = useQueryClient();
   const compareVersions = useMemo<CompareVersion[] | undefined>(
     () =>
-      photo && metadata
+      photo && known
         ? photo.versions
             .filter((v) => v.id !== photo.id)
             .map((v) => ({
@@ -441,11 +448,11 @@ function LibraryDeveloper({ id }: { id: string }) {
                   queryKey: scopedKey(scope, ['photo', v.id]),
                   queryFn: () => api.get<PhotoDetail>(`${scope.api}/versions/${v.id}`),
                 });
-                return other.editParams ? normalizeEditParams(other.editParams) : originalRecipe(metadata);
+                return other.editParams ? normalizeEditParams(other.editParams) : originalRecipe(known);
               },
             }))
         : undefined,
-    [photo, metadata, queryClient, scope],
+    [photo, known, queryClient, scope],
   );
 
   const err = !access.originals
@@ -464,13 +471,15 @@ function LibraryDeveloper({ id }: { id: string }) {
     );
   }
   if (!photo || !backend) return <Loading label="Loading…" />;
-  if (!metadata || startWith === undefined)
-    return (
-      <Loading
-        label={progress < 1 ? `Downloading ${photo.filename}…` : `Decoding ${photo.filename}…`}
-        progress={progress}
-      />
-    );
+  // The developer opens at once, around the photo while it's downloaded and decoded (and
+  // its starting history worked out).
+  const loading: PhotoLoading | null = metadata
+    ? startWith === undefined
+      ? { state: 'decoding', progress: 1 }
+      : null
+    : phase && phase.url === originalUrl
+      ? phase.loading
+      : { state: 'downloading', progress: 0 };
 
   return (
     <>
@@ -478,9 +487,10 @@ function LibraryDeveloper({ id }: { id: string }) {
         key={photo.id}
         backend={backend}
         filename={photo.filename}
-        metadata={metadata}
-        exportInfo={photoExportInfo(photo, metadata)}
-        original={originalRecipe(metadata)}
+        metadata={known}
+        loading={loading}
+        exportInfo={known && photoExportInfo(photo, known)}
+        original={originalRecipe(known)}
         initialHistory={{
           entries: photo.history.map((h) => ({ ...h, recipe: normalizeEditParams(h.recipe) })),
           end: photo.historyEnd,
@@ -491,7 +501,7 @@ function LibraryDeveloper({ id }: { id: string }) {
         revision={photo.revision}
         // No history: the server hasn't rendered it yet, and would record its automatic
         // entry (and its import) after the developer opened (the version keeps it either way).
-        startWith={startWith}
+        startWith={startWith ?? null}
         importedEdits={photo.importedEdits}
         versions={!access.edit ? undefined : (whenSaved) => <VersionMenu photo={photo} whenSaved={whenSaved} />}
         compareVersions={compareVersions}

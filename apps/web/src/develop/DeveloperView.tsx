@@ -1,4 +1,4 @@
-import { Box, Button, Center, Flex, Grid, HStack, IconButton, Spinner, Stack, Text } from '@chakra-ui/react';
+import { Box, Button, Center, Flex, Grid, HStack, IconButton, Progress, Spinner, Stack, Text } from '@chakra-ui/react';
 import {
   AUTO_TUNE_SIZE,
   type CropRect,
@@ -109,6 +109,7 @@ import { WaitSpinner } from '../components/WaitSpinner.tsx';
 import { useFocusView } from '../lib/focusOverlay.ts';
 import { type Follow, type SaveFn, useAutosave } from './useAutosave.ts';
 import { useRenderLoop } from './useRenderLoop.ts';
+import { GatedBackend } from './gatedBackend.ts';
 import { useStableCallback } from './useStableCallback.ts';
 import { type ZoomLayout, visibleRegion } from './zoom.ts';
 import { useElementSize } from '../lib/useElementSize.ts';
@@ -118,12 +119,25 @@ import { ZEN_HIDE, ZenButton, useZen } from './zen.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { HEADER_SIZE } from '../lib/headerSize.ts';
 
+/** Where the photo stands while it isn't in yet (the developer shows around it meanwhile). */
+export interface PhotoLoading {
+  state: 'downloading' | 'decoding';
+  /** The download's progress (0 to 1). */
+  progress: number;
+}
+
 interface Props {
   backend: RenderBackend;
   filename: string;
-  metadata: PhotoMetadata;
-  /** What exports write in their metadata and file names can refer to. */
-  exportInfo: ExportInfo;
+  /** Null until known: the developer opens before the photo is decoded (`loading`). */
+  metadata: PhotoMetadata | null;
+  /**
+   * The photo isn't in the backend yet: the developer shows around it, its panels and
+   * shortcuts off, and what reads the photo waits (`GatedBackend`) until this is null.
+   */
+  loading?: PhotoLoading | null;
+  /** What exports write in their metadata and file names can refer to (null until the metadata is known). */
+  exportInfo: ExportInfo | null;
   /** The recipe of the unedited image (history entry 0). */
   original: EditParams;
   initialHistory: HistorySnapshot;
@@ -135,7 +149,8 @@ interface Props {
   revision?: number;
   /**
    * The history it should start with instead, which the server doesn't have yet (a new
-   * upload opened before its first render): shown and saved at once.
+   * upload opened before its first render): shown and saved once the photo is in (it
+   * stays `loading` until this is known).
    */
   startWith?: HistorySnapshot | null;
   /** Edits from another application the version was imported with: warned about while their entry is current. */
@@ -216,6 +231,7 @@ const TONE_MEASURE_DELAY_MS = 500;
 const Toolbar = memo(function Toolbar({
   filename,
   metadata,
+  loading,
   versions,
   styles,
   compare,
@@ -224,7 +240,9 @@ const Toolbar = memo(function Toolbar({
   onExport,
 }: {
   filename: string;
-  metadata: PhotoMetadata;
+  metadata: PhotoMetadata | null;
+  /** The photo isn't in yet: what acts on it is off. */
+  loading: boolean;
   versions: React.ReactNode;
   /** The styles menu, with an account. */
   styles: React.ReactNode;
@@ -236,13 +254,13 @@ const Toolbar = memo(function Toolbar({
   onExport: () => void;
 }) {
   const exif = captureLine({
-    focalLength: metadata.focalLength,
-    fNumber: metadata.fNumber,
-    exposureTime: metadata.exposureTime,
-    iso: metadata.iso,
-    lens: metadata.lensModel,
-    make: metadata.make,
-    model: metadata.model,
+    focalLength: metadata?.focalLength ?? null,
+    fNumber: metadata?.fNumber ?? null,
+    exposureTime: metadata?.exposureTime ?? null,
+    iso: metadata?.iso ?? null,
+    lens: metadata?.lensModel ?? null,
+    make: metadata?.make ?? null,
+    model: metadata?.model ?? null,
   });
 
   return (
@@ -260,19 +278,21 @@ const Toolbar = memo(function Toolbar({
           {exif.join(' · ')}
         </Text>
       </Stack>
-      {styles}
-      {compare}
-      <Button
-        size={HEADER_SIZE}
-        variant="outline"
-        loading={exporting}
-        loadingText="Exporting…"
-        onClick={onExport}
-        title={`Export (${commandLabel('Ctrl+E')})`}
-      >
-        <Download /> Export
-      </Button>
-      {actions}
+      <HStack gap="2" inert={loading || undefined}>
+        {styles}
+        {compare}
+        <Button
+          size={HEADER_SIZE}
+          variant="outline"
+          loading={exporting}
+          loadingText="Exporting…"
+          onClick={onExport}
+          title={`Export (${commandLabel('Ctrl+E')})`}
+        >
+          <Download /> Export
+        </Button>
+        {actions}
+      </HStack>
     </HStack>
   );
 });
@@ -398,9 +418,10 @@ const MODES = ['crop', 'guides', 'draw', 'pick', 'pipette'] as const;
 type Mode = (typeof MODES)[number];
 
 export function DeveloperView({
-  backend,
+  backend: given,
   filename,
   metadata,
+  loading = null,
   exportInfo,
   original,
   initialHistory,
@@ -415,18 +436,29 @@ export function DeveloperView({
   onBack,
   chooseExposure,
 }: Props) {
+  // What reads the photo waits until it's in (`loading`): the worker may still have the
+  // photo opened before (the film roll).
+  const backend = useMemo(() => new GatedBackend(given), [given]);
+  const ready = !loading;
+  useEffect(() => {
+    if (ready) backend.open();
+  }, [backend, ready]);
   const [store] = useState(() => new HistoryStore(original, initialHistory));
+  // Guessed while the metadata wasn't known: an image that isn't a RAW file has another.
+  useEffect(() => store.setOriginal(original), [store, original]);
   const history = useSyncExternalStore(store.subscribe, store.getState);
   const params = history.live;
   const committed = history.entries[history.end - 1]?.recipe ?? original;
   /** A live change (e.g. a slider being dragged) has not been committed yet. */
   const live = params !== committed;
   const autosave = useAutosave(store, revision, save, follow);
-  // After the autosave's effect, which listens to the store.
+  // After the autosave's effect, which listens to the store. Once, when the photo is in.
+  const started = useRef(false);
   useEffect(() => {
+    if (!ready || started.current) return;
+    started.current = true;
     if (startWith && store.getState().entries.length === 0) store.restore(startWith);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on open
-  }, []);
+  }, [ready, startWith, store]);
 
   /** The original shows while \ is held. */
   const [comparing, setComparing] = useState(false);
@@ -577,7 +609,7 @@ export function DeveloperView({
   // what shows it reads (`picker.ts`).
   const samples = useMemo(() => new SampleStore(), []);
   // What the lens module's picker needs of the photo: stable, for the memoised panel.
-  const lensShot = useMemo(() => lensfunShot(metadata), [metadata]);
+  const lensShot = useMemo(() => lensfunShot(metadata ?? {}), [metadata]);
   useEffect(() => backend.onSample((s, pins) => samples.set(s, pins)), [backend, samples]);
   // Zoomed in, the worker reads the region render first (the whole one stays as it was).
   const pointer = useRef<{ at: [number, number] | null; zoomed: boolean }>({ at: null, zoomed: false });
@@ -960,6 +992,7 @@ export function DeveloperView({
     dismissUndo();
     setCropDraft(null);
     setGuides(null);
+    if (!metadata) return;
     const snapshot = store.snapshot();
     const recipe = defaultRecipeFor(metadata);
     store.restore({ entries: [{ label: AUTO_RECIPE_LABEL, recipe, createdAt: new Date().toISOString() }], end: 1 });
@@ -981,7 +1014,7 @@ export function DeveloperView({
   const geometry = findModule(params, 'geometry')?.params;
   // The photo's, before the correction and auto-crop: what "Original" crops to.
   const originalAspect =
-    metadata.width && metadata.height
+    metadata?.width && metadata.height
       ? (geometry?.rotation ?? 0) % 2
         ? metadata.height / metadata.width
         : metadata.width / metadata.height
@@ -1129,6 +1162,7 @@ export function DeveloperView({
   // ── Actions ──
   const exportSetup = useExportSetup();
   const exportPhoto = async (settings: ExportSettings) => {
+    if (!exportInfo) return;
     setExporting(true);
     exportSetup.remember(settings);
     try {
@@ -1542,6 +1576,8 @@ export function DeveloperView({
     const down = (e: KeyboardEvent) => {
       // An open menu or dialog closes on Esc (in the capture phase): that's all this press does.
       if (e.key === 'Escape' && e.defaultPrevented) return;
+      // Nothing to act on until the photo is in, but going back.
+      if (!ready && e.key !== 'Escape') return;
       // The export and copy dialogs are modal: the shortcuts would act on the photo behind them.
       if (exportOpen || copying) return;
       const field =
@@ -1650,6 +1686,7 @@ export function DeveloperView({
             bg="bg.panel"
             minH="0"
             css={NO_SELECT}
+            inert={!ready || undefined}
           >
             <ScopePanel
               settings={scopes}
@@ -1695,6 +1732,7 @@ export function DeveloperView({
             <Toolbar
               filename={filename}
               metadata={metadata}
+              loading={!ready}
               versions={versionsNode}
               styles={stylesNode}
               compare={compareNode}
@@ -1702,19 +1740,23 @@ export function DeveloperView({
               actions={actionsNode}
               onExport={openExport}
             />
-            <ImportNotice edits={importedEdits} metadata={metadata} label={history.entries[history.end - 1]?.label} />
-            <ExportDialog
-              open={exportOpen}
-              source={canvas}
-              imageSize={exportImageSize}
-              initial={exportSetup.initial}
-              presets={exportSetup.presets}
-              filenameFields={exportInfo.filename}
-              onClose={closeExport}
-              onExport={onExport}
-              onSavePreset={exportSetup.savePreset}
-              onDeletePreset={exportSetup.deletePreset}
-            />
+            {metadata && (
+              <ImportNotice edits={importedEdits} metadata={metadata} label={history.entries[history.end - 1]?.label} />
+            )}
+            {exportInfo && (
+              <ExportDialog
+                open={exportOpen}
+                source={canvas}
+                imageSize={exportImageSize}
+                initial={exportSetup.initial}
+                presets={exportSetup.presets}
+                filenameFields={exportInfo.filename}
+                onClose={closeExport}
+                onExport={onExport}
+                onSavePreset={exportSetup.savePreset}
+                onDeletePreset={exportSetup.deletePreset}
+              />
+            )}
 
             <Center ref={viewport} flex="1" minH="0" bg="canvas" position="relative" overflow="hidden">
               {/* The edited image's pane, and the compared image's (roadmap M5): over it in a split
@@ -1909,7 +1951,13 @@ export function DeveloperView({
                   }}
                 />
               )}
-              {!frame && <Spinner color="orange.solid" size="lg" position="absolute" />}
+              {/* Until the first frame: the photo's download and decoding, then its first render. */}
+              {!frame && !error && (
+                <LoadingStatus
+                  state={loading?.state ?? 'decoding'}
+                  progress={loading?.state === 'downloading' ? loading.progress : null}
+                />
+              )}
               {frame && (
                 // While a render is overdue: a slow zoomed-in view, or slow frames during a drag.
                 <WaitSpinner
@@ -2045,12 +2093,13 @@ export function DeveloperView({
             overflowAnchor="none"
             css={NO_SELECT}
             onScroll={spotlight.onScroll}
+            inert={!ready || undefined}
           >
             {spotlight.open && (
               <Box position="sticky" top="0" zIndex="1">
                 <Spotlight
                   params={params}
-                  imageFormat={metadata.imageFormat ?? null}
+                  imageFormat={metadata?.imageFormat ?? null}
                   panel={spotlight.panel}
                   onFocus={spotlight.setFocus}
                   onClose={spotlight.onClose}
@@ -2063,11 +2112,11 @@ export function DeveloperView({
                 only={spotlight.focus}
                 params={params}
                 denoise={denoise}
-                lensCorrection={metadata.lensCorrection ?? null}
+                lensCorrection={metadata?.lensCorrection ?? null}
                 lensShot={lensShot}
-                asShotIlluminant={metadata.asShotIlluminant ?? null}
-                imageFormat={metadata.imageFormat ?? null}
-                iso={metadata.iso}
+                asShotIlluminant={metadata?.asShotIlluminant ?? null}
+                imageFormat={metadata?.imageFormat ?? null}
+                iso={metadata?.iso ?? null}
                 original={original}
                 onChange={onLiveChange}
                 onCommit={onPanelCommit}
@@ -2128,6 +2177,31 @@ export function DeveloperView({
         </Flex>
       </ThumbnailContext.Provider>
     </SampleContext.Provider>
+  );
+}
+
+const LOADING_LABELS: Record<PhotoLoading['state'], string> = {
+  downloading: 'Downloading…',
+  decoding: 'Decoding…',
+};
+
+/**
+ * Where the image goes until its first frame: what's being done (the label fades from one
+ * to the next) and the download's progress, or a bar that only says it's working.
+ */
+function LoadingStatus({ state, progress }: { state: PhotoLoading['state']; progress: number | null }) {
+  return (
+    <Stack position="absolute" align="center" gap="3" w="48" data-loading={state}>
+      <Spinner color="orange.solid" size="lg" />
+      <Text key={state} textStyle="sm" color="fg.muted" animationName="fade-in" animationDuration="fast">
+        {LOADING_LABELS[state]}
+      </Text>
+      <Progress.Root value={progress === null ? null : progress * 100} w="full" size="xs" colorPalette="orange">
+        <Progress.Track>
+          <Progress.Range />
+        </Progress.Track>
+      </Progress.Root>
+    </Stack>
   );
 }
 

@@ -1101,7 +1101,7 @@ test(
       if (r.url().endsWith('.wasm')) wasm.push(r.url());
     });
     // The developer's canvas shows once the photo is decoded.
-    const opened = () => page.locator('canvas').first().waitFor({ timeout: 120_000 });
+    const opened = () => page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
     await page.goto(`${URL_}/versions/v1/develop`);
     await opened();
     assert.equal(downloads, 1);
@@ -1165,6 +1165,16 @@ test(
     // To the other photo, and back before its original is in.
     await page.locator('[data-roll-id="v3"]').click();
     await page.waitForURL(/\/versions\/v3\/develop/);
+    // The developer is there around it at once (its panels off), the download from nothing.
+    const status = page.locator('[data-loading="downloading"]');
+    await status.waitFor();
+    assert.equal(await status.getByRole('progressbar').getAttribute('aria-valuenow'), '0');
+    await page
+      .getByRole('heading', { name: /History/ })
+      .or(page.getByText('History', { exact: true }))
+      .first()
+      .waitFor();
+    assert.equal(await page.locator('aside[inert]').count(), 2);
     await page.waitForTimeout(300);
     await page.locator('[data-roll-id="v1"]').click();
     await page.waitForURL(/\/versions\/v1\/develop/);
@@ -1197,7 +1207,7 @@ test('a multiple exposure blends in a photo picked from the library (4.16)', { s
     if (url.pathname === '/api/versions') listed.push(url.search);
   });
   await page.goto(`${URL_}/versions/v1/develop`);
-  await page.locator('canvas').first().waitFor({ timeout: 120_000 });
+  await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
   const developing = page.url();
   const choose = page.locator('[data-exposure-photo]');
   await choose.scrollIntoViewIfNeeded();
@@ -1233,7 +1243,7 @@ test('a multiple exposure blends in a photo picked from the library (4.16)', { s
   // The developer opened on its own (no library left in this tab): the photo's collection.
   await page.evaluate(() => sessionStorage.clear());
   await page.reload();
-  await page.locator('canvas').first().waitFor({ timeout: 120_000 });
+  await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
   listed.length = 0;
   await choose.click();
   await page.waitForFunction(() => document.querySelector('[role="dialog"] [data-photo-id]'));
@@ -1253,7 +1263,7 @@ test(
     await cards().first().waitFor();
     originals = { p1: RAW };
     await page.goto(`${URL_}/versions/v1/develop`);
-    await page.locator('canvas').first().waitFor({ timeout: 120_000 });
+    await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
     // Its automatic first entry, saved.
     const saves = () => sent.filter((x) => x.path === '/api/versions/v1/history');
     await page.waitForFunction(() => !document.title.startsWith('•'), null, { timeout: 30_000 }).catch(() => {});
@@ -1285,7 +1295,7 @@ test(
     await cards().first().waitFor();
     originals = { p1: RAW };
     await page.goto(`${URL_}/versions/v1/develop`);
-    await page.locator('canvas').first().waitFor({ timeout: 120_000 });
+    await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
     await page.getByRole('button', { name: /Styles/ }).click();
     await page.getByRole('menuitem', { name: /Create style/ }).click();
     const dialog = page.getByRole('dialog', { name: 'New style' });
@@ -1304,7 +1314,7 @@ test(
     await cards().first().waitFor();
     originals = { p1: RAW };
     await page.goto(`${URL_}/versions/v1/develop`);
-    await page.locator('canvas').first().waitFor({ timeout: 120_000 });
+    await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
     const exposures = () => page.locator('[data-instance^="exposure"]');
     assert.equal(await exposures().count(), 1);
     await page.getByRole('button', { name: 'Exposure presets', exact: true }).click();
@@ -1384,7 +1394,7 @@ test('the distraction-free view hides the film roll too', { skip: !existsSync(RA
   await cards().first().waitFor();
   originals = { p1: RAW };
   await page.goto(`${URL_}/versions/v1/develop`);
-  await page.locator('canvas').first().waitFor({ timeout: 120_000 });
+  await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
   const rollHidden = () =>
     roll()
       .first()

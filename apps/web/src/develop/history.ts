@@ -37,7 +37,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * mirrored on the server. Live changes (slider drags) are only shown until committed.
  */
 export class HistoryStore {
-  readonly original: EditParams;
+  #original: EditParams;
   #state: HistoryState;
   #listeners = new Set<() => void>();
   /** The entry this session wrote last, which a change to the same module may replace. */
@@ -45,8 +45,24 @@ export class HistoryStore {
   onOp: ((op: HistoryOp) => void) | null = null;
 
   constructor(original: EditParams, { entries, end }: HistorySnapshot) {
-    this.original = original;
+    this.#original = original;
     this.#state = { entries, end, live: entries[end - 1]?.recipe ?? original };
+  }
+
+  /** The recipe of the unedited image (history entry 0). */
+  get original() {
+    return this.#original;
+  }
+
+  /**
+   * Another original, once the photo's metadata is known (a developer opened before the
+   * photo was decoded guessed it): shown at once if it's what the history is at.
+   */
+  setOriginal(original: EditParams) {
+    if (same(original, this.#original)) return;
+    const was = this.#original;
+    this.#original = original;
+    if (this.#state.end === 0 && this.#state.live === was) this.#set({ live: original });
   }
 
   subscribe = (listener: () => void) => {

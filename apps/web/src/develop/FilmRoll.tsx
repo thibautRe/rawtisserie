@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { useLibraryPhotos } from '../api/hooks.ts';
+import { useQueryClient } from '@tanstack/react-query';
+import { photoQuery, useLibraryPhotos } from '../api/hooks.ts';
 import { developPath, useLibraryScope } from '../lib/libraryScope.tsx';
 import type { Photo } from '@rawtisserie/api';
 import { FilmRoll as Roll } from '../library/FilmRoll.tsx';
@@ -34,6 +35,15 @@ export const FilmRoll = memo(function FilmRoll({ currentId }: { currentId: strin
     [items, currentId],
   );
   if (current >= 0) lastIndex.current = current;
+  // The photos beside it, so that the developer opens on them at once (it needs their
+  // details, then downloads the original).
+  const queryClient = useQueryClient();
+  const before = items[current - 1]?.id;
+  const after = items[current + 1]?.id;
+  useEffect(() => {
+    for (const id of [after, before])
+      if (id) void queryClient.prefetchQuery({ ...photoQuery(scope, id), staleTime: 30_000 });
+  }, [queryClient, scope, before, after]);
   // Back in the library (or its loupe), the photo developed last is the one shown.
   useEffect(() => {
     updateLibraryView(

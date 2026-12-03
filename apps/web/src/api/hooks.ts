@@ -23,7 +23,7 @@ import { toaster } from '../components/toaster.tsx';
 import { ApiError, api } from './client.ts';
 import { clearOriginals } from './originals.ts';
 import { mergePages } from './pages.ts';
-import { OWN_LIBRARY, scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
+import { type LibraryScope, OWN_LIBRARY, scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
 import type { Collection } from '../lib/collections.ts';
 import type { Shortcut } from '../lib/keys.ts';
 import type {
@@ -434,13 +434,15 @@ export function useAllTags() {
   });
 }
 
+/** A version's details (`usePhoto`), for prefetching too. */
+export const photoQuery = (scope: LibraryScope, id: string | undefined) => ({
+  queryKey: scopedKey(scope, ['photo', id]),
+  queryFn: () => api.get<PhotoDetail>(`${scope.api}/versions/${id}`),
+});
+
 export function usePhoto(id: string | undefined) {
   const scope = useLibraryScope();
-  return useQuery({
-    queryKey: scopedKey(scope, ['photo', id]),
-    queryFn: () => api.get<PhotoDetail>(`${scope.api}/versions/${id}`),
-    enabled: !!id,
-  });
+  return useQuery({ ...photoQuery(scope, id), enabled: !!id });
 }
 
 /**

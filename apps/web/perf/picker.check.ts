@@ -38,7 +38,7 @@ before(async () => {
   await page.route('**/api/**', (route) => route.fulfill({ status: 401, json: { error: 'unauthenticated' } }));
   await page.goto(`http://localhost:${PORT}/develop`);
   await page.locator('input[type="file"]').setInputFiles(raw);
-  await page.locator('canvas').first().waitFor({ timeout: 120_000 });
+  await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
   await page.waitForTimeout(1500);
   // The largest canvas: the image (the others are the scope and the zoomed region).
   const boxes = await page.locator('canvas').evaluateAll((els) =>

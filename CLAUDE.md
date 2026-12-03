@@ -315,6 +315,11 @@ documentation site) are in docs/guide/.
   `npm run test:library -w @rawtisserie/web` goes between the library and the developer (API
   mocked): run it after changing what they share (`library/libraryView.ts`, the film roll),
   or the library export (`export/`; it exports a golden RAW, skipped without them).
+- The library's developer opens before its photo is in (`DeveloperView`'s `loading`):
+  metadata from the server's `exif` until decoded, panels `inert` and shortcuts off,
+  and the backend wrapped in a `GatedBackend` whose calls that read the photo wait for
+  it (the worker may still hold the film roll's previous photo). A new backend method
+  that reads the photo goes through the gate too.
 - The colour picker (roadmap 2.7): the page sends the pointer's place (and the pipette's
   pins, kept in sensor coordinates) to the pipeline worker (`pointer`/`pins`), which reads
   the pixel between messages and after each render with `Developer::sample`
