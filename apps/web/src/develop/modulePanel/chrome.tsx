@@ -1,0 +1,341 @@
+import { Box, HStack, Heading, IconButton, Menu, Portal, Stack, Switch, Tabs, Text } from '@chakra-ui/react';
+import {
+  type ToneRange,
+  type EditParams,
+  type MaskRange,
+  type EqualizerCurve,
+  type ModuleKind,
+  type PrimaryName,
+  addInstance,
+} from '@rawtisserie/pipeline';
+import { ArrowDown, ArrowUp, EllipsisVertical, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { memo, useId } from 'react';
+import { type RangeKey } from '../masks.ts';
+import { type BalancePage, type CalibrationPage, type MixerView, SPOTLIGHT_VIEWS } from '../panelCatalog.ts';
+import type { ToneChannel } from './toneCurve.tsx';
+
+/** What the spotlight shows of the panel. */
+export interface PanelFocus {
+  id: string;
+  view?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Scroll the module panel gently to an instance's block once it's on the page (a new
+ * instance, rendered after the recipe's commit): its top, or as much of it as fits.
+ */
+export function scrollToInstance(id: string, frames = 10) {
+  const block = document.querySelector<HTMLElement>(`[data-instance="${CSS.escape(id)}"]`);
+  if (!block) {
+    if (frames > 0) requestAnimationFrame(() => scrollToInstance(id, frames - 1));
+    return;
+  }
+  // Not at all if it's in view; its top first if it's taller than the panel.
+  block.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+/**
+ * Where a module preset goes: onto instance `id`, or (`asNew`) onto a new instance added
+ * after it, which `addInstance` names. The recipe it goes onto, and the instance's id.
+ */
+export function presetTarget(recipe: EditParams, kind: ModuleKind, id: string, asNew: boolean): [EditParams, string] {
+  if (!asNew) return [recipe, id];
+  const next = addInstance(recipe, id);
+  const added = next.modules.find((m) => m.kind === kind && !recipe.modules.some((o) => o.id === m.id));
+  return added ? [next, added.id] : [recipe, id];
+}
+
+type InstanceAction = 'new' | 'rename' | 'up' | 'down' | 'delete';
+
+/**
+ * A module header's menu. Its handler goes through `latest`, so it's left out when
+ * comparing props: this way dragging a slider doesn't restyle the menu.
+ */
+export const InstanceMenu = memo(
+  ({
+    title,
+    position,
+    count,
+    disabled,
+    onAction,
+  }: {
+    title: string;
+    position: number;
+    count: number;
+    disabled: boolean;
+    onAction: (action: InstanceAction) => void;
+  }) => (
+    <Menu.Root lazyMount unmountOnExit onSelect={(d) => onAction(d.value as InstanceAction)}>
+      <Menu.Trigger asChild>
+        <IconButton
+          aria-label={`${title} instances`}
+          title="Module instances"
+          size="2xs"
+          variant="ghost"
+          disabled={disabled}
+        >
+          <EllipsisVertical />
+        </IconButton>
+      </Menu.Trigger>
+      <Portal>
+        <Menu.Positioner>
+          <Menu.Content minW="40">
+            <Menu.Item value="new">
+              <Plus /> New instance
+            </Menu.Item>
+            <Menu.Item value="rename">
+              <Pencil /> Rename…
+            </Menu.Item>
+            {/* Alone of its kind, there's nowhere to move it. */}
+            {count > 1 && (
+              <>
+                <Menu.Item value="up" disabled={position === 0}>
+                  <ArrowUp /> Move up
+                </Menu.Item>
+                <Menu.Item value="down" disabled={position >= count - 1}>
+                  <ArrowDown /> Move down
+                </Menu.Item>
+              </>
+            )}
+            <Menu.Separator />
+            <Menu.Item
+              value="delete"
+              disabled={count <= 1}
+              color="fg.error"
+              _highlighted={{ bg: 'bg.error', color: 'fg.error' }}
+            >
+              <Trash2 /> Delete
+            </Menu.Item>
+          </Menu.Content>
+        </Menu.Positioner>
+      </Portal>
+    </Menu.Root>
+  ),
+  (a, b) => a.title === b.title && a.position === b.position && a.count === b.count && a.disabled === b.disabled,
+);
+
+/**
+ * One module instance. A kind without an instance shows its default parameters,
+ * switched off; editing it (or switching it on) adds an instance.
+ */
+export function Module({
+  instanceId,
+  viewState,
+  title,
+  enabled,
+  modified,
+  menu,
+  actions,
+  onToggle,
+  onReset,
+  children,
+}: {
+  /** Marks the block, to find it (`data-instance`), with the views it shows (`data-views`). */
+  instanceId?: string;
+  viewState?: string;
+  title: string;
+  enabled: boolean;
+  modified: boolean;
+  /** Absent for single-instance kinds. */
+  menu?: React.ReactNode;
+  /** Header buttons, shown left of the reset button and the switch. */
+  actions?: React.ReactNode;
+  onToggle: (enabled: boolean) => void;
+  onReset: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    // A block a shade lighter than the panel's background, with gaps between them, shows
+    // where each module starts and ends.
+    <Stack gap="1.5" px="3" pt="2" pb="3" bg="bg.panel" data-instance={instanceId} data-views={viewState}>
+      <HStack justify="space-between" h="6">
+        <Heading
+          size="xs"
+          fontSize="xs"
+          fontWeight="bold"
+          fontFamily="label"
+          textTransform="uppercase"
+          letterSpacing="wider"
+          // Only an active module's edits change the image.
+          color={modified && enabled ? 'orange.fg' : 'fg.muted'}
+        >
+          {title}
+        </Heading>
+        <HStack gap="1">
+          {menu}
+          {actions}
+          <IconButton aria-label={`Reset ${title}`} size="2xs" variant="ghost" disabled={!modified} onClick={onReset}>
+            <RotateCcw />
+          </IconButton>
+          {/* Last, so every switch lines up on the right. */}
+          <Switch.Root
+            size="xs"
+            colorPalette="orange"
+            checked={enabled}
+            onCheckedChange={(e) => onToggle(e.checked)}
+            aria-label={`Enable ${title}`}
+          >
+            <Switch.HiddenInput />
+            <Switch.Control />
+          </Switch.Root>
+        </HStack>
+      </HStack>
+      <Stack gap="1.5" opacity={enabled ? 1 : 0.5}>
+        {children}
+      </Stack>
+    </Stack>
+  );
+}
+
+/**
+ * A part of the panel that only re-renders when `deps` change. Restyling every module
+ * on every pointer move would take up the main thread during a drag, so `render` must
+ * depend on nothing else (event handlers go through `latest` in `ModulePanel`).
+ */
+export const Section = memo(
+  ({ render }: { deps: readonly unknown[]; render: () => React.ReactNode }) => render(),
+  (a, b) => a.deps.length === b.deps.length && a.deps.every((d, i) => d === b.deps[i]),
+);
+
+export function SelectRow({ label, children }: { label: string; children: (id: string) => React.ReactNode }) {
+  const id = useId();
+  return (
+    <HStack gap="2" flex="1" minW="0">
+      <Text asChild textStyle="xs" color="fg.muted" w="20" flexShrink={0}>
+        <label htmlFor={id}>{label}</label>
+      </Text>
+      {children(id)}
+    </HStack>
+  );
+}
+
+/** A small uppercase title over a group of sliders in a module. */
+export function GroupTitle({ children, hint }: { children: React.ReactNode; hint?: string }) {
+  return (
+    <Text
+      textStyle="xs"
+      fontFamily="label"
+      fontWeight="semibold"
+      textTransform="uppercase"
+      letterSpacing="wider"
+      pt="2"
+      title={hint}
+    >
+      {children}
+    </Text>
+  );
+}
+/**
+ * Tabs that choose what a module's panel shows (not the image), with a dot on those whose
+ * parameters differ from the defaults.
+ */
+export function PageTabs<P extends string>({
+  label,
+  pages,
+  labels,
+  titles,
+  value,
+  modified,
+  onChange,
+}: {
+  label: string;
+  pages: readonly P[];
+  labels: Record<P, string>;
+  titles: Record<P, string>;
+  value: P;
+  modified: (page: P) => boolean;
+  onChange: (page: P) => void;
+}) {
+  return (
+    <Tabs.Root size="sm" variant="line" value={value} onValueChange={(d) => onChange(d.value as P)}>
+      <Tabs.List aria-label={label} gap="0">
+        {pages.map((p) => (
+          <Tabs.Trigger
+            key={p}
+            value={p}
+            title={titles[p]}
+            h="7"
+            px="1.5"
+            flex="auto"
+            justifyContent="center"
+            textStyle="2xs"
+            fontFamily="label"
+            fontWeight="semibold"
+            textTransform="uppercase"
+            letterSpacing="wider"
+            position="relative"
+          >
+            {labels[p]}
+            {modified(p) && (
+              <Box
+                position="absolute"
+                top="1"
+                right="0.5"
+                boxSize="1"
+                borderRadius="full"
+                bg="orange.solid"
+                aria-label="modified"
+              />
+            )}
+          </Tabs.Trigger>
+        ))}
+      </Tabs.List>
+    </Tabs.Root>
+  );
+}
+
+export interface InstanceView {
+  primary: PrimaryName;
+  primariesAdvanced: boolean;
+  calibrationAdvanced: boolean;
+  /** Diffuse or sharpen's direction, edge and inpainting settings are unfolded. */
+  diffuseAdvanced: boolean;
+  /** Raw denoise's noise corrections are unfolded. */
+  denoiseAdvanced: boolean;
+  curve: EqualizerCurve;
+  /** The tone curve channel shown, with independent channels. */
+  toneChannel: ToneChannel;
+  calibration: CalibrationPage;
+  mixer: MixerView;
+  balance: BalancePage;
+  /** The range whose mixer colour balance shows. */
+  balanceRange: ToneRange;
+  /** Angles remembered while their magnitude is zero (see `MIXER_ANGLES`). */
+  angles: Record<string, number>;
+  /** The mask editor is open (when the instance has a mask): folded until opened, or a mask is added. */
+  maskOpen: boolean;
+  /** Mask ranges as they were when switched off, to bring back when switched on. */
+  maskRanges: Partial<Record<RangeKey, MaskRange>>;
+}
+
+export const DEFAULT_VIEW: InstanceView = {
+  primary: 'red',
+  primariesAdvanced: false,
+  calibrationAdvanced: false,
+  diffuseAdvanced: false,
+  denoiseAdvanced: false,
+  curve: 'luma',
+  toneChannel: 'red',
+  calibration: 'illuminant',
+  mixer: 'primaries',
+  balance: 'master',
+  balanceRange: 'shadows',
+  angles: {},
+  maskOpen: false,
+  maskRanges: {},
+};
+
+/** Scroll a spot's row into view within its list (but not the panel). */
+export const scrollIntoList = (row: HTMLDivElement | null) => {
+  const list = row?.parentElement;
+  if (!row || !list) return;
+  if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+  else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+    list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+};
+
+/** An instance's views the spotlight knows of (`SPOTLIGHT_VIEWS`), as JSON: `data-views`. */
+export function spotlightViewState(kind: ModuleKind, view: InstanceView): string | undefined {
+  const fields = [...new Set((SPOTLIGHT_VIEWS[kind] ?? []).map((v) => v.field))];
+  return JSON.stringify(Object.fromEntries(fields.map((f) => [f, view[f as keyof InstanceView]])));
+}

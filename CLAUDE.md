@@ -379,7 +379,7 @@ documentation site) are in docs/guide/.
   Its built-in presets are Ansel's (`DIFFUSE_PRESETS`); darktable's use another edge
   energy, so their edge settings don't carry over. Colour balance's range weights are mirrored in TS (`toneRangeWeights`,
   for the settings graph), and its range mixers reuse calibration's mixer views
-  (`MixerTarget` in `ModulePanel`). Its per-pixel grading is split into short branch-free
+  (`MixerTarget`, `develop/modulePanel/mixer.ts`). Its per-pixel grading is split into short branch-free
   loops over 64-pixel chunks so they vectorise: keep it that way. The tone curve and the contrast equalizer draw with `curveAt` (`develop/curve.ts`), which mirrors `equalizer::curve`. Upstream sources:
   github.com/aurelienpierreeng/ansel, `src/iop/` and `src/pixel/colorequal_shared.c`.
 - `rcd.rs` is Ansel's RCD demosaic (`src/iop/demosaic/rcd.c`, same license), for Bayer

@@ -3,13 +3,11 @@ import {
   Button,
   ButtonGroup,
   HStack,
-  Heading,
   IconButton,
   Input,
   Menu,
   NativeSelect,
   Portal,
-  Spinner,
   Stack,
   Switch,
   Tabs,
@@ -19,40 +17,26 @@ import { CompactTab, CompactTabs } from '../components/CompactTabs.tsx';
 import {
   ADAPTATIONS,
   type Adaptation,
-  type AutoCrop,
-  DENOISE_MODEL_BYTES,
   DENOISE_SIZES,
-  type DenoiseModel,
   type DenoiseSize,
   type DenoiseVariant,
   LATEST_DENOISE_VERSION,
-  denoiseModelId,
-  denoiseUpgradable,
   BLEACH_LEVELS,
   GLOW_SHAPES,
-  type GlowShape,
-  type Bleach,
   FLUORESCENTS,
   type Fluorescent,
-  IDENTITY_PRIMARIES,
-  IDENTITY_WHITE_PRESERVING,
   ILLUMINANTS,
   type Illuminant,
-  type MixerPrimaries,
   type MixerRows,
-  type MixerWhitePreserving,
   RGB_WHITE,
   NEUTRAL_TEMPERATURE,
   TONE_RANGES,
   type ToneRange,
-  toneRangeWeights,
   LEDS,
   type Led,
   TEMPERATURE_MAX,
   TEMPERATURE_MIN,
   type Xy,
-  blackBodyXy,
-  daylightXy,
   hueChromaToXy,
   asShotTemperature,
   illuminantXy,
@@ -60,16 +44,12 @@ import {
   mixerRows,
   mixerWhite,
   primariesFromMatrix,
-  primariesToMatrix,
   setTemperature,
   switchIlluminant,
   whitePreservingFromMatrix,
-  whitePreservingToMatrix,
   withoutWhiteShift,
-  xyToCss,
   xyToHueChroma,
   type EditParams,
-  type MaskRange,
   EQUALIZER_CURVES,
   type EqualizerCurve,
   type ModuleInstance,
@@ -79,15 +59,11 @@ import {
   type Primary,
   RGB_NORMS,
   type RgbNorm,
-  TONE_CURVE_MAX_OFFSET,
   TONE_EDGE_RANGE,
   TONE_SMOOTHING_RANGE,
   TONE_STRENGTH_MAX,
-  TONE_CURVE_NODES,
-  TONE_HISTOGRAM_RANGE,
   toneCurveRange,
   type PrimaryName,
-  PRESET_GROUPS,
   PRESET_KINDS,
   type ModulePreset,
   type ModulePresetPayload,
@@ -126,33 +102,23 @@ import {
   setLensProfile,
 } from '@rawtisserie/pipeline';
 import {
-  ArrowDown,
   ArrowLeftRight,
-  ArrowUp,
   ChevronDown,
   ChevronRight,
   Crop,
-  EllipsisVertical,
-  Ruler,
   TrianglesCenterlineDashedVertical,
-  Pencil,
   Pipette,
-  Plus,
-  RotateCcw,
   RotateCcwSquare,
   RotateCwSquare,
   Trash2,
   WandSparkles,
   Eye,
 } from 'lucide-react';
-import { Fragment, memo, useId, useLayoutEffect, useRef, useState } from 'react';
-import { InfoTip } from '../components/InfoTip.tsx';
+import { Fragment, memo, useLayoutEffect, useRef, useState } from 'react';
 import { RenameDialog } from '../components/RenameDialog.tsx';
 import { ASPECTS, type CropAspect, aspectLabel, isCropped, parseAspect } from './aspect.ts';
 import { MODULE_TITLES, instanceTitle } from './changes.ts';
-import { CurveEditor, CurveMarks } from './CurveEditor.tsx';
-import { type CurveScale, fineScale } from './curve.ts';
-import { useModuleReads } from './picker.ts';
+import { CurveEditor } from './CurveEditor.tsx';
 import type { PresetInput } from '../api/hooks.ts';
 import { type FilmicRange, moveRange, pickRange } from './filmicRange.ts';
 import { NO_PRESETS, type PresetLibrary, PresetMenu, SavePresetDialog } from './presets.tsx';
@@ -164,7 +130,7 @@ import { LutMenu } from './LutMenu.tsx';
 import { LensSource } from './LensPicker.tsx';
 import { useRecipePreview } from './preview.ts';
 import type { LutChoice, LutLibrary } from './luts.ts';
-import { RANGE_KEYS, type RangeKey, maskSummary } from './masks.ts';
+import { RANGE_KEYS, maskSummary } from './masks.ts';
 import { BrushSettings, ShapeSettingsSliders, ShapeToolBar } from './ShapeTools.tsx';
 import { type ShapeSettings, shapeSettings, withShapeSettings } from './shapeSettings.ts';
 import type {
@@ -180,7 +146,6 @@ import {
   BALANCE_GRADING,
   BALANCE_PAGE_LABELS,
   BALANCE_PAGES,
-  type BalancePage,
   CALIBRATION_PAGE_LABELS,
   CALIBRATION_PAGES,
   type CalibrationPage,
@@ -193,9 +158,97 @@ import {
   type MixerView,
   OUTPUT_GROUPS,
   RANGE_LABELS,
-  SPOTLIGHT_VIEWS,
 } from './panelCatalog.ts';
-import { type SliderCurve, sinhCurve, tracks } from './slider.ts';
+import { tracks } from './slider.ts';
+import {
+  DEFAULT_VIEW,
+  GroupTitle,
+  InstanceMenu,
+  Module,
+  PageTabs,
+  Section,
+  SelectRow,
+  presetTarget,
+  scrollIntoList,
+  scrollToInstance,
+  spotlightViewState,
+  type InstanceView,
+  type PanelFocus,
+} from './modulePanel/chrome.tsx';
+import {
+  ADAPTATION_LABELS,
+  CALIBRATION_PAGE_KEYS,
+  CALIBRATION_PAGE_TITLES,
+  CHANNEL_TRACKS,
+  FLUORESCENT_LABELS,
+  ILLUMINANT_LABELS,
+  LED_LABELS,
+  MIXER_VIEW_TITLES,
+  NORMALIZE_KEYS,
+  TEMPERATURE_SOFT,
+  TEMPERATURE_TRACK,
+  type Calibration,
+} from './modulePanel/calibration.ts';
+import {
+  MIXER_ANGLES,
+  MIXER_MODES,
+  PRIMARY_CSS_HUES,
+  ZERO_MAGNITUDE,
+  degrees,
+  shiftDegrees,
+  type MixerKey,
+  type MixerMode,
+  type MixerTarget,
+  type Vec3,
+} from './modulePanel/mixer.ts';
+import {
+  BALANCE_PAGE_KEYS,
+  BALANCE_PAGE_TITLES,
+  GRADING_COLOR_TRACKS,
+  GRADING_GREY_TRACKS,
+  GRADING_HARD,
+  RANGE_COLORS,
+  RangeGraph,
+  mean3,
+  sameValues,
+} from './modulePanel/colorBalance.tsx';
+import {
+  RGB_NORM_LABELS,
+  TONE_CHANNELS,
+  TONE_CHANNEL_COLORS,
+  TONE_FLAT,
+  ToneMarks,
+  signedEv,
+  toneFromUnit,
+  toneHistogram,
+  toneNodeEv,
+  toneToUnit,
+  type ToneChannel,
+} from './modulePanel/toneCurve.tsx';
+import { AutoCropSelect, PerspectiveTools, flipRatioText } from './modulePanel/geometry.tsx';
+import { DENOISE_SIZE_LABELS, DenoiseState, megabytes } from './modulePanel/denoise.tsx';
+import {
+  BLACK_TARGET_CURVE,
+  BLEACH_LABELS,
+  DIFFUSE_RADIUS_CURVE,
+  EQUALIZER_SCALES,
+  EXPOSURE_BLEND_HINTS,
+  EXPOSURE_BLEND_LABELS,
+  GLOW_RADIUS_CURVE,
+  GLOW_SHAPE_LABELS,
+  GLOW_SHAPE_TITLES,
+  HUE_SHIFT_180,
+  HUE_SHIFT_90,
+  INTERPOLATION_LABELS,
+  LOG_CURVE,
+  PRIMARY_BRIGHTNESS,
+  PRIMARY_HUES,
+  PRIMARY_SATURATION,
+  PRIMARY_SWATCHES,
+  SHAPE_LABELS,
+  SPOT_MODE_LABELS,
+  WHITE_TARGET_CURVE,
+} from './modulePanel/curves.ts';
 
 interface Props {
   params: EditParams;
@@ -277,981 +330,6 @@ interface Props {
    * spotlight's (roadmap 2.6).
    */
   only?: PanelFocus | null;
-}
-
-/** What the spotlight shows of the panel. */
-export interface PanelFocus {
-  id: string;
-  view?: Readonly<Record<string, string>>;
-}
-
-/**
- * Scroll the module panel gently to an instance's block once it's on the page (a new
- * instance, rendered after the recipe's commit): its top, or as much of it as fits.
- */
-function scrollToInstance(id: string, frames = 10) {
-  const block = document.querySelector<HTMLElement>(`[data-instance="${CSS.escape(id)}"]`);
-  if (!block) {
-    if (frames > 0) requestAnimationFrame(() => scrollToInstance(id, frames - 1));
-    return;
-  }
-  // Not at all if it's in view; its top first if it's taller than the panel.
-  block.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-}
-
-/**
- * Where a module preset goes: onto instance `id`, or (`asNew`) onto a new instance added
- * after it, which `addInstance` names. The recipe it goes onto, and the instance's id.
- */
-function presetTarget(recipe: EditParams, kind: ModuleKind, id: string, asNew: boolean): [EditParams, string] {
-  if (!asNew) return [recipe, id];
-  const next = addInstance(recipe, id);
-  const added = next.modules.find((m) => m.kind === kind && !recipe.modules.some((o) => o.id === m.id));
-  return added ? [next, added.id] : [recipe, id];
-}
-
-/** The contrast equalizer's graphs, finer around their neutral value. */
-const EQUALIZER_SCALES = Object.fromEntries(
-  EQUALIZER_CURVES.map((c) => [c, fineScale(defaultModuleParams.contrastEqualizer[c][0]!)]),
-) as Record<EqualizerCurve, CurveScale>;
-
-const EXPOSURE_BLEND_LABELS: Record<ExposureBlend, string> = {
-  additive: 'Additive',
-  average: 'Average',
-  lighten: 'Lighten',
-  darken: 'Darken',
-};
-
-const EXPOSURE_BLEND_HINTS: Record<ExposureBlend, string> = {
-  additive: 'Their sum, as two exposures on one frame of film: brighter than either',
-  average: 'Their mean: as bright as each',
-  lighten: 'The brighter of the two at each pixel',
-  darken: 'The darker of the two at each pixel',
-};
-
-type InstanceAction = 'new' | 'rename' | 'up' | 'down' | 'delete';
-
-/**
- * A module header's menu. Its handler goes through `latest`, so it's left out when
- * comparing props: this way dragging a slider doesn't restyle the menu.
- */
-const InstanceMenu = memo(
-  ({
-    title,
-    position,
-    count,
-    disabled,
-    onAction,
-  }: {
-    title: string;
-    position: number;
-    count: number;
-    disabled: boolean;
-    onAction: (action: InstanceAction) => void;
-  }) => (
-    <Menu.Root lazyMount unmountOnExit onSelect={(d) => onAction(d.value as InstanceAction)}>
-      <Menu.Trigger asChild>
-        <IconButton
-          aria-label={`${title} instances`}
-          title="Module instances"
-          size="2xs"
-          variant="ghost"
-          disabled={disabled}
-        >
-          <EllipsisVertical />
-        </IconButton>
-      </Menu.Trigger>
-      <Portal>
-        <Menu.Positioner>
-          <Menu.Content minW="40">
-            <Menu.Item value="new">
-              <Plus /> New instance
-            </Menu.Item>
-            <Menu.Item value="rename">
-              <Pencil /> Rename…
-            </Menu.Item>
-            {/* Alone of its kind, there's nowhere to move it. */}
-            {count > 1 && (
-              <>
-                <Menu.Item value="up" disabled={position === 0}>
-                  <ArrowUp /> Move up
-                </Menu.Item>
-                <Menu.Item value="down" disabled={position >= count - 1}>
-                  <ArrowDown /> Move down
-                </Menu.Item>
-              </>
-            )}
-            <Menu.Separator />
-            <Menu.Item
-              value="delete"
-              disabled={count <= 1}
-              color="fg.error"
-              _highlighted={{ bg: 'bg.error', color: 'fg.error' }}
-            >
-              <Trash2 /> Delete
-            </Menu.Item>
-          </Menu.Content>
-        </Menu.Positioner>
-      </Portal>
-    </Menu.Root>
-  ),
-  (a, b) => a.title === b.title && a.position === b.position && a.count === b.count && a.disabled === b.disabled,
-);
-
-/**
- * One module instance. A kind without an instance shows its default parameters,
- * switched off; editing it (or switching it on) adds an instance.
- */
-export function Module({
-  instanceId,
-  viewState,
-  title,
-  enabled,
-  modified,
-  menu,
-  actions,
-  onToggle,
-  onReset,
-  children,
-}: {
-  /** Marks the block, to find it (`data-instance`), with the views it shows (`data-views`). */
-  instanceId?: string;
-  viewState?: string;
-  title: string;
-  enabled: boolean;
-  modified: boolean;
-  /** Absent for single-instance kinds. */
-  menu?: React.ReactNode;
-  /** Header buttons, shown left of the reset button and the switch. */
-  actions?: React.ReactNode;
-  onToggle: (enabled: boolean) => void;
-  onReset: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    // A block a shade lighter than the panel's background, with gaps between them, shows
-    // where each module starts and ends.
-    <Stack gap="1.5" px="3" pt="2" pb="3" bg="bg.panel" data-instance={instanceId} data-views={viewState}>
-      <HStack justify="space-between" h="6">
-        <Heading
-          size="xs"
-          fontSize="xs"
-          fontWeight="bold"
-          fontFamily="label"
-          textTransform="uppercase"
-          letterSpacing="wider"
-          // Only an active module's edits change the image.
-          color={modified && enabled ? 'orange.fg' : 'fg.muted'}
-        >
-          {title}
-        </Heading>
-        <HStack gap="1">
-          {menu}
-          {actions}
-          <IconButton aria-label={`Reset ${title}`} size="2xs" variant="ghost" disabled={!modified} onClick={onReset}>
-            <RotateCcw />
-          </IconButton>
-          {/* Last, so every switch lines up on the right. */}
-          <Switch.Root
-            size="xs"
-            colorPalette="orange"
-            checked={enabled}
-            onCheckedChange={(e) => onToggle(e.checked)}
-            aria-label={`Enable ${title}`}
-          >
-            <Switch.HiddenInput />
-            <Switch.Control />
-          </Switch.Root>
-        </HStack>
-      </HStack>
-      <Stack gap="1.5" opacity={enabled ? 1 : 0.5}>
-        {children}
-      </Stack>
-    </Stack>
-  );
-}
-
-/**
- * A part of the panel that only re-renders when `deps` change. Restyling every module
- * on every pointer move would take up the main thread during a drag, so `render` must
- * depend on nothing else (event handlers go through `latest` in `ModulePanel`).
- */
-const Section = memo(
-  ({ render }: { deps: readonly unknown[]; render: () => React.ReactNode }) => render(),
-  (a, b) => a.deps.length === b.deps.length && a.deps.every((d, i) => d === b.deps[i]),
-);
-
-const PRIMARY_SWATCHES: Record<PrimaryName, string> = {
-  red: 'red.solid',
-  yellow: 'yellow.solid',
-  green: 'green.solid',
-  cyan: 'cyan.solid',
-  blue: 'blue.solid',
-  magenta: 'pink.solid',
-};
-
-/** CSS hue of each primary, for its gradient tracks. */
-const PRIMARY_HUES: Record<PrimaryName, number> = {
-  red: 0,
-  yellow: 60,
-  green: 120,
-  cyan: 180,
-  blue: 240,
-  magenta: 300,
-};
-
-const ILLUMINANT_LABELS: Record<Illuminant, string> = {
-  asShot: 'As shot',
-  pipeline: 'Same as pipeline (D65)',
-  daylight: 'Daylight',
-  blackBody: 'Black body',
-  a: 'A (incandescent)',
-  e: 'E (equal energy)',
-  fluorescent: 'Fluorescent',
-  led: 'LED',
-  custom: 'Custom',
-};
-
-const ADAPTATION_LABELS: Record<Adaptation, string> = {
-  cat16: 'CAT16 (CIECAM16)',
-  linearBradford: 'Linear Bradford (ICC v4)',
-  xyz: 'XYZ',
-  none: 'None (bypass)',
-};
-
-const FLUORESCENT_LABELS: Record<Fluorescent, string> = {
-  f1: 'F1 (daylight 6430 K), medium CRI',
-  f2: 'F2 (cool white 4230 K), medium CRI',
-  f3: 'F3 (white 3450 K), medium CRI',
-  f4: 'F4 (warm white 2940 K), medium CRI',
-  f5: 'F5 (daylight 6350 K), medium CRI',
-  f6: 'F6 (lite white 4150 K), medium CRI',
-  f7: 'F7 (D65 simulator 6500 K), high CRI',
-  f8: 'F8 (D50 simulator 5000 K), high CRI',
-  f9: 'F9 (cool white deluxe 4150 K), high CRI',
-  f10: 'F10 (tuned RGB 5000 K), low CRI',
-  f11: 'F11 (tuned RGB 4000 K), low CRI',
-  f12: 'F12 (tuned RGB 3000 K), low CRI',
-};
-
-const LED_LABELS: Record<Led, string> = {
-  b1: 'B1 (blue 2733 K)',
-  b2: 'B2 (blue 2998 K)',
-  b3: 'B3 (blue 4103 K)',
-  b4: 'B4 (blue 5109 K)',
-  b5: 'B5 (blue 6598 K)',
-  bh1: 'BH1 (blue-red hybrid 2851 K)',
-  rgb1: 'RGB1 (RGB 2840 K)',
-  v1: 'V1 (violet 2724 K)',
-  v2: 'V2 (violet 4070 K)',
-};
-
-type Calibration = ModuleParams['colorCalibration'];
-
-/** Colour calibration's tabs, as Ansel's: the light, the mix, and what is done with it. */
-/**
- * A select with its label on the left. The label isn't part of the options, so typing
- * on the focused select jumps to the option starting with the typed letters.
- */
-/**
- * Geometry's perspective header (the guides button) and fit buttons. Memoised, like
- * `InstanceMenu`: handlers go through `latest` and are left out when comparing, so that
- * dragging the geometry sliders doesn't restyle these.
- */
-const PerspectiveTools = memo(
-  ({
-    guides,
-    fitting,
-    onGuides,
-    onFit,
-  }: {
-    guides: boolean;
-    fitting: PerspectiveFit | null;
-    onGuides: () => void;
-    onFit: (mode: PerspectiveFit) => void;
-  }) => (
-    <>
-      <HStack justify="space-between" pt="1">
-        <Text textStyle="2xs" fontWeight="medium" color="fg.muted">
-          Perspective
-        </Text>
-        <Button
-          size="xs"
-          variant={guides ? 'solid' : 'outline'}
-          colorPalette={guides ? 'orange' : 'gray'}
-          title="Show the lines found in the image: pick those that should be straight, or draw your own"
-          onClick={onGuides}
-        >
-          <Ruler /> {guides ? 'Editing guides…' : 'Guides'}
-        </Button>
-      </HStack>
-      <HStack gap="2">
-        <Text textStyle="xs" color="fg.muted" w="20" flexShrink={0}>
-          Fit
-        </Text>
-        <ButtonGroup size="xs" variant="outline" attached flex="1">
-          {PERSPECTIVE_FITS.map((f) => (
-            <Button
-              key={f.mode}
-              flex="1"
-              title={f.hint}
-              loading={fitting === f.mode}
-              disabled={fitting !== null}
-              onClick={() => onFit(f.mode)}
-            >
-              {f.label}
-            </Button>
-          ))}
-        </ButtonGroup>
-      </HStack>
-    </>
-  ),
-  (a, b) => a.guides === b.guides && a.fitting === b.fitting,
-);
-
-/** Geometry's auto-crop mode ('off' is offered only when set). Memoised like `PerspectiveTools`. */
-const AutoCropSelect = memo(
-  ({ value, onChange }: { value: AutoCrop; onChange: (v: AutoCrop) => void }) => (
-    <SelectRow label="Auto-crop">
-      {(id) => (
-        <NativeSelect.Root size="xs" flex="1">
-          <NativeSelect.Field id={id} value={value} onChange={(ev) => onChange(ev.target.value as AutoCrop)}>
-            <option value="aspect">Keep the aspect ratio</option>
-            <option value="area">Largest area</option>
-            {value === 'off' && <option value="off">None (empty borders)</option>}
-          </NativeSelect.Field>
-          <NativeSelect.Indicator />
-        </NativeSelect.Root>
-      )}
-    </SelectRow>
-  ),
-  (a, b) => a.value === b.value,
-);
-
-const PERSPECTIVE_FITS: readonly { mode: PerspectiveFit; label: string; hint: string }[] = [
-  { mode: 'vertical', label: 'Vertical', hint: 'Make the vertical guides vertical (and parallel)' },
-  { mode: 'horizontal', label: 'Horizontal', hint: 'Make the horizontal guides horizontal (and parallel)' },
-  { mode: 'both', label: 'Both', hint: 'Make the vertical guides vertical and the horizontal ones horizontal' },
-];
-
-function SelectRow({ label, children }: { label: string; children: (id: string) => React.ReactNode }) {
-  const id = useId();
-  return (
-    <HStack gap="2" flex="1" minW="0">
-      <Text asChild textStyle="xs" color="fg.muted" w="20" flexShrink={0}>
-        <label htmlFor={id}>{label}</label>
-      </Text>
-      {children(id)}
-    </HStack>
-  );
-}
-
-const DENOISE_SIZE_LABELS: Record<DenoiseSize, string> = { quarter: 'Fast', half: 'Balanced', large: 'Best' };
-
-/** A model's download size, e.g. "15 MB". */
-const megabytes = (model: DenoiseModel) => `${Math.round((DENOISE_MODEL_BYTES[denoiseModelId(model)] ?? 0) / 1e6)} MB`;
-
-/** What raw denoise is doing, when there's something to say. */
-function DenoiseState({
-  status,
-  model,
-  onUpgrade,
-}: {
-  status: DenoiseStatus | null;
-  model: DenoiseModel;
-  onUpgrade: () => void;
-}) {
-  const lines: React.ReactNode[] = [];
-  // Work going on, in a box of its own (the selects' fill), with its count on the right.
-  const working = (text: string, tip?: React.ReactNode, count?: string) => (
-    <HStack gap="1.5" bg="bg.muted" rounded="l2" px="2" py="1" data-denoise-working>
-      <Spinner size="xs" color="fg.subtle" />
-      <Text>{text}</Text>
-      {tip && <InfoTip label="About denoising">{tip}</InfoTip>}
-      {count && (
-        <Text ms="auto" fontFamily="numeric" fontVariantNumeric="tabular-nums" whiteSpace="nowrap">
-          {count}
-        </Text>
-      )}
-    </HStack>
-  );
-  if (status?.error) lines.push(<Text color="fg.error">{status.error}</Text>);
-  else if (status?.state === 'needsModel')
-    lines.push(
-      working(
-        `Downloading the model (${megabytes(model)})…`,
-        'Once, the first time a model is used: it stays in the browser.',
-        status.download === undefined ? undefined : `${Math.round(status.download * 100)} %`,
-      ),
-    );
-  else if (status?.state === 'needsOriginal') lines.push(working('Downloading the RAW file…'));
-  else if (status?.state === 'unsupported') lines.push("This photo's sensor can't be denoised (not Bayer or X-Trans).");
-  else if (status?.state === 'pending') {
-    const { done = 0, total = 1 } = status;
-    lines.push(
-      working(
-        'Denoising…',
-        "The image is shown without denoising until it's done. Keep editing the rest of the picture meanwhile.",
-        `${done} / ${total}`,
-      ),
-    );
-  }
-  if (status && !status.profileMatched && status.state !== 'unsupported')
-    lines.push('No noise profile for this camera: a generic one is used. Adjust the noise corrections if needed.');
-  if (denoiseUpgradable(model))
-    lines.push(
-      <HStack gap="2">
-        <Text>A newer model is available.</Text>
-        <Button size="2xs" variant="outline" onClick={onUpgrade}>
-          Upgrade
-        </Button>
-      </HStack>,
-    );
-  if (!lines.length) return null;
-  return (
-    <Stack gap="1" textStyle="xs" color="fg.muted">
-      {lines.map((line, i) => (
-        <Box key={i}>{line}</Box>
-      ))}
-    </Stack>
-  );
-}
-
-const CALIBRATION_PAGE_TITLES: Record<CalibrationPage, string> = {
-  illuminant: 'White balance: chromatic adaptation from the scene’s light',
-  mixer: 'Channel mixer',
-  output: 'Colorfulness, brightness and gray (monochrome), after the mix',
-};
-/** The parameters each tab edits, to mark the tabs that differ from the defaults. */
-const CALIBRATION_PAGE_KEYS = Object.fromEntries(
-  CALIBRATION_PAGES.map((page) => [page, PRESET_GROUPS.colorCalibration![page]!.keys]),
-) as Record<CalibrationPage, readonly (keyof Calibration)[]>;
-
-const MIXER_VIEW_TITLES: Record<MixerView, string> = {
-  primaries: 'Each input channel’s hue and purity, and where the white goes',
-  whitePreserving: 'Each input channel’s rotation and saturation; whites stay white',
-  channels: 'Each output channel as a mix of the input channels',
-};
-const CHANNEL_TRACKS = [tracks.channel('#d04a3a'), tracks.channel('#3aa04a'), tracks.channel('#3a6ad0')];
-const NORMALIZE_KEYS = {
-  red: 'normalizeRed',
-  green: 'normalizeGreen',
-  blue: 'normalizeBlue',
-  colorfulness: 'normalizeColorfulness',
-  brightness: 'normalizeBrightness',
-  grey: 'normalizeGrey',
-} as const;
-
-/**
- * Sliders that shift hues (not those that set one: a tint's, the white's): 10× finer
- * around 0° than a linear track, coarser toward the ends, over the same ±90° or ±180°.
- */
-const HUE_SHIFT_90 = sinhCurve(90, 4.5);
-const HUE_SHIFT_180 = sinhCurve(180, 4.5);
-/** Colour primaries' saturation and brightness shifts: fine around 0, as the hue's. */
-const PRIMARY_SATURATION = sinhCurve(100, 4.5);
-const PRIMARY_BRIGHTNESS = sinhCurve(0.25, 4.5);
-/** Glow shapes, as the tabs show them. */
-const GLOW_SHAPE_LABELS: Record<GlowShape, string> = { round: 'Round', streak: 'Streak', motion: 'Motion' };
-const GLOW_SHAPE_TITLES: Record<GlowShape, string> = {
-  round: 'Around the lights, the same in every direction',
-  streak: 'Along an axis, both ways: an anamorphic lens’s streaks',
-  motion: 'Along an axis, one way: a trail, as if the lights moved',
-};
-/** Glow radius: fine at the small radii of halation, coarse up to large blooms. */
-const GLOW_RADIUS_CURVE = sinhCurve(500, 3);
-/** Diffuse or sharpen's radii, 0 … 1024 px: Ansel's presets go from 1 to 512. */
-const DIFFUSE_RADIUS_CURVE = sinhCurve(1024, 4);
-
-/** A small uppercase title over a group of sliders in a module. */
-function GroupTitle({ children, hint }: { children: React.ReactNode; hint?: string }) {
-  return (
-    <Text
-      textStyle="xs"
-      fontFamily="label"
-      fontWeight="semibold"
-      textTransform="uppercase"
-      letterSpacing="wider"
-      pt="2"
-      title={hint}
-    >
-      {children}
-    </Text>
-  );
-}
-/**
- * Filmic's target black: 0 … 1 % (already plain to see) takes the first half of its
- * 0 … 5 % track. `v = p^k`, with 5 · 0.5^k = 1.
- */
-const TARGET_K = Math.log2(5);
-const BLACK_TARGET_CURVE: SliderCurve = {
-  toPosition: (v) => Math.max(v, 0) ** (1 / TARGET_K),
-  toValue: (p) => Math.max(p, 0) ** TARGET_K,
-};
-/** Target white, the same way from the top: 100 … 90 % takes the upper half of 50 … 100 %. */
-const WHITE_TARGET_CURVE: SliderCurve = {
-  toPosition: (v) => -(Math.max(100 - v, 0) ** (1 / TARGET_K)),
-  toValue: (p) => 100 - Math.max(-p, 0) ** TARGET_K,
-};
-/** For parameters that span decades (positive). */
-const LOG_CURVE: SliderCurve = { toPosition: (v) => Math.log10(Math.max(v, 1e-9)), toValue: (p) => 10 ** p };
-
-const MIXER_MODES = {
-  primaries: { read: primariesFromMatrix, write: primariesToMatrix, identity: IDENTITY_PRIMARIES },
-  whitePreserving: {
-    read: whitePreservingFromMatrix,
-    write: whitePreservingToMatrix,
-    identity: IDENTITY_WHITE_PRESERVING,
-  },
-} as const;
-type MixerMode = keyof typeof MIXER_MODES;
-type Vec3 = [number, number, number];
-
-/**
- * A mixer the channel mixer's controls edit: colour calibration's, or one of colour
- * balance's ranges'. Handlers read `current` (sliders keep their first handlers).
- */
-interface MixerTarget {
-  /** What its remembered angles are kept under. */
-  id: string;
-  /** Prefix of its sliders' keys, so that they are rebound when another mixer shows. */
-  keyPrefix: string;
-  /** The white of the space it mixes in. */
-  white: Vec3;
-  values: MixerRows;
-  current: () => { white: Vec3; rows: MixerRows };
-  edit: (rows: Partial<MixerRows>) => EditParams;
-  /** Commit a change. */
-  set: (rows: Partial<MixerRows>) => void;
-}
-type MixerKey = keyof MixerPrimaries | keyof MixerWhitePreserving;
-
-/**
- * Angles that mean nothing when their magnitude is zero (a primary on the white): the
- * matrix then doesn't hold them, so the panel remembers the last one set.
- */
-const MIXER_ANGLES: Record<MixerMode, [angle: MixerKey, magnitude: MixerKey, zero: number][]> = {
-  primaries: [
-    ['whiteHue', 'whitePurity', 0],
-    ['redHue', 'redPurity', 0],
-    ['greenHue', 'greenPurity', 0],
-    ['blueHue', 'bluePurity', 0],
-  ],
-  whitePreserving: [
-    ['redRotation', 'redSaturation', -1],
-    ['greenRotation', 'greenSaturation', -1],
-    ['blueRotation', 'blueSaturation', -1],
-  ],
-};
-/** Below this distance from zero, a magnitude counts as zero (the matrix is rounded). */
-const ZERO_MAGNITUDE = 1e-4;
-
-/** The CSS hue of each primary, for slider tracks. */
-const PRIMARY_CSS_HUES = [0, 120, 240];
-/** Signed degrees, without "-0.0°" for tiny negative angles read back from the matrix. */
-const degrees = (v: number) => {
-  const r = Number(v.toFixed(1)) + 0;
-  return `${r > 0 ? '+' : ''}${r.toFixed(1)}°`;
-};
-/**
- * A hue shift: hundredths of a degree near 0° (where its sliders are finest, and where
- * Ctrl steps by 0.01°), tenths beyond 10°.
- */
-const shiftDegrees = (v: number) => {
-  const digits = Math.abs(v) < 9.995 ? 2 : 1;
-  const r = Number(v.toFixed(digits)) + 0;
-  return `${r > 0 ? '+' : ''}${r.toFixed(digits)}°`;
-};
-
-/** Soft range of the temperature slider, and its track: the light's colour. */
-const TEMPERATURE_SOFT = [2000, 12000] as const;
-const TEMPERATURE_TRACK = `linear-gradient(to right, ${Array.from({ length: 11 }, (_, i) => {
-  const t = TEMPERATURE_SOFT[0] + (i / 10) * (TEMPERATURE_SOFT[1] - TEMPERATURE_SOFT[0]);
-  return xyToCss((t >= 4000 ? daylightXy(t) : blackBodyXy(t))!);
-}).join(', ')})`;
-
-type Balance = ModuleParams['colorBalance'];
-
-const BALANCE_PAGE_TITLES: Record<BalancePage, string> = {
-  master: 'Hue, chroma, saturation and brilliance, everywhere and by range',
-  mixer: 'A light correction and channel mix for each range (split-toning)',
-  settings: 'Where the shadows, mid-tones and highlights are',
-};
-/** The parameters each tab edits (the preset groups), to mark the tabs that differ from the defaults. */
-const BALANCE_PAGE_KEYS = Object.fromEntries(
-  BALANCE_PAGES.map((page) => [page, PRESET_GROUPS.colorBalance![page]!.keys]),
-) as Record<BalancePage, readonly (keyof Balance)[]>;
-/** The ranges' colours in the weights graph. */
-const RANGE_COLORS: Record<ToneRange, string> = { shadows: '#3e63dd', midtones: '#8d8d8d', highlights: '#f5a524' };
-/** What a range's grading value can be typed to (dragging stays within ±1). */
-const GRADING_HARD = 2;
-/**
- * Tracks of the grading sliders, as `GRADING_LABELS`: the global one plain, the ranges'
- * darker for the shadows and brighter for the highlights. Chroma and saturation: the
- * same OKLCH hue for all three, so they differ in lightness only (HSL's hue drifts to yellow).
- */
-const GRADING_COLOR_TRACKS = [
-  undefined,
-  tracks.chroma(0.56, 0.15, 48),
-  tracks.chroma(0.678, 0.179, 48), // hsl(25 85% 50%), the orange of the other saturation tracks
-  tracks.chroma(0.78, 0.135, 48), // as much chroma as sRGB has at this lightness
-];
-const GRADING_GREY_TRACKS = [undefined, tracks.lightness(0.14, 0.66), tracks.grey, tracks.lightness(0.42, 0.99)];
-const mean3 = (v: readonly number[]) => (v[0]! + v[1]! + v[2]!) / 3;
-const sameValues = (a: readonly number[], b: readonly number[]) => a.every((x, i) => x === b[i]);
-/** The luminances the weights graph spans, EV relative to middle grey. */
-const RANGE_GRAPH_EV = [-10, 8] as const;
-
-/**
- * The weights of colour balance's ranges along the luminance, as set. Memoised on the
- * settings it draws.
- */
-const RangeGraph = memo(
-  ({
-    id,
-    p,
-  }: {
-    id: string;
-    p: Pick<Balance, 'fulcrum' | 'midtonesRange' | 'shadowsFalloff' | 'highlightsFalloff'>;
-  }) => {
-    const [lo, hi] = RANGE_GRAPH_EV;
-    const [width, height, n] = [240, 48, 96];
-    const x = (ev: number) => ((ev - lo) / (hi - lo)) * width;
-    const path = (k: number) =>
-      Array.from({ length: n + 1 }, (_, i) => {
-        const ev = lo + ((hi - lo) * i) / n;
-        const y = 2 + (1 - toneRangeWeights(p, ev)[k]!) * (height - 4);
-        return `${i ? 'L' : 'M'}${x(ev).toFixed(1)},${y.toFixed(1)}`;
-      }).join('');
-    return (
-      <Stack gap="0.5" position="relative">
-        <RangeMark id={id} p={p} width={width} height={height} />
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          width="100%"
-          height={height}
-          preserveAspectRatio="none"
-          role="img"
-          aria-label="Weights of the shadows, mid-tones and highlights along the luminance"
-        >
-          <rect x="0" y="0" width={width} height={height} fill="none" stroke="var(--chakra-colors-border)" />
-          <line x1={x(0)} x2={x(0)} y1="0" y2={height} stroke="var(--chakra-colors-fg-subtle)" strokeDasharray="2 3" />
-          {TONE_RANGES.map((r, k) => (
-            <path
-              key={r}
-              d={path(k)}
-              fill="none"
-              stroke={RANGE_COLORS[r]}
-              strokeWidth="1.5"
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
-        </svg>
-        <HStack justify="space-between" textStyle="2xs" color="fg.subtle">
-          <Text>{lo} EV</Text>
-          <Text>middle gray</Text>
-          <Text>+{hi} EV</Text>
-        </HStack>
-      </Stack>
-    );
-  },
-  (a, b) =>
-    a.id === b.id &&
-    a.p.fulcrum === b.p.fulcrum &&
-    a.p.midtonesRange === b.p.midtonesRange &&
-    a.p.shadowsFalloff === b.p.shadowsFalloff &&
-    a.p.highlightsFalloff === b.p.highlightsFalloff,
-);
-
-/**
- * The colour picker over colour balance's range graph (roadmap 2.7): the input luminance
- * of the pixel under the pointer, and the weights there. Reads the sample store itself.
- */
-function RangeMark({
-  id,
-  p,
-  width,
-  height,
-}: {
-  id: string;
-  p: Pick<Balance, 'fulcrum' | 'midtonesRange' | 'shadowsFalloff' | 'highlightsFalloff'>;
-  width: number;
-  height: number;
-}) {
-  const reads = useModuleReads(id);
-  if (!reads.length) return null;
-  const [lo, hi] = RANGE_GRAPH_EV;
-  return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      width="100%"
-      height={height}
-      preserveAspectRatio="none"
-      style={{ position: 'absolute', top: 0, left: 0, pointerEvents: 'none' }}
-      aria-hidden
-      data-range-mark
-    >
-      {reads.map(({ value, pin }, n) => {
-        const ev = Math.min(hi, Math.max(lo, value[0]!));
-        const x = ((ev - lo) / (hi - lo)) * width;
-        const weights = toneRangeWeights(p, ev);
-        return (
-          <g key={n}>
-            <line
-              x1={x}
-              x2={x}
-              y1={0}
-              y2={height}
-              stroke="var(--chakra-colors-fg)"
-              strokeOpacity={pin ? 0.4 : 0.7}
-              strokeDasharray={pin ? '2 2' : undefined}
-              vectorEffect="non-scaling-stroke"
-            />
-            {TONE_RANGES.map((r, k) => (
-              <line
-                key={r}
-                x1={x}
-                x2={x}
-                y1={2 + (1 - weights[k]!) * (height - 4) - 0.01}
-                y2={2 + (1 - weights[k]!) * (height - 4) + 0.01}
-                stroke={RANGE_COLORS[r]}
-                strokeWidth={pin ? 4 : 6}
-                strokeLinecap="round"
-                vectorEffect="non-scaling-stroke"
-              />
-            ))}
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
-/** The colour picker's marks over the tone curve (roadmap 2.7): what it reads under the pointer. Reads the sample store itself. */
-function ToneMarks({
-  id,
-  range,
-  values,
-  channel,
-}: {
-  id: string;
-  range: readonly [number, number] | readonly number[];
-  values: readonly number[];
-  /** Independent curves: the channel shown. */
-  channel: number | null;
-}) {
-  const reads = useModuleReads(id);
-  if (!reads.length) return null;
-  const [lo, hi] = [range[0]!, range[1]!];
-  const at = (v: number) => (v - lo) / (hi - lo);
-  const colors = TONE_CHANNELS.map((c) => TONE_CHANNEL_COLORS[c]);
-  const marks = reads.flatMap(({ value: ev, pin }) =>
-    ev.length === 1
-      ? [{ at: at(ev[0]!), color: 'var(--chakra-colors-fg)', pin }]
-      : channel !== null
-        ? [{ at: at(ev[channel]!), color: colors[channel]!, pin }]
-        : ev.map((v, k) => ({ at: at(v), color: colors[k]!, pin })),
-  );
-  return <CurveMarks values={values} marks={marks} />;
-}
-
-/**
- * Tabs that choose what a module's panel shows (not the image), with a dot on those whose
- * parameters differ from the defaults.
- */
-export function PageTabs<P extends string>({
-  label,
-  pages,
-  labels,
-  titles,
-  value,
-  modified,
-  onChange,
-}: {
-  label: string;
-  pages: readonly P[];
-  labels: Record<P, string>;
-  titles: Record<P, string>;
-  value: P;
-  modified: (page: P) => boolean;
-  onChange: (page: P) => void;
-}) {
-  return (
-    <Tabs.Root size="sm" variant="line" value={value} onValueChange={(d) => onChange(d.value as P)}>
-      <Tabs.List aria-label={label} gap="0">
-        {pages.map((p) => (
-          <Tabs.Trigger
-            key={p}
-            value={p}
-            title={titles[p]}
-            h="7"
-            px="1.5"
-            flex="auto"
-            justifyContent="center"
-            textStyle="2xs"
-            fontFamily="label"
-            fontWeight="semibold"
-            textTransform="uppercase"
-            letterSpacing="wider"
-            position="relative"
-          >
-            {labels[p]}
-            {modified(p) && (
-              <Box
-                position="absolute"
-                top="1"
-                right="0.5"
-                boxSize="1"
-                borderRadius="full"
-                bg="orange.solid"
-                aria-label="modified"
-              />
-            )}
-          </Tabs.Trigger>
-        ))}
-      </Tabs.List>
-    </Tabs.Root>
-  );
-}
-
-/** What an instance's section shows, which isn't part of the recipe. */
-type ToneChannel = 'red' | 'green' | 'blue';
-const TONE_CHANNELS: readonly ToneChannel[] = ['red', 'green', 'blue'];
-const TONE_CHANNEL_COLORS: Record<ToneChannel, string> = { red: '#e5484d', green: '#30a46c', blue: '#3e63dd' };
-
-const RGB_NORM_LABELS: Record<RgbNorm, string> = {
-  none: 'None (each channel)',
-  luminance: 'Luminance',
-  max: 'Max RGB',
-  average: 'Average RGB',
-  norm: 'Norm RGB',
-  power: 'Power',
-};
-
-/** A tone curve node's offset (EV) as the curve editor's 0 … 1, and back. */
-const toneToUnit = (offsets: readonly number[]) =>
-  offsets.map(
-    (v) => 0.5 + Math.min(TONE_CURVE_MAX_OFFSET, Math.max(-TONE_CURVE_MAX_OFFSET, v)) / (2 * TONE_CURVE_MAX_OFFSET),
-  );
-const toneFromUnit = (values: readonly number[]) =>
-  values.map((v) => Math.round((v - 0.5) * 2 * TONE_CURVE_MAX_OFFSET * 1000) / 1000);
-/** Input exposure of tone curve node `i` with the nodes over `[lo, hi]`, EV relative to middle grey. */
-const toneNodeEv = (i: number, [lo, hi]: readonly [number, number]) => lo + ((hi - lo) * i) / (TONE_CURVE_NODES - 1);
-/**
- * A tone curve's input histogram over `[lo, hi]`, for `CurveEditor`: the fullest bin
- * under each sample, square-rooted so that small counts show.
- */
-function toneHistogram(bins: readonly number[], [lo, hi]: readonly [number, number]): number[] {
-  const [a, b] = TONE_HISTOGRAM_RANGE;
-  const n = bins.length;
-  const bin = (ev: number) => Math.floor(((ev - a) / (b - a)) * n);
-  const samples = 96;
-  const step = (hi - lo) / samples;
-  return Array.from({ length: samples + 1 }, (_, k) => {
-    const ev = lo + step * k;
-    let top = 0;
-    for (let i = Math.max(0, bin(ev - step / 2)); i <= Math.min(n - 1, bin(ev + step / 2)); i++) {
-      top = Math.max(top, bins[i]!);
-    }
-    return Math.sqrt(top) * 0.9;
-  });
-}
-const signedEv = (v: number) =>
-  `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v)
-    .toFixed(2)
-    .replace(/\.?0+$/, '')} EV`;
-const TONE_FLAT = toneToUnit(Array<number>(TONE_CURVE_NODES).fill(0));
-
-interface InstanceView {
-  primary: PrimaryName;
-  primariesAdvanced: boolean;
-  calibrationAdvanced: boolean;
-  /** Diffuse or sharpen's direction, edge and inpainting settings are unfolded. */
-  diffuseAdvanced: boolean;
-  /** Raw denoise's noise corrections are unfolded. */
-  denoiseAdvanced: boolean;
-  curve: EqualizerCurve;
-  /** The tone curve channel shown, with independent channels. */
-  toneChannel: ToneChannel;
-  calibration: CalibrationPage;
-  mixer: MixerView;
-  balance: BalancePage;
-  /** The range whose mixer colour balance shows. */
-  balanceRange: ToneRange;
-  /** Angles remembered while their magnitude is zero (see `MIXER_ANGLES`). */
-  angles: Record<string, number>;
-  /** The mask editor is open (when the instance has a mask): folded until opened, or a mask is added. */
-  maskOpen: boolean;
-  /** Mask ranges as they were when switched off, to bring back when switched on. */
-  maskRanges: Partial<Record<RangeKey, MaskRange>>;
-}
-
-const DEFAULT_VIEW: InstanceView = {
-  primary: 'red',
-  primariesAdvanced: false,
-  calibrationAdvanced: false,
-  diffuseAdvanced: false,
-  denoiseAdvanced: false,
-  curve: 'luma',
-  toneChannel: 'red',
-  calibration: 'illuminant',
-  mixer: 'primaries',
-  balance: 'master',
-  balanceRange: 'shadows',
-  angles: {},
-  maskOpen: false,
-  maskRanges: {},
-};
-
-/** A typed ratio the other way round (`51:48` → `48:51`), as shown once swapped. */
-function flipRatioText(text: string): string {
-  const m = /^\s*([^:/x×*]+?)\s*([:/x×*])\s*(.+?)\s*$/i.exec(text);
-  if (m) return `${m[3]}${m[2]}${m[1]}`;
-  const r = parseAspect(text);
-  return r ? `1:${text.trim()}` : text;
-}
-
-/** Scroll a spot's row into view within its list (but not the panel). */
-const scrollIntoList = (row: HTMLDivElement | null) => {
-  const list = row?.parentElement;
-  if (!row || !list) return;
-  if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
-  else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
-    list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
-};
-
-const SPOT_MODE_LABELS: Record<SpotMode, string> = { heal: 'Heal', clone: 'Clone', fill: 'Fill', blur: 'Blur' };
-const SHAPE_LABELS: Record<ShapeType, string> = {
-  ellipse: 'ellipse',
-  gradient: 'gradient',
-  path: 'path',
-  brush: 'brush',
-  raster: 'mask',
-};
-
-const INTERPOLATION_LABELS: Record<LutInterpolation, string> = {
-  tetrahedral: 'Tetrahedral',
-  trilinear: 'Trilinear',
-  pyramid: 'Pyramid',
-};
-
-const BLEACH_LABELS: Record<Bleach, string> = {
-  none: 'None',
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
-  extra: 'Extra',
-};
-
-/**
- * Memoised: a new frame re-renders the developer, not this. Handlers must be stable
- * (`useStableCallback`); they are read through `latest` anyway.
- */
-
-/** An instance's views the spotlight knows of (`SPOTLIGHT_VIEWS`), as JSON: `data-views`. */
-function spotlightViewState(kind: ModuleKind, view: InstanceView): string | undefined {
-  const fields = [...new Set((SPOTLIGHT_VIEWS[kind] ?? []).map((v) => v.field))];
-  return JSON.stringify(Object.fromEntries(fields.map((f) => [f, view[f as keyof InstanceView]])));
 }
 
 export const ModulePanel = memo(function ModulePanel(props: Props) {

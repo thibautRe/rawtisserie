@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { PanelFocus } from './ModulePanel.tsx';
+import type { PanelFocus } from './modulePanel/chrome.tsx';
 import { type SpotlightResult, findTarget } from './Spotlight.tsx';
 import { useStableCallback } from './useStableCallback.ts';
 

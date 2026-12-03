@@ -34,7 +34,7 @@ import { CompactTab, CompactTabs } from '../components/CompactTabs.tsx';
 import { InfoTip } from '../components/InfoTip.tsx';
 import { TagSearch } from '../components/TagSearch.tsx';
 import { WaitSpinner } from '../components/WaitSpinner.tsx';
-import { Module, PageTabs } from '../develop/ModulePanel.tsx';
+import { Module, PageTabs } from '../develop/modulePanel/chrome.tsx';
 import { ParamSlider, fmt } from '../develop/ParamSlider.tsx';
 import { tracks } from '../develop/slider.ts';
 import { PanelBlock } from '../library/PanelBlock.tsx';

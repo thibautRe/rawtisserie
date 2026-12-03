@@ -14,7 +14,7 @@ import { HStack, Input, Stack, Text } from '@chakra-ui/react';
 import { type EditParams, MODULE_KINDS, type ModuleKind, hasKind } from '@rawtisserie/pipeline';
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { MODULE_TITLES, instanceTitle } from './changes.ts';
-import type { PanelFocus } from './ModulePanel.tsx';
+import type { PanelFocus } from './modulePanel/chrome.tsx';
 import { SPOTLIGHT_SLIDERS, SPOTLIGHT_VIEWS } from './panelCatalog.ts';
 import {
   type ShownControls,
