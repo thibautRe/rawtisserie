@@ -611,6 +611,20 @@ export function LibraryPage() {
     onSend: sendSelection,
     onMoveToCollection: moveSelectionToCollection,
     onShowOnly: showOnlySelection,
+    // Another version of the photo: selected where it's listed, or the photo's versions
+    // shown alone (the filters may leave it out), Back returning to the filters before.
+    onShowVersion: (id: string, versions: string[]) => {
+      if (!items.some((p) => p?.id === id))
+        search.edit(
+          (next) => {
+            for (const k of [...new Set(next.keys())]) if (k !== 'sort' && k !== EDIT_SHARE_PARAM) next.delete(k);
+            for (const v of versions) next.append('id', v);
+          },
+          { push: true },
+        );
+      selectOne(id);
+      if (loupe) setLoupe({ id, only: null });
+    },
     // A history entry of its own: Back returns to the filters before.
     onShowFilter: (key: 'tag' | 'collection', value: string) =>
       search.edit(

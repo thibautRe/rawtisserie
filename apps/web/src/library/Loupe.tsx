@@ -645,7 +645,15 @@ export function Loupe({
   return (
     <Box position="fixed" inset="0" zIndex="modal" overflowY="auto" overscrollBehavior="contain" bg="black">
       {loupe}
-      <Theme appearance="dark" ref={below} data-loupe-details css={{ '& > aside': { width: 'full', borderWidth: 0 } }}>
+      {/* A screen high at least, so scrolling to them brings them to the top, however short. */}
+      <Theme
+        appearance="dark"
+        ref={below}
+        data-loupe-details
+        minH="100dvh"
+        bg="bg"
+        css={{ '& > aside': { width: 'full', borderWidth: 0 } }}
+      >
         {details(photo)}
       </Theme>
     </Box>
