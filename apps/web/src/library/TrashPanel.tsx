@@ -4,7 +4,9 @@ import { Fragment } from 'react';
 import type { TrashItem } from '@rawtisserie/api';
 import { deletedIn, trashedByText } from '../components/trashText.ts';
 import { formatBytes, formatDateTime, versionLabel } from '../lib/format.ts';
-import { CaptureDetails, CollectionName, Culling, PANEL_PROPS, type ShowIn, TagList } from './InfoPanel.tsx';
+import { CaptureDetails, CollectionName, Culling, PANEL_PROPS } from './InfoPanel.tsx';
+import { TagList } from './PhotoTags.tsx';
+import type { ShowIn } from './ShowIn.tsx';
 import { BLOCKS_PROPS, PanelBlock } from './PanelBlock.tsx';
 import { commandLabel } from '../lib/keys.ts';
 

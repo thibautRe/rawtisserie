@@ -25,22 +25,19 @@ import {
   Ellipsis,
   Filter,
   Folder,
-  FolderOpen,
   FolderInput,
   ImageDown,
   Lock,
   LockOpen,
   Palette,
-  Pencil,
   Send,
   Star,
-  Tag,
   Trash2,
   X,
   Share2,
 } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Fragment, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { useCollections, useInstances, usePhoto, useUpdatePhoto } from '../api/hooks.ts';
 import { useLibraryAccess } from '../lib/libraryAccess.tsx';
 import { developPath, useLibraryScope } from '../lib/libraryScope.tsx';
@@ -68,14 +65,14 @@ import {
   toDateTimeLocal,
   versionLabel,
 } from '../lib/format.ts';
-import { displayTag, normalizeTag } from '../lib/tags.ts';
 import { ApplyMenu } from './ApplyMenu.tsx';
 import type { BatchEdit } from './batchEdit.ts';
 import { useEditPreview } from './useEditPreview.ts';
 import { LABEL_COLORS } from './FilterSidebar.tsx';
-import { TAG_INPUT_ID, useTagCompletion } from './TagCompletion.tsx';
 import { BLOCKS_PROPS, PanelBlock } from './PanelBlock.tsx';
 import { commandLabel } from '../lib/keys.ts';
+import { ShowInRow, type ShowIn } from './ShowIn.tsx';
+import { PhotoTags, TagInput, TagList } from './PhotoTags.tsx';
 
 export const PANEL_PROPS = { as: 'aside', w: '80', flexShrink: 0, borderLeftWidth: '1px' } as const;
 
@@ -105,79 +102,6 @@ interface Actions {
   onShowFilter: (key: 'tag' | 'collection', value: string) => void;
   /** Show the selected versions only, under the filters (up to `MAX_FILTER_IDS`). */
   onShowOnly: () => void;
-}
-
-/**
- * Where a tag or collection shown elsewhere than the library (the trash) may be shown:
- * there (a click), or in the library, from the row's menu.
- */
-export interface ShowIn {
-  /** Where a click shows it, in the menu: "Show in the trash". */
-  here: string;
-  /** Show the library's photos with that tag, or in that collection. */
-  library: (key: 'tag' | 'collection', value: string) => void;
-}
-
-/** A tag's or collection's row, with `showIn`'s menu at its end when given (else the row alone). */
-function ShowInRow({
-  showIn,
-  onShow,
-  name,
-  filterKey,
-  value,
-  children,
-  ...row
-}: {
-  showIn?: ShowIn;
-  onShow: () => void;
-  name: string;
-  filterKey: 'tag' | 'collection';
-  value: string;
-  children: React.ReactNode;
-} & React.ComponentProps<typeof HStack>) {
-  if (!showIn)
-    return (
-      <HStack gap="1" {...row}>
-        {children}
-      </HStack>
-    );
-  return (
-    <HStack gap="1" {...row}>
-      {children}
-      <Box flex="1" />
-      <Menu.Root
-        onSelect={({ value: item }) => (item === 'here' ? onShow() : showIn.library(filterKey, value))}
-        positioning={{ placement: 'bottom-end' }}
-      >
-        <Menu.Trigger asChild>
-          <IconButton
-            size={{ base: 'sm', md: '2xs' }}
-            variant="ghost"
-            minW={{ md: '4' }}
-            h={{ md: '4' }}
-            flexShrink={0}
-            color="fg.subtle"
-            aria-label={`Show ${name}…`}
-            title="Show…"
-          >
-            <Ellipsis />
-          </IconButton>
-        </Menu.Trigger>
-        <Portal>
-          <Menu.Positioner>
-            <Menu.Content minW="44">
-              <Menu.Item value="here">
-                <Filter /> {showIn.here}
-              </Menu.Item>
-              <Menu.Item value="library">
-                <FolderOpen /> Show in the library
-              </Menu.Item>
-            </Menu.Content>
-          </Menu.Positioner>
-        </Portal>
-      </Menu.Root>
-    </HStack>
-  );
 }
 
 /** A photo's collection, as a path (`2026 › 2026-11-09`). */
@@ -848,244 +772,6 @@ export function CaptureDetails({ photo }: { photo: Photo }) {
         </Fragment>
       ))}
     </Grid>
-  );
-}
-
-/** One photo's tags, completed from the library's. */
-function PhotoTags({
-  tags,
-  onChange,
-  onShow,
-}: {
-  tags: string[];
-  /** None: shown, not changed (a share's library). */
-  onChange?: (tags: string[]) => void;
-  /** Show the library's photos with this tag. */
-  onShow: (tag: string) => void;
-}) {
-  if (!onChange)
-    return tags.length ? (
-      <TagList tags={tags} onShow={onShow} />
-    ) : (
-      <Text textStyle="xs" color="fg.muted">
-        No tags
-      </Text>
-    );
-  return <EditableTags tags={tags} onChange={onChange} onShow={onShow} />;
-}
-
-/**
- * The tag input and the photo's tags. A tag's pencil moves it into the input, out of the
- * list: Enter replaces it with what's typed; leaving the input (or Esc) puts it back unchanged.
- */
-function EditableTags({
-  tags,
-  onChange,
-  onShow,
-}: {
-  tags: string[];
-  onChange: (tags: string[]) => void;
-  onShow: (tag: string) => void;
-}) {
-  const [editing, setEditing] = useState<string | null>(null);
-  // Another photo's tags: whatever was being edited was this one's.
-  const [shown, setShown] = useState(tags);
-  if (shown !== tags) {
-    setShown(tags);
-    if (editing !== null && !tags.includes(editing)) setEditing(null);
-  }
-  const others = editing === null ? tags : tags.filter((t) => t !== editing);
-  return (
-    <Stack gap="1.5">
-      <TagInput
-        exclude={others}
-        placeholder="Add tag…"
-        editing={editing}
-        onCancel={() => setEditing(null)}
-        onAdd={(added) => {
-          setEditing(null);
-          const next = [...new Set([...others, ...added])];
-          if (next.length !== tags.length || next.some((t) => !tags.includes(t))) onChange(next);
-        }}
-      />
-      <TagList
-        tags={others}
-        onShow={onShow}
-        onEdit={setEditing}
-        onRemove={(tag) => onChange(tags.filter((t) => t !== tag))}
-      />
-    </Stack>
-  );
-}
-
-const ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
-
-/**
- * The tag input (T focuses it), completed from the library's tags; commas add several, levels
- * by `|`, and Tab completes a suggestion to type a tag under it.
- */
-function TagInput({
-  exclude,
-  placeholder,
-  onAdd,
-  editing = null,
-  onCancel,
-}: {
-  exclude: readonly string[];
-  placeholder: string;
-  onAdd: (tags: string[]) => void;
-  /** A tag being edited: put in the input, and replaced by what's added. */
-  editing?: string | null;
-  /** The edit given up (the input left, Esc, or nothing typed). */
-  onCancel?: () => void;
-}) {
-  const [input, setInput] = useState('');
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (editing === null) return;
-    setInput(editing);
-    const el = ref.current;
-    el?.focus();
-    el?.setSelectionRange(editing.length, editing.length);
-  }, [editing]);
-  const cancel = () => {
-    setInput('');
-    onCancel?.();
-  };
-  const add = (typed: string) => {
-    const added = typed.split(',').map(normalizeTag).filter(Boolean);
-    if (added.length) onAdd(added);
-    else if (editing !== null) onCancel?.();
-    setInput('');
-  };
-  const completion = useTagCompletion({ input, exclude, onPick: (tag) => add(tag), onFill: setInput });
-  return (
-    <Box
-      as="form"
-      position="relative"
-      onSubmit={(e: React.FormEvent) => {
-        e.preventDefault();
-        add(input);
-      }}
-    >
-      <Input
-        ref={ref}
-        size="xs"
-        variant="subtle"
-        placeholder={editing === null ? placeholder : 'Edit tag…'}
-        aria-label={placeholder.replace(/…$/, '')}
-        value={input}
-        onChange={(e) => setInput(e.target.value)}
-        {...completion.inputProps}
-        onBlur={() => {
-          completion.inputProps.onBlur();
-          if (editing !== null) cancel();
-        }}
-        onKeyDown={(e) => {
-          // Empty, arrows go back to the grid (or the loupe), as if the input hadn't had the focus.
-          if (!input && ARROWS.has(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey) {
-            e.preventDefault();
-            e.currentTarget.blur();
-            const { key, code, shiftKey } = e;
-            document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code, shiftKey, bubbles: true }));
-            return;
-          }
-          completion.inputProps.onKeyDown(e);
-          if (!e.defaultPrevented && e.key === 'Escape' && editing !== null) {
-            e.preventDefault();
-            e.stopPropagation();
-            cancel();
-          }
-        }}
-      />
-      {completion.list}
-    </Box>
-  );
-}
-
-/** Tags, one per line: a click shows the library's photos with it, the bin next to it removes it. */
-export function TagList({
-  tags,
-  onShow,
-  onRemove,
-  onEdit,
-  showIn,
-}: {
-  tags: readonly string[];
-  onShow: (tag: string) => void;
-  /** None: no bin (a share's library). */
-  onRemove?: (tag: string) => void;
-  /** None: no pencil. Puts the tag in the tag input to change it. */
-  onEdit?: (tag: string) => void;
-  showIn?: ShowIn;
-}) {
-  if (!tags.length) return null;
-  return (
-    <Stack gap="0.5" data-photo-tags>
-      {[...tags]
-        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }))
-        .map((tag) => (
-          <ShowInRow
-            key={tag}
-            data-photo-tag={tag}
-            showIn={showIn}
-            onShow={() => onShow(tag)}
-            name={displayTag(tag)}
-            filterKey="tag"
-            value={tag}
-          >
-            <Box color="fg.muted" flexShrink={0}>
-              <Tag size={12} />
-            </Box>
-            <Text
-              as="button"
-              minW="0"
-              truncate
-              textAlign="start"
-              textStyle="xs"
-              cursor="pointer"
-              _hover={{ textDecoration: 'underline' }}
-              focusRing="outside"
-              title={`Show the photos with ${displayTag(tag)}`}
-              onClick={() => onShow(tag)}
-            >
-              {displayTag(tag)}
-            </Text>
-            {onEdit && (
-              <IconButton
-                size="2xs"
-                variant="ghost"
-                minW="4"
-                h="4"
-                flexShrink={0}
-                color="fg.subtle"
-                _hover={{ color: 'fg', bg: 'transparent' }}
-                aria-label={`Edit ${displayTag(tag)}`}
-                title={`Edit ${displayTag(tag)} on this photo`}
-                onClick={() => onEdit(tag)}
-              >
-                <Pencil />
-              </IconButton>
-            )}
-            {onRemove && (
-              <IconButton
-                size="2xs"
-                variant="ghost"
-                minW="4"
-                h="4"
-                flexShrink={0}
-                color="fg.subtle"
-                _hover={{ color: 'fg.error', bg: 'transparent' }}
-                aria-label={`Remove ${displayTag(tag)}`}
-                title={`Remove ${displayTag(tag)}`}
-                onClick={() => onRemove(tag)}
-              >
-                <Trash2 />
-              </IconButton>
-            )}
-          </ShowInRow>
-        ))}
-    </Stack>
   );
 }
 
