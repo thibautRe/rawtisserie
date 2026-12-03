@@ -31,6 +31,7 @@ import {
   Lock,
   LockOpen,
   Palette,
+  Pencil,
   Send,
   Star,
   Tag,
@@ -38,7 +39,7 @@ import {
   X,
   Share2,
 } from 'lucide-react';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useCollections, useInstances, usePhoto, useUpdatePhoto } from '../api/hooks.ts';
 import { useLibraryAccess } from '../lib/libraryAccess.tsx';
@@ -870,33 +871,94 @@ function PhotoTags({
         No tags
       </Text>
     );
+  return <EditableTags tags={tags} onChange={onChange} onShow={onShow} />;
+}
+
+/**
+ * The tag input and the photo's tags. A tag's pencil moves it into the input, out of the
+ * list: Enter replaces it with what's typed; leaving the input (or Esc) puts it back unchanged.
+ */
+function EditableTags({
+  tags,
+  onChange,
+  onShow,
+}: {
+  tags: string[];
+  onChange: (tags: string[]) => void;
+  onShow: (tag: string) => void;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  // Another photo's tags: whatever was being edited was this one's.
+  const [shown, setShown] = useState(tags);
+  if (shown !== tags) {
+    setShown(tags);
+    if (editing !== null && !tags.includes(editing)) setEditing(null);
+  }
+  const others = editing === null ? tags : tags.filter((t) => t !== editing);
   return (
     <Stack gap="1.5">
-      <TagInput exclude={tags} placeholder="Add tag…" onAdd={(added) => onChange([...new Set([...tags, ...added])])} />
-      <TagList tags={tags} onShow={onShow} onRemove={(tag) => onChange(tags.filter((t) => t !== tag))} />
+      <TagInput
+        exclude={others}
+        placeholder="Add tag…"
+        editing={editing}
+        onCancel={() => setEditing(null)}
+        onAdd={(added) => {
+          setEditing(null);
+          const next = [...new Set([...others, ...added])];
+          if (next.length !== tags.length || next.some((t) => !tags.includes(t))) onChange(next);
+        }}
+      />
+      <TagList
+        tags={others}
+        onShow={onShow}
+        onEdit={setEditing}
+        onRemove={(tag) => onChange(tags.filter((t) => t !== tag))}
+      />
     </Stack>
   );
 }
 
 const ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
-/** The tag input (T focuses it), completed from the library's tags; commas add several, levels by `|`. */
+/**
+ * The tag input (T focuses it), completed from the library's tags; commas add several, levels
+ * by `|`, and Tab completes a suggestion to type a tag under it.
+ */
 function TagInput({
   exclude,
   placeholder,
   onAdd,
+  editing = null,
+  onCancel,
 }: {
   exclude: readonly string[];
   placeholder: string;
   onAdd: (tags: string[]) => void;
+  /** A tag being edited: put in the input, and replaced by what's added. */
+  editing?: string | null;
+  /** The edit given up (the input left, Esc, or nothing typed). */
+  onCancel?: () => void;
 }) {
   const [input, setInput] = useState('');
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing === null) return;
+    setInput(editing);
+    const el = ref.current;
+    el?.focus();
+    el?.setSelectionRange(editing.length, editing.length);
+  }, [editing]);
+  const cancel = () => {
+    setInput('');
+    onCancel?.();
+  };
   const add = (typed: string) => {
     const added = typed.split(',').map(normalizeTag).filter(Boolean);
     if (added.length) onAdd(added);
+    else if (editing !== null) onCancel?.();
     setInput('');
   };
-  const completion = useTagCompletion({ input, exclude, onPick: (tag) => add(tag) });
+  const completion = useTagCompletion({ input, exclude, onPick: (tag) => add(tag), onFill: setInput });
   return (
     <Box
       as="form"
@@ -907,13 +969,18 @@ function TagInput({
       }}
     >
       <Input
+        ref={ref}
         size="xs"
         variant="subtle"
-        placeholder={placeholder}
+        placeholder={editing === null ? placeholder : 'Edit tag…'}
         aria-label={placeholder.replace(/…$/, '')}
         value={input}
         onChange={(e) => setInput(e.target.value)}
         {...completion.inputProps}
+        onBlur={() => {
+          completion.inputProps.onBlur();
+          if (editing !== null) cancel();
+        }}
         onKeyDown={(e) => {
           // Empty, arrows go back to the grid (or the loupe), as if the input hadn't had the focus.
           if (!input && ARROWS.has(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey) {
@@ -924,6 +991,11 @@ function TagInput({
             return;
           }
           completion.inputProps.onKeyDown(e);
+          if (!e.defaultPrevented && e.key === 'Escape' && editing !== null) {
+            e.preventDefault();
+            e.stopPropagation();
+            cancel();
+          }
         }}
       />
       {completion.list}
@@ -936,12 +1008,15 @@ export function TagList({
   tags,
   onShow,
   onRemove,
+  onEdit,
   showIn,
 }: {
   tags: readonly string[];
   onShow: (tag: string) => void;
   /** None: no bin (a share's library). */
   onRemove?: (tag: string) => void;
+  /** None: no pencil. Puts the tag in the tag input to change it. */
+  onEdit?: (tag: string) => void;
   showIn?: ShowIn;
 }) {
   if (!tags.length) return null;
@@ -976,6 +1051,22 @@ export function TagList({
             >
               {displayTag(tag)}
             </Text>
+            {onEdit && (
+              <IconButton
+                size="2xs"
+                variant="ghost"
+                minW="4"
+                h="4"
+                flexShrink={0}
+                color="fg.subtle"
+                _hover={{ color: 'fg', bg: 'transparent' }}
+                aria-label={`Edit ${displayTag(tag)}`}
+                title={`Edit ${displayTag(tag)} on this photo`}
+                onClick={() => onEdit(tag)}
+              >
+                <Pencil />
+              </IconButton>
+            )}
             {onRemove && (
               <IconButton
                 size="2xs"

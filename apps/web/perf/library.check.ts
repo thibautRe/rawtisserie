@@ -82,6 +82,9 @@ const TAGS = [
   { value: 'seascape', count: 3 },
   { value: 'seagull', count: 1 },
   { value: 'city', count: 2 },
+  { value: 'People', count: 3 },
+  { value: 'People|Alice', count: 2 },
+  { value: 'People|Bob', count: 1 },
 ];
 /** The bodies of the edits sent, in order. */
 let sent: { path: string; body: unknown }[] = [];
@@ -725,6 +728,51 @@ test("T focuses the tag input, which completes from the library's tags", async (
   // A history entry of its own: Back returns to the filters before.
   await page.goBack();
   await page.waitForURL((u) => u.searchParams.get('ratingMin') === '2' && !u.searchParams.has('collection'));
+});
+
+test('Tab completes a tag to type one under it, and a tag is edited in the input', async () => {
+  await open('/');
+  await cards().first().click();
+  await page.locator('#library-tag-input').waitFor();
+  await page.keyboard.press('t');
+  const input = page.locator('#library-tag-input');
+  await page.waitForFunction(() => document.activeElement?.id === 'library-tag-input');
+  // Tab puts the suggestion in the input, then only what's under it is suggested.
+  await page.keyboard.type('peop');
+  await page.getByRole('option', { name: /^People\s*3$/ }).waitFor();
+  await page.keyboard.press('Tab');
+  assert.equal(await input.inputValue(), 'People|');
+  assert.deepEqual(await page.getByRole('listbox').getByRole('option').allTextContents(), [
+    'People › Alice2',
+    'People › Bob1',
+  ]);
+  await page.keyboard.type('Carol');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('[data-photo-tag]').length === 1);
+  assert.deepEqual(sent.at(-1)?.body, { tags: ['People|Carol'] });
+
+  // The pencil moves the tag into the input; leaving it puts it back, unchanged.
+  const count = sent.length;
+  const carol = page.locator('[data-photo-tag="People|Carol"]');
+  await carol.getByRole('button', { name: 'Edit People › Carol' }).click();
+  assert.equal(await input.inputValue(), 'People|Carol');
+  assert.equal(await carol.count(), 0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await carol.waitFor();
+  assert.equal(await input.inputValue(), '');
+  await carol.getByRole('button', { name: 'Edit People › Carol' }).click();
+  await input.blur();
+  await carol.waitFor();
+  assert.equal(sent.length, count);
+  // Enter replaces it.
+  await carol.getByRole('button', { name: 'Edit People › Carol' }).click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Zoe');
+  await page.keyboard.press('Enter');
+  await page.locator('[data-photo-tag="Zoe"]').waitFor();
+  assert.deepEqual(sent.at(-1)?.body, { tags: ['Zoe'] });
 });
 
 test("a filter's checkbox ticks on the click, before the library renders for it", async () => {

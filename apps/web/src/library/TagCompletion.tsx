@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useAllTags } from '../api/hooks.ts';
 import type { FacetValue } from '@rawtisserie/api';
 import { fold, fuzzyFilter } from '../lib/fuzzy.ts';
-import { displayTag, normalizeTag } from '../lib/tags.ts';
+import { SEPARATOR, displayTag, isUnder, normalizeTag } from '../lib/tags.ts';
 
 /** The info panel's tag input (one photo or several): T focuses it. */
 export const TAG_INPUT_ID = 'library-tag-input';
@@ -18,7 +18,9 @@ export function focusTagInput(): boolean {
 /**
  * Suggests the library's tags matching what's typed (fuzzy: typos and accents are
  * forgiven), most used first. Tags are paths (`People|Alice`, typed with `|`). Arrows move through them, Enter picks one; the last
- * option creates the tag as typed. Spread `inputProps` on the input (they make it an
+ * option creates the tag as typed. With `onFill`, Tab (or → at the end of the text) puts the
+ * highlighted one in the input followed by `|`, to go on with a tag under it: typed up to a
+ * `|`, only the tags under it are suggested. Spread `inputProps` on the input (they make it an
  * ARIA combobox, which also tells Chakra's TagsInput to leave Enter to us) and render
  * `list` just below it, in a `position: relative` box.
  */
@@ -26,6 +28,7 @@ export function useTagCompletion({
   input,
   exclude,
   onPick,
+  onFill,
   id = TAG_INPUT_ID,
   tags: given,
   create: offerCreate = true,
@@ -34,6 +37,8 @@ export function useTagCompletion({
   /** Tags already there: not suggested. */
   exclude: readonly string[];
   onPick: (tag: string) => void;
+  /** Sets the input's text: Tab completes the highlighted tag into it. */
+  onFill?: (text: string) => void;
   /** The input's id (the info panel's by default). */
   id?: string;
   /** The tags suggested, by default the library's. */
@@ -50,18 +55,25 @@ export function useTagCompletion({
   const [dismissed, setDismissed] = useState(false);
   // Levels separated by `|`, matched as shown (`People › Alice`) too.
   const typed = normalizeTag(input);
+  // `People|`: what goes under People, most used first.
+  const inside = !!typed && input.trimEnd().endsWith(SEPARATOR);
 
   const matches = useMemo(() => {
     if (!typed || !tags) return [];
     const taken = new Set(exclude.map(fold));
-    return fuzzyFilter(
-      typed,
-      tags.filter((t) => !taken.has(fold(t.value))),
-      { key: (t) => t.value, weight: (t) => t.count },
-    );
-  }, [typed, tags, exclude]);
+    const free = tags.filter((t) => !taken.has(fold(t.value)));
+    if (inside) {
+      const parent = fold(typed);
+      return free
+        .filter((t) => fold(t.value) !== parent && isUnder(fold(t.value), parent))
+        .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value))
+        .slice(0, 8);
+    }
+    return fuzzyFilter(typed, free, { key: (t) => t.value, weight: (t) => t.count });
+  }, [typed, inside, tags, exclude]);
   const create =
     offerCreate &&
+    !inside &&
     typed &&
     !matches.some((m) => fold(m.value) === fold(typed)) &&
     !exclude.some((t) => fold(t) === fold(typed));
@@ -91,8 +103,20 @@ export function useTagCompletion({
     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
       if (!open) return;
       const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      const el = e.currentTarget;
+      const atEnd = el.selectionStart === el.value.length && el.selectionEnd === el.value.length;
+      const fill =
+        onFill &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        ((e.key === 'Tab' && !e.shiftKey) || (e.key === 'ArrowRight' && !e.shiftKey && atEnd));
       if (step) setHighlight((active + step + options.length) % options.length);
-      else if (e.key === 'Enter') pick(options[active]!);
+      else if (fill) {
+        onFill(options[active]! + SEPARATOR);
+        setHighlight(0);
+        setDismissed(false);
+      } else if (e.key === 'Enter') pick(options[active]!);
       else if (e.key === 'Escape') {
         setDismissed(true);
         // Closes the list, not the dialog it's in.
