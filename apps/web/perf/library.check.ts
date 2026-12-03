@@ -1295,6 +1295,11 @@ test('a multiple exposure blends in a photo picked from the library (4.16)', { s
   await dialog.locator('[data-photo-id="v5"]').click();
   await dialog.getByRole('button', { name: 'Blend in' }).click();
   await page.getByText('“beach-5.ARW” isn’t available').waitFor();
+  // Chosen with filters changed in the picker: it starts from them next time.
+  await choose.click();
+  assert.equal(await searchBox.inputValue(), 'beach-5');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.waitFor({ state: 'detached' });
 
   // The developer opened on its own (no library left in this tab): the photo's collection.
   await page.evaluate(() => sessionStorage.clear());

@@ -5,10 +5,33 @@ import { photoPickerStart } from '../library/libraryView.ts';
 import { PhotoPicker } from '../library/PhotoPicker.tsx';
 
 /**
+ * The picker's filters when a photo was last chosen with filters changed in it, for this
+ * tab: it starts from them again.
+ */
+const PICKER_SEARCH_KEY = 'rawtisserie.exposurePicker.search';
+
+function savedPickerSearch(): string | null {
+  try {
+    return sessionStorage.getItem(PICKER_SEARCH_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function savePickerSearch(search: string) {
+  try {
+    sessionStorage.setItem(PICKER_SEARCH_KEY, search);
+  } catch {
+    // Storage unavailable: it starts from the library's filters next time.
+  }
+}
+
+/**
  * Choosing the photo a multiple exposure blends in, from the library (`PhotoPicker`), as
  * a promise: `choose` opens the picker and resolves with what was chosen; `dialog` is to
- * be rendered. It starts on the library's filters, or else the collection of the photo
- * edited (`collectionId`).
+ * be rendered. It starts on the filters a photo was last chosen with after changing them
+ * in the picker (in this tab), or else the library's filters, or else the collection of
+ * the photo edited (`collectionId`).
  */
 export function useExposurePicker(collectionId: string | null) {
   const [asking, setAsking] = useState<{ current: PhotoRef | null; start: string } | null>(null);
@@ -17,14 +40,20 @@ export function useExposurePicker(collectionId: string | null) {
   collection.current = collectionId;
   const choose = useCallback((current: PhotoRef | null) => {
     resolve.current?.(null);
-    setAsking({ current, start: photoPickerStart(collection.current) });
+    setAsking({ current, start: savedPickerSearch() ?? photoPickerStart(collection.current) });
     return new Promise<PhotoRef | null>((r) => (resolve.current = r));
   }, []);
-  const onClose = useCallback((photo: Photo | null) => {
-    resolve.current?.(photo && { sha256: photo.sha256, name: photo.filename });
-    resolve.current = null;
-    setAsking(null);
-  }, []);
+  const start = asking?.start;
+  const onClose = useCallback(
+    (photo: Photo | null, search: string) => {
+      // Filters changed in the picker, then a photo chosen with them: kept for next time.
+      if (photo && search !== start) savePickerSearch(search);
+      resolve.current?.(photo && { sha256: photo.sha256, name: photo.filename });
+      resolve.current = null;
+      setAsking(null);
+    },
+    [start],
+  );
   const current = asking?.current;
   const dialog = asking && (
     <PhotoPicker

@@ -33,7 +33,8 @@ const COLUMNS = { wide: 5, narrow: 3 };
 /**
  * Choose a photo from the library (roadmap 4.16): its grid, with its search, sort and
  * filters (the sidebar as in the library, saved filters included), kept in the picker's
- * own state and starting from `start` (a query string: `photoPickerStart`). A click
+ * own state and starting from `start` (a query string: `photoPickerStart`, or the
+ * filters it was last left with: `useExposurePicker`). A click
  * selects a photo, a double click or Enter chooses it. For anything that refers to a
  * photo (multiple exposure's).
  */
@@ -52,10 +53,11 @@ export function PhotoPicker({
   isCurrent?: (photo: Photo) => boolean;
   /** The button that chooses the photo selected. */
   confirm?: string;
-  /** The photo chosen, or null. */
-  onClose: (photo: Photo | null) => void;
+  /** The photo chosen, or null; `search`: the picker's filters and sort then (a query string). */
+  onClose: (photo: Photo | null, search: string) => void;
 }) {
   const search = useStateSearch(start);
+  const close = (photo: Photo | null) => onClose(photo, search.search);
   const narrow = useNarrow();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const library = useLibraryPhotos(search.search);
@@ -72,7 +74,7 @@ export function PhotoPicker({
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     if (e.key === 'Enter' && selected) {
       e.preventDefault();
-      onClose(selected);
+      close(selected);
       return;
     }
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[e.key];
@@ -84,7 +86,7 @@ export function PhotoPicker({
   };
 
   return (
-    <Dialog.Root open onOpenChange={(e) => !e.open && onClose(null)} size={{ base: 'full', md: 'cover' }}>
+    <Dialog.Root open onOpenChange={(e) => !e.open && close(null)} size={{ base: 'full', md: 'cover' }}>
       <Portal>
         <Dialog.Backdrop />
         <Dialog.Positioner>
@@ -192,7 +194,7 @@ export function PhotoPicker({
                     columns={columns}
                     onRange={library.want}
                     onClick={onClick}
-                    onOpen={onClose}
+                    onOpen={close}
                   />
                 )}
               </Flex>
@@ -201,10 +203,10 @@ export function PhotoPicker({
               <Text textStyle="sm" color="fg.muted" flex="1" truncate>
                 {selected ? selected.filename : `${total} ${total === 1 ? 'photo' : 'photos'}`}
               </Text>
-              <Button variant="outline" size="sm" onClick={() => onClose(null)}>
+              <Button variant="outline" size="sm" onClick={() => close(null)}>
                 Cancel
               </Button>
-              <Button size="sm" colorPalette="orange" disabled={!selected} onClick={() => onClose(selected)}>
+              <Button size="sm" colorPalette="orange" disabled={!selected} onClick={() => close(selected)}>
                 {confirm}
               </Button>
             </Dialog.Footer>
