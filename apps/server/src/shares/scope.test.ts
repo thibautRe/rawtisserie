@@ -84,7 +84,7 @@ test(
       INSERT INTO photos (owner_id, original_filename, storage_key, file_size, sha256, camera_model, lens,
         collection_id, gps_latitude, gps_longitude, exif)
       VALUES (${owner.id}, ${o.name}, ${`share-test/${sha}`}, 4, ${sha}, ${o.camera}, ${`${o.camera} lens`},
-        ${o.collection}, 48.85, 2.35, ${JSON.stringify({ gpsLatitude: 48.85, gpsLongitude: 2.35, gpsAltitude: 30 })})
+        ${o.collection}, 48.8566137, 2.3522219, ${JSON.stringify({ gpsLatitude: 48.8566137, gpsLongitude: 2.3522219, gpsAltitude: 30 })})
       RETURNING id`);
       const [v] = await db.query(sql`
       INSERT INTO versions (photo_id, tags, render_status, render_version, trashed_at)
@@ -168,8 +168,8 @@ test(
       'Binned',
       'TrashedCam',
       `Hidden-${tag}`,
-      '48.85',
-      '2.35',
+      '48.8566137',
+      '2.3522219',
     ];
     const noLeak = (what: string, body: string) => {
       for (const f of forbidden) assert.ok(!body.includes(f), `${what} gives away ${f}: ${body.slice(0, 500)}`);
