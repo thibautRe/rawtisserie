@@ -60,6 +60,10 @@ documentation site) are in docs/guide/.
   (warnings as errors; workspace lints in `Cargo.toml`). Silence a finding with an
   `#[allow]` saying why, never by changing ported upstream code to please it. CI checks
   all three on everything. Formatting commits go into `.git-blame-ignore-revs`.
+- A commit that fixes a GitHub issue says so with a closing keyword (`Fixes #N`, `Closes #N`
+  for a feature), not a bare `(#N)`: GitHub closes the issue once it's on `main`. Work only
+  recorded in the roadmap mentions `#N` without one. `/housekeeping`
+  (`.claude/skills/housekeeping/`) goes through open issues and `NOTES.md`.
 - rawler (RAW decoding) is patched from our fork (`[patch.crates-io]` in `Cargo.toml`,
   tag `rawtisserie/rawler-0.8.0-wasm` of thibautRe/dnglab; upstream PR
   dnglab/dnglab#960): something that works natively can still fail in
