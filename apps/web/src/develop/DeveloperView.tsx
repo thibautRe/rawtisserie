@@ -1,4 +1,4 @@
-import { Box, Button, Center, Flex, Grid, HStack, IconButton, Progress, Spinner, Stack, Text } from '@chakra-ui/react';
+import { Box, Button, Center, Flex, Grid, Text } from '@chakra-ui/react';
 import {
   AUTO_TUNE_SIZE,
   type CropRect,
@@ -29,15 +29,12 @@ import {
   exposurePhotos,
   type FocusMap,
   type PhotoRef,
-  type SensorMapping,
   defaultMask,
 } from '@rawtisserie/pipeline';
-import { Check, ChevronsLeftRight, Download, X } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AppMenu } from '../components/AppMenu.tsx';
+import { Check, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { backendMeasures } from './autoTune.ts';
 import { toaster } from '../components/toaster.tsx';
-import { captureLine } from '../lib/format.ts';
 import {
   type CropAspect,
   FREE_ASPECT,
@@ -79,7 +76,7 @@ import {
   useClipboard,
 } from './editClipboard.ts';
 import { CopyEditsDialog, CreateStyleDialog, type StyleSelection, StyleMenu, usePresetLibrary } from './presets.tsx';
-import { type LutChoice, useLutLibrary, useMissingLuts } from './luts.ts';
+import { useLutEditing } from './luts.ts';
 import { useRecipePreview } from './preview.ts';
 import { ThumbnailContext, useThumbnailCache } from './thumbnails.tsx';
 import { SampleContext, SampleStore } from './picker.ts';
@@ -97,7 +94,7 @@ import type {
 import { DEFAULT_SHAPE_UI, type PickTool, type ShapeUi } from './retouch.ts';
 import { ShapeOverlay } from './ShapeOverlay.tsx';
 import type { Frame, RenderBackend } from './renderBackend.ts';
-import type { PickArea, Placement } from './protocol.ts';
+import type { PickArea } from './protocol.ts';
 import { saveBlob } from '../lib/download.ts';
 import { ExportDialog } from './ExportDialog.tsx';
 import type { ExportInfo } from './exportInfo.ts';
@@ -117,14 +114,16 @@ import { useZoom } from './useZoom.ts';
 import { ImportNotice } from './ImportNotice.tsx';
 import { ZEN_HIDE, ZenButton, useZen } from './zen.tsx';
 import { commandLabel } from '../lib/keys.ts';
-import { HEADER_SIZE } from '../lib/headerSize.ts';
-
-/** Where the photo stands while it isn't in yet (the developer shows around it meanwhile). */
-export interface PhotoLoading {
-  state: 'downloading' | 'decoding';
-  /** The download's progress (0 to 1). */
-  progress: number;
-}
+import { Toolbar } from './DeveloperToolbar.tsx';
+import {
+  LoadingStatus,
+  PaneLabel,
+  SplitDivider,
+  assessmentLayout,
+  mappingKey,
+  regionStyle,
+  type PhotoLoading,
+} from './stage.tsx';
 
 interface Props {
   backend: RenderBackend;
@@ -219,204 +218,8 @@ const UNDO_TOAST = 'history-undo';
 /** No pinned samples (the same array, so nothing is sent again). */
 const NO_PLACES: [number, number][] = [];
 
-/**
- * Layout of the ISO 12646 assessment mode: the image shrinks, gets a white frame,
- * and is surrounded by a wide neutral grey margin.
- */
-function assessmentLayout(size: { width: number; height: number }, on: boolean) {
-  const short = Math.min(size.width, size.height);
-  if (!on) return { margin: 16, frameWidth: 0 };
-  return { margin: Math.max(32, Math.round(short * 0.06)), frameWidth: Math.max(12, Math.round(short * 0.03)) };
-}
-
 /** How long commits must settle before tone curve inputs are measured again. */
 const TONE_MEASURE_DELAY_MS = 500;
-
-/** Memoised, like the panels: a slider drag or a new frame leaves it alone. */
-const Toolbar = memo(function Toolbar({
-  filename,
-  metadata,
-  loading,
-  versions,
-  styles,
-  compare,
-  exporting,
-  actions,
-  onExport,
-}: {
-  filename: string;
-  metadata: PhotoMetadata | null;
-  /** The photo isn't in yet: what acts on it is off. */
-  loading: boolean;
-  versions: React.ReactNode;
-  /** The styles menu, with an account. */
-  styles: React.ReactNode;
-  /** The Compare button and its menu. */
-  compare: React.ReactNode;
-  exporting: boolean;
-  actions: React.ReactNode;
-  /** Opens the export dialog. */
-  onExport: () => void;
-}) {
-  const exif = captureLine({
-    focalLength: metadata?.focalLength ?? null,
-    fNumber: metadata?.fNumber ?? null,
-    exposureTime: metadata?.exposureTime ?? null,
-    iso: metadata?.iso ?? null,
-    lens: metadata?.lensModel ?? null,
-    make: metadata?.make ?? null,
-    model: metadata?.model ?? null,
-  });
-
-  return (
-    <HStack px="3" py="2" borderBottomWidth="1px" gap="2" bg="bg.panel" {...ZEN_HIDE}>
-      <AppMenu />
-      {/* Two small lines, within the height of the header's buttons (as the library's). */}
-      <Stack gap="0" minW="0" flex="1">
-        <HStack gap="1" minW="0" h="4">
-          <Text textStyle="xs" fontWeight="semibold" truncate>
-            {filename}
-          </Text>
-          {versions}
-        </HStack>
-        <Text textStyle="2xs" fontFamily="numeric" color="fg.muted" truncate title={exif.join(' · ')}>
-          {exif.join(' · ')}
-        </Text>
-      </Stack>
-      <HStack gap="2" inert={loading || undefined}>
-        {styles}
-        {compare}
-        <Button
-          size={HEADER_SIZE}
-          variant="outline"
-          loading={exporting}
-          loadingText="Exporting…"
-          onClick={onExport}
-          title={`Export (${commandLabel('Ctrl+E')})`}
-        >
-          <Download /> Export
-        </Button>
-        {actions}
-      </HStack>
-    </HStack>
-  );
-});
-
-/** Where a region render goes over the fitted image (hidden without one). */
-function regionStyle(region: Placement | null, frame: Frame | null): React.CSSProperties {
-  if (!region || !frame) return { display: 'none' };
-  return {
-    position: 'absolute',
-    left: `${(100 * region.x) / region.frameWidth}%`,
-    top: `${(100 * region.y) / region.frameHeight}%`,
-    width: `${(100 * region.width) / region.frameWidth}%`,
-    height: `${(100 * region.height) / region.frameHeight}%`,
-    // Rendered at 100 %: larger zoom levels enlarge its pixels.
-    imageRendering: region.frameWidth >= frame.sourceWidth ? 'pixelated' : 'auto',
-  };
-}
-
-/** What an image of the comparison shows, over its top corner. */
-function PaneLabel({ children, side = 'left' }: { children: React.ReactNode; side?: 'left' | 'right' }) {
-  return (
-    <Text
-      position="absolute"
-      top="3"
-      {...(side === 'left' ? { left: '3' } : { right: '3' })}
-      maxW="calc(100% - 1.5rem)"
-      truncate
-      px="2"
-      py="0.5"
-      borderRadius="sm"
-      bg="blackAlpha.700"
-      color="white"
-      textStyle="xs"
-      pointerEvents="none"
-    >
-      {children}
-    </Text>
-  );
-}
-
-/**
- * The split view's divider (roadmap M5): the compared image shows on its left, the edited
- * one on its right. Across the whole pane, where `split` places it.
- */
-const SplitDivider = memo(function SplitDivider({
-  split,
-  onChange,
-  before,
-}: {
-  split: number;
-  onChange: (split: number) => void;
-  /** What the compared image is. */
-  before: string;
-}) {
-  const area = useRef<HTMLDivElement>(null);
-  const handlers = {
-    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      e.currentTarget.setPointerCapture(e.pointerId);
-    },
-    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
-      const r = area.current?.getBoundingClientRect();
-      if (!r || !e.currentTarget.hasPointerCapture(e.pointerId) || r.width <= 0) return;
-      onChange(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)));
-    },
-    onDoubleClick: () => onChange(0.5),
-  };
-  return (
-    <Box ref={area} position="absolute" inset="0" data-split-divider>
-      <Box position="absolute" top="0" bottom="0" w="0" style={{ left: `${split * 100}%` }}>
-        <Box
-          position="absolute"
-          top="0"
-          bottom="0"
-          left="-1px"
-          w="2px"
-          bg="white"
-          boxShadow="0 0 3px rgba(0, 0, 0, 0.6)"
-        />
-        <Box
-          position="absolute"
-          top="0"
-          bottom="0"
-          left="-6px"
-          w="12px"
-          cursor="ew-resize"
-          pointerEvents="auto"
-          touchAction="none"
-          title="Drag to move the divider · Double-click to centre it"
-          {...handlers}
-        />
-        <Center
-          position="absolute"
-          top="50%"
-          left="0"
-          transform="translate(-50%, -50%)"
-          boxSize="7"
-          borderRadius="full"
-          bg="white"
-          color="black"
-          boxShadow="md"
-          cursor="ew-resize"
-          pointerEvents="auto"
-          touchAction="none"
-          {...handlers}
-        >
-          <ChevronsLeftRight size={16} />
-        </Center>
-        <Box position="absolute" top="0" right="0" w="40vw">
-          <PaneLabel side="right">{before}</PaneLabel>
-        </Box>
-        <Box position="absolute" top="0" left="0" w="40vw">
-          <PaneLabel>Current</PaneLabel>
-        </Box>
-      </Box>
-    </Box>
-  );
-});
 
 /** The modes that take the image's clicks: one at a time. */
 const MODES = ['crop', 'guides', 'draw', 'pick', 'pipette'] as const;
@@ -1382,34 +1185,7 @@ export function DeveloperView({
   );
 
   // ── LUTs ──
-  const luts = useLutLibrary();
-  const missingLuts = useMissingLuts();
-  const onAddLut = useStableCallback(async (file: File): Promise<LutChoice | null> => {
-    try {
-      const parsed = await backend.parseLut(await file.arrayBuffer());
-      const lut = await luts.add(parsed, file.name.replace(/\.[^.]+$/, ''));
-      toaster.create({ type: 'success', title: `Added LUT “${lut.name}”` });
-      return lut;
-    } catch (err) {
-      toaster.create({
-        type: 'error',
-        title: `Could not add ${file.name}`,
-        description: err instanceof Error ? err.message : undefined,
-      });
-      return null;
-    }
-  });
-  const onRemoveLut = useStableCallback((lut: LutChoice) =>
-    luts.remove(lut).then(
-      () => toaster.create({ type: 'info', title: `Removed LUT “${lut.name}”` }),
-      (err: unknown) =>
-        toaster.create({
-          type: 'error',
-          title: 'Could not remove the LUT',
-          description: err instanceof Error ? err.message : undefined,
-        }),
-    ),
-  );
+  const { luts, missingLuts, onAddLut, onRemoveLut } = useLutEditing(backend);
 
   // ── Presets and styles ──
   const presets = usePresetLibrary();
@@ -2192,37 +1968,4 @@ export function DeveloperView({
       </ThumbnailContext.Provider>
     </SampleContext.Provider>
   );
-}
-
-const LOADING_LABELS: Record<PhotoLoading['state'], string> = {
-  downloading: 'Downloading…',
-  decoding: 'Decoding…',
-};
-
-/**
- * Where the image goes until its first frame: what's being done (the label fades from one
- * to the next) and the download's progress, or a bar that only says it's working.
- */
-function LoadingStatus({ state, progress }: { state: PhotoLoading['state']; progress: number | null }) {
-  return (
-    <Stack position="absolute" align="center" gap="3" w="48" data-loading={state}>
-      <Spinner color="orange.solid" size="lg" />
-      <Text key={state} textStyle="sm" color="fg.muted" animationName="fade-in" animationDuration="fast">
-        {LOADING_LABELS[state]}
-      </Text>
-      <Progress.Root value={progress === null ? null : progress * 100} w="full" size="xs" colorPalette="orange">
-        <Progress.Track>
-          <Progress.Range />
-        </Progress.Track>
-      </Progress.Root>
-    </Stack>
-  );
-}
-
-/** What a sensor mapping depends on, to tell a new one from the same one sent again. */
-function mappingKey(m: SensorMapping): string {
-  const lens = m.lens
-    ? `${m.lens.cx},${m.lens.cy},${m.lens.toIndex},${m.lens.scale.length},${m.lens.scale.at(-1)}`
-    : '';
-  return `${m.width},${m.height},${m.affine.join()},${m.perspective.join()},${lens}`;
 }

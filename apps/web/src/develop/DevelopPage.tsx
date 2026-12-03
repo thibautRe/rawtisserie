@@ -36,7 +36,7 @@ import { PHOTO_ACCEPT, versionLabel } from '../lib/format.ts';
 import type { DevelopState } from './FilmRoll.tsx';
 import type { PhotoDetail } from '@rawtisserie/api';
 import type { CompareVersion } from './compare.ts';
-import type { PhotoLoading } from './DeveloperView.tsx';
+import type { PhotoLoading } from './stage.tsx';
 import { useLeaveWarning } from '../lib/useLeaveWarning.ts';
 import { DeveloperView } from './DeveloperView.tsx';
 import { chooseLocalExposure, localExposure, useExposurePicker } from './ExposurePicker.tsx';

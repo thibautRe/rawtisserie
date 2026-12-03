@@ -10,6 +10,8 @@ import { ApiError, api } from '../api/client.ts';
 import { useMe } from '../api/hooks.ts';
 import type { ParsedLut } from './protocol.ts';
 import { useStableCallback } from './useStableCallback.ts';
+import { toaster } from '../components/toaster.tsx';
+import type { RenderBackend } from './renderBackend.ts';
 
 /** A LUT the menu offers. */
 export interface LutChoice {
@@ -274,4 +276,41 @@ export function useLutLibrary(): LutLibrary {
     () => ({ builtIn: BUILTIN_CHOICES, own, local, add, rename, remove }),
     [own, local, add, rename, remove],
   );
+}
+
+/**
+ * The developer's LUTs: the library of them, those its recipes miss, and adding (a file
+ * parsed by `backend`) and removing one, saying how it went. Handlers keep their
+ * identity, for the memoised module panel.
+ */
+export function useLutEditing(backend: RenderBackend) {
+  const luts = useLutLibrary();
+  const missingLuts = useMissingLuts();
+  const onAddLut = useStableCallback(async (file: File): Promise<LutChoice | null> => {
+    try {
+      const parsed = await backend.parseLut(await file.arrayBuffer());
+      const lut = await luts.add(parsed, file.name.replace(/\.[^.]+$/, ''));
+      toaster.create({ type: 'success', title: `Added LUT “${lut.name}”` });
+      return lut;
+    } catch (err) {
+      toaster.create({
+        type: 'error',
+        title: `Could not add ${file.name}`,
+        description: err instanceof Error ? err.message : undefined,
+      });
+      return null;
+    }
+  });
+  const onRemoveLut = useStableCallback((lut: LutChoice) =>
+    luts.remove(lut).then(
+      () => toaster.create({ type: 'info', title: `Removed LUT “${lut.name}”` }),
+      (err: unknown) =>
+        toaster.create({
+          type: 'error',
+          title: 'Could not remove the LUT',
+          description: err instanceof Error ? err.message : undefined,
+        }),
+    ),
+  );
+  return { luts, missingLuts, onAddLut, onRemoveLut };
 }
