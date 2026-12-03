@@ -211,5 +211,7 @@ export function useAutosave(store: HistoryStore, initialRevision: number, save: 
   }, [s, flush]);
 
   const flushNow = useCallback(() => flush(), [flush]);
-  return { status, flush: flushNow, whenSaved };
+  /** The server's revision, known after opening (before any change here). */
+  const rebase = useCallback((revision: number) => void (s.revision = revision), [s]);
+  return { status, flush: flushNow, whenSaved, rebase };
 }

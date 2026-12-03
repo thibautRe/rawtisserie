@@ -140,7 +140,11 @@ interface Props {
   exportInfo: ExportInfo | null;
   /** The recipe of the unedited image (history entry 0). */
   original: EditParams;
-  initialHistory: HistorySnapshot;
+  /**
+   * The version's history, or null until it's known (the version's details are asked
+   * for): `loading` meanwhile. Taken once, without saving it.
+   */
+  initialHistory: HistorySnapshot | null;
   /** Mirror history changes on the server (library mode). */
   save?: SaveFn;
   /** Follow the version's changes made elsewhere (an agent's edits), with `save`. */
@@ -171,6 +175,7 @@ interface Props {
 }
 
 const NO_MISSING: ReadonlySet<string> = new Set();
+const NO_HISTORY: HistorySnapshot = { entries: [], end: 0 };
 const NO_VERSIONS: readonly CompareVersion[] = [];
 /** Between the two images side by side, in CSS pixels. */
 const COMPARE_GAP = 8;
@@ -443,7 +448,7 @@ export function DeveloperView({
   useEffect(() => {
     if (ready) backend.open();
   }, [backend, ready]);
-  const [store] = useState(() => new HistoryStore(original, initialHistory));
+  const [store] = useState(() => new HistoryStore(original, initialHistory ?? NO_HISTORY));
   // Guessed while the metadata wasn't known: an image that isn't a RAW file has another.
   useEffect(() => store.setOriginal(original), [store, original]);
   const history = useSyncExternalStore(store.subscribe, store.getState);
@@ -452,6 +457,15 @@ export function DeveloperView({
   /** A live change (e.g. a slider being dragged) has not been committed yet. */
   const live = params !== committed;
   const autosave = useAutosave(store, revision, save, follow);
+  // Opened before the version's details were in: its history, once they are. Nothing
+  // can be changed until the photo is in, so nothing is lost or saved.
+  const hasHistory = useRef(initialHistory !== null);
+  useLayoutEffect(() => {
+    if (hasHistory.current || !initialHistory) return;
+    hasHistory.current = true;
+    store.replace(initialHistory);
+    autosave.rebase(revision);
+  });
   // After the autosave's effect, which listens to the store. Once, when the photo is in.
   const started = useRef(false);
   useEffect(() => {

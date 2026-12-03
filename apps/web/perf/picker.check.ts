@@ -255,7 +255,8 @@ test("a mask's range is picked from the image: a click, Shift and a drag to wide
   await pickSaturation.click();
   await modeBar.waitFor();
   await page.keyboard.press('i');
-  assert.equal(await pickSaturation.getAttribute('aria-pressed'), 'false');
+  // Leaving the other mode is an effect of entering this one: a render later.
+  await page.locator('[aria-label="Pick the saturation from the image"][aria-pressed="false"]').waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await page.getByRole('button', { name: 'Pin samples' }).getAttribute('aria-pressed'), 'false');
   await pickSaturation.click();

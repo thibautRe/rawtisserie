@@ -22,7 +22,7 @@ import {
 import { FolderOpen, LibraryBig, ShieldCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { api } from '../api/client.ts';
 import { fetchDenoised, fetchOriginal, keepDenoised, originalByHash, originalByHashAt } from '../api/originals.ts';
 import { scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
@@ -33,6 +33,7 @@ import { Logo } from '../components/Logo.tsx';
 import { toaster } from '../components/toaster.tsx';
 import { type LibraryReturnState, libraryPath } from '../library/libraryView.ts';
 import { PHOTO_ACCEPT, versionLabel } from '../lib/format.ts';
+import type { DevelopState } from './FilmRoll.tsx';
 import type { PhotoDetail } from '@rawtisserie/api';
 import type { CompareVersion } from './compare.ts';
 import type { PhotoLoading } from './DeveloperView.tsx';
@@ -351,6 +352,8 @@ function LibraryDeveloper({ id }: { id: string }) {
   );
   const backend = useLocalBackend(sources?.exposures ?? originalByHash, sources?.luts);
   const { data: photo, error: photoError } = usePhoto(id);
+  // What the film roll knew of it, until its details are in.
+  const opened = (useLocation().state as DevelopState | null)?.photo;
   const exposurePicker = useExposurePicker(photo?.collectionId ?? null);
   const save = useSaveHistory(id);
   const follow = useFollowVersion(id);
@@ -358,7 +361,8 @@ function LibraryDeveloper({ id }: { id: string }) {
   // Where the original's load stands, by URL: another photo's starts from nothing.
   const [phase, setPhase] = useState<{ url: string; loading: PhotoLoading } | null>(null);
   const [loaded, setLoaded] = useState<{ url: string; metadata: PhotoMetadata } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // By original: another photo's (left for this one) isn't this one's.
+  const [failed, setError] = useState<{ url: string; message: string } | null>(null);
   const originalUrl = photo?.originalUrl;
   // Versions of the same photo share the original: switching between them keeps it loaded.
   const loadedUrl = useRef<string | null>(null);
@@ -412,7 +416,10 @@ function LibraryDeveloper({ id }: { id: string }) {
       // For `autoApplied`, if the server hasn't recorded the first entry yet.
       .then(async (metadata) => (await preloadLensfun(metadata), metadata))
       .then((metadata) => !signal.aborted && setLoaded({ url: originalUrl, metadata }))
-      .catch((err) => !signal.aborted && setError(err instanceof Error ? err.message : String(err)))
+      .catch(
+        (err) =>
+          !signal.aborted && setError({ url: originalUrl, message: err instanceof Error ? err.message : String(err) }),
+      )
       .finally(() => (done = !signal.aborted));
     return () => {
       abort.abort();
@@ -457,7 +464,8 @@ function LibraryDeveloper({ id }: { id: string }) {
 
   const err = !access.originals
     ? 'This share doesn’t give the original files, which the developer needs.'
-    : (error ?? (photoError instanceof Error ? photoError.message : null));
+    : ((failed && failed.url === originalUrl ? failed.message : null) ??
+      (photoError instanceof Error ? photoError.message : null));
   if (err) {
     return (
       <Center h="full">
@@ -470,9 +478,9 @@ function LibraryDeveloper({ id }: { id: string }) {
       </Center>
     );
   }
-  if (!photo || !backend) return <Loading label="Loading…" />;
-  // The developer opens at once, around the photo while it's downloaded and decoded (and
-  // its starting history worked out).
+  if (!backend) return <Loading label="Loading…" />;
+  // The developer opens at once, around the photo while its details are asked for and it's
+  // downloaded and decoded (and its starting history worked out).
   const loading: PhotoLoading | null = metadata
     ? startWith === undefined
       ? { state: 'decoding', progress: 1 }
@@ -484,31 +492,39 @@ function LibraryDeveloper({ id }: { id: string }) {
   return (
     <>
       <DeveloperView
-        key={photo.id}
+        // By the address's id: opened before the version's details are in, it takes them after.
+        key={id}
         backend={backend}
-        filename={photo.filename}
+        filename={photo?.filename ?? opened?.filename ?? ''}
         metadata={known}
         loading={loading}
-        exportInfo={known && photoExportInfo(photo, known)}
+        exportInfo={photo && known ? photoExportInfo(photo, known) : null}
         original={originalRecipe(known)}
-        initialHistory={{
-          entries: photo.history.map((h) => ({ ...h, recipe: normalizeEditParams(h.recipe) })),
-          end: photo.historyEnd,
-        }}
+        initialHistory={
+          photo
+            ? {
+                entries: photo.history.map((h) => ({ ...h, recipe: normalizeEditParams(h.recipe) })),
+                end: photo.historyEnd,
+              }
+            : null
+        }
         // A share's audience (roadmap 8.18) starts from the owner's recipe and saves nothing.
-        save={access.edit ? save : undefined}
-        follow={access.edit ? follow : undefined}
-        revision={photo.revision}
+        // Nothing to save to until the version's details are in.
+        save={access.edit && photo ? save : undefined}
+        follow={access.edit && photo ? follow : undefined}
+        revision={photo?.revision ?? 0}
         // No history: the server hasn't rendered it yet, and would record its automatic
         // entry (and its import) after the developer opened (the version keeps it either way).
         startWith={startWith ?? null}
-        importedEdits={photo.importedEdits}
-        versions={!access.edit ? undefined : (whenSaved) => <VersionMenu photo={photo} whenSaved={whenSaved} />}
+        importedEdits={photo?.importedEdits ?? null}
+        versions={
+          !access.edit || !photo ? undefined : (whenSaved) => <VersionMenu photo={photo} whenSaved={whenSaved} />
+        }
         compareVersions={compareVersions}
-        onBack={() => navigate(libraryPath(scope.path), { state: { focus: photo.id } satisfies LibraryReturnState })}
+        onBack={() => navigate(libraryPath(scope.path), { state: { focus: id } satisfies LibraryReturnState })}
         chooseExposure={!access.edit ? chooseLocalPhoto : exposurePicker.choose}
         actions={
-          !access.edit
+          !access.edit && photo
             ? (history) => <LeaveWarning active={history.entries.length > photo.history.length} />
             : undefined
         }

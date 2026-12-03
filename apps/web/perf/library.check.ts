@@ -98,6 +98,8 @@ let recipes: Record<string, unknown> = {};
 let flaky = new Set<string>();
 /** What `/api/versions/:id/zoom` gives, by version (the others aren't found). */
 let zoomInfos: Record<string, ZoomInfo> = {};
+/** Until it settles, a version's details (`/api/versions/:id`) aren't given. */
+let detailsHeld: Promise<void> | null = null;
 /** Until it settles, `/api/versions/:id/zoom` doesn't answer. */
 let zoomHeld: Promise<void> | null = null;
 /** Imports: what `/api/photos/check` knows, and the files whose upload fails next. */
@@ -234,6 +236,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   flaky = new Set();
   zoomInfos = {};
   zoomHeld = null;
+  detailsHeld = null;
   knownHashes = {};
   knownNames = new Set();
   trashedNames = new Set();
@@ -426,6 +429,10 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
     const version = /^\/api\/versions\/(v\d+)$/.exec(path)?.[1];
     const p = PHOTOS.find((p) => p.id === version);
     if (p && method === 'PATCH') patched.set(p.id, { ...patched.get(p.id), ...route.request().postDataJSON() });
+    if (p && method === 'GET' && detailsHeld) {
+      const given = { ...detail(p), ...patched.get(p.id) };
+      return detailsHeld.then(() => json(given));
+    }
     if (p) return json({ ...detail(p), ...patched.get(p.id) });
     if (path === '/api/presets') return json({ presets: [] });
     if (path === '/api/collections' && method === 'POST') {
@@ -501,6 +508,26 @@ async function rollIds() {
   await roll().first().waitFor();
   return roll().evaluateAll((els) => els.map((e) => e.getAttribute('data-roll-id')));
 }
+
+test('a photo opened from the film roll shows the developer around it before its details are in', async () => {
+  await open('/');
+  await cards().first().dblclick();
+  await page.waitForURL(/\/versions\/v1\/develop/);
+  // The scope's box (its graticule) is there from the first paint, before any image.
+  await page.evaluate(() => localStorage.setItem('developer.scope', JSON.stringify({ open: true })));
+  let release!: () => void;
+  detailsHeld = new Promise<void>((resolve) => (release = resolve));
+  await page.locator('[data-roll-id="v4"]').click();
+  await page.waitForURL(/\/versions\/v4\/develop/);
+  // Its name from the film roll, the panels there (off), and where the image goes says so.
+  await page.getByText('city-4.ARW', { exact: true }).waitFor();
+  assert.equal(await page.locator('aside[inert]').count(), 2);
+  await page.locator('[data-loading="downloading"]').waitFor();
+  assert.ok((await page.locator('[data-scope-view]').boundingBox())!.width > 100);
+  release();
+  // Then its original: not served here, the developer says so.
+  await page.getByRole('link', { name: 'Back to library' }).waitFor();
+});
 
 test('the film roll lists the photos of a filter set just before opening one', async () => {
   await open('/');

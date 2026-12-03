@@ -7,6 +7,11 @@ import type { Photo } from '@rawtisserie/api';
 import { FilmRoll as Roll } from '../library/FilmRoll.tsx';
 import { filmRollSearch, savedLibraryView, updateLibraryView } from '../library/libraryView.ts';
 
+/** What a photo opened from the film roll is given: its name shows before its details are in. */
+export interface DevelopState {
+  photo: Pick<Photo, 'filename'>;
+}
+
 /**
  * The library's photos (with the filters and sort it was left with) as a strip under
  * the developer, the current one in the middle. A click develops another one.
@@ -55,7 +60,7 @@ export const FilmRoll = memo(function FilmRoll({ currentId }: { currentId: strin
   const open = useCallback(
     (photo: Photo, index: number) => {
       lastIndex.current = index;
-      navigate(developPath(scope, photo.id));
+      navigate(developPath(scope, photo.id), { state: { photo: { filename: photo.filename } } satisfies DevelopState });
     },
     [navigate, scope],
   );
