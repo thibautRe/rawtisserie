@@ -217,8 +217,9 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
   disclosure (drawn shapes and a luminance range cover most uses), how the overlay modes
   (one range alone, what a range measures) are reached, and mask presets.
 - [4.14 Multiple exposure](ROADMAP-ARCHIVE.md#414-multiple-exposure-m--done).
-  Later, if wanted: more than two photos (more instances, or a list), alignment (offset,
-  scale, rotation), the other photo's own white balance or recipe, raw denoise on it too
+  Balance, a soft transition for lighten and darken, and quarter turns and a mirror of the
+  other photo done 2026-12-04 (#5). Later, if wanted: more than two photos (more instances,
+  or a list), alignment (offset, scale, any angle), the other photo's own white balance or recipe, raw denoise on it too
   (today only this photo is denoised), and re-rendering the photos that blend one in
   when it's deleted for good or comes back.
 - [4.15 Raster masks: another module's mask as a shape](ROADMAP-ARCHIVE.md#415-raster-masks-another-modules-mask-as-a-shape-m--done).

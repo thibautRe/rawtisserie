@@ -327,7 +327,7 @@ export const SPOTLIGHT_SLIDERS: Partial<Record<ModuleKind, SpotlightSlider[]>> =
     { label: 'Stroke hardness', conditional: 'a brush spot selected' },
     { label: 'Blur radius', conditional: 'a blur spot selected' },
   ],
-  multipleExposure: sliders(['Its exposure']),
+  multipleExposure: [...sliders(['Balance']), { label: 'Transition', conditional: 'the lighten or darken blend' }],
   rawDenoise: [
     ...sliders(['Strength']),
     ...sliders(['Noise level', ...CHANNELS.map((c) => `${c} correction`)], { denoiseAdvanced: ADVANCED }),

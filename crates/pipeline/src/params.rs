@@ -1714,13 +1714,33 @@ pub struct MultipleExposure {
     /// The other photo; none does nothing.
     pub photo: Option<PhotoRef>,
     pub blend: ExposureBlend,
-    /// Gain on the other photo, in EV.
+    /// The other photo's exposure relative to this one's, in EV, split evenly between
+    /// them (this one × 2^(−balance/2), the other × 2^(balance/2)), so the blend keeps
+    /// its brightness.
+    pub balance: f32,
+    /// Gain on the other photo alone, in EV: what recipes made before `balance` set (the
+    /// app sets `balance`, leaving this as it is).
     pub ev: f32,
+    /// Lighten and darken: how gradually they go from one photo to the other, as a
+    /// difference in luminance in EV (0: a hard edge, the brighter or darker one alone).
+    pub transition: f32,
+    /// Clockwise quarter turns of the other photo (0…3), as this one is shown.
+    pub rotation: u8,
+    /// Mirror the other photo horizontally (as this one is shown), after rotating it.
+    pub flip_horizontal: bool,
 }
 
 impl Default for MultipleExposure {
     fn default() -> Self {
-        Self { photo: None, blend: ExposureBlend::Average, ev: 0.0 }
+        Self {
+            photo: None,
+            blend: ExposureBlend::Average,
+            balance: 0.0,
+            ev: 0.0,
+            transition: 0.0,
+            rotation: 0,
+            flip_horizontal: false,
+        }
     }
 }
 

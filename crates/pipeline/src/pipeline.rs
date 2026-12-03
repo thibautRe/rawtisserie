@@ -576,7 +576,7 @@ impl Developer {
 
     /// What `params` blends into the base, if anything.
     fn layer(&self, params: &EditParams) -> Option<Layer> {
-        Layer::of(params, &self.exposures.borrow())
+        Layer::of(params, &self.photo, &self.exposures.borrow())
     }
 
     fn transform(&self, params: &EditParams) -> geometry::Transform {

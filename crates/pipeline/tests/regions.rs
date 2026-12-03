@@ -405,8 +405,16 @@ fn x_trans_base_regions_match() {
 fn multiple_exposure_regions_match() {
     use rawtisserie_pipeline::decode;
     use rawtisserie_pipeline::params::{ExposureBlend, MultipleExposure, PhotoRef};
-    // The same sensor size, then another one (scaled to cover, centred).
-    for (other, blend) in [("sony-ilce-7m3.arw", ExposureBlend::Lighten), ("nikon-z6.nef", ExposureBlend::Average)] {
+    // The same sensor size, then another one (scaled to cover, centred), then that one
+    // turned and mirrored, blended gradually.
+    let plain = MultipleExposure::default();
+    let turned =
+        MultipleExposure { rotation: 1, flip_horizontal: true, transition: 2.0, balance: 1.0, ..plain.clone() };
+    for (other, blend, how) in [
+        ("sony-ilce-7m3.arw", ExposureBlend::Lighten, &plain),
+        ("nikon-z6.nef", ExposureBlend::Average, &plain),
+        ("nikon-z6.nef", ExposureBlend::Lighten, &turned),
+    ] {
         let bytes = golden_raw(other);
         let new = || {
             let dev = developer();
@@ -415,11 +423,17 @@ fn multiple_exposure_regions_match() {
         };
         let dev = new();
         let mut p = EditParams::default_for(dev.metadata());
-        p.add(MultipleExposure { photo: Some(PhotoRef { sha256: "AB".into(), name: other.into() }), blend, ev: -0.5 });
+        p.add(MultipleExposure {
+            photo: Some(PhotoRef { sha256: "AB".into(), name: other.into() }),
+            blend,
+            ev: -0.5,
+            ..how.clone()
+        });
+        let name = if how.rotation > 0 { format!("{other}, turned") } else { other.to_string() };
         let size = RenderSize::fit(1200, 1200);
-        check_in(new, other, &p, size, &OVERLAYS);
+        check_in(new, &name, &p, size, &OVERLAYS);
         p.get_mut::<Geometry>().crop = rawtisserie_pipeline::params::Crop { x: 0.4, y: 0.3, width: 0.1, height: 0.1 };
-        check_in(new, &format!("{other}, 100 %"), &p, RenderSize::FULL, &OVERLAYS);
+        check_in(new, &format!("{name}, 100 %"), &p, RenderSize::FULL, &OVERLAYS);
     }
 }
 
@@ -433,7 +447,7 @@ fn multiple_exposure_changes_the_render() {
     p.add(MultipleExposure {
         photo: Some(PhotoRef { sha256: "ab".into(), name: String::new() }),
         blend: ExposureBlend::Additive,
-        ev: 0.0,
+        ..MultipleExposure::default()
     });
     // Not loaded: skipped.
     assert_eq!(dev.render(&p, size, Quality::Final).data, plain.data);
@@ -448,6 +462,10 @@ fn multiple_exposure_changes_the_render() {
     let mut fresh = developer();
     fresh.exposures_mut().insert("ab", rawtisserie_pipeline::decode::decode(&golden_raw("canon-eos-r6.cr3")).unwrap());
     assert_eq!(fresh.render(&p, size, Quality::Final).data, lower.data);
+    // Turned: the base again.
+    p.get_mut::<MultipleExposure>().rotation = 2;
+    assert!(!dev.is_spatial_cached(&p, size));
+    assert_ne!(dev.render(&p, size, Quality::Final).data, lower.data);
     // Removed: as before.
     p.modules.retain(|m| m.module.kind() != rawtisserie_pipeline::params::ModuleKind::MultipleExposure);
     assert_eq!(dev.render(&p, size, Quality::Final).data, plain.data);

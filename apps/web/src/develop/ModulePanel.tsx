@@ -2805,7 +2805,7 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
               )}
             </SelectRow>
             <ParamSlider
-              label="Its exposure"
+              label="Balance"
               min={-4}
               max={4}
               hardMin={-10}
@@ -2813,8 +2813,47 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
               step={0.05}
               format={fmt.ev}
               track={tracks.grey}
-              {...e.bind('ev')}
+              {...e.bind('balance')}
             />
+            {(e.values.blend === 'lighten' || e.values.blend === 'darken') && (
+              <ParamSlider
+                label="Transition"
+                min={0}
+                max={4}
+                hardMax={10}
+                step={0.05}
+                format={fmt.ev}
+                {...e.bind('transition')}
+              />
+            )}
+            <SelectRow label="Turn">
+              {(id) => (
+                <ButtonGroup id={id} size="xs" variant="outline" attached>
+                  <IconButton
+                    aria-label="Rotate the other photo left"
+                    title="Rotate left"
+                    onClick={() => e.set({ rotation: (e.values.rotation + 3) % 4 })}
+                  >
+                    <RotateCcwSquare />
+                  </IconButton>
+                  <IconButton
+                    aria-label="Rotate the other photo right"
+                    title="Rotate right"
+                    onClick={() => e.set({ rotation: (e.values.rotation + 1) % 4 })}
+                  >
+                    <RotateCwSquare />
+                  </IconButton>
+                  <IconButton
+                    aria-label="Flip the other photo horizontally"
+                    title="Flip horizontally"
+                    variant={e.values.flipHorizontal ? 'solid' : 'outline'}
+                    onClick={() => e.set({ flipHorizontal: !e.values.flipHorizontal })}
+                  >
+                    <TrianglesCenterlineDashedVertical />
+                  </IconButton>
+                </ButtonGroup>
+              )}
+            </SelectRow>
           </>
         );
       })}

@@ -34,8 +34,27 @@ export interface ModuleParams {
     /** The other photo; none does nothing. */
     photo: PhotoRef | null;
     blend: ExposureBlend;
-    /** Gain on the other photo, in EV. */
+    /**
+     * The other photo's exposure relative to this one's, in EV, -4 … 4 (up to ±10), split
+     * evenly between them (this one × 2^(−balance/2), the other × 2^(balance/2)), so the
+     * blend keeps its brightness.
+     */
+    balance: number;
+    /**
+     * Gain on the other photo alone, in EV, -10 … 10: what recipes made before `balance`
+     * set. The app sets `balance` and leaves this as it is.
+     */
     ev: number;
+    /**
+     * Lighten and darken: how gradually they go from one photo to the other, as a
+     * difference in luminance in EV, 0 … 4 (up to 10; 0: a hard edge, the brighter or
+     * darker one alone).
+     */
+    transition: number;
+    /** Clockwise quarter turns of the other photo (0 … 3), as this one is shown. */
+    rotation: number;
+    /** Mirror the other photo horizontally (as this one is shown), after rotating it. */
+    flipHorizontal: boolean;
   };
   /** Spot removal, on the sensor frame before lens correction: applied in list order. */
   retouch: {
@@ -791,7 +810,15 @@ export const defaultModuleParams: { readonly [K in ModuleKind]: ModuleParams[K] 
     noiseLevel: 1,
     corrections: [2.82, 3.94, 2.96],
   },
-  multipleExposure: { photo: null, blend: 'average', ev: 0 },
+  multipleExposure: {
+    photo: null,
+    blend: 'average',
+    balance: 0,
+    ev: 0,
+    transition: 0,
+    rotation: 0,
+    flipHorizontal: false,
+  },
   retouch: { spots: [] },
   lens: { distortion: 1, tca: 1, vignetting: 1 },
   geometry: {
@@ -1416,6 +1443,8 @@ export function moduleParams<K extends ModuleKind>(kind: K, input: unknown): Mod
         }
       : null;
     if (!EXPOSURE_BLENDS.includes(m.blend)) m.blend = defaultModuleParams.multipleExposure.blend;
+    // Quarter turns, as Rust reads them (a `u8`).
+    m.rotation = ((Math.round(m.rotation) % 4) + 4) % 4 || 0;
   }
   if (kind === 'glow') {
     const g = params as ModuleParams['glow'];

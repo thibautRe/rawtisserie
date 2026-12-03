@@ -141,7 +141,8 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
   inpainting and softening.
 - Contrast equalizer: contrast and denoise by detail size.
 - Glow: bloom, halation and diffusion-filter looks.
-- Multiple exposure: blend another photo into this one.
+- Multiple exposure: blend another photo into this one (added, averaged, or the lighter or
+  darker of the two, with a soft transition), balance their exposures, and turn or mirror it.
 
 **Retouch and masks**
 
