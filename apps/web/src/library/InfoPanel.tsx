@@ -487,7 +487,6 @@ function SinglePanel({
                 else if (value === 'export') onExport();
                 else if (value === 'duplicate' || value === 'original') onDuplicate(value === 'original');
                 else if (value === 'delete') onDelete([photo]);
-                else if (value === 'collection') onMoveToCollection(photo.collectionId);
                 else if (value === 'share') onShare();
                 else if (value.startsWith('send:')) onSend(instances.find((i) => `send:${i.id}` === value)!);
               }}
@@ -536,9 +535,6 @@ function SinglePanel({
                         <Menu.Item value="original">
                           <CopyPlus /> Duplicate from original{' '}
                           <Menu.ItemCommand>{commandLabel('Ctrl+Shift+D')}</Menu.ItemCommand>
-                        </Menu.Item>
-                        <Menu.Item value="collection">
-                          <FolderInput /> Move to collection…
                         </Menu.Item>
                         <Menu.Item value="share">
                           <Share2 /> Share…
