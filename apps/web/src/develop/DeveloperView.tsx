@@ -2067,6 +2067,7 @@ export function DeveloperView({
                 lensShot={lensShot}
                 asShotIlluminant={metadata.asShotIlluminant ?? null}
                 imageFormat={metadata.imageFormat ?? null}
+                iso={metadata.iso}
                 original={original}
                 onChange={onLiveChange}
                 onCommit={onPanelCommit}

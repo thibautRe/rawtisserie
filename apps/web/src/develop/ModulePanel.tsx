@@ -205,6 +205,8 @@ interface Props {
   lensShot: LensfunShot;
   /** The photo's format if it isn't a RAW file: it has no filmic or lens correction (`RAW_ONLY_KINDS`). */
   imageFormat: string | null;
+  /** The photo's ISO (`PhotoMetadata.iso`), shown by raw denoise: noise grows with it. */
+  iso: number | null;
   /** The photo's original (history at 0): what modules compare with and reset to. */
   original: EditParams;
   /** The file's as-shot light (`PhotoMetadata.asShotIlluminant`). */
@@ -1260,6 +1262,7 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
     denoise,
     asShotIlluminant,
     imageFormat,
+    iso,
     original,
     cropping,
     aspect,
@@ -3737,7 +3740,7 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
           </>
         );
       })}
-      {sections('rawDenoise', [denoise], (e) => {
+      {sections('rawDenoise', [denoise, iso], (e) => {
         const v = e.values;
         const corrections = (['Red', 'Green', 'Blue'] as const).map((label, c) => {
           const with_ = (x: number) =>
@@ -3766,6 +3769,14 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
                 model={v.model}
                 onUpgrade={() => e.set({ model: { ...v.model, version: LATEST_DENOISE_VERSION } })}
               />
+            )}
+            {iso !== null && (
+              <Text textStyle="xs" color="fg.muted" data-denoise-iso>
+                Shot at{' '}
+                <Text as="span" fontFamily="numeric" fontVariantNumeric="tabular-nums" color="fg">
+                  ISO {iso}
+                </Text>
+              </Text>
             )}
             <ParamSlider label="Strength" {...percent} max={1} {...e.bind('strength')} />
             <SelectRow label="Model">
