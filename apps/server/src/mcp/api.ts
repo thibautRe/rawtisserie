@@ -20,9 +20,12 @@ type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 export class Api {
   app: FastifyInstance;
   user: SessionUser;
-  constructor(app: FastifyInstance, user: SessionUser) {
+  /** Whom the requests are for: the connection's name (`request.actingAgent`). */
+  agent: string | null;
+  constructor(app: FastifyInstance, user: SessionUser, agent: string | null = null) {
     this.app = app;
     this.user = user;
+    this.agent = agent;
   }
 
   /** The response's bytes (renders; a POST with `body`), or null when the route answers 404. */
@@ -48,7 +51,7 @@ export class Api {
     return this.app.inject({
       method,
       url,
-      headers: { [AS_USER_HEADER]: asUser(this.user) },
+      headers: { [AS_USER_HEADER]: asUser(this.user, this.agent) },
       ...(body !== undefined && { payload: body as object }),
     });
   }

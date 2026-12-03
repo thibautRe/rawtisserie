@@ -16,7 +16,7 @@ import { type PreviewServer, build, preview } from 'vite';
 import { existsSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { defaultEditParams } from '@rawtisserie/pipeline';
-import type { Photo, PhotoDetail, ZoomInfo } from '@rawtisserie/api';
+import type { Photo, PhotoDetail, TrashItem, ZoomInfo } from '@rawtisserie/api';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const PORT = 4182;
@@ -179,6 +179,25 @@ const COLLECTIONS: MockCollection[] = [
 ];
 let collections: MockCollection[] = [];
 
+/** The trash: two photos, one deleted in the app, one by an agent, with tags and a collection. */
+const TRASH: TrashItem[] = [
+  {
+    ...photo(7),
+    tags: ['People|Alice', 'beach'],
+    collectionId: 'c1109',
+    rating: 4,
+    trashedBy: { via: 'agent' as const, name: 'Claude' },
+  },
+  { ...photo(8), tags: ['city'], trashedBy: { via: 'app' as const } },
+].map((p) => ({
+  ...p,
+  trashedAt: '2026-11-30T10:00:00Z',
+  deleteAt: '2026-12-30T10:00:00Z',
+  photoInTrash: true,
+}));
+/** The query strings the trash was listed with. */
+let trashQueries: string[] = [];
+
 let server: PreviewServer;
 let browser: Browser;
 let page: Page;
@@ -229,6 +248,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   holdCompletes = null;
   filterPresets = [];
   collections = COLLECTIONS.map((c) => ({ ...c }));
+  trashQueries = [];
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -419,6 +439,12 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
       return json(made);
     }
     if (path === '/api/collections') return json(collections);
+    if (path === '/api/trash') {
+      trashQueries.push(url.search);
+      const tags = url.searchParams.getAll('tag');
+      const versions = TRASH.filter((v) => tags.every((t) => v.tags.some((x) => x === t || x.startsWith(`${t}|`))));
+      return json({ versions, total: versions.length, everything: TRASH.length, bytes: 3, days: 30 });
+    }
     const collection = /^\/api\/collections\/([^/]+)(\/merge)?$/.exec(path);
     if (collection) {
       const body = method === 'DELETE' ? null : route.request().postDataJSON();
@@ -2463,4 +2489,42 @@ test('collections: Shift-click picks those between the last one clicked and this
     .getByText('Japan')
     .click({ modifiers: ['Shift'] });
   await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'c1110,c1109,cjapan');
+});
+
+test('the trash: what the library shows of a photo, read-only, by tag or collection, and on a phone', async () => {
+  await open('/settings/trash');
+  await page.locator('[data-photo-id="v7"]').click();
+  const panel = page.locator('aside');
+  await panel.getByText('Claude (an agent)').waitFor();
+  await panel.getByText('2026 › 2026-11-09').waitFor();
+  await panel.getByText('People › Alice').waitFor();
+  // Labels shown, not changed; no tag input.
+  assert.equal(await panel.locator('[data-readonly]').count(), 1);
+  assert.equal(await panel.locator('#library-tag-input').count(), 0);
+
+  // A tag's click shows the trash with it; its filter comes off again.
+  await panel.getByText('People › Alice').click();
+  await page.locator('[data-trash-filter="tag"]').waitFor();
+  await page.locator('[data-photo-id="v8"]').waitFor({ state: 'detached' });
+  assert.ok(
+    trashQueries.some((q) => q.includes('tag=People%7CAlice')),
+    trashQueries.join('\n'),
+  );
+  await page.getByRole('button', { name: 'Show the trash without People › Alice' }).click();
+  await page.locator('[data-photo-id="v8"]').waitFor();
+
+  // Its menu shows the library's photos with it.
+  await page.locator('[data-photo-id="v7"]').click();
+  await panel.getByRole('button', { name: 'Show 2026 › 2026-11-09…' }).click();
+  await page.getByRole('menuitem', { name: 'Show in the library' }).click();
+  await page.waitForURL((u) => u.pathname === '/' && u.searchParams.get('collection') === 'c1109');
+
+  // On a phone, the loupe has the details below the photo.
+  await open('/settings/trash', PHONE);
+  await page.locator('[data-photo-id="v8"]').tap();
+  const details = page.locator('[data-loupe-details]');
+  await details.getByText('You, in the app').waitFor();
+  await details.getByText('city', { exact: true }).waitFor();
+  await details.getByRole('button', { name: 'Restore' }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 0);
 });

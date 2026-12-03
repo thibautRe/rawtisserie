@@ -44,7 +44,7 @@ export async function mcpRoutes(app: FastifyInstance) {
       const server = new McpServer({ name: 'rawtisserie', version: VERSION }, { instructions: INSTRUCTIONS });
       registerTools(
         server,
-        new Api(app, access.user),
+        new Api(app, access.user, access.tokenName),
         access.scopes,
         access.tokenName,
         authInfo!.extra!.origin as string,

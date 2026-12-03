@@ -34,7 +34,10 @@ each time.
   has it; once it has had photos, it goes when the last one loses it (or is deleted from
   the trash), unless it has a shortcut.
 - **Metadata**: capture details can be corrected.
-- **Trash**: deleted photos go to the trash first, and can be restored from there.
+- **Trash**: deleted photos go to the trash first, and can be restored from there. It
+  shows what the library shows of a photo (labels, tags, collection), read-only, and
+  what moved it there: you in the app, or an agent by its connection's name. A tag or
+  collection shows the trash's photos with it, or the library's from its menu.
 
 ### Finding
 

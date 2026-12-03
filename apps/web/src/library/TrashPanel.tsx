@@ -2,9 +2,9 @@ import { Box, Button, Grid, Image, Stack, Text } from '@chakra-ui/react';
 import { RotateCcw, Trash2 } from 'lucide-react';
 import { Fragment } from 'react';
 import type { TrashItem } from '@rawtisserie/api';
-import { deletedIn } from '../components/trashText.ts';
+import { deletedIn, trashedByText } from '../components/trashText.ts';
 import { formatBytes, formatDateTime, versionLabel } from '../lib/format.ts';
-import { CaptureDetails, PANEL_PROPS } from './InfoPanel.tsx';
+import { CaptureDetails, CollectionName, Culling, PANEL_PROPS, type ShowIn, TagList } from './InfoPanel.tsx';
 import { BLOCKS_PROPS, PanelBlock } from './PanelBlock.tsx';
 import { commandLabel } from '../lib/keys.ts';
 
@@ -16,10 +16,29 @@ interface Props {
   days: number;
   onRestore: (items: TrashItem[]) => void;
   onDelete: (items: TrashItem[]) => void;
+  /** Show the trash's photos with a tag, or in a collection (and those under it). */
+  onShowFilter: (key: 'tag' | 'collection', value: string) => void;
+  /** Show the library's, from a tag's or collection's menu. */
+  onShowInLibrary: (key: 'tag' | 'collection', value: string) => void;
+  /** Under the loupe (phones): without the preview, which the loupe shows. */
+  inLoupe?: boolean;
 }
 
-/** The trash's side panel, in the library's place: what's selected, when it goes, and what to do with it. */
-export function TrashPanel({ selected, total, bytes, days, onRestore, onDelete }: Props) {
+/**
+ * The trash's side panel, in the library's place: what's selected, when it goes, and what
+ * to do with it; and, for one photo, what the library's panel shows of it, read-only.
+ */
+export function TrashPanel({
+  selected,
+  total,
+  bytes,
+  days,
+  onRestore,
+  onDelete,
+  onShowFilter,
+  onShowInLibrary,
+  inLoupe,
+}: Props) {
   if (!selected.length) {
     return (
       <Stack {...PANEL_PROPS} bg="bg.panel" p="4" justify="center" align="center" color="fg.muted" textAlign="center">
@@ -66,10 +85,20 @@ export function TrashPanel({ selected, total, bytes, days, onRestore, onDelete }
   }
 
   const item = selected[0]!;
+  const showIn: ShowIn = { here: 'Show in the trash', library: onShowInLibrary };
+  const by = trashedByText(item.trashedBy);
   return (
     <Stack {...PANEL_PROPS} {...BLOCKS_PROPS}>
       <PanelBlock>
-        <Box position="relative" w="full" aspectRatio="1" flexShrink={0} bg="bg.muted" borderRadius="sm">
+        <Box
+          position="relative"
+          w="full"
+          aspectRatio="1"
+          flexShrink={0}
+          bg="bg.muted"
+          borderRadius="sm"
+          display={inLoupe ? 'none' : undefined}
+        >
           {(item.previewUrl ?? item.thumbUrl) && (
             <Image
               src={item.previewUrl ?? item.thumbUrl!}
@@ -98,11 +127,13 @@ export function TrashPanel({ selected, total, bytes, days, onRestore, onDelete }
               .join(' · ')}
           </Text>
         </Box>
+        <Culling rating={item.rating} flag={item.flag} colorLabel={item.colorLabel} onChange={() => {}} readOnly />
       </PanelBlock>
       <PanelBlock title="In the trash">
         <Details
           rows={[
             ['Moved here', formatDateTime(item.trashedAt)],
+            ['By', by],
             ['Deleted', `${formatDateTime(item.deleteAt)} (${deletedIn(item.deleteAt)})`],
           ]}
         />
@@ -113,6 +144,18 @@ export function TrashPanel({ selected, total, bytes, days, onRestore, onDelete }
         )}
       </PanelBlock>
       {actions}
+      <PanelBlock title="Collection">
+        <CollectionName id={item.collectionId} onShow={(id) => onShowFilter('collection', id)} showIn={showIn} />
+      </PanelBlock>
+      <PanelBlock title="Tags">
+        {item.tags.length ? (
+          <TagList tags={item.tags} onShow={(tag) => onShowFilter('tag', tag)} showIn={showIn} />
+        ) : (
+          <Text textStyle="xs" color="fg.muted">
+            No tags
+          </Text>
+        )}
+      </PanelBlock>
       <PanelBlock title="Capture">
         <CaptureDetails photo={item} />
       </PanelBlock>
@@ -123,14 +166,16 @@ export function TrashPanel({ selected, total, bytes, days, onRestore, onDelete }
 function Details({ rows }: { rows: [string, string | null][] }) {
   return (
     <Grid templateColumns="var(--chakra-sizes-20) 1fr" columnGap="2" rowGap="1" textStyle="xs">
-      {rows.map(([label, value]) => (
-        <Fragment key={label}>
-          <Text color="fg.muted">{label}</Text>
-          <Text fontFamily="numeric" fontVariantNumeric="tabular-nums">
-            {value}
-          </Text>
-        </Fragment>
-      ))}
+      {rows
+        .flatMap(([label, value]) => (value === null ? [] : [[label, value] as const]))
+        .map(([label, value]) => (
+          <Fragment key={label}>
+            <Text color="fg.muted">{label}</Text>
+            <Text fontFamily="numeric" fontVariantNumeric="tabular-nums">
+              {value}
+            </Text>
+          </Fragment>
+        ))}
     </Grid>
   );
 }

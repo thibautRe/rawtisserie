@@ -72,6 +72,11 @@ documentation site) are in docs/guide/.
   do; the trash's own routes and the render queue don't). The trash page reuses the
   library's grid, selection (`useGridSelection`) and loupe: keep them working without
   editing (`Loupe`'s `onChange`/`onDevelop` and `PhotoGrid`'s `onOpen` are optional).
+  It shows the info panel's tags, collection and labels read-only (`TagList`,
+  `CollectionName` with `showIn`), filters by `tag` and `collection` (`TrashQuery`), and
+  says what trashed a version (`trashed_via`: the app, or an agent by its connection's
+  name, `request.actingAgent` from the MCP server's `Api`). A new way to trash versions
+  sets it too; restoring clears it.
 - Imports (`library/imports.ts`) live outside the pages, so they survive navigation:
   files are hashed in the browser and checked (`POST /api/photos/check`) before upload,
   versions get the import's id (`import_id`, the library's `?import=` filter), and an

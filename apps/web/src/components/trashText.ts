@@ -1,5 +1,5 @@
 /** What the trash's buttons, toasts and confirmations say. */
-import type { Photo, TrashItem } from '@rawtisserie/api';
+import type { Photo, TrashItem, TrashSource } from '@rawtisserie/api';
 
 export type Version = Pick<Photo, 'id' | 'photoId' | 'versionCount'>;
 
@@ -34,6 +34,13 @@ export function describeDeletion(selected: TrashItem[], all: TrashItem[]) {
 }
 
 const DAY = 86_400_000;
+
+/** What moved a version to the trash, for its details; null when that wasn't recorded. */
+export function trashedByText(by: TrashSource | null): string | null {
+  if (!by) return null;
+  if (by.via === 'app') return 'You, in the app';
+  return by.name ? `${by.name} (an agent)` : 'An agent';
+}
 
 /** "in 12 days", "tomorrow", "today". */
 export function deletedIn(deleteAt: string, now = Date.now()) {

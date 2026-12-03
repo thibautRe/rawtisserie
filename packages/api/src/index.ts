@@ -103,8 +103,13 @@ export type ColorLabel = (typeof COLOR_LABELS)[number];
  * version id; the file and its metadata belong to the photo and are shared by its versions.
  */
 /** A version in the trash. */
+/** What moved a version to the trash: the app, or an agent (by its connection's name). */
+export type TrashSource = { via: 'app' } | { via: 'agent'; name: string | null };
+
 export interface TrashItem extends Photo {
   trashedAt: string;
+  /** Unknown (null) for what was trashed before it was recorded. */
+  trashedBy: TrashSource | null;
   /** When it will be deleted for good. */
   deleteAt: string;
   /** None of the photo's versions is left in the library: deleting this one may delete the original. */
@@ -113,7 +118,10 @@ export interface TrashItem extends Photo {
 
 export interface TrashPage {
   versions: TrashItem[];
+  /** How many match the filters (tag, collection). */
   total: number;
+  /** How many are in the trash, whatever the filters. */
+  everything: number;
   /** The storage emptying the trash would free. */
   bytes: number;
   /** How long things stay in the trash. */

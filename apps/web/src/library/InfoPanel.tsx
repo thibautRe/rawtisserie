@@ -25,6 +25,7 @@ import {
   Ellipsis,
   Filter,
   Folder,
+  FolderOpen,
   FolderInput,
   ImageDown,
   Lock,
@@ -105,8 +106,89 @@ interface Actions {
   onShowOnly: () => void;
 }
 
+/**
+ * Where a tag or collection shown elsewhere than the library (the trash) may be shown:
+ * there (a click), or in the library, from the row's menu.
+ */
+export interface ShowIn {
+  /** Where a click shows it, in the menu: "Show in the trash". */
+  here: string;
+  /** Show the library's photos with that tag, or in that collection. */
+  library: (key: 'tag' | 'collection', value: string) => void;
+}
+
+/** A tag's or collection's row, with `showIn`'s menu at its end when given (else the row alone). */
+function ShowInRow({
+  showIn,
+  onShow,
+  name,
+  filterKey,
+  value,
+  children,
+  ...row
+}: {
+  showIn?: ShowIn;
+  onShow: () => void;
+  name: string;
+  filterKey: 'tag' | 'collection';
+  value: string;
+  children: React.ReactNode;
+} & React.ComponentProps<typeof HStack>) {
+  if (!showIn)
+    return (
+      <HStack gap="1" {...row}>
+        {children}
+      </HStack>
+    );
+  return (
+    <HStack gap="1" {...row}>
+      {children}
+      <Box flex="1" />
+      <Menu.Root
+        onSelect={({ value: item }) => (item === 'here' ? onShow() : showIn.library(filterKey, value))}
+        positioning={{ placement: 'bottom-end' }}
+      >
+        <Menu.Trigger asChild>
+          <IconButton
+            size={{ base: 'sm', md: '2xs' }}
+            variant="ghost"
+            minW={{ md: '4' }}
+            h={{ md: '4' }}
+            flexShrink={0}
+            color="fg.subtle"
+            aria-label={`Show ${name}…`}
+            title="Show…"
+          >
+            <Ellipsis />
+          </IconButton>
+        </Menu.Trigger>
+        <Portal>
+          <Menu.Positioner>
+            <Menu.Content minW="44">
+              <Menu.Item value="here">
+                <Filter /> {showIn.here}
+              </Menu.Item>
+              <Menu.Item value="library">
+                <FolderOpen /> Show in the library
+              </Menu.Item>
+            </Menu.Content>
+          </Menu.Positioner>
+        </Portal>
+      </Menu.Root>
+    </HStack>
+  );
+}
+
 /** A photo's collection, as a path (`2026 › 2026-11-09`). */
-function CollectionName({ id, onShow }: { id: string | null; onShow: (id: string) => void }) {
+export function CollectionName({
+  id,
+  onShow,
+  showIn,
+}: {
+  id: string | null;
+  onShow: (id: string) => void;
+  showIn?: ShowIn;
+}) {
   const { data: list = [] } = useCollections();
   const path = id ? collectionPath(new Map(list.map((c) => [c.id, c])), id) : [];
   if (!id || !path.length)
@@ -116,7 +198,14 @@ function CollectionName({ id, onShow }: { id: string | null; onShow: (id: string
       </Text>
     );
   return (
-    <HStack gap="1" data-photo-collection>
+    <ShowInRow
+      data-photo-collection
+      showIn={showIn}
+      onShow={() => onShow(id)}
+      name={displayCollection(path)}
+      filterKey="collection"
+      value={id}
+    >
       <Box color="fg.muted" flexShrink={0}>
         <Folder size={12} />
       </Box>
@@ -133,7 +222,7 @@ function CollectionName({ id, onShow }: { id: string | null; onShow: (id: string
       >
         {displayCollection(path)}
       </Text>
-    </HStack>
+    </ShowInRow>
   );
 }
 
@@ -843,15 +932,17 @@ function TagInput({
 }
 
 /** Tags, one per line: a click shows the library's photos with it, the bin next to it removes it. */
-function TagList({
+export function TagList({
   tags,
   onShow,
   onRemove,
+  showIn,
 }: {
   tags: readonly string[];
   onShow: (tag: string) => void;
   /** None: no bin (a share's library). */
   onRemove?: (tag: string) => void;
+  showIn?: ShowIn;
 }) {
   if (!tags.length) return null;
   return (
@@ -859,7 +950,15 @@ function TagList({
       {[...tags]
         .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }))
         .map((tag) => (
-          <HStack key={tag} data-photo-tag={tag} gap="1">
+          <ShowInRow
+            key={tag}
+            data-photo-tag={tag}
+            showIn={showIn}
+            onShow={() => onShow(tag)}
+            name={displayTag(tag)}
+            filterKey="tag"
+            value={tag}
+          >
             <Box color="fg.muted" flexShrink={0}>
               <Tag size={12} />
             </Box>
@@ -893,7 +992,7 @@ function TagList({
                 <Trash2 />
               </IconButton>
             )}
-          </HStack>
+          </ShowInRow>
         ))}
     </Stack>
   );

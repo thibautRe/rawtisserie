@@ -208,15 +208,18 @@ export function whereClause(owner: string | Scope, f: PhotoFilters): SQLQuery {
   if (f.edited === 'false') c.push(sql`NOT v.edited`);
   if (f.import?.length) c.push(sql`v.import_id = ANY(${f.import})`);
   if (f.id?.length) c.push(sql`v.id = ANY(${f.id}::uuid[])`);
-  if (f.collection?.length) {
-    const ids = f.collection.filter((id) => id !== NO_COLLECTION);
-    const either = [
-      ...(ids.length ? [sql`p.collection_id IN ${collectionSubtree(ownerId, ids)}`] : []),
-      ...(f.collection.includes(NO_COLLECTION) ? [sql`p.collection_id IS NULL`] : []),
-    ];
-    c.push(sql`(${sql.join(either, sql` OR `)})`);
-  }
+  if (f.collection?.length) c.push(collectionCondition(ownerId, f.collection));
   return sql.join(c, sql` AND `);
+}
+
+/** In any of `collection` (each with those under it; `NO_COLLECTION`: in none): `PhotoFilters.collection`. */
+export function collectionCondition(ownerId: string, collection: readonly string[]): SQLQuery {
+  const ids = collection.filter((id) => id !== NO_COLLECTION);
+  const either = [
+    ...(ids.length ? [sql`p.collection_id IN ${collectionSubtree(ownerId, ids)}`] : []),
+    ...(collection.includes(NO_COLLECTION) ? [sql`p.collection_id IS NULL`] : []),
+  ];
+  return sql`(${sql.join(either, sql` OR `)})`;
 }
 
 const parentOf = (tag: string) => {

@@ -1795,6 +1795,20 @@
         "typeName": "TIMESTAMPTZ"
       },
       {
+        "name": "trashed_via",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
+        "name": "trashed_via_name",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
         "name": "updated_at",
         "isNullable": false,
         "hasDefault": true,

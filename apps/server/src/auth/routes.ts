@@ -21,6 +21,8 @@ import { notForAgents } from '../mcp/exposure.ts';
 declare module 'fastify' {
   interface FastifyRequest {
     user: SessionUser | null;
+    /** The agent a request is made for (the MCP server's, by its connection's name), if any. */
+    actingAgent: string | null;
   }
 }
 
@@ -43,16 +45,17 @@ const dummyHash = await hashPassword('not-a-real-password');
 
 /** Header of a request the server makes to itself as a user (`asUser`). */
 export const AS_USER_HEADER = 'x-rawtisserie-as-user';
-const passes = new Map<string, SessionUser>();
+const passes = new Map<string, { user: SessionUser; agent: string | null }>();
 
 /**
  * A pass for one request the server makes to its own routes (`app.inject`) as `user`:
  * the `AS_USER_HEADER` value, good once. The MCP server (`mcp/`) goes through the routes
- * this way, so its tools do exactly what the app's requests do, checks included.
+ * this way, so its tools do exactly what the app's requests do, checks included. `agent`:
+ * whom for (`request.actingAgent`), for routes that record what did something.
  */
-export function asUser(user: SessionUser): string {
+export function asUser(user: SessionUser, agent: string | null = null): string {
   const pass = randomBytes(32).toString('base64url');
-  passes.set(pass, user);
+  passes.set(pass, { user, agent });
   // Never left behind, even when the request isn't made.
   setTimeout(() => passes.delete(pass), 60_000).unref();
   return pass;
@@ -60,10 +63,13 @@ export function asUser(user: SessionUser): string {
 
 export async function authPlugin(app: FastifyInstance) {
   app.decorateRequest('user', null);
+  app.decorateRequest('actingAgent', null);
   app.addHook('onRequest', async (request) => {
     const pass = request.headers[AS_USER_HEADER];
     if (typeof pass === 'string') {
-      request.user = passes.get(pass) ?? null;
+      const given = passes.get(pass);
+      request.user = given?.user ?? null;
+      request.actingAgent = given?.agent ?? null;
       passes.delete(pass);
       return;
     }

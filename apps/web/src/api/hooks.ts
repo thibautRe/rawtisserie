@@ -216,9 +216,10 @@ export function useApplyFilters() {
 }
 
 /** The trash, like the library (`useLibraryPhotos`), with the latest page's summary. */
-export function useTrashPhotos() {
-  const paged = usePagedVersions(['trash'], (offset) =>
-    api.get<TrashPage>(`/api/trash?limit=${PAGE_SIZE}&offset=${offset}`),
+/** The trash, a page at a time; `filters`: the trash's address (`tag`, `collection`), passed on as is. */
+export function useTrashPhotos(filters = '') {
+  const paged = usePagedVersions(['trash', filters], (offset) =>
+    api.get<TrashPage>(`/api/trash?limit=${PAGE_SIZE}&offset=${offset}${filters && `&${filters}`}`),
   );
   return { ...paged, summary: paged.latest };
 }

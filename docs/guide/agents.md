@@ -51,7 +51,7 @@ What an agent may do:
 - **Delete** (never ticked for you): move photos to the trash and back, delete and merge
   tags and collections, delete presets and styles (a deleted collection's photos stay in the library, in no
   collection). No photo is ever deleted for good through an agent: emptying the trash
-  stays in the app.
+  stays in the app. The trash says which agent moved a photo there.
 
 Change what a connection or a token may do from its menu in Settings → Agents: it applies
 from the agent's next request (some apps read the tools when a conversation starts: start a

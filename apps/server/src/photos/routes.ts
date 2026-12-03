@@ -357,7 +357,8 @@ export async function photoRoutes(
     const user = currentUser(request);
     const target = Target.parse(request.body);
     const trashed = await db.query(sql`
-      UPDATE versions SET trashed_at = now(), updated_at = now()
+      UPDATE versions SET trashed_at = now(), updated_at = now(),
+        trashed_via = ${request.actingAgent ? 'agent' : 'app'}, trashed_via_name = ${request.actingAgent}
       WHERE id IN (SELECT v.id FROM ${VERSIONS_FROM} WHERE ${targetClause(user.id, target)})
       RETURNING id`);
     return { trashed: trashed.map((v) => v.id as string) };
@@ -611,8 +612,9 @@ export async function photoRoutes(
 
   // ── Zoomed-in views (culling loupe) ──────────────────────────────────────
 
+  // The trash's loupe zooms too (and shows focus).
   const zoomSource = async (ownerId: string, id: string) => {
-    await findVersion(ownerId, id);
+    await findVersion(ownerId, id, { inTrash: true });
     const source = await renderSource(id);
     if (!source) throw notFound('Photo not found');
     return source;

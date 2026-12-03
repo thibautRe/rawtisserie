@@ -18,6 +18,7 @@ import {
   type TagBatchResult,
   type TagOperation,
   type TokenScope,
+  type TrashPage,
   type VersionFrame,
   type VersionSharpness,
 } from '@rawtisserie/api';
@@ -2190,22 +2191,30 @@ export function registerTools(
       {
         title: 'List the trash',
         description:
-          'Versions in the trash, most recently trashed first, with when they go for good. With compact, only ' +
+          'Versions in the trash, most recently trashed first, with what moved them there (the app, or an agent by ' +
+          'its connection’s name) and when they go for good. With compact, only ' +
           "each one's id, file name and tags, up to 500 a page. How many trashed photos have each tag is in " +
           'list_tags (trashedPhotos).',
         inputSchema: z.object({
           limit: z.number().int().min(1).max(500).optional().describe('At most 100 unless compact (default 50)'),
           offset: z.number().int().min(0).optional(),
           compact: z.boolean().optional().describe('Only ids, file names and tags'),
+          tag: z
+            .array(z.string())
+            .optional()
+            .describe('Only versions with all of these tags (paths, "People|Alice"), each with the tags under it'),
+          collection: z.array(z.string()).optional().describe(AGENT_FILTER_NOTES.collection!),
         }),
         annotations: read,
       },
-      handle(async ({ limit, offset, compact }) => {
+      handle(async ({ limit, offset, compact, tag, collection }) => {
         if (!compact && limit && limit > 100) return refused('At most 100 a page, or 500 with compact');
+        const filters = {
+          ...(tag && { tag }),
+          ...(collection && { collection: await collectionIds(api, collection) }),
+        };
         const [page, paths] = await Promise.all([
-          api.get<{ versions: (Photo & { trashedAt: string; deleteAt: string })[]; total: number }>(
-            `/api/trash?${queryString({ limit: limit ?? 50, offset })}`,
-          ),
+          api.get<TrashPage>(`/api/trash?${queryString({ limit: limit ?? 50, offset, ...filters })}`),
           compact ? undefined : collectionPaths(api),
         ]);
         return json({
@@ -2213,7 +2222,7 @@ export function registerTools(
           photos: page.versions.map((v) =>
             compact
               ? { id: v.id, filename: v.filename, tags: v.tags }
-              : { ...brief(v, paths), trashedAt: v.trashedAt, deleteAt: v.deleteAt },
+              : { ...brief(v, paths), trashedAt: v.trashedAt, trashedBy: v.trashedBy, deleteAt: v.deleteAt },
           ),
         });
       }),
