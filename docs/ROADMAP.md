@@ -51,7 +51,9 @@ Left for 1.0, in this order:
    and [8.20's merge tool](#820-raw--jpeg-pairs-and-per-photo-changes-in-one-step-ml)~~ (added
    2026-12-04): done 2026-12-04. An agent uploads RAWs from the user's computer and merges
    them over their JPGs in one job (39 photos tagged `workflows|need-raw` were waiting for
-   it). Not tried against production yet.
+   it). Tried in production the same day: the 39 RAWs imported and merged. It found two
+   bugs, fixed: the sidebar's facets failed on the imports' new column, and
+   `finish_import` outlasted the client's timeout and lost its pairs on a second call.
 
 Done for 1.0: raw denoise (3.5), lensfun (3.6), diffuse and sharpen (3.7), perspective
 (3.8), tone curve and tone equalizer (4.6, 4.10), colour balance RGB (4.7), 3D LUTs
