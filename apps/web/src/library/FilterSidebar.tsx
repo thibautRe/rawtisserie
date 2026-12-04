@@ -284,7 +284,10 @@ function ImportList({ imports, search }: { imports: ImportFacet[]; search: Libra
   const anchor = useRef<string | null>(null);
   // The ones shown stay listed, even when they aren't among them (still starting, or old).
   const missing = selected.filter((id) => !imports.some((i) => i.value === id));
-  const all = [...missing.map((value) => ({ value, count: 0, importedAt: null, source: null })), ...imports];
+  const all = [
+    ...missing.map((value) => ({ value, count: 0, importedAt: null, source: null, agent: null })),
+    ...imports,
+  ];
   if (!all.length)
     return (
       <Text textStyle="xs" color="fg.subtle">
@@ -337,9 +340,9 @@ function ImportList({ imports, search }: { imports: ImportFacet[]; search: Libra
               <Text truncate fontWeight={active ? 'semibold' : undefined}>
                 {i.importedAt ? formatAgo(i.importedAt) : 'This import'}
               </Text>
-              {i.source && (
+              {(i.source || i.agent) && (
                 <Text truncate color="fg.muted">
-                  from {i.source}
+                  {i.source ? `from ${i.source}` : `by ${i.agent}`}
                 </Text>
               )}
             </Stack>

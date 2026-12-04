@@ -107,7 +107,11 @@ and the web app's built files (`web-assets/`, see [Caching](#on-a-vps-deploy)). 
 app's imports send files in 8 MiB chunks (`/api/uploads`, rows in `uploads`), appended
 to `tmp/uploads/<id>` until complete, so an interrupted upload resumes; the server
 deletes those untouched for a day, at start and every hour. Keep `tmp/` on the volume:
-uploads resume across a restart.
+uploads resume across a restart. Agents import through the same rows (roadmap 8.21): `start_import`
+answers each file an address, `/api/upload-links/<token>` (only the token's hash is kept,
+in `uploads.link_hash`; it expires after 12 hours), which takes the whole file in one PUT
+without a cookie or token, so the proxy must pass `/api/upload-links/` with large bodies
+too.
 
 - **Served through the server**, not by redirecting to presigned URLs: everything stays
   on one origin, which cross-origin isolation (roadmap P.5) needs, and browsers cache

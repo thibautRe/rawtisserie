@@ -12,6 +12,8 @@ import {
   type Facets,
   type InspectOverlay,
   type MaskMeasures,
+  type MergeRequest,
+  type MergeResult,
   type OutputMeasures,
   type Photo,
   type PhotoDetail,
@@ -22,6 +24,7 @@ import {
   type VersionFrame,
   type VersionSharpness,
 } from '@rawtisserie/api';
+import { randomUUID } from 'node:crypto';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import {
   AUTO_TUNE_KINDS,
@@ -790,6 +793,67 @@ const short = (value: unknown) => {
   return text.length > 40 ? `${text.slice(0, 37)}…` : text;
 };
 
+// ── Imports and merges ──────────────────────────────────────────────────────
+
+/** What `start_import` gives each file, or all of them. */
+const ImportFields = {
+  collection: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('The collection it goes to, by path ("2024|Sweden"): made if missing'),
+  tags: z.array(z.string()).max(100).optional().describe('Tags it gets: paths, levels separated by "|"'),
+  rating: z.number().int().min(0).max(5).optional(),
+  label: z.enum(COLOR_LABELS).optional(),
+  flag: z.enum(['picked', 'rejected']).optional(),
+};
+
+const LeaveTags = z
+  .array(z.string())
+  .max(100)
+  .optional()
+  .describe(
+    'Tags not to carry over, each with those under it: a workflow tag that asked for the RAW ' +
+      '("workflows|need-raw", or "workflows")',
+  );
+
+/** A merge's answer as an agent reads it: file names, what changes, collections by path. */
+function mergeBrief(result: MergeResult, paths: Map<string, string>) {
+  const edited = result.pairs.filter((p) => p.sourceEdited);
+  return {
+    ...(result.dryRun && { dryRun: 'nothing was changed' }),
+    ...(!result.dryRun && { merged: result.applied }),
+    ...(!result.dryRun &&
+      !result.applied &&
+      result.refused.length && { why: 'Nothing was merged: the refused pairs stop it (leave them out)' }),
+    pairs: result.pairs.map((p) => ({
+      source: p.source,
+      target: p.target,
+      changes: {
+        ...p.changes,
+        ...(p.changes.collectionId && {
+          collectionId: undefined,
+          collection: paths.get(p.changes.collectionId) ?? p.changes.collectionId,
+        }),
+      },
+    })),
+    ...(result.refused.length && { refused: result.refused }),
+    ...(result.unpaired.length && { unpaired: result.unpaired }),
+    ...(edited.length && {
+      editsLeftBehind: edited.map((p) => p.source.filename),
+      note: "These images had edits: a JPEG's recipe doesn't carry over to its RAW",
+    }),
+  };
+}
+
+interface OpenUpload {
+  id: string;
+  filename: string;
+  size: number;
+  offset: number;
+  replaces: string | null;
+}
+
 // ── Tools ───────────────────────────────────────────────────────────────────
 
 /** Links to the app at `origin` (the server's, as the client reached it). */
@@ -1557,6 +1621,233 @@ export function registerTools(
         return json({ id: found.id, was: found.path, path });
       }),
     );
+
+    server.registerTool(
+      'start_import',
+      {
+        title: 'Import files: start',
+        description:
+          "Import RAW files or images from where you are (the user's computer) into the library: the files don't " +
+          "go through tool calls. Give each file's name, size and SHA-256 (sha256sum or shasum -a 256): those the " +
+          'library has already (or its trash, or deleted before) are answered as skipped, sending nothing. Each other ' +
+          'file gets an upload address of its own, valid some hours and only for it: send the whole file there with ' +
+          'a PUT (curl -sS --fail-with-body -T <file> <url>; send it again if it fails), then call finish_import. ' +
+          "Collection, tags, rating, label and flag are given for all files, or per file (the file's win). Sidecars " +
+          "(.xmp) aren't read: give what they say as tags, rating and label." +
+          (has('delete')
+            ? ' A file given replaces (a version in the library: its JPEG) is its RAW: finish_import merges the ' +
+              'JPEG into it, as merge_photos does.'
+            : ''),
+        inputSchema: z.object({
+          files: z
+            .array(
+              z.object({
+                name: z.string().min(1).max(500).describe('Its file name (SWE02605.ARW)'),
+                size: z.number().int().min(1).describe('In bytes'),
+                sha256: z
+                  .string()
+                  .regex(/^[0-9a-fA-F]{64}$/)
+                  .describe('Its SHA-256, in hex'),
+                modified: z.string().optional().describe('When it was last modified (ISO 8601)'),
+                ...ImportFields,
+                ...(has('delete') && {
+                  replaces: Uuid.optional().describe(
+                    'The version (a JPEG of the same capture) this RAW file replaces: merged into it once in',
+                  ),
+                }),
+              }),
+            )
+            .min(1)
+            .max(200),
+          ...ImportFields,
+          allowDeleted: z
+            .boolean()
+            .optional()
+            .describe('Import files deleted before, or only in the trash (they come back as new versions)'),
+          import: Uuid.optional().describe(
+            "An import started before (start_import's answer): its files are added to it",
+          ),
+        }),
+        annotations: { destructiveHint: false, openWorldHint: false },
+      },
+      handle(async ({ files, allowDeleted, import: given, ...all }) => {
+        const hashes = [...new Set(files.map((f) => f.sha256.toLowerCase()))];
+        const { files: known } = await api.post<{
+          files: { sha256: string; status: 'library' | 'trash' | 'deleted'; filename?: string; versionId?: string }[];
+        }>('/api/photos/check', { hashes });
+        const knownBy = new Map(known.map((k) => [k.sha256, k]));
+        const importId = given ?? randomUUID();
+        const send: { name: string; url: string; size: number }[] = [];
+        const skipped: { name: string; reason: string; versionId?: string }[] = [];
+        const seen = new Set<string>();
+        let expiresAt: string | undefined;
+        for (const file of files) {
+          const sha256 = file.sha256.toLowerCase();
+          const k = knownBy.get(sha256);
+          if (seen.has(sha256)) {
+            skipped.push({ name: file.name, reason: 'The same file as another one given' });
+            continue;
+          }
+          seen.add(sha256);
+          if (k?.status === 'library') {
+            skipped.push({
+              name: file.name,
+              reason: `Already in the library as ${k.filename}`,
+              ...(k.versionId && { versionId: k.versionId }),
+            });
+            continue;
+          }
+          if (k && !allowDeleted) {
+            skipped.push({
+              name: file.name,
+              reason:
+                k.status === 'trash'
+                  ? 'In the trash (restore_photos brings it back; allowDeleted imports it again as a new version)'
+                  : 'Deleted for good before (allowDeleted imports it again)',
+            });
+            continue;
+          }
+          // The file's own fields win over those given for all.
+          const fields = {
+            ...all,
+            ...Object.fromEntries(Object.entries(file).filter(([, v]) => v !== undefined)),
+          } as typeof file;
+          const replaces = (file as { replaces?: string }).replaces;
+          const modified = fields.modified ? Date.parse(fields.modified) : NaN;
+          const started = await api.post<{
+            id?: string;
+            link?: string;
+            linkExpiresAt?: string;
+            skipped?: { reason: string };
+          }>('/api/uploads', {
+            name: file.name,
+            size: file.size,
+            ...(Number.isFinite(modified) && { modified }),
+            import: importId,
+            allowDeleted: !!allowDeleted,
+            link: true,
+            ...(fields.collection && { collection: fields.collection.split('|').map((n) => n.trim()) }),
+            ...(fields.tags && { tags: fields.tags }),
+            ...(fields.rating !== undefined && { rating: fields.rating }),
+            ...(fields.label && { label: fields.label }),
+            ...(fields.flag && { flag: fields.flag }),
+            ...(replaces && { replaces }),
+          });
+          if (started.skipped) {
+            skipped.push({ name: file.name, reason: started.skipped.reason });
+            continue;
+          }
+          send.push({ name: file.name, url: `${origin}/api/upload-links/${started.link}`, size: file.size });
+          expiresAt = started.linkExpiresAt;
+        }
+        return json({
+          import: importId,
+          ...(send.length && {
+            send,
+            expiresAt,
+            next:
+              'PUT each file to its url (curl -sS --fail-with-body -T <file> <url>; a GET of the url says how much ' +
+              `arrived), then finish_import with import ${importId}`,
+          }),
+          ...(skipped.length && { skipped }),
+          link: links.library(queryString({ import: importId })),
+        });
+      }),
+    );
+
+    server.registerTool(
+      'finish_import',
+      {
+        title: 'Import files: finish',
+        description:
+          'Take in the files of an import (start_import) that were sent whole: each becomes a photo in the library, ' +
+          'rendered in the background. Answers the new versions, the files skipped and why, and those not all sent ' +
+          '(send them again, then call this again; abandon drops them).' +
+          (has('delete')
+            ? ' Files that replace a JPEG are merged into it once their capture time is read (their first render): ' +
+              'those not read in time are answered as toMerge, for merge_photos.'
+            : ''),
+        inputSchema: z.object({
+          import: Uuid,
+          abandon: z.boolean().optional().describe('Drop the files not all sent, rather than wait for them'),
+          ...(has('delete') && { leaveTags: LeaveTags }),
+        }),
+        annotations: { destructiveHint: false, openWorldHint: false },
+      },
+      handle(async (args) => {
+        const { import: importId, abandon } = args;
+        const leaveTags = 'leaveTags' in args ? (args.leaveTags as string[] | undefined) : undefined;
+        const { uploads } = await api.get<{ uploads: OpenUpload[] }>(
+          `/api/uploads?${queryString({ import: importId })}`,
+        );
+        const created: { name: string; id: string }[] = [];
+        const skipped: { name: string; reason: string }[] = [];
+        const notSent: { name: string; received: number; size: number }[] = [];
+        const failed: { name: string; error: string }[] = [];
+        const toMerge: { source: string; target: string }[] = [];
+        for (const u of uploads) {
+          if (u.offset !== u.size) {
+            if (abandon) await api.delete(`/api/uploads/${u.id}`);
+            else notSent.push({ name: u.filename, received: u.offset, size: u.size });
+            continue;
+          }
+          try {
+            const done = await api.post<{ created: Photo[]; skipped: { reason: string }[] }>(
+              `/api/uploads/${u.id}/complete`,
+            );
+            for (const s of done.skipped) skipped.push({ name: u.filename, reason: s.reason });
+            const first = done.created[0];
+            if (first) {
+              created.push({ name: u.filename, id: first.id });
+              if (u.replaces) toMerge.push({ source: u.replaces, target: first.id });
+            }
+          } catch (err) {
+            if (!(err instanceof ApiError)) throw err;
+            failed.push({ name: u.filename, error: err.message });
+          }
+        }
+        // Merged once the RAW's capture time is read (its first render), as long as that takes here.
+        let merged: ReturnType<typeof mergeBrief> | undefined;
+        if (toMerge.length && has('delete')) {
+          const until = Date.now() + RENDER_WAIT_MS;
+          let ready: typeof toMerge = [];
+          for (;;) {
+            const states = await Promise.all(toMerge.map(async (p) => (await entry(api, p.target)).renderStatus));
+            ready = toMerge.filter((_, i) => states[i] !== 'pending');
+            if (ready.length === toMerge.length || Date.now() > until) break;
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+          }
+          if (ready.length) {
+            const result = await api.post<MergeResult>('/api/versions/merge', {
+              pairs: ready,
+              leaveTags,
+            } satisfies MergeRequest);
+            merged = mergeBrief(result, await collectionPaths(api));
+            if (result.applied) toMerge.splice(0, toMerge.length, ...toMerge.filter((p) => !ready.includes(p)));
+          }
+        }
+        const { total } = await api.get<{ total: number }>(
+          `/api/versions?${queryString({ import: importId, limit: 1 })}`,
+        );
+        return json({
+          import: importId,
+          created,
+          ...(skipped.length && { skipped }),
+          ...(notSent.length && {
+            notSent,
+            note: 'Not all of these arrived: PUT them again to their addresses, then call finish_import again',
+          }),
+          ...(failed.length && { failed }),
+          ...(merged && { merged }),
+          ...(toMerge.length && {
+            toMerge,
+            toMergeNote: 'Not merged yet (still rendering, or refused above): merge_photos with these pairs',
+          }),
+          versionsInImport: total,
+          link: links.library(queryString({ import: importId })),
+        });
+      }),
+    );
   }
 
   // edit ─────────────────────────────────────────────────────────────────────
@@ -2199,6 +2490,43 @@ export function registerTools(
 
   // delete ───────────────────────────────────────────────────────────────────
   if (has('delete')) {
+    if (has('curate'))
+      server.registerTool(
+        'merge_photos',
+        {
+          title: 'Merge JPEGs into their RAW files',
+          description:
+            "Merge images (a camera's JPEGs, culled and tagged before their RAW files were in the library) into the " +
+            'RAW files of the same captures, then move them to the trash. The RAW gets the tags (but leaveTags), ' +
+            'the higher rating, and the label, flag, title and description it lacks; its photo goes to the ' +
+            "image's collection. The image's edits don't carry over. Checked: the source is an image and the " +
+            'target a RAW file of the same camera captured within a second, or it is refused. Give pairs, or find ' +
+            "(the images, by ids or filters): each one's RAW is found by capture time, the file names (a date " +
+            'prefix ignored) telling apart a burst; those without a single one are answered as unpaired and left ' +
+            'alone. All or nothing: a refused pair stops it. Check with dryRun first.',
+          inputSchema: z.object({
+            pairs: z
+              .array(z.object({ source: Uuid.describe('The image (JPEG)'), target: Uuid.describe('Its RAW file') }))
+              .min(1)
+              .max(500)
+              .optional(),
+            find: Target.optional().describe('Or the images whose RAW files are to be found'),
+            leaveTags: LeaveTags,
+            dryRun: DryRun,
+          }),
+          annotations: { destructiveHint: true, openWorldHint: false },
+        },
+        handle(async ({ pairs, find, leaveTags, dryRun }) => {
+          if (!pairs === !find) return refused('Give either pairs or find');
+          const result = await api.post<MergeResult>('/api/versions/merge', {
+            ...(pairs && { pairs }),
+            ...(find && { find: await apiTarget(api, find) }),
+            leaveTags,
+            dryRun: !!dryRun,
+          } satisfies MergeRequest);
+          return json(mergeBrief(result, await collectionPaths(api)));
+        }),
+      );
     server.registerTool(
       'trash_photos',
       {

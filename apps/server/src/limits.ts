@@ -71,8 +71,11 @@ export const MAX_COUNT = {
   collections: 10_000,
   /** Versions of one photo (duplicates). */
   versionsPerPhoto: 100,
-  /** Chunked uploads started and not completed (the app sends one at a time). */
-  openUploads: 20,
+  /**
+   * Chunked uploads started and not completed: the app sends one at a time, an agent
+   * starts an import's files together (`start_import`, up to 200), then sends them.
+   */
+  openUploads: 200,
   /** Shares of one's library (roadmap 8.18). */
   shares: 200,
   /** Accounts and links on one share. */

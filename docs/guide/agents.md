@@ -42,6 +42,11 @@ What an agent may do:
   the tags under it along); saved searches; the order of a photo's versions. Agents can also rename or move many
   collections at once ("name every day collection of 2026 as its date and place"),
   checking it first; only through agents for now.
+  Curating also lets an agent **import** files from where it runs (your computer, for
+  Claude Code): it checks which the library has already, then sends the others itself,
+  each to an address of its own that only takes that file. The import is listed in the
+  library's Imports with the agent's name. Sidecars (`.xmp`) aren't read: the agent gives
+  the tags, rating and label itself.
 - **Edit**: apply presets, styles and LUTs, set a module's parameters, switch modules on
   and off, mask them, auto-tune filmic and the tone curve, undo and redo; copy a photo's
   edits to others (as copy and paste does: not its crop, retouching or lens correction
@@ -49,7 +54,8 @@ What an agent may do:
   version of a photo (a copy of its edits, or a fresh start) to try something without
   touching the first.
 - **Delete** (never ticked for you): move photos to the trash and back, delete and merge
-  tags and collections, delete presets and styles (a deleted collection's photos stay in the library, in no
+  tags and collections, delete presets and styles; with Curate, **merge a camera's JPEGs
+  into their RAW files** (below) (a deleted collection's photos stay in the library, in no
   collection). No photo is ever deleted for good through an agent: emptying the trash
   stays in the app. The trash says which agent moved a photo there.
 
@@ -69,7 +75,7 @@ instances (Other instances, Receiving) can't be used by agents, nor the other wa
 - A photo open in the developer follows an agent's edits: within a few seconds it takes
   them, and says what changed. If you were changing it at the same moment, your change is
   refused (the version changed elsewhere) until you reload. Neither side's edits are lost.
-- Retouching and crops are done in the app; exports and imports stay in the app too.
+- Retouching is done in the app; exports stay in the app too.
 - An agent can give you links into the app: to the library with the filters it searched
   with, to a photo selected there (among those filters or in the whole library), or to a
   photo in the developer.
@@ -83,6 +89,19 @@ reads (where a tone curve's nodes fall on this photo, which hues a mask would pi
 before adding it. It crops in the frame it sees, to an aspect ratio if asked ("a 4:5
 crop on the couple"), and can start a photo over from its defaults (undo brings the
 edits back). It can't export yet.
+
+## JPEGs and their RAW files
+
+Imported both, a RAW file and its camera's JPEG are two photos. When the JPEGs were
+culled and tagged first, an agent can merge each into its RAW file: the RAW gets its tags
+(but those you ask to leave behind, like a workflow tag), the higher rating, its label,
+flag, title and description when it has none, and its collection; the JPEG goes to the
+trash. Its edits don't carry over (they're a JPEG's). The agent finds each JPEG's RAW file
+by capture time (same camera, within a second; the file names, a date in front ignored,
+tell apart a burst), says which it can't pair and why rather than guess, and checks the
+merge before making it. "Import the RAW files in this folder and merge them over their
+JPEGs tagged workflows|need-raw" is one job: a RAW file is merged once the server has read
+it (its first render).
 
 ## Culling
 

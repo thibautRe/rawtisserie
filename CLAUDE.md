@@ -193,6 +193,15 @@ documentation site) are in docs/guide/.
   is the app's `/oauth/authorize`. The developer follows edits made elsewhere
   (`useAutosave`'s `follow`): a new way to change a version's history must bump its
   `revision`, or an open developer won't see it.
+  Agents import (roadmap 8.21: `start_import`, `finish_import`) through the app's chunked
+  uploads: an upload started with `link` answers an address (`/api/upload-links/:token`,
+  `uploadLinkRoutes`, hashed in `uploads.link_hash`, expiring) that authorises by itself
+  and takes the whole file in one PUT, for the agent's `curl`; `imports.agent_name` says
+  which agent. `merge_photos` (8.20, `photos/merge.ts`, `POST /api/versions/merge`) merges
+  an image into the RAW of the same capture and trashes it; `uploads.replaces` merges a
+  RAW over a version once it's in (`finish_import`, after its first render reads its
+  capture time). Merging refuses anything but an image into a RAW of the same camera
+  within a second (`refusal`): keep that check, agents rely on it.
   Tools answer links into the app (`appLinks`): the library's address has its filters and,
   when one photo is selected, `selected` (`useSelectedInAddress`; not a filter, kept out
   of `useLibrarySearch`'s search), which a link opens on (`/api/versions/position`).

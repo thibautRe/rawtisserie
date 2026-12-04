@@ -8,7 +8,7 @@
  * untouched for `ABANDONED_AFTER` are deleted.
  */
 import { COLOR_LABELS } from '@rawtisserie/api';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -31,7 +31,7 @@ import { type SkipKind, UNSUPPORTED, ingestReceived, isSupportedName, versionFor
 import { CollectionPath, collectionAt } from './collections.ts';
 import { Tag } from './tags.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
-import { notForAgents } from '../mcp/exposure.ts';
+import { agents, notForAgents } from '../mcp/exposure.ts';
 
 /** The most a chunk may hold (the app sends 8 MiB). */
 export const MAX_CHUNK = 16 * 1024 * 1024;
@@ -127,6 +127,48 @@ async function madeBy(ownerId: string, row: Uploads): Promise<VersionRow[]> {
 /** Uploads with a chunk being written: one at a time each. */
 const writing = new Set<string>();
 
+/** How long an upload's address (`link`, for an agent's HTTP client) takes the file. */
+export const LINK_LIFETIME_MS = 12 * 3600_000;
+const hashLink = (token: string) => createHash('sha256').update(token).digest('base64url');
+
+/**
+ * Write `stream` at `offset` (what the server has; null: from the start again, dropping
+ * what it had), at most `max` bytes and never past the upload's size. Answers the new
+ * offset; a request cut short keeps what arrived.
+ */
+async function append(row: Uploads, stream: Readable, offset: number | null, declared: number, max: number) {
+  if (writing.has(row.id)) throw new UploadError(409, 'A chunk is being written', { offset: await received(row.id) });
+  writing.add(row.id);
+  try {
+    const have = await received(row.id);
+    if (have === null) throw new UploadError(404, 'Upload not found');
+    if (offset !== null && offset !== have)
+      throw new UploadError(409, 'Not at the end of what was received', { offset: have });
+    const start = offset ?? 0;
+    // Refused before reading it, when it says how long it is.
+    if (declared > max || start + declared > row.size) throw new UploadError(413, 'Too much data');
+    let length = 0;
+    stream.on('data', (chunk: Buffer) => {
+      length += chunk.length;
+      if (length > max || start + length > row.size) stream.destroy(new UploadError(413, 'Too much data'));
+    });
+    await pipeline(stream, createWriteStream(fileOf(row.id), { flags: offset === null ? 'w' : 'a' }));
+    await uploads(db).update({ id: row.id }, { updated_at: new Date() });
+    return start + length;
+  } finally {
+    writing.delete(row.id);
+  }
+}
+
+/** An open upload as `GET /api/uploads` lists it. */
+const listed = async (row: Uploads) => ({
+  id: row.id,
+  filename: row.filename,
+  size: row.size,
+  offset: (await received(row.id)) ?? 0,
+  replaces: row.replaces,
+});
+
 export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { renderQueue: RenderQueue }) {
   app.addHook('preHandler', requireUser);
   // Chunks are read as a stream, counted as they come (`MAX_CHUNK`).
@@ -135,7 +177,7 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
   const limited = {
     config: {
       rateLimit: RATE_LIMITS.uploads,
-      mcp: notForAgents('imports are files, sent from the browser, not tool calls'),
+      mcp: agents('start_import'),
     },
   };
 
@@ -166,6 +208,13 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
         allowDeleted: z.boolean().optional(),
         /** The collection it goes to (roadmap 8.14), as a path of names: made if needed. */
         collection: CollectionPath.optional(),
+        /**
+         * Answer an address that takes the file by itself (`PUT /api/upload-links/:token`,
+         * no cookie): for an agent's HTTP client (roadmap 8.21). Shown once, stored hashed.
+         */
+        link: z.boolean().optional(),
+        /** The version (a JPEG) it's the RAW file of: merged into it once in (roadmap 8.20). */
+        replaces: z.uuid().optional(),
         /** darktable's duplicates of the photo: more versions, created with it. */
         duplicates: z
           .array(VersionFields)
@@ -187,10 +236,18 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
     // Files only in the trash are counted already, but that's only known once hashed:
     // `complete` checks again, and such an upload over the quota is taken in then.
     if (!fits(usage, Number(open!.bytes) + body.size)) return skip('quota', quotaExceeded(usage));
+    if (body.replaces) {
+      const [found] = await db.query(sql`
+        SELECT 1 FROM ${VERSIONS_FROM}
+        WHERE v.id = ${body.replaces} AND p.owner_id = ${user.id} AND v.trashed_at IS NULL`);
+      if (!found) throw new HttpError(404, `No version ${body.replaces} in the library (replaces)`);
+    }
     if (body.import)
-      await db.query(
-        sql`INSERT INTO imports (owner_id, id) VALUES (${user.id}, ${body.import}) ON CONFLICT DO NOTHING`,
-      );
+      await db.query(sql`
+        INSERT INTO imports (owner_id, id, agent_name) VALUES (${user.id}, ${body.import}, ${request.actingAgent})
+        ON CONFLICT DO NOTHING`);
+    const link = body.link ? randomBytes(32).toString('base64url') : null;
+    const linkExpiresAt = link ? new Date(Date.now() + LINK_LIFETIME_MS) : null;
     const [row] = await uploads(db).insert({
       owner_id: user.id,
       filename,
@@ -202,58 +259,66 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
       collection: body.collection ?? null,
       // pg-typed encodes jsonb columns itself.
       duplicates: body.duplicates?.length ? body.duplicates.map(uploadColumns) : null,
+      link_hash: link && hashLink(link),
+      link_expires_at: linkExpiresAt,
+      replaces: body.replaces ?? null,
     });
     await mkdir(uploadsDir(), { recursive: true });
     await writeFile(fileOf(row!.id), '');
-    return reply.code(201).send({ id: row!.id, offset: 0 });
+    return reply
+      .code(201)
+      .send({ id: row!.id, offset: 0, ...(link && { link, linkExpiresAt: linkExpiresAt!.toISOString() }) });
+  });
+
+  /** The uploads of an import not taken in yet (an agent's, to finish it), with what the server has of each. */
+  app.get('/api/uploads', { config: { ...limited.config, mcp: agents('finish_import') } }, async (request) => {
+    const { import: importId } = z.object({ import: z.uuid() }).parse(request.query);
+    const rows = (await db.query(sql`
+      SELECT * FROM uploads WHERE owner_id = ${currentUser(request).id} AND import_id = ${importId}
+      ORDER BY created_at, id`)) as Uploads[];
+    return { uploads: await Promise.all(rows.map(listed)) };
   });
 
   /** How much of it the server has. */
-  app.get('/api/uploads/:id', limited, async (request, reply) => {
-    try {
-      const row = await find(currentUser(request).id, (request.params as { id: string }).id);
-      return { offset: (await received(row.id)) ?? 0, size: row.size };
-    } catch (err) {
-      return fail(err, reply);
-    }
-  });
+  app.get(
+    '/api/uploads/:id',
+    { config: { ...limited.config, mcp: agents('finish_import') } },
+    async (request, reply) => {
+      try {
+        const row = await find(currentUser(request).id, (request.params as { id: string }).id);
+        return { offset: (await received(row.id)) ?? 0, size: row.size };
+      } catch (err) {
+        return fail(err, reply);
+      }
+    },
+  );
 
   /**
    * The next chunk, at `Upload-Offset` (what the server has: otherwise 409 with the
    * right `offset`). Answers the new offset. A chunk cut short keeps what arrived.
    */
-  app.put('/api/uploads/:id', limited, async (request, reply) => {
-    const stream = request.body as Readable;
-    try {
-      const row = await find(currentUser(request).id, (request.params as { id: string }).id);
-      if (writing.has(row.id))
-        throw new UploadError(409, 'A chunk is being written', { offset: await received(row.id) });
-      writing.add(row.id);
+  app.put(
+    '/api/uploads/:id',
+    {
+      config: {
+        ...limited.config,
+        mcp: notForAgents('the browser’s chunks: agents send whole files to the address start_import answers'),
+      },
+    },
+    async (request, reply) => {
+      const stream = request.body as Readable;
       try {
+        const row = await find(currentUser(request).id, (request.params as { id: string }).id);
         const offset = Number(request.headers['upload-offset']);
-        const have = await received(row.id);
-        if (have === null) throw new UploadError(404, 'Upload not found');
-        if (offset !== have) throw new UploadError(409, 'Not at the end of what was received', { offset: have });
-        // Refused before reading it, when it says how long it is (browsers do).
         const declared = Number(request.headers['content-length'] ?? 0);
-        if (declared > MAX_CHUNK || have + declared > row.size) throw new UploadError(413, 'Too much data');
-        let length = 0;
-        stream.on('data', (chunk: Buffer) => {
-          length += chunk.length;
-          if (length > MAX_CHUNK || have + length > row.size) stream.destroy(new UploadError(413, 'Too much data'));
-        });
-        await pipeline(stream, createWriteStream(fileOf(row.id), { flags: 'a' }));
-        await uploads(db).update({ id: row.id }, { updated_at: new Date() });
-        return { offset: have + length };
-      } finally {
-        writing.delete(row.id);
+        return { offset: await append(row, stream, offset, declared, MAX_CHUNK) };
+      } catch (err) {
+        stream.resume();
+        if (err instanceof HttpError) return fail(err, reply);
+        throw err;
       }
-    } catch (err) {
-      stream.resume();
-      if (err instanceof HttpError) return fail(err, reply);
-      throw err;
-    }
-  });
+    },
+  );
 
   /**
    * Take it in, once it's all there: answers like `POST /api/photos`, for this file. The
@@ -261,94 +326,144 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
    * restarting) can be sent again: the file is gone by then (taken in), but its hash
    * finds the versions it made.
    */
-  app.post('/api/uploads/:id/complete', limited, async (request, reply) => {
-    const user = currentUser(request);
-    try {
-      const row = await find(user.id, (request.params as { id: string }).id);
-      if (writing.has(row.id))
-        throw new UploadError(409, 'A chunk is being written', { offset: await received(row.id) });
-      const have = await received(row.id);
-      if (have === null && row.sha256) {
-        const made = await madeBy(user.id, row);
-        await uploads(db).delete({ id: row.id });
-        // Taken in, but its answer was lost.
-        if (made.length) return reply.code(201).send({ created: made.map(versionDto), skipped: [] });
-        // Skipped, or lost while taken in: sent again from the start, it gets its answer.
-        throw new UploadError(404, 'Upload not found');
-      }
-      if (have !== row.size) throw new UploadError(409, 'Not all of it was received', { offset: have ?? 0 });
-      writing.add(row.id);
+  app.post(
+    '/api/uploads/:id/complete',
+    { config: { ...limited.config, mcp: agents('finish_import') } },
+    async (request, reply) => {
+      const user = currentUser(request);
       try {
-        const hash = createHash('sha256');
-        await pipeline(createReadStream(fileOf(row.id)), hash);
-        const sha256 = hash.digest('hex');
-        await uploads(db).update({ id: row.id }, { sha256 });
-        // Checked like the versions' columns when stored.
-        const columns: Partial<Versions> = { import_id: row.import_id, ...versionColumns(row) };
-        const result = await ingestReceived(
-          user.id,
-          row.filename,
-          { tempPath: fileOf(row.id), size: row.size, sha256 },
-          { allowDeleted: row.allow_deleted, version: columns, modifiedAt: row.file_modified_at },
-        );
-        const taken = await versionFor(result, row.filename, columns);
-        if ('skipped' in taken) {
+        const row = await find(user.id, (request.params as { id: string }).id);
+        if (writing.has(row.id))
+          throw new UploadError(409, 'A chunk is being written', { offset: await received(row.id) });
+        const have = await received(row.id);
+        if (have === null && row.sha256) {
+          const made = await madeBy(user.id, row);
           await uploads(db).delete({ id: row.id });
-          return { created: [], skipped: [taken.skipped] };
+          // Taken in, but its answer was lost.
+          if (made.length) return reply.code(201).send({ created: made.map(versionDto), skipped: [] });
+          // Skipped, or lost while taken in: sent again from the start, it gets its answer.
+          throw new UploadError(404, 'Upload not found');
         }
-        // A photo in a collection already (back from the trash) stays there.
-        const path = row.collection?.filter((n): n is string => !!n);
-        if (path?.length)
-          await db.tx(async (tx) => {
-            const collectionId = await collectionAt(tx, user.id, path);
-            await tx.query(sql`
+        if (have !== row.size) throw new UploadError(409, 'Not all of it was received', { offset: have ?? 0 });
+        writing.add(row.id);
+        try {
+          const hash = createHash('sha256');
+          await pipeline(createReadStream(fileOf(row.id)), hash);
+          const sha256 = hash.digest('hex');
+          await uploads(db).update({ id: row.id }, { sha256 });
+          // Checked like the versions' columns when stored.
+          const columns: Partial<Versions> = { import_id: row.import_id, ...versionColumns(row) };
+          const result = await ingestReceived(
+            user.id,
+            row.filename,
+            { tempPath: fileOf(row.id), size: row.size, sha256 },
+            { allowDeleted: row.allow_deleted, version: columns, modifiedAt: row.file_modified_at },
+          );
+          const taken = await versionFor(result, row.filename, columns);
+          if ('skipped' in taken) {
+            await uploads(db).delete({ id: row.id });
+            return { created: [], skipped: [taken.skipped] };
+          }
+          // A photo in a collection already (back from the trash) stays there.
+          const path = row.collection?.filter((n): n is string => !!n);
+          if (path?.length)
+            await db.tx(async (tx) => {
+              const collectionId = await collectionAt(tx, user.id, path);
+              await tx.query(sql`
               UPDATE photos SET collection_id = ${collectionId}
               WHERE id = (SELECT photo_id FROM versions WHERE id = ${taken.versionId}) AND collection_id IS NULL`);
-          });
-        // Uploads started before the fix kept them as a JSON string.
-        const stored = typeof row.duplicates === 'string' ? (JSON.parse(row.duplicates) as unknown) : row.duplicates;
-        const duplicates = (Array.isArray(stored) ? stored : []) as UploadColumns[];
-        const ids = [
-          taken.versionId,
-          ...(await addDuplicates(
+            });
+          // Uploads started before the fix kept them as a JSON string.
+          const stored = typeof row.duplicates === 'string' ? (JSON.parse(row.duplicates) as unknown) : row.duplicates;
+          const duplicates = (Array.isArray(stored) ? stored : []) as UploadColumns[];
+          const ids = [
             taken.versionId,
-            duplicates.map((d) => ({ import_id: row.import_id, ...versionColumns(d) })),
-          )),
-        ];
-        const created = (await db.query(sql`
+            ...(await addDuplicates(
+              taken.versionId,
+              duplicates.map((d) => ({ import_id: row.import_id, ...versionColumns(d) })),
+            )),
+          ];
+          const created = (await db.query(sql`
           SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM} WHERE v.id = ANY(${ids})
           ORDER BY v.position, v.id`)) as VersionRow[];
-        for (const id of ids) renderQueue.enqueue(id);
-        await uploads(db).delete({ id: row.id });
-        // The upload's own version first.
-        return reply.code(201).send({
-          created: created.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)).map(versionDto),
-          skipped: [],
-        });
-      } finally {
-        writing.delete(row.id);
-      }
-    } catch (err) {
-      return fail(err, reply);
-    }
-  });
-
-  /** Give up on it. */
-  app.delete(
-    '/api/uploads/:id',
-    { config: { mcp: notForAgents('imports are files, sent from the browser, not tool calls') } },
-    async (request, reply) => {
-      try {
-        const row = await find(currentUser(request).id, (request.params as { id: string }).id);
-        if (writing.has(row.id)) throw new UploadError(409, 'A chunk is being written');
-        await uploads(db).delete({ id: row.id });
-        await rm(fileOf(row.id), { force: true });
-        return reply.code(204).send();
+          for (const id of ids) renderQueue.enqueue(id);
+          await uploads(db).delete({ id: row.id });
+          // The upload's own version first.
+          return reply.code(201).send({
+            created: created.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)).map(versionDto),
+            skipped: [],
+          });
+        } finally {
+          writing.delete(row.id);
+        }
       } catch (err) {
         return fail(err, reply);
       }
     },
   );
+
+  /** Give up on it. */
+  app.delete('/api/uploads/:id', { config: { mcp: agents('finish_import') } }, async (request, reply) => {
+    try {
+      const row = await find(currentUser(request).id, (request.params as { id: string }).id);
+      if (writing.has(row.id)) throw new UploadError(409, 'A chunk is being written');
+      await uploads(db).delete({ id: row.id });
+      await rm(fileOf(row.id), { force: true });
+      return reply.code(204).send();
+    } catch (err) {
+      return fail(err, reply);
+    }
+  });
+}
+
+/**
+ * Upload addresses (roadmap 8.21): an upload started with `link` takes its file at
+ * `/api/upload-links/:token`, without a cookie or a token (an agent's `curl -T`), until
+ * `LINK_LIFETIME_MS`. A PUT without `Upload-Offset` sends the whole file (again, from the
+ * start); with it, the rest from there, as the app's chunks. GET says how much is there.
+ */
+export async function uploadLinkRoutes(app: FastifyInstance) {
+  // Whatever its type (curl sends none, or what the file is): read as it comes.
+  app.addContentTypeParser('*', (_req, payload, done) => done(null, payload));
+  const config = {
+    rateLimit: RATE_LIMITS.uploads,
+    mcp: agents('start_import'),
+  };
+  const byLink = async (token: string): Promise<Uploads> => {
+    const [row] = (await db.query(sql`
+      SELECT * FROM uploads WHERE link_hash = ${hashLink(token)} AND link_expires_at > now()`)) as Uploads[];
+    if (!row) throw new UploadError(404, 'No such upload: its address expired, or the file was taken in');
+    return row;
+  };
+  const fail = (err: unknown, reply: FastifyReply) => {
+    if (err instanceof HttpError)
+      return reply.code(err.statusCode).send({ error: err.message, ...(err instanceof UploadError && err.body) });
+    throw err;
+  };
+
+  app.get('/api/upload-links/:token', { config }, async (request, reply) => {
+    try {
+      const row = await byLink((request.params as { token: string }).token);
+      return { filename: row.filename, offset: (await received(row.id)) ?? 0, size: row.size };
+    } catch (err) {
+      return fail(err, reply);
+    }
+  });
+
+  app.put('/api/upload-links/:token', { config }, async (request, reply) => {
+    const stream = (request.body as Readable | undefined) ?? request.raw;
+    try {
+      const row = await byLink((request.params as { token: string }).token);
+      const header = request.headers['upload-offset'];
+      const offset = header === undefined ? null : Number(header);
+      const declared = Number(request.headers['content-length'] ?? 0);
+      const at = await append(row, stream, offset, declared, row.size);
+      return { filename: row.filename, offset: at, size: row.size, complete: at === row.size };
+    } catch (err) {
+      stream.resume();
+      return fail(err, reply);
+    }
+  });
 }
 
 /**

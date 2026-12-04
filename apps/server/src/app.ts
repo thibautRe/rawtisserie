@@ -18,7 +18,8 @@ import { photoRoutes } from './photos/routes.ts';
 import { collectionRoutes } from './photos/collections.ts';
 import { filterPresetRoutes } from './photos/filterPresets.ts';
 import { trashRoutes } from './photos/trash.ts';
-import { uploadRoutes } from './photos/uploads.ts';
+import { mergeRoutes } from './photos/merge.ts';
+import { uploadLinkRoutes, uploadRoutes } from './photos/uploads.ts';
 import { tagRoutes } from './photos/tags.ts';
 import { receiveRoutes } from './transfer/receive.ts';
 import { TransferRunner, sendRoutes } from './transfer/send.ts';
@@ -76,7 +77,10 @@ export async function buildApp() {
   await app.register(authRoutes);
   await app.register(photoRoutes, { renderQueue, zoom });
   await app.register(trashRoutes);
+  await app.register(mergeRoutes);
   await app.register(uploadRoutes, { renderQueue });
+  // Upload addresses (an agent's imports): signed out, the address authorises.
+  await app.register(uploadLinkRoutes);
   await app.register(tagRoutes);
   await app.register(collectionRoutes);
   await app.register(shareRoutes, { zoom });

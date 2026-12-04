@@ -835,39 +835,37 @@ export async function photoRoutes(
    * and a file deleted for good is only known by its hash). An import asks before
    * sending them; the upload checks again.
    */
-  app.post(
-    '/api/photos/check',
-    { config: { mcp: notForAgents('imports are files, sent from the browser, not tool calls') } },
-    async (request) => {
-      const { hashes = [], files = [] } = z
-        .object({
-          hashes: z.array(Sha256).max(1000).optional(),
-          files: z
-            .array(z.object({ name: z.string().max(1000), size: z.number().int().min(0), modified: z.number().int() }))
-            .max(5000)
-            .optional(),
-        })
-        .refine((b) => b.hashes?.length || b.files?.length, 'Nothing to check')
-        .parse(request.body);
-      const user = currentUser(request);
-      const rows = hashes.length
-        ? ((await db.query(sql`
+  app.post('/api/photos/check', { config: { mcp: agents('start_import') } }, async (request) => {
+    const { hashes = [], files = [] } = z
+      .object({
+        hashes: z.array(Sha256).max(1000).optional(),
+        files: z
+          .array(z.object({ name: z.string().max(1000), size: z.number().int().min(0), modified: z.number().int() }))
+          .max(5000)
+          .optional(),
+      })
+      .refine((b) => b.hashes?.length || b.files?.length, 'Nothing to check')
+      .parse(request.body);
+    const user = currentUser(request);
+    const rows = hashes.length
+      ? ((await db.query(sql`
           SELECT p.sha256, p.original_filename AS filename,
-            EXISTS (SELECT 1 FROM versions v WHERE v.photo_id = p.id AND v.trashed_at IS NULL) AS in_library
+            (SELECT v.id FROM versions v WHERE v.photo_id = p.id AND v.trashed_at IS NULL
+              ORDER BY v.position, v.id LIMIT 1) AS version_id
           FROM photos p WHERE p.owner_id = ${user.id} AND p.sha256 = ANY(${hashes})`)) as {
-            sha256: string;
-            filename: string;
-            in_library: boolean;
-          }[])
-        : [];
-      const deleted = hashes.length
-        ? ((await db.query(sql`
+          sha256: string;
+          filename: string;
+          version_id: string | null;
+        }[])
+      : [];
+    const deleted = hashes.length
+      ? ((await db.query(sql`
           SELECT sha256 FROM deleted_originals WHERE owner_id = ${user.id} AND sha256 = ANY(${hashes})`)) as {
-            sha256: string;
-          }[])
-        : [];
-      const byName = files.length
-        ? ((await db.query(sql`
+          sha256: string;
+        }[])
+      : [];
+    const byName = files.length
+      ? ((await db.query(sql`
           SELECT DISTINCT ON (f.i) f.i,
             EXISTS (SELECT 1 FROM versions v WHERE v.photo_id = p.id AND v.trashed_at IS NULL) AS in_library
           FROM jsonb_to_recordset(${JSON.stringify(files.map((f, i) => ({ ...f, i })))}::jsonb)
@@ -875,22 +873,23 @@ export async function photoRoutes(
           JOIN photos p ON p.owner_id = ${user.id} AND p.original_filename = f.name AND p.file_size = f.size
             AND p.file_modified_at = 'epoch'::timestamptz + f.modified * interval '1 millisecond'
           ORDER BY f.i, in_library DESC`)) as { i: number; in_library: boolean }[])
-        : [];
-      const known = new Set(rows.map((r) => r.sha256));
-      return {
-        files: [
-          ...rows.map((r) => ({
-            sha256: r.sha256,
-            status: r.in_library ? ('library' as const) : ('trash' as const),
-            filename: r.filename,
-          })),
-          ...deleted.filter((d) => !known.has(d.sha256)).map((d) => ({ sha256: d.sha256, status: 'deleted' as const })),
-        ],
-        /** By index in `files`: those found. */
-        named: byName.map((r) => ({ index: r.i, status: r.in_library ? ('library' as const) : ('trash' as const) })),
-      };
-    },
-  );
+      : [];
+    const known = new Set(rows.map((r) => r.sha256));
+    return {
+      files: [
+        ...rows.map((r) => ({
+          sha256: r.sha256,
+          status: r.version_id ? ('library' as const) : ('trash' as const),
+          filename: r.filename,
+          /** Its first version in the library. */
+          ...(r.version_id && { versionId: r.version_id }),
+        })),
+        ...deleted.filter((d) => !known.has(d.sha256)).map((d) => ({ sha256: d.sha256, status: 'deleted' as const })),
+      ],
+      /** By index in `files`: those found. */
+      named: byName.map((r) => ({ index: r.i, status: r.in_library ? ('library' as const) : ('trash' as const) })),
+    };
+  });
 
   /**
    * Upload one or more RAW files (multipart/form-data, field name `files`). Each gets one
@@ -899,7 +898,11 @@ export async function photoRoutes(
    */
   app.post(
     '/api/photos',
-    { config: { mcp: notForAgents('imports are files, sent from the browser, not tool calls') } },
+    {
+      config: {
+        mcp: notForAgents('files sent from the browser in one request: agents import through start_import’s addresses'),
+      },
+    },
     async (request, reply) => {
       const user = currentUser(request);
       const query = z

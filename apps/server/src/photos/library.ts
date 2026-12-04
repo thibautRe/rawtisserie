@@ -114,9 +114,9 @@ export async function facetsOf(scope: Scope, filters: PhotoFilters, { imports = 
       FROM ${VERSIONS_FROM} WHERE ${where}`),
     imports
       ? db.query(sql`
-          SELECT i.id AS value, count(*)::int AS count, i.created_at AS "importedAt", i.source
+          SELECT i.id AS value, count(*)::int AS count, i.created_at AS "importedAt", i.source, i.agent_name AS agent
           FROM ${VERSIONS_FROM} JOIN imports i ON i.owner_id = p.owner_id AND i.id = v.import_id
-          WHERE ${notByImport} GROUP BY i.id, i.created_at, i.source ORDER BY i.created_at DESC LIMIT 50`)
+          WHERE ${notByImport} GROUP BY i.id ORDER BY i.created_at DESC LIMIT 50`)
       : [],
     db.query(sql`
       SELECT p.collection_id AS value, count(*)::int AS count FROM ${VERSIONS_FROM}

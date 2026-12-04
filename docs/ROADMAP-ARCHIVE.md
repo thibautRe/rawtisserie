@@ -1957,5 +1957,58 @@ already there, `docs/guide/` gets a page on connecting a client, and `DEPLOYMENT
 `/mcp` is served.
 
 **Not planned:** exports and imports through MCP (exports run in the browser until M6
-step 1; uploads are large files, not tool calls). The describing of modules, an open
+step 1; uploads are large files, not tool calls). Imports were planned after all, and
+built as 8.21: files go to upload addresses, not through tool calls. The describing of modules, an open
 question while scoping, was answered by `describe_module` (phase 1).
+
+### 8.21 Imports through the MCP server (M–L) — done
+
+> **Done** 2026-12-04, with 8.20's merge. `start_import` (curate) takes each file's name,
+> size, SHA-256 and modification time, with a collection, tags, rating, label and flag for
+> all or per file; files the library has (or its trash, or deleted before:
+> `/api/photos/check`, which now answers a known file's version id) are skipped, the others
+> each get an upload (`POST /api/uploads` with `link`) whose address,
+> `/api/upload-links/:token` (`uploadLinkRoutes`, hashed in `uploads.link_hash`, 12 hours),
+> takes the whole file in one PUT without a cookie (`curl -T`), or the rest from
+> `Upload-Offset`; a PUT without it starts over, so sending again after a failure just
+> works. `finish_import` completes what arrived whole (`/api/uploads/:id/complete`, as the
+> app: checks, quotas, the render queue), lists what didn't (`GET /api/uploads?import=`),
+> or drops it (`abandon`). A file given `replaces` (needs delete) is merged over that
+> version once its first render has read its capture time, waited for up to 90 s; those
+> not read by then are answered as pairs for `merge_photos`. `imports.agent_name` says which
+> agent made an import (the library's Imports: "by …"). `MAX_COUNT.openUploads` went from
+> 20 to 200 for it. Not done: sidecars read on the server, collections by capture time.
+
+Asked on 2026-12-04, from the second JPG → RAW job: 41 photos tagged
+`workflows|need-raw` on rawtisserie.com, their RAWs in a folder on the agent's computer
+(39 matched; none in the library or the trash yet). The agent found and paired them
+over MCP, but couldn't upload: every upload route is `notForAgents('imports are files,
+sent from the browser, not tool calls')`, so the user had to import them in the app
+before the merge (8.20) could go on. An agent with files on the user's computer should
+be able to do the whole job.
+
+- **Files don't go through tool calls.** A RAW is 25–80 MB: as base64 in a tool's
+  arguments it doesn't fit an agent's output. So a tool (`start_import`) answers an
+  upload address for each file, short-lived and usable only for that file and that
+  import, which the agent sends to with `curl` (or its own HTTP tool) from where the
+  files are; a second tool (`finish_import`) takes them in and answers the new versions'
+  ids. Over the existing chunked, resumable `/api/uploads` (`ingestReceived`), so
+  checks, limits, quotas (`fits`) and the render queue stay the same. The address
+  authorises by itself (no cookie, no bearer token the agent would have to hold), like
+  a share's link: stored hashed, expiring, counted in `limits.ts`.
+- **Checked before sending, as the import review does:** the tool takes each file's
+  name, size, modification time and SHA-256 (the agent computes it locally) and answers
+  which are known (library, trash, `deleted_originals`) before anything is sent, with
+  `allowDeleted` as the app has.
+- **What the review decides, as arguments:** the collection (by path, or the
+  review's sorting by capture time), tags, rating and label for the new versions, and
+  sidecars (`.xmp`: tags, darktable/Ansel edits) sent beside their RAW, read by the
+  server rather than the browser (`fileTags.ts` and `importedEdits.ts` run in the
+  browser today: decide whether to port them or leave sidecars out at first).
+- **Attaching to an existing photo:** an option that sends a RAW as the counterpart of
+  a version already there, so 8.20's merge runs right after its import (one call for
+  the job: "these files replace those JPGs").
+- `trashed_via`-like attribution: versions an agent imported say so (`acting agent`),
+  and the import's id is given back for the library's `?import=` link.
+- Parity: the upload routes then get `agents(...)` with the new tools, and
+  `docs/DEPLOYMENT.md` says where the upload addresses come from.

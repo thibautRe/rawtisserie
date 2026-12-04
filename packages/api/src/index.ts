@@ -278,6 +278,8 @@ export interface ImportFacet {
   importedAt: string;
   /** The instance it was sent from, or null for an upload. */
   source: string | null;
+  /** The agent that imported it (through the MCP server), by its connection's name. */
+  agent: string | null;
 }
 
 export interface Facets {
@@ -464,6 +466,58 @@ export interface Transfer {
  * resolves a filter itself.
  */
 export type Target = { ids: string[] } | { filter: string; except: string[]; keep?: string[] };
+
+/**
+ * `POST /api/versions/merge` (roadmap 8.20): non-RAW images (a camera's JPEGs) merged into
+ * the RAW files of the same captures, then trashed. Given as `pairs`, or found for the
+ * versions `find` targets (a RAW of the same camera captured within a second; the file
+ * names, a date prefix ignored, tell apart several). All or nothing: a refused pair stops
+ * it; sources without a counterpart are left alone (`unpaired`).
+ */
+export interface MergeRequest {
+  pairs?: { source: string; target: string }[];
+  find?: Target;
+  /** Tags not to carry over, each with those under it (a workflow tag: `workflows`). */
+  leaveTags?: string[];
+  dryRun?: boolean;
+}
+
+/** A version of a merge, as it's told. */
+export interface MergeSide {
+  id: string;
+  filename: string;
+}
+
+/** What a merge changes on its target (only what differs). */
+export interface MergeChanges {
+  addTags?: string[];
+  rating?: number;
+  colorLabel?: string;
+  flag?: string;
+  title?: string;
+  description?: string;
+  /** The source's collection (an id), which the target's photo moves to. */
+  collectionId?: string;
+}
+
+export interface MergedPair {
+  source: MergeSide;
+  target: MergeSide;
+  changes: MergeChanges;
+  /** The source had edits: they're a JPEG's and don't carry over. */
+  sourceEdited: boolean;
+}
+
+export interface MergeResult {
+  dryRun: boolean;
+  /** Merged (the sources trashed), or not: a dry run, or a pair refused. */
+  applied: boolean;
+  pairs: MergedPair[];
+  /** Pairs that can't be merged, and why: any stops the merge. */
+  refused: { source: MergeSide; target?: MergeSide; reason: string }[];
+  /** Sources `find` found no single counterpart for: left as they are. */
+  unpaired: { source: MergeSide; reason: string; candidates?: MergeSide[] }[];
+}
 
 /**
  * Where a version is in the library's list (`GET /api/versions/position`, the filters and
