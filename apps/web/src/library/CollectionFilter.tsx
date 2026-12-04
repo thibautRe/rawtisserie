@@ -44,6 +44,10 @@ export const COLLECTIONS_SHOWN = 6;
 
 const NUMERIC = { fontFamily: 'numeric', fontVariantNumeric: 'tabular-nums' } as const;
 
+/** How a click on a collection picks: Shift for a range, `add` to keep the others. */
+type Click = { shift: boolean; add: boolean };
+const KEYBOARD: Click = { shift: false, add: true };
+
 type Naming = { title: string; action: string; name: string | null; hint: string; onName: (name: string) => void };
 
 /** "New collection" for the block's header: one at the top level. */
@@ -109,9 +113,9 @@ export function CollectionFilter({
   const [picker, setPicker] = useState<PickerRequest | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; action: string; run: () => void } | null>(null);
   const searching = query.trim() !== '';
-  // The last collection clicked (Shift-click picks from it), and whether Shift is held on this click.
+  // The last collection clicked (Shift-click picks from it), and how this click picks (read on pointer down).
   const anchor = useRef<string | null>(null);
-  const shift = useRef(false);
+  const click = useRef<Click>(KEYBOARD);
   const holdsPicked = (n: CollectionNode) => picked.some((id) => id !== n.id && isWithin(byId, id, n.id));
   // Unfolded to show a picked collection: they stay unfolded once it's unpicked (Clear all).
   useEffect(() => {
@@ -207,18 +211,36 @@ export function CollectionFilter({
       return next;
     });
 
-  /** Shift-click picks the collections between the last one clicked and this one, on the same level. */
-  const pick = (id: string, siblings: CollectionNode[]) => {
+  /**
+   * A click shows only this collection (again on the only one shown: none). Ctrl/⌘-click, the box
+   * or the keyboard add or remove it. Shift-click picks the collections between the last one
+   * clicked and this one, on the same level, in place of the others (with Ctrl/⌘ too: added).
+   */
+  const pick = (id: string, siblings: { id: string }[]) => {
+    const { shift, add } = click.current;
+    click.current = KEYBOARD;
     const from = siblings.findIndex((n) => n.id === anchor.current);
     const to = siblings.findIndex((n) => n.id === id);
-    if (shift.current && from >= 0 && to >= 0 && from !== to) {
+    if (shift && from >= 0 && to >= 0 && from !== to) {
       const [a, b] = from < to ? [from, to] : [to, from];
       const range = siblings.slice(a, b + 1).map((n) => n.id);
-      search.setAll('collection', [...new Set([...picked, ...range])]);
-    } else {
-      anchor.current = id;
-      search.toggle('collection', id);
+      search.setAll('collection', add ? [...new Set([...picked, ...range])] : range);
+      return;
     }
+    anchor.current = id;
+    if (add) search.toggle('collection', id);
+    else search.setAll('collection', picked.length === 1 && picked[0] === id ? [] : [id]);
+  };
+  const clicking = {
+    onPointerDown: (e: React.PointerEvent) => {
+      click.current = {
+        shift: e.shiftKey,
+        add: e.ctrlKey || e.metaKey || !!(e.target as Element).closest('[data-part=control]'),
+      };
+      // Shift-click: a range, not the text selected.
+      if (e.shiftKey) e.preventDefault();
+    },
+    onKeyDown: () => (click.current = KEYBOARD),
   };
 
   const level = (nodes: CollectionNode[], depth: number, parent: string): React.ReactNode[] => {
@@ -266,12 +288,7 @@ export function CollectionFilter({
               checked={on}
               title={displayCollection(collectionPath(byId, n.id))}
               onCheckedChange={() => pick(n.id, shown)}
-              // Shift-click: a range (read when it changes), not the text selected.
-              onPointerDown={(e) => {
-                shift.current = e.shiftKey;
-                if (e.shiftKey) e.preventDefault();
-              }}
-              onKeyDown={() => (shift.current = false)}
+              {...clicking}
             >
               <Checkbox.HiddenInput />
               <Checkbox.Control />
@@ -359,7 +376,8 @@ export function CollectionFilter({
           size="xs"
           ps="5"
           checked={picked.includes(NO_COLLECTION)}
-          onCheckedChange={() => search.toggle('collection', NO_COLLECTION)}
+          onCheckedChange={() => pick(NO_COLLECTION, [])}
+          {...clicking}
         >
           <Checkbox.HiddenInput />
           <Checkbox.Control />

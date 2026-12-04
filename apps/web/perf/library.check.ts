@@ -2204,12 +2204,20 @@ test('collections: a tree in the filters, newest first, picked with those under 
       .locator('aside')
       .first()
       .screenshot({ path: `${shots}/collections-sidebar.png` });
-  // Picked: one, then another (any of them), then the photos in none.
+  // Picked: one, then another in its place (#8), one more with Ctrl or its box, then the photos in none too.
   await row('c1109').getByText('2026-11-09').click();
   await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'c1109');
   await row('cjapan').getByText('Japan').click();
+  await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'cjapan');
+  await row('c1109')
+    .getByText('2026-11-09')
+    .click({ modifiers: ['ControlOrMeta'] });
+  await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'cjapan,c1109');
+  await row('cjapan').locator('[data-part=control]').click();
+  await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'c1109');
+  await row('cjapan').locator('[data-part=control]').click();
   await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'c1109,cjapan');
-  await page.getByText('No collection', { exact: true }).click();
+  await page.getByText('No collection', { exact: true }).click({ modifiers: ['ControlOrMeta'] });
   await page.waitForURL((u) => u.searchParams.getAll('collection').includes('none'));
   // A search finds one under a folded parent.
   await page.getByLabel('Find a collection').fill('11-10');
@@ -2599,7 +2607,7 @@ test('the info panel keeps its layout from one photo to several: a stack where t
   assert.equal(several.y, one.y);
 });
 
-test('collections: Shift-click picks those between the last one clicked and this one, on a level', async () => {
+test('collections: Shift-click picks those between the last one clicked and this one, on a level, Ctrl adds them', async () => {
   await open('/');
   const row = (id: string) => page.locator(`[data-collection="${id}"]`);
   await page.getByRole('button', { name: 'Unfold 2026' }).click();
@@ -2612,11 +2620,23 @@ test('collections: Shift-click picks those between the last one clicked and this
     .getByText('2026-11-09')
     .click({ modifiers: ['Shift'] });
   await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'c1110,c1109');
-  // Not on the same level: one more, as a plain click.
+  // Not on the same level: picked alone, as a plain click; with Ctrl too, added.
   await row('cjapan')
     .getByText('Japan')
     .click({ modifiers: ['Shift'] });
-  await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'c1110,c1109,cjapan');
+  await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'cjapan');
+  await row('c1110')
+    .getByText('2026-11-10')
+    .click({ modifiers: ['ControlOrMeta'] });
+  await row('c1109')
+    .getByText('2026-11-09')
+    .click({ modifiers: ['ControlOrMeta', 'Shift'] });
+  await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'cjapan,c1110,c1109');
+  // Shift alone: the range (from the last one clicked) in place of the others.
+  await row('c1109')
+    .getByText('2026-11-09')
+    .click({ modifiers: ['Shift'] });
+  await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'c1110,c1109');
 });
 
 test('the trash: what the library shows of a photo, read-only, by tag or collection, and on a phone', async () => {
