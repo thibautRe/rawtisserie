@@ -25,7 +25,16 @@ export function useGridSelection<T extends Photo>(
   /** One slot per photo listed, undefined until its page is in. */
   items: (T | undefined)[],
   initial: { selection: string[]; focusedId: string | null } = { selection: [], focusedId: null },
-  { scope, total = items.length }: { scope?: string; total?: number } = {},
+  {
+    scope,
+    total = items.length,
+    pending = false,
+  }: {
+    scope?: string;
+    total?: number;
+    /** Before the list's first page is in (other filters): nothing is gone from it yet. */
+    pending?: boolean;
+  } = {},
 ) {
   /** The photos whose pages are in, in order. */
   const photos = useMemo(() => items.filter((p) => p !== undefined), [items]);
@@ -40,9 +49,11 @@ export function useGridSelection<T extends Photo>(
   }, [scope, allMatching]);
 
   // Drop selected photos that are no longer listed (deleted / filtered out): those gone
-  // from the pages that are in. (One whose page isn't in yet may still be listed.)
+  // from the pages that are in. (One whose page isn't in yet may still be listed, and
+  // so may all of them while other filters' list is on its way.)
   const listedBefore = useRef(new Set<string>());
   useEffect(() => {
+    if (pending) return;
     const listed = new Set(photos.map((p) => p.id));
     const gone = [...listedBefore.current].filter((id) => !listed.has(id));
     listedBefore.current = listed;
@@ -51,7 +62,7 @@ export function useGridSelection<T extends Photo>(
       const kept = [...sel].filter((id) => !gone.includes(id));
       return kept.length === sel.size ? sel : new Set(kept);
     });
-  }, [photos]);
+  }, [photos, pending]);
 
   /** The selected photos among those loaded (all of them but the unticked, selecting by filter). */
   const selection = useMemo(

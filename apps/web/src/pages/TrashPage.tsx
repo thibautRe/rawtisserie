@@ -46,7 +46,7 @@ export function TrashPage() {
   const { items, total } = trash;
   const summary = trash.summary;
   const everything = summary?.everything ?? total;
-  const grid = useGridSelection(items);
+  const grid = useGridSelection(items, undefined, { pending: trash.isPending });
   const navigate = useNavigate();
   /** That filter alone (a tag's or collection's click): an entry in the browser's history. */
   const showFilter = useCallback(

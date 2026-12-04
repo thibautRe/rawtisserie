@@ -126,13 +126,18 @@ export function LibraryPage() {
    */
   const [loupe, setLoupe] = useState<{ id: string; only: string[] | null; compare?: boolean } | null>(restored.loupe);
   // Select all (Ctrl+A) selects every photo the filters match (roadmap 8.13).
-  const grid = useGridSelection(items, restored, { scope: search.search, total });
+  const grid = useGridSelection(items, restored, { scope: search.search, total, pending: library.isPending });
   const [ask, askDialog] = useConfirmLarge();
   const { photos, selection, focusedId, focusedIndex, selectOne } = grid;
   // One version selected that the grid doesn't list (another version of a photo, picked in
-  // the info panel): the grid highlights nothing, and it's read on its own.
+  // the info panel): the grid highlights nothing, and it's read on its own. (Not while
+  // other filters' list is on its way: it may be listed there.)
   const outsideId =
-    !grid.allMatching && grid.count === 1 && !grid.selected.length && !items.some((p) => p && selection.has(p.id))
+    !library.isPending &&
+    !grid.allMatching &&
+    grid.count === 1 &&
+    !grid.selected.length &&
+    !items.some((p) => p && selection.has(p.id))
       ? ([...selection][0] ?? null)
       : null;
   const { data: outsideVersion } = usePhoto(outsideId ?? undefined);
