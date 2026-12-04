@@ -45,6 +45,9 @@ export function describeFilters(query: string): string {
   if (p.get('edited') === 'true') parts.push('edited');
   if (p.get('edited') === 'false') parts.push('not edited');
   if (p.get('untagged') === 'true') parts.push('no tags');
+  if (p.get('severalVersions') === 'true') parts.push('several versions');
+  const stems = p.getAll('stem');
+  if (stems.length) parts.push(stems.length === 1 ? `named ${stems[0]}` : `${stems.length} file names`);
   parts.push(...describeTags(p));
   if (p.has('from') || p.has('to')) parts.push('dates');
   parts.push(...p.getAll('camera'), ...p.getAll('lens'));

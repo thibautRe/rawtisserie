@@ -32,7 +32,7 @@ import {
 import { lensfun } from '@rawtisserie/pipeline/node';
 import { currentUser, requireUser } from '../auth/routes.ts';
 import { db, historyEntries, photos, sql, versions } from '../db.ts';
-import type { Queryable } from '@databases/pg';
+import type { Queryable, SQLQuery } from '@databases/pg';
 import { badRequest, conflict, notFound } from '../errors.ts';
 import type HistoryEntries from '../__generated__/history_entries.ts';
 import type Photos from '../__generated__/photos.ts';
@@ -330,26 +330,38 @@ export async function photoRoutes(
     const { patch, ...target } = Bulk.parse(request.body);
     const { addTags, removeTags, ...simple } = patch;
     const sets = [sql`updated_at = now()`];
+    // Only the versions it changes are updated and counted (`count`); `unchanged` already were.
+    const differs: SQLQuery[] = [];
     for (const [key, value] of Object.entries(toColumns<Versions>(simple, VERSION_FIELDS))) {
       sets.push(sql`${sql.ident(key)} = ${value}`);
+      differs.push(sql`${sql.ident(key)} IS DISTINCT FROM ${value}`);
     }
-    if (addTags?.length || removeTags?.length)
-      sets.push(sql`tags = ARRAY(
+    if (addTags?.length || removeTags?.length) {
+      const tags = sql`ARRAY(
         SELECT DISTINCT t FROM unnest(tags || ${addTags ?? []}::text[]) t
-        WHERE t <> ALL(${removeTags ?? []}::text[]) ORDER BY 1)`);
+        WHERE t <> ALL(${removeTags ?? []}::text[]) ORDER BY 1)`;
+      sets.push(sql`tags = ${tags}`);
+      differs.push(sql`tags IS DISTINCT FROM ${tags}`);
+    }
+    const targeted = sql`SELECT v.id FROM ${VERSIONS_FROM} WHERE ${targetClause(user.id, target)}`;
     // A tag taken off may have been its last photo's (`keepingEmptied`).
-    const updated = await db.tx((tx) =>
-      keepingEmptied(tx, user.id, removeTags ?? [], () =>
-        tx.query(sql`
-          UPDATE versions SET ${sql.join(sets, sql`, `)}
-          WHERE id IN (SELECT v.id FROM ${VERSIONS_FROM} WHERE ${targetClause(user.id, target)})
-          RETURNING id`),
-      ),
-    );
-    if (!('ids' in target)) return { versions: [], count: updated.length };
+    const [matched, updated] = await db.tx(async (tx) => {
+      const [{ n }] = (await tx.query(sql`SELECT count(*)::int AS n FROM (${targeted}) t`)) as [{ n: number }];
+      const changed = await keepingEmptied(tx, user.id, removeTags ?? [], () =>
+        differs.length
+          ? tx.query(sql`
+              UPDATE versions SET ${sql.join(sets, sql`, `)}
+              WHERE id IN (${targeted}) AND (${sql.join(differs, sql` OR `)})
+              RETURNING id`)
+          : Promise.resolve([]),
+      );
+      return [n, changed] as const;
+    });
+    const unchanged = matched - updated.length;
+    if (!('ids' in target)) return { versions: [], count: updated.length, unchanged };
     const rows = (await db.query(sql`
       SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM} WHERE v.id = ANY(${updated.map((r) => r.id)})`)) as VersionRow[];
-    return { versions: rows.map(versionDto), count: rows.length };
+    return { versions: rows.map(versionDto), count: rows.length, unchanged };
   });
 
   /** Move versions (a `Target`) to the trash (`trash.ts`): restorable for `TRASH_DAYS`. */

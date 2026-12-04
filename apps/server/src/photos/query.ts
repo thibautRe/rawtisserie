@@ -37,6 +37,12 @@ export const NO_COLLECTION = 'none';
 
 export const PhotoFilters = z.object({
   q: z.string().trim().optional().describe('Words in the file name, title, description, camera, lens or tags'),
+  /** Original file names without their extension, any of them, case ignored. */
+  stem: z
+    .preprocess((v) => (v === undefined || v === '' ? undefined : [v].flat()), z.array(z.string()).max(500).optional())
+    .describe(
+      'File names without their extension, any of them, case ignored ("SWE00788" finds SWE00788.ARW and SWE00788.JPG)',
+    ),
   camera: list.describe('Camera models, any of them (as library_overview lists them)'),
   lens: list.describe('Lenses, any of them'),
   /** File formats (`fileFormat`'s names) or their groups (`raw`, `image`): any of them. */
@@ -82,6 +88,8 @@ export const PhotoFilters = z.object({
   from: z.coerce.date().optional().describe('Captured at or after (ISO date or date-time)'),
   to: z.coerce.date().optional().describe('Captured at or before (ISO date or date-time)'),
   edited: z.enum(['true', 'false']).optional().describe('Edited or not'),
+  /** Only versions of photos with more than one version in the library. */
+  severalVersions: z.enum(['true']).optional().describe('Only photos with more than one version'),
   /**
    * Photos in any of these collections (or under one), `none` for those in none
    * (`collections.ts`).
@@ -132,6 +140,9 @@ export const PhotoListQuery = PhotoFilters.extend({
 
 /** The original's extension, lower case (null without one). */
 const EXTENSION = sql`lower(substring(p.original_filename from '\\.([^.]*)$'))`;
+
+/** The original's name without its extension. */
+const STEM = sql`regexp_replace(p.original_filename, '\\.[^.]*$', '')`;
 
 /** A photo's file format, as `fileFormat` (`@rawtisserie/api`) names it: '' without an extension. */
 export const FILE_FORMAT = sql`coalesce(CASE ${EXTENSION} ${sql.join(
@@ -184,6 +195,7 @@ export function whereClause(owner: string | Scope, f: PhotoFilters): SQLQuery {
       OR v.description ILIKE ${like} OR p.camera_model ILIKE ${like} OR p.lens ILIKE ${like}
       OR EXISTS (SELECT 1 FROM unnest(v.tags) t WHERE t ILIKE ${like}))`);
   }
+  if (f.stem?.length) c.push(sql`lower(${STEM}) = ANY(${f.stem.map((n) => n.toLowerCase())}::text[])`);
   if (f.camera?.length) c.push(sql`p.camera_model = ANY(${f.camera})`);
   if (f.lens?.length) c.push(sql`p.lens = ANY(${f.lens})`);
   if (f.format?.length) c.push(formatCondition(f.format));
@@ -206,6 +218,10 @@ export function whereClause(owner: string | Scope, f: PhotoFilters): SQLQuery {
   if (f.to) c.push(sql`p.captured_at <= ${f.to}`);
   if (f.edited === 'true') c.push(sql`v.edited`);
   if (f.edited === 'false') c.push(sql`NOT v.edited`);
+  if (f.severalVersions)
+    c.push(
+      sql`EXISTS (SELECT 1 FROM versions s WHERE s.photo_id = v.photo_id AND s.id <> v.id AND s.trashed_at IS NULL)`,
+    );
   if (f.import?.length) c.push(sql`v.import_id = ANY(${f.import})`);
   if (f.id?.length) c.push(sql`v.id = ANY(${f.id}::uuid[])`);
   if (f.collection?.length) c.push(collectionCondition(ownerId, f.collection));

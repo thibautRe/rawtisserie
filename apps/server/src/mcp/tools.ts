@@ -110,6 +110,7 @@ const Ids = z.array(Uuid).min(1).max(500);
  */
 const AGENT_FILTER_TYPES: { [K in keyof PhotoFilters]?: z.ZodType } = {
   q: z.string(),
+  stem: z.array(z.string()),
   camera: z.array(z.string()),
   lens: z.array(z.string()),
   format: z.array(z.string()),
@@ -130,6 +131,7 @@ const AGENT_FILTER_TYPES: { [K in keyof PhotoFilters]?: z.ZodType } = {
   from: z.string(),
   to: z.string(),
   edited: z.boolean(),
+  severalVersions: z.literal(true),
   // By path too, unlike the library's: agents name collections.
   collection: z.array(z.string()),
   id: z.array(Uuid),
@@ -464,11 +466,29 @@ async function tagOperation(api: Api, operation: TagOperation, dryRun: boolean |
 }
 
 /** A version as an agent reads it in a list: what tells photos apart, without the URLs. */
+/** What `search_photos` answers with `compact`: what curating and pairing photos needs. */
+function compactBrief(p: Photo) {
+  return {
+    id: p.id,
+    filename: p.filename,
+    ...(p.versionCount > 1 && { photoId: p.photoId, version: `${p.versionIndex} of ${p.versionCount}` }),
+    capturedAt: p.capturedAt,
+    rating: p.rating,
+    flag: p.flag,
+    colorLabel: p.colorLabel,
+    tags: p.tags,
+  };
+}
+
 function brief(p: Photo, paths?: Map<string, string>) {
   return {
     id: p.id,
     filename: p.filename,
-    ...(p.versionCount > 1 && { version: `${p.versionIndex} of ${p.versionCount}`, versionName: p.versionName }),
+    ...(p.versionCount > 1 && {
+      photoId: p.photoId,
+      version: `${p.versionIndex} of ${p.versionCount}`,
+      versionName: p.versionName,
+    }),
     capturedAt: p.capturedAt,
     camera: [p.cameraMake, p.cameraModel].filter(Boolean).join(' ') || null,
     lens: p.lens,
@@ -808,30 +828,37 @@ export function registerTools(
         title: 'Search photos',
         description:
           'Photos (versions) of the library matching the filters, with their metadata and curation. ' +
-          'Answers the total, a page of them, and a link to the library showing them.',
+          'Answers the total, a page of them, and a link to the library showing them. Versions of a photo with ' +
+          'several share its photoId. With compact, only ids, file names, capture times, curation and tags, up to ' +
+          '500 a page.',
         inputSchema: z.object({
           filters: Filters.optional(),
           sort: z
             .enum(SORTS)
             .optional()
             .describe(LIBRARY_SORTS.map((s) => `${s.value}: ${s.description}`).join('; ')),
-          limit: z.number().int().min(1).max(100).optional().describe('Default 50'),
+          limit: z.number().int().min(1).max(500).optional().describe('At most 100 unless compact (default 50)'),
           offset: z.number().int().min(0).optional(),
+          compact: z
+            .boolean()
+            .optional()
+            .describe('Only ids, file names, capture times, rating, flag, colour label and tags'),
         }),
         annotations: read,
       },
-      handle(async ({ filters, sort, limit, offset }) => {
+      handle(async ({ filters, sort, limit, offset, compact }) => {
+        if (!compact && limit && limit > 100) return refused('At most 100 a page, or 500 with compact');
         const filtered = `${await filterQuery(api, filters ?? {})}&${queryString({ sort })}`;
         const query = `${filtered}&${queryString({ limit: limit ?? 50, offset })}`;
         const [page, paths] = await Promise.all([
           api.get<{ versions: Photo[]; total: number }>(`/api/versions?${query}`),
-          collectionPaths(api),
+          compact ? undefined : collectionPaths(api),
         ]);
         return json({
           total: page.total,
           offset: offset ?? 0,
           link: links.library(filtered),
-          photos: page.versions.map((p) => brief(p, paths)),
+          photos: page.versions.map((p) => (compact ? compactBrief(p) : brief(p, paths))),
         });
       }),
     );
@@ -1251,18 +1278,19 @@ export function registerTools(
         title: 'Rate, flag, label or tag photos',
         description:
           'Set the rating, flag or colour label of photos, and add or remove tags, by ids or by filters (every ' +
-          'photo they match, in the library: not those in the trash). Answers how many changed. To rename, merge ' +
+          'photo they match, in the library: not those in the trash). Answers how many changed, and how many already ' +
+          'were as asked (unchanged). To rename, merge ' +
           'or delete a tag everywhere, trashed photos included, use rename_tag, merge_tags, delete_tag or ' +
           'bulk_update_tags instead: adding and removing tags here leaves the old one on trashed photos.',
         inputSchema: z.object({ target: Target, ...agentFields(BulkPatchFields.partial().shape) }),
         annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       handle(async ({ target, ...patch }) => {
-        const { count } = await api.post<{ count: number }>('/api/versions/bulk', {
+        const { count, unchanged } = await api.post<{ count: number; unchanged: number }>('/api/versions/bulk', {
           ...(await apiTarget(api, target)),
           patch,
         });
-        return json({ changed: count });
+        return json({ changed: count, unchanged });
       }),
     );
 

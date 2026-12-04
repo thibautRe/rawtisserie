@@ -15,7 +15,7 @@ export function countFilters(params: URLSearchParams): number {
     (k, i, keys) =>
       k !== 'sort' &&
       k !== 'tagAny' &&
-      (!['flag', 'import', 'rating', 'collection', 'format', 'id'].includes(k) || keys.indexOf(k) === i),
+      (!['flag', 'import', 'rating', 'collection', 'format', 'id', 'stem'].includes(k) || keys.indexOf(k) === i),
   ).length;
 }
 
