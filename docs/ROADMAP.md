@@ -22,7 +22,10 @@ M9 Branding ────────── 1.0; fonts and /ui done, logo being t
 M10 Responsive ─────── library on phones done; the developer after M6
 ```
 
-Sizes: S ≈ a day or two, M ≈ a week, L ≈ 2–3 weeks, XL ≈ a month or more.
+Sizes are scope, not time: **S**, one part of the app (a fix, a control, a panel block);
+**M**, a feature across a few parts (Rust and TS, the server and the app, a migration);
+**L**, a feature that changes how several parts work together, with new data or a new
+pipeline stage; **XL**, a new subsystem or a change to the architecture, built in phases.
 
 ## 1.0 release scope
 
