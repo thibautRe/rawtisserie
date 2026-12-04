@@ -142,6 +142,18 @@ test(
       app.inject({ method, url, payload, headers: cookie ? { cookie } : {} });
     const ownerApi = as(owner.cookie);
 
+    // The owner's own facets list their imports (a share's never do, below): an import
+    // query that fails takes the whole sidebar with it.
+    const importId = randomUUID();
+    await db.query(sql`INSERT INTO imports (owner_id, id, agent_name) VALUES (${owner.id}, ${importId}, 'Agent')`);
+    await db.query(sql`UPDATE versions SET import_id = ${importId} WHERE id = ${inside.versionId}`);
+    const ownFacets = await ownerApi('GET', '/api/versions/facets');
+    assert.equal(ownFacets.statusCode, 200, ownFacets.body);
+    assert.deepEqual(
+      ownFacets.json().imports.map((i: { value: string; count: number; agent: string }) => [i.value, i.count, i.agent]),
+      [[importId, 1, 'Agent']],
+    );
+
     const made = await ownerApi('POST', '/api/shares', {
       name: 'Holiday',
       target: { filter: `collection=${shared}&sort=capturedAsc`, except: [] },
