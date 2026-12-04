@@ -264,6 +264,23 @@ auto_apply jsonb, position)`.
 
 ---
 
+### 4.17 A mask on multiple exposure (M)
+
+Keep the other photo out of part of this one (asked in #5). The blend happens on the base,
+in the sensor frame, before retouch and geometry, where masks don't go today: they're
+drawn through the geometry into the output frame and measured on a point or spatial
+module's input. So multiple exposure (`MASKABLE_KINDS` / `maskable`) needs its mask made
+on the base: drawn shapes are already in normalised sensor coordinates and retouch
+rasterises its spots there (`ops/retouch.rs`), so the drawn part can follow that path,
+at the base's binning, for a region from its patch with the feather's reach as margin
+(`tests/regions.rs`); the mask's key goes into the layer's (`Layer::key`), so the base
+is developed again when it changes. Opacity and invert as anywhere.
+
+Open: ranges (luminance…) measured on which photo, this one, the other or the blend;
+whether edge-aware feathering (EIGF on the guide) is worth it at the base; raster shapes
+can't be used (they're other instances' masks in the output frame, after it); agents'
+`set_mask` converts shapes from the frame they see, so it needs the sensor's way too.
+
 ## M5 — Compare (M–L) — developer done
 
 > **Developer done** 2026-11-21 (`develop/compare.ts`, `CompareMenu.tsx`, the compare
