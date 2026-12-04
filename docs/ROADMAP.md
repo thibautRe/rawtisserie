@@ -15,7 +15,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
                  ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules
                  ├─▶ M5 Compare ............ developer done; the library later
-                 └─▶ M8 Library workflow ... done, but 8.15 phase 2
+                 └─▶ M8 Library workflow ... done, but 8.15 phase 2; next: 8.20–8.21 (agents' imports and merges)
 M6 Cloud processing ── independent; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11 done; the rest before opening sign-ups
 M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, spinner, landing page, /develop page to do
@@ -47,6 +47,10 @@ Left for 1.0, in this order:
    edits. Tried from claude.ai in production, through several rounds of feedback.
 7. ~~Picking from the image~~ (added 2026-12-01): done 2026-12-01. A mask's ranges (4.5's
    eyedropper) and colour calibration's light from a neutral area.
+8. **Next** (added 2026-12-04): [8.21 imports through the MCP server](#821-imports-through-the-mcp-server-ml--next)
+   and [8.20's merge tool](#820-raw--jpeg-pairs-and-per-photo-changes-in-one-step-ml), so an
+   agent can upload RAWs from the user's computer and merge them over their JPGs in one
+   job (39 photos tagged `workflows|need-raw` are waiting for it).
 
 Done for 1.0: raw denoise (3.5), lensfun (3.6), diffuse and sharpen (3.7), perspective
 (3.8), tone curve and tone equalizer (4.6, 4.10), colour balance RGB (4.7), 3D LUTs
@@ -754,12 +758,65 @@ addTags, removeTags }` entries, all or nothing with a dry run, as `/api/tags/bat
 - **Targets by file name:** write tools taking file names (and a capture date when names
   repeat across years) rather than ids copied from searches. Or covered by the batch
   taking stems? (S–M)
-- **Merging a pair:** `merge_photos(source, target, policy)` (tags: union, rating: max,
-  label and flag: kept if set), then the source trashed; in the app too, from a
-  selection. Pairs found by name, or captured within a second in another format. (M)
+- **Merging a pair (next, with 8.21):** `merge_photos(source, target, policy)`, then the
+  source trashed; in the app too, from a selection. Route first, for parity. Pairs found by
+  name, or captured within a second in another format. (M) What the second job (below)
+  needs from it:
+  - **Many pairs in one call**, all or nothing, with a dry run answering each pair and
+    what would change on the target (tags added, rating, label, flag, collection), and
+    the pairs it can't make (no counterpart, several candidates).
+  - **Policy:** tags union, rating max, label and flag kept if set (as #7 did by hand);
+    and **tags to leave behind** (a workflow tag like `workflows|need-raw` must not
+    follow onto the RAW), given as tags or a parent (`workflows`).
+  - **The target takes the source's collection**, not the one the import gave it.
+  - **Direction is checked:** the source is a non-RAW image and the target a RAW of the
+    same capture (name stem, capture time within a second, camera); anything else is
+    refused rather than merged. In the second job, 2 of the 41 tagged photos were
+    already ARWs with no counterpart: the tool should report them, not guess.
+  - **Stems ignoring a date prefix:** the JPGs were renamed `20240709_SWE02605.JPG`, the
+    RAWs on the card are `SWE02605.ARW`, and the camera's counter repeats across years,
+    so a stem match also needs the capture date.
+  - Edits: the JPG's are a JPG's recipe and don't carry over; report it when the source
+    was edited (none were in either job).
 - **Grouping instead of merging:** the JPEG kept as the RAW's companion (8.11's
   "later"), shown as one in the library. Open: whether merging makes grouping
   unnecessary. (L)
+
+### 8.21 Imports through the MCP server (M–L) — next
+
+Asked on 2026-12-04, from the second JPG → RAW job: 41 photos tagged
+`workflows|need-raw` on rawtisserie.com, their RAWs in a folder on the agent's computer
+(39 matched; none in the library or the trash yet). The agent found and paired them
+over MCP, but couldn't upload: every upload route is `notForAgents('imports are files,
+sent from the browser, not tool calls')`, so the user had to import them in the app
+before the merge (8.20) could go on. An agent with files on the user's computer should
+be able to do the whole job.
+
+- **Files don't go through tool calls.** A RAW is 25–80 MB: as base64 in a tool's
+  arguments it doesn't fit an agent's output. So a tool (`start_import`) answers an
+  upload address for each file, short-lived and usable only for that file and that
+  import, which the agent sends to with `curl` (or its own HTTP tool) from where the
+  files are; a second tool (`finish_import`) takes them in and answers the new versions'
+  ids. Over the existing chunked, resumable `/api/uploads` (`ingestReceived`), so
+  checks, limits, quotas (`fits`) and the render queue stay the same. The address
+  authorises by itself (no cookie, no bearer token the agent would have to hold), like
+  a share's link: stored hashed, expiring, counted in `limits.ts`.
+- **Checked before sending, as the import review does:** the tool takes each file's
+  name, size, modification time and SHA-256 (the agent computes it locally) and answers
+  which are known (library, trash, `deleted_originals`) before anything is sent, with
+  `allowDeleted` as the app has.
+- **What the review decides, as arguments:** the collection (by path, or the
+  review's sorting by capture time), tags, rating and label for the new versions, and
+  sidecars (`.xmp`: tags, darktable/Ansel edits) sent beside their RAW, read by the
+  server rather than the browser (`fileTags.ts` and `importedEdits.ts` run in the
+  browser today: decide whether to port them or leave sidecars out at first).
+- **Attaching to an existing photo:** an option that sends a RAW as the counterpart of
+  a version already there, so 8.20's merge runs right after its import (one call for
+  the job: "these files replace those JPGs").
+- `trashed_via`-like attribution: versions an agent imported say so (`acting agent`),
+  and the import's id is given back for the library's `?import=` link.
+- Parity: the upload routes then get `agents(...)` with the new tools, and
+  `docs/DEPLOYMENT.md` says where the upload addresses come from.
 
 ---
 
