@@ -123,6 +123,16 @@ test('stored module presets keep only the valid fields they have', () => {
   assert.deepEqual(normalizeModulePreset('filmic', null).params, {});
 });
 
+test("a multiple exposure preset's gain on the other photo is its balance", () => {
+  assert.deepEqual(
+    normalizeModulePreset('multipleExposure', { version: 8, params: { ev: -1, blend: 'lighten' } }).params,
+    {
+      blend: 'lighten',
+      balance: -1,
+    },
+  );
+});
+
 test('styles replace or append instances', () => {
   // The default recipe's colour balance (colorfulness: standard).
   const balance = (p: Partial<(typeof defaultModuleParams)['colorBalance']>) => ({

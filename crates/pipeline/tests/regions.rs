@@ -426,7 +426,7 @@ fn multiple_exposure_regions_match() {
         p.add(MultipleExposure {
             photo: Some(PhotoRef { sha256: "AB".into(), name: other.into() }),
             blend,
-            ev: -0.5,
+            balance: how.balance - 0.5,
             ..how.clone()
         });
         let name = if how.rotation > 0 { format!("{other}, turned") } else { other.to_string() };
@@ -456,7 +456,7 @@ fn multiple_exposure_changes_the_render() {
     let added = dev.render(&p, size, Quality::Final);
     assert_ne!(added.data, plain.data);
     // Another gain: the base again, the same as from a fresh developer.
-    p.get_mut::<MultipleExposure>().ev = -1.0;
+    p.get_mut::<MultipleExposure>().balance = -1.0;
     assert!(!dev.is_spatial_cached(&p, size));
     let lower = dev.render(&p, size, Quality::Final);
     let mut fresh = developer();

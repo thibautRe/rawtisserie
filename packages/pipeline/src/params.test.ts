@@ -407,6 +407,57 @@ const samples: unknown[] = [
   },
 ];
 
+// Multiple exposure's gain on the other photo, moved to its balance and the exposure.
+const photo = { sha256: 'ab', name: 'A' };
+samples.push(
+  {
+    version: 8,
+    modules: [
+      { kind: 'multipleExposure', params: { photo, blend: 'additive', ev: -1 } },
+      { kind: 'exposure', params: { ev: 0.7 } },
+      { kind: 'exposure', params: { ev: 1, black: 0.01 } },
+    ],
+  },
+  {
+    version: 8,
+    modules: [
+      { kind: 'multipleExposure', params: { photo, ev: 1, balance: 0.5 } },
+      { kind: 'exposure', params: { ev: 1, black: 0.01 } },
+    ],
+  },
+  {
+    version: 8,
+    modules: [
+      { kind: 'exposure', params: { ev: 1 }, mask: { opacity: 0.5 } },
+      { kind: 'multipleExposure', params: { photo, ev: 2 } },
+    ],
+  },
+  { version: 8, modules: [{ kind: 'multipleExposure', params: { photo, ev: 1 } }] },
+  {
+    version: 8,
+    modules: [{ kind: 'multipleExposure', enabled: false, params: { photo, ev: 1 } }, { kind: 'exposure' }],
+  },
+);
+
+test('multiple exposure gain on the other photo becomes its balance and the exposure', () => {
+  const p = normalizeEditParams(samples.at(-5));
+  const params = p.modules.map((m) => m.params as Record<string, unknown>);
+  assert.equal(params[0]!.balance, -1);
+  assert.equal('ev' in params[0]!, false);
+  assert.deepEqual(params.slice(1), [
+    { ev: 0.2, black: 0 },
+    { ev: 1, black: 0.01 },
+  ]);
+  const masked = normalizeEditParams(samples.at(-3));
+  assert.deepEqual(
+    masked.modules.filter((m) => m.kind === 'exposure').map((m) => [m.label, (m.params as { ev: number }).ev]),
+    [
+      ['Multiple exposure', 1],
+      [null, 1],
+    ],
+  );
+});
+
 test('normalizeEditParams matches Rust', () => {
   initPipeline();
   for (const sample of samples) {

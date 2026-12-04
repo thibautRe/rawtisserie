@@ -72,7 +72,7 @@ impl Layer {
             .map_or(base.orientation, |g| base.orientation.then(g.rotation % 4, g.flip_horizontal));
         let orient = on_sensor(shown, m.rotation % 4, m.flip_horizontal);
         let half = m.balance.clamp(-10.0, 10.0) / 2.0;
-        let gains = [(-half).exp2(), (m.ev.clamp(-10.0, 10.0) + half).exp2()];
+        let gains = [(-half).exp2(), half.exp2()];
         let transition = m.transition.clamp(0.0, 10.0);
         let mut h = std::collections::hash_map::DefaultHasher::new();
         photo_ref.sha256.to_ascii_lowercase().hash(&mut h);

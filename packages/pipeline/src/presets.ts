@@ -248,7 +248,13 @@ export function modulePresetPayload<K extends ModuleKind>(
 
 /** A stored module preset's payload (untrusted input), migrated and with only valid fields. */
 export function normalizeModulePreset<K extends ModuleKind>(kind: K, input: unknown): ModulePresetPayload<K> {
-  const params = isObject(input) ? input.params : undefined;
+  let params = isObject(input) ? input.params : undefined;
+  // Multiple exposure's gain on the other photo (before `balance`): its balance now, the
+  // exposure's half left out (a module preset holds one module).
+  if (kind === 'multipleExposure' && isObject(params) && 'ev' in params) {
+    const { ev, ...rest } = params;
+    params = typeof ev === 'number' && !('balance' in rest) ? { ...rest, balance: ev } : rest;
+  }
   const shapes: Record<string, Shape> = {};
   for (const [id, value] of Object.entries(isObject(input) && isObject(input.shapes) ? input.shapes : {})) {
     const shape = normalizeShape(value);

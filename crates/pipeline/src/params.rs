@@ -408,6 +408,7 @@ impl TryFrom<Value> for EditParams {
 
     fn try_from(mut json: Value) -> Result<Self, Self::Error> {
         migrate_filmic(&mut json);
+        migrate_multiple_exposure(&mut json);
         let version = json.get("version").and_then(Value::as_u64).unwrap_or(0);
         let white_balance = if version < 6 { take_white_balance(&mut json) } else { Vec::new() };
         if version < 7 {
@@ -547,6 +548,61 @@ fn migrate_filmic(json: &mut Value) {
         }
     } else if let Some(filmic) = json.get_mut("filmic") {
         fix(filmic);
+    }
+}
+
+/// Multiple exposure's gain on the other photo alone (`ev`, before `balance`) moved out:
+/// to `balance`, and half of it to the exposure that follows, which gives the same image
+/// (every blend scales with its inputs): added to the first enabled exposure instance when
+/// it's a plain gain (no mask, no black offset), or else in an instance of its own just
+/// before it. Spatial modules between them (diffuse, contrast equalizer, glow) then see
+/// the base that much darker. Only an enabled instance with a photo renders, so only one
+/// moves the exposure. Must match `migrateMultipleExposure` in TS.
+fn migrate_multiple_exposure(json: &mut Value) {
+    let Some(modules) = json.get_mut("modules").and_then(Value::as_array_mut) else { return };
+    // Rounded to 1e-4, as TS rounds them.
+    let round = |v: f64| (v * 1e4).round() / 1e4;
+    let kind = |m: &Value, k: &str| m.get("kind").and_then(Value::as_str) == Some(k);
+    let enabled = |m: &Value| m.get("enabled").and_then(Value::as_bool) != Some(false);
+    let mut gain = 0.0;
+    for m in modules.iter_mut().filter(|m| kind(m, "multipleExposure")) {
+        let renders = enabled(m) && m.get("params").and_then(|p| p.get("photo")).is_some_and(Value::is_object);
+        let Some(p) = m.get_mut("params").and_then(Value::as_object_mut) else { continue };
+        let Some(ev) = p.remove("ev") else { continue };
+        let ev = ev.as_f64().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(-10.0, 10.0);
+        if ev == 0.0 {
+            continue;
+        }
+        let balance = p.get("balance").and_then(Value::as_f64).unwrap_or(0.0);
+        p.insert("balance".into(), round(balance + ev).into());
+        if renders {
+            gain += ev / 2.0;
+        }
+    }
+    if gain == 0.0 {
+        return;
+    }
+    let first = modules.iter().position(|m| kind(m, "exposure") && enabled(m));
+    let plain = |m: &Value| {
+        m.get("mask").is_none_or(Value::is_null)
+            && m.get("params").and_then(|p| p.get("black")).and_then(Value::as_f64).unwrap_or(0.0) == 0.0
+    };
+    match first {
+        Some(i) if plain(&modules[i]) => {
+            let params = &mut modules[i]["params"];
+            if !params.is_object() {
+                *params = Value::Object(Default::default());
+            }
+            let ev = params.get("ev").and_then(Value::as_f64).unwrap_or(f64::from(Exposure::default().ev));
+            params["ev"] = round(ev + gain).into();
+        }
+        at => {
+            let added = serde_json::json!({
+                "id": "", "label": "Multiple exposure", "enabled": true, "kind": "exposure",
+                "params": { "ev": round(gain), "black": 0.0 },
+            });
+            modules.insert(at.unwrap_or(modules.len()), added);
+        }
     }
 }
 
@@ -1718,9 +1774,6 @@ pub struct MultipleExposure {
     /// them (this one × 2^(−balance/2), the other × 2^(balance/2)), so the blend keeps
     /// its brightness.
     pub balance: f32,
-    /// Gain on the other photo alone, in EV: what recipes made before `balance` set (the
-    /// app sets `balance`, leaving this as it is).
-    pub ev: f32,
     /// Lighten and darken: how gradually they go from one photo to the other, as a
     /// difference in luminance in EV (0: a hard edge, the brighter or darker one alone).
     pub transition: f32,
@@ -1736,7 +1789,6 @@ impl Default for MultipleExposure {
             photo: None,
             blend: ExposureBlend::Average,
             balance: 0.0,
-            ev: 0.0,
             transition: 0.0,
             rotation: 0,
             flip_horizontal: false,
@@ -2117,6 +2169,42 @@ mod tests {
         let p = EditParams::from_json(r#"{"version":2,"whiteBalance":{"warmth":0.3}}"#).unwrap();
         assert_eq!(kinds(&p), [ModuleKind::Exposure, ModuleKind::ColorCalibration, ModuleKind::Filmic]);
         assert_ne!(p.get::<ColorCalibration>(), Some(&ColorCalibration::default()));
+    }
+
+    #[test]
+    fn migrates_multiple_exposure_gain_to_balance_and_exposure() {
+        let photo = serde_json::json!({ "sha256": "ab", "name": "" });
+        let read =
+            |modules: Value| EditParams::try_from(serde_json::json!({ "version": 8, "modules": modules })).unwrap();
+        let exposures = |p: &EditParams| p.all::<Exposure>().map(|e| (e.ev, e.black)).collect::<Vec<_>>();
+        // Into the first exposure, a plain gain.
+        let p = read(serde_json::json!([
+            { "kind": "multipleExposure", "params": { "photo": photo, "ev": -1 } },
+            { "kind": "exposure", "params": { "ev": 0.7 } },
+            { "kind": "exposure", "params": { "ev": 1, "black": 0.01 } },
+        ]));
+        assert_eq!(p.get::<MultipleExposure>().unwrap().balance, -1.0);
+        assert_eq!(exposures(&p), vec![(0.2, 0.0), (1.0, 0.01)]);
+        // One with a black offset (or a mask): an instance of its own before it.
+        let p = read(serde_json::json!([
+            { "kind": "multipleExposure", "params": { "photo": photo, "ev": 1, "balance": 0.5 } },
+            { "kind": "exposure", "params": { "ev": 1, "black": 0.01 } },
+        ]));
+        assert_eq!(p.get::<MultipleExposure>().unwrap().balance, 1.5);
+        assert_eq!(exposures(&p), vec![(0.5, 0.0), (1.0, 0.01)]);
+        assert_eq!(
+            p.modules.iter().find(|m| m.module.kind() == ModuleKind::Exposure).unwrap().label.as_deref(),
+            Some("Multiple exposure")
+        );
+        // Switched off, or without a photo: it rendered nothing, the exposure stays.
+        for m in [
+            serde_json::json!({ "kind": "multipleExposure", "enabled": false, "params": { "photo": photo, "ev": 1 } }),
+            serde_json::json!({ "kind": "multipleExposure", "params": { "photo": null, "ev": 1 } }),
+        ] {
+            let p = read(serde_json::json!([m, { "kind": "exposure", "params": { "ev": 0.7 } }]));
+            assert_eq!(p.modules.iter().find_map(|m| MultipleExposure::get(&m.module)).unwrap().balance, 1.0);
+            assert_eq!(exposures(&p), vec![(0.7, 0.0)]);
+        }
     }
 
     #[test]

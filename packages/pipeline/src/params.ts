@@ -41,11 +41,6 @@ export interface ModuleParams {
      */
     balance: number;
     /**
-     * Gain on the other photo alone, in EV, -10 … 10: what recipes made before `balance`
-     * set. The app sets `balance` and leaves this as it is.
-     */
-    ev: number;
-    /**
      * Lighten and darken: how gradually they go from one photo to the other, as a
      * difference in luminance in EV, 0 … 4 (up to 10; 0: a hard edge, the brighter or
      * darker one alone).
@@ -814,7 +809,6 @@ export const defaultModuleParams: { readonly [K in ModuleKind]: ModuleParams[K] 
     photo: null,
     blend: 'average',
     balance: 0,
-    ev: 0,
     transition: 0,
     rotation: 0,
     flipHorizontal: false,
@@ -1182,6 +1176,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 export function normalizeEditParams(input: unknown): EditParams {
   const raw = isObject(input) ? structuredClone(input) : {};
   migrateFilmic(raw);
+  migrateMultipleExposure(raw);
   const version = typeof raw.version === 'number' ? raw.version : 0;
   const whiteBalance = version < 6 ? takeWhiteBalance(raw) : [];
   if (version < 7) migrateColorBalance(raw);
@@ -1717,6 +1712,50 @@ function migrateFilmic(raw: Record<string, unknown>) {
     for (const m of raw.modules) if (isObject(m) && m.kind === 'filmic') fix(m.params);
   } else {
     fix(raw.filmic);
+  }
+}
+
+/**
+ * Multiple exposure's gain on the other photo alone (`ev`, before `balance`) moved out:
+ * to `balance`, and half of it to the exposure that follows, which gives the same image
+ * (every blend scales with its inputs): added to the first enabled exposure instance when
+ * it's a plain gain (no mask, no black offset), or else in an instance of its own just
+ * before it. Spatial modules between them (diffuse, contrast equalizer, glow) then see
+ * the base that much darker. Mirrors `migrate_multiple_exposure`.
+ */
+function migrateMultipleExposure(raw: Record<string, unknown>) {
+  if (!Array.isArray(raw.modules)) return;
+  const modules = raw.modules as unknown[];
+  const enabled = (m: Record<string, unknown>) => m.enabled !== false;
+  // Rounded to 1e-4, as Rust rounds them.
+  const round = (v: number) => Math.round(v * 1e4) / 1e4;
+  let gain = 0;
+  for (const m of modules) {
+    if (!isObject(m) || m.kind !== 'multipleExposure' || !isObject(m.params) || !('ev' in m.params)) continue;
+    const p = m.params;
+    const ev = typeof p.ev === 'number' && Number.isFinite(p.ev) ? Math.min(10, Math.max(-10, p.ev)) : 0;
+    delete p.ev;
+    if (ev === 0) continue;
+    p.balance = round((typeof p.balance === 'number' ? p.balance : 0) + ev);
+    if (enabled(m) && isObject(p.photo)) gain += ev / 2;
+  }
+  if (gain === 0) return;
+  const first = modules.findIndex((m) => isObject(m) && m.kind === 'exposure' && enabled(m));
+  const target = first >= 0 ? (modules[first] as Record<string, unknown>) : null;
+  const params = target && isObject(target.params) ? target.params : {};
+  const black = typeof params.black === 'number' ? params.black : 0;
+  if (target && (target.mask === undefined || target.mask === null) && black === 0) {
+    const ev = typeof params.ev === 'number' ? params.ev : defaultModuleParams.exposure.ev;
+    target.params = { ...params, ev: round(ev + gain) };
+  } else {
+    const added = {
+      id: '',
+      label: 'Multiple exposure',
+      enabled: true,
+      kind: 'exposure',
+      params: { ev: round(gain), black: 0 },
+    };
+    modules.splice(first >= 0 ? first : modules.length, 0, added);
   }
 }
 
