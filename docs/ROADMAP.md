@@ -490,7 +490,7 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 - [8.8 Append or apply per module in styles](ROADMAP-ARCHIVE.md#88-append-or-apply-per-module-in-styles-sm--done)
 - [8.10 Sending to another instance](ROADMAP-ARCHIVE.md#810-sending-to-another-instance-m--done)
 - [8.11 JPEG and other non-RAW images](ROADMAP-ARCHIVE.md#811-jpeg-and-other-non-raw-images-l--done).
-  Later: grouping RAW + JPEG pairs.
+  Later: grouping RAW + JPEG pairs (8.20).
 - [8.12 Boolean tag filters and rating ranges](ROADMAP-ARCHIVE.md#812-boolean-tag-filters-and-rating-ranges-m--done)
 - [8.13 Select everything the filters match](ROADMAP-ARCHIVE.md#813-select-everything-the-filters-match-m--done)
 - [8.14 Collections](ROADMAP-ARCHIVE.md#814-collections-l--done).
@@ -740,6 +740,26 @@ one's own schema without renaming after each import. Renames could leave a redir
 behind (an option), and redirects could be shown and managed in the Tags filter's
 editor (`TagEditor.tsx`). Open: redirects per source (an import's origin) or global, and
 redirects to several tags.
+
+### 8.20 RAW + JPEG pairs, and per-photo changes in one step (M–L)
+
+Asked in #7, after an agent merged 208 JPGs into their RAWs over MCP. Imported both,
+a RAW and its camera JPEG are two photos (8.11). The `stem` filter, `photoId` in
+results, `search_photos`' `compact` and `curate_photos`' unchanged count are done; left:
+
+- **Per-photo changes in one call:** a batch of `{ id, rating, flag, colorLabel,
+addTags, removeTags }` entries, all or nothing with a dry run, as `/api/tags/batch`
+  does for tags (route first, for parity). Maybe conditional ratings (only if higher,
+  only if unrated). (M)
+- **Targets by file name:** write tools taking file names (and a capture date when names
+  repeat across years) rather than ids copied from searches. Or covered by the batch
+  taking stems? (S–M)
+- **Merging a pair:** `merge_photos(source, target, policy)` (tags: union, rating: max,
+  label and flag: kept if set), then the source trashed; in the app too, from a
+  selection. Pairs found by name, or captured within a second in another format. (M)
+- **Grouping instead of merging:** the JPEG kept as the RAW's companion (8.11's
+  "later"), shown as one in the library. Open: whether merging makes grouping
+  unnecessary. (L)
 
 ---
 
