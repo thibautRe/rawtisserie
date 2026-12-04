@@ -26,6 +26,7 @@ import {
   fetchTargetIds,
   fetchTargetPhotos,
   fetchVersionPosition,
+  usePhoto,
   useBatchEdit,
   useBulkUpdate,
   useCollections,
@@ -128,7 +129,18 @@ export function LibraryPage() {
   const grid = useGridSelection(items, restored, { scope: search.search, total });
   const [ask, askDialog] = useConfirmLarge();
   const { photos, selection, focusedId, focusedIndex, selectOne } = grid;
-  const selectedPhotos = grid.selected;
+  // One version selected that the grid doesn't list (another version of a photo, picked in
+  // the info panel): the grid highlights nothing, and it's read on its own.
+  const outsideId =
+    !grid.allMatching && grid.count === 1 && !grid.selected.length && !items.some((p) => p && selection.has(p.id))
+      ? ([...selection][0] ?? null)
+      : null;
+  const { data: outsideVersion } = usePhoto(outsideId ?? undefined);
+  const selectedPhotos = useMemo(
+    () =>
+      grid.selected.length || !outsideVersion || outsideVersion.id !== outsideId ? grid.selected : [outsideVersion],
+    [grid.selected, outsideVersion, outsideId],
+  );
   const scrollTop = useRef(restored.scrollTop);
   // Saved as it changes, not when the library unmounts: the developer's film roll reads
   // it while its route renders, before the library's cleanup would run.
@@ -150,7 +162,7 @@ export function LibraryPage() {
   // The scroll position only matters when coming back: saved on the way out.
   useEffect(() => () => latestSave.current(), []);
   // The address follows the selection when it's one photo.
-  const single = !grid.allMatching && grid.count === 1 ? ([...selection][0] ?? null) : null;
+  const single = !grid.allMatching && grid.count === 1 && !outsideId ? ([...selection][0] ?? null) : null;
   useEffect(() => setSelectedInAddress(single), [single, search.search, setSelectedInAddress]);
   // A photo linked to whose page isn't in: ask where it is, and for its page (the grid
   // then scrolls to it). One the filters don't list isn't selected.
@@ -611,19 +623,17 @@ export function LibraryPage() {
     onSend: sendSelection,
     onMoveToCollection: moveSelectionToCollection,
     onShowOnly: showOnlySelection,
-    // Another version of the photo: selected where it's listed, or the photo's versions
-    // shown alone (the filters may leave it out), Back returning to the filters before.
-    onShowVersion: (id: string, versions: string[]) => {
-      if (!items.some((p) => p?.id === id))
-        search.edit(
-          (next) => {
-            for (const k of [...new Set(next.keys())]) if (k !== 'sort' && k !== EDIT_SHARE_PARAM) next.delete(k);
-            for (const v of versions) next.append('id', v);
-          },
-          { push: true },
-        );
+    // Another version of the photo: selected, whether the grid lists it or not (then the
+    // grid highlights nothing). The loupe shows it if it's listed; otherwise it closes, for
+    // the info panel (a drawer on phones).
+    onShowVersion: (id: string) => {
       selectOne(id);
-      if (loupe) setLoupe({ id, only: null });
+      if (!loupe) return;
+      if (items.some((p) => p?.id === id)) setLoupe({ id, only: null });
+      else {
+        setLoupe(null);
+        if (narrow) setInfoOpen(true);
+      }
     },
     // A history entry of its own: Back returns to the filters before.
     onShowFilter: (key: 'tag' | 'collection', value: string) =>

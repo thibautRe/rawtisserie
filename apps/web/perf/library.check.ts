@@ -74,7 +74,9 @@ const detail = (p: Photo): PhotoDetail => ({
   revision: 0,
   history: [],
   importedEdits: null,
-  versions: siblings[p.id] ?? [{ id: p.id, name: null, index: 1, edited: false, thumbUrl: null }],
+  versions: siblings[p.id] ?? [
+    { id: p.id, name: null, index: 1, edited: false, thumbUrl: null, rating: 0, flag: null, colorLabel: null },
+  ],
 });
 
 /** Versions of the same photo, by version (the others are alone). */
@@ -584,29 +586,36 @@ test('the loupe opened on several photos goes through them only; on one, through
   assert.equal((await rollIds()).length, 6);
 });
 
-test("a photo's other versions are in its info panel: one listed is selected, another shows the photo's versions", async () => {
+test("a photo's other versions are in its info panel: a click selects one, listed or not, the list as it is", async () => {
   await open('/?q=beach');
   const trio = ['v1', 'v2', 'v3'].map((id, i) => ({
     id,
     name: id === 'v2' ? 'Black and white' : null,
     index: i + 1,
-    edited: false,
+    edited: id === 'v2',
     thumbUrl: null,
+    rating: id === 'v3' ? 3 : 0,
+    flag: id === 'v2' ? ('picked' as const) : null,
+    colorLabel: null,
   }));
   siblings = Object.fromEntries(trio.map((v) => [v.id, trio]));
   await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
   await cards().first().click();
   const versions = page.locator('[data-photo-versions]');
+  // What the grid's cards show, under each name.
+  await versions.getByLabel('3 stars').waitFor();
+  await versions.getByLabel('Picked').waitFor();
   await versions.getByRole('button', { name: 'Version 3' }).click();
   await page.locator('[data-photo-id="v3"][data-selected]').waitFor();
-  assert.equal(new URL(page.url()).searchParams.get('q'), 'beach');
-  // v2 isn't among those the search lists: the photo's versions are shown alone.
+  // v2 isn't among those the search lists: selected all the same, the grid unchanged.
   await versions.getByRole('button', { name: 'Black and white' }).click();
-  await page.locator('[data-photo-id="v2"][data-selected]').waitFor();
-  const params = new URL(page.url()).searchParams;
-  assert.equal(params.get('q'), null);
-  assert.deepEqual(params.getAll('id'), ['v1', 'v2', 'v3']);
+  await versions.locator('[aria-current]', { hasText: 'Black and white' }).waitFor();
+  await page.getByText('city-2.ARW').first().waitFor();
+  assert.equal(await page.locator('[data-photo-id][data-selected]').count(), 0);
   assert.equal(await cards().count(), 3);
+  const params = new URL(page.url()).searchParams;
+  assert.equal(params.get('q'), 'beach');
+  assert.deepEqual(params.getAll('id'), []);
 });
 
 test('"Show only these" lists the selected photos under the filters, until cleared', async () => {

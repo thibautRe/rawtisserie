@@ -123,6 +123,9 @@ export function versionDetailDto(
       index: i + 1,
       edited: s.edited,
       thumbUrl: renderUrl(s, 'thumb'),
+      rating: s.rating,
+      flag: s.flag,
+      colorLabel: s.color_label,
     })),
   };
 }

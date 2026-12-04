@@ -73,6 +73,7 @@ import { BLOCKS_PROPS, PanelBlock } from './PanelBlock.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { ShowInRow, type ShowIn } from './ShowIn.tsx';
 import { PhotoTags, TagInput, TagList } from './PhotoTags.tsx';
+import { VersionList } from './VersionList.tsx';
 
 export const PANEL_PROPS = { as: 'aside', w: '80', flexShrink: 0, borderLeftWidth: '1px' } as const;
 
@@ -102,8 +103,8 @@ interface Actions {
   onShowFilter: (key: 'tag' | 'collection', value: string) => void;
   /** Show the selected versions only, under the filters (up to `MAX_FILTER_IDS`). */
   onShowOnly: () => void;
-  /** Select one of the photo's versions (`versions`: all of them), listed or not. */
-  onShowVersion: (id: string, versions: string[]) => void;
+  /** Select another of the photo's versions, listed or not. */
+  onShowVersion: (id: string) => void;
 }
 
 /** A photo's collection, as a path (`2026 › 2026-11-09`). */
@@ -725,49 +726,7 @@ function SinglePanel({
 
       {versions.length > 1 && (
         <PanelBlock title="Versions">
-          <Stack gap="0.5" data-photo-versions>
-            {versions.map((v) => {
-              const current = v.id === photo.id;
-              return (
-                <HStack
-                  key={v.id}
-                  asChild
-                  gap="2"
-                  px="1"
-                  py="0.5"
-                  borderRadius="sm"
-                  textAlign="start"
-                  bg={current ? 'bg.muted' : undefined}
-                  _hover={current ? undefined : { bg: 'bg.subtle' }}
-                  cursor={current ? 'default' : 'pointer'}
-                >
-                  <button
-                    type="button"
-                    aria-current={current || undefined}
-                    disabled={current}
-                    onClick={() =>
-                      onShowVersion(
-                        v.id,
-                        versions.map((o) => o.id),
-                      )
-                    }
-                  >
-                    <Box w="10" h="7" flexShrink={0} bg="bg.emphasized" borderRadius="xs" overflow="hidden">
-                      {v.thumbUrl && <Image src={v.thumbUrl} alt="" w="full" h="full" objectFit="cover" />}
-                    </Box>
-                    <Text textStyle="xs" flex="1" truncate fontWeight={current ? 'semibold' : undefined}>
-                      {versionLabel(v)}
-                    </Text>
-                    {v.edited && (
-                      <Text textStyle="2xs" color="fg.subtle">
-                        edited
-                      </Text>
-                    )}
-                  </button>
-                </HStack>
-              );
-            })}
-          </Stack>
+          <VersionList versions={versions} currentId={photo.id} onSelect={onShowVersion} />
         </PanelBlock>
       )}
     </Stack>

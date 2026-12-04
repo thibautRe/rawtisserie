@@ -51,8 +51,9 @@ import { TransferSummary } from '../components/transfer.tsx';
 import { ImportSummary, InterruptedImport } from '../library/ImportToast.tsx';
 import { type Review, ReviewBody, sampleReview } from '../library/ImportReview.tsx';
 import { type ImportRun, sampleRun } from '../library/imports.ts';
-import type { ColorLabel, Flag, Photo, Transfer } from '@rawtisserie/api';
+import type { ColorLabel, Flag, Photo, Transfer, VersionSummary } from '@rawtisserie/api';
 import { PhotoCard } from '../library/PhotoCard.tsx';
+import { VersionList } from '../library/VersionList.tsx';
 import { FilmRoll } from '../library/FilmRoll.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { Logo, LogoMark } from '../components/Logo.tsx';
@@ -246,6 +247,18 @@ const SAMPLE_PHOTOS: [string, Photo][] = (
   } satisfies Photo,
 ]);
 
+/** A photo's versions, from the sample photos (the info panel's Versions block). */
+const SAMPLE_VERSIONS: VersionSummary[] = SAMPLE_PHOTOS.slice(0, 4).map(([, p], i) => ({
+  id: p.id,
+  name: i === 1 ? 'Black and white, a long name that doesn’t fit' : null,
+  index: i + 1,
+  edited: p.edited,
+  thumbUrl: p.thumbUrl,
+  rating: p.rating,
+  flag: p.flag,
+  colorLabel: p.colorLabel,
+}));
+
 const SAMPLE = 'From raw to well done: 0123456789 — ƒ/2.8 · 1/250 s · ISO 400 · +0.33 EV';
 const COLOURS = [
   ['bg', 'page'],
@@ -299,6 +312,7 @@ export function UiPage() {
   const [tags, setTags] = useState(['beach', 'golden hour']);
   const [tagQuery, setTagQuery] = useState('ali');
   const [roll, setRoll] = useState(0);
+  const [version, setVersion] = useState(SAMPLE_VERSIONS[0]!.id);
 
   return (
     <Box h="full" overflowY="auto" bg="bg">
@@ -966,6 +980,17 @@ export function UiPage() {
               />
             </Box>
           </Example>
+        </Block>
+
+        <Block
+          title="A photo's versions"
+          guide="The single-photo info panel's Versions block (`VersionList`), shown when the photo has more than one: each version's thumbnail whole in a square, its name, and below it what the grid's card shows (`PhotoBadges` from the start). The version shown is marked; a click on another selects it, listed in the grid or not."
+        >
+          <Panel w="80">
+            <PanelBlock title="Versions">
+              <VersionList versions={SAMPLE_VERSIONS} currentId={version} onSelect={setVersion} />
+            </PanelBlock>
+          </Panel>
         </Block>
 
         <Block

@@ -101,6 +101,7 @@ export const PHOTO_CARD_CSS: Record<string, SystemStyleObject> = {
     '& > .label': { w: '2.5', h: '2.5', borderRadius: 'full', flexShrink: 0 },
     '&[data-size=sm]': { h: `${ROLL_FOOTER}px`, px: '1', gap: '1' },
     '&[data-size=sm] > .label': { w: '1.5', h: '1.5' },
+    '&[data-align=start]': { justifyContent: 'flex-start', px: '0', h: '4' },
     '&[data-dark]': { color: 'whiteAlpha.800' },
     '&[data-dark] > .stars': { color: 'orange.300' },
     '&[data-dark] > .rejected': { color: 'red.400' },

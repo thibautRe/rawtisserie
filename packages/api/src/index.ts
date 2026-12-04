@@ -189,6 +189,9 @@ export interface VersionSummary {
   index: number;
   edited: boolean;
   thumbUrl: string | null;
+  rating: number;
+  flag: Flag | null;
+  colorLabel: ColorLabel | null;
 }
 
 export interface PhotoDetail extends Photo {

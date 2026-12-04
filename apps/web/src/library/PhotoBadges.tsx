@@ -18,6 +18,7 @@ export function PhotoBadges({
   size = 'md',
   edited = false,
   dark = false,
+  align = 'center',
 }: {
   photo: Pick<Photo, 'rating' | 'flag' | 'colorLabel' | 'edited'>;
   size?: 'md' | 'sm';
@@ -25,11 +26,18 @@ export function PhotoBadges({
   edited?: boolean;
   /** On the loupe's black. */
   dark?: boolean;
+  /** `start`: from the left, in a line of text (the info panel's versions), not a card's footer. */
+  align?: 'center' | 'start';
 }) {
   const showEdited = edited && photo.edited;
   const icons = ICONS[size];
   return (
-    <div className="photo-badges" data-size={size} data-dark={dark || undefined}>
+    <div
+      className="photo-badges"
+      data-size={size}
+      data-dark={dark || undefined}
+      data-align={align === 'start' ? 'start' : undefined}
+    >
       {photo.rating > 0 && (
         <span className="stars" aria-label={`${photo.rating} star${photo.rating > 1 ? 's' : ''}`}>
           {Array.from({ length: photo.rating }, (_, i) => (
