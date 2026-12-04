@@ -94,7 +94,8 @@ is glow with a red hue, a split-tone is colour balance's per-range mixers or ton
 a change with view_photo's compare.
 To show the user something in the app, give them a link: search_photos and library_overview answer one to the library
 with their filters, get_photo one to the photo selected in the library and one to it in the developer. To point at a
-photo among filtered ones, add "&selected=<its id>" to the filters' link.`;
+photo among filtered ones, add "&selected=<its id>" to the filters' link. Users want to open the photos you tell them
+about: whenever you name photos, link each one (or the search showing them), rather than giving only file names.`;
 
 // ── Inputs ──────────────────────────────────────────────────────────────────
 
