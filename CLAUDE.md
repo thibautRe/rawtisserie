@@ -4,6 +4,9 @@ See README.md for commands, docs/ARCHITECTURE.md for the architecture overview a
 docs/MODULES.md for the image modules. User-facing docs (the seed of a future
 documentation site) are in docs/guide/.
 
+- Never give time estimates for work (days, weeks, "an afternoon"): they don't match how
+  long agentic work actually takes. Size it in t-shirt sizes instead (S, M, L, XL), as the
+  roadmap does.
 - **Edit params exist twice**: `crates/pipeline/src/params.rs` (source of truth) and
   `packages/pipeline/src/params.ts`. Change both together. `npm test -w @rawtisserie/pipeline`
   asserts the defaults match (it needs a fresh `npm run build:wasm`).

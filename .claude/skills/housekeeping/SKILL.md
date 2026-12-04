@@ -33,7 +33,7 @@ committed). Each one ends up **fixed**, **recorded in the roadmap**, **declined*
    lot of surface, something the user may disagree with), **ask the user**, with your
    recommendation, rather than deciding alone. Group these questions instead of asking
    one at a time.
-4. **Does it fit this session?** Small fixes and features (roughly under a day of work)
+4. **Does it fit this session?** Small fixes and features (size S)
    are done now. Bigger ones go in the roadmap.
 
 Present the triage as a short table (request, verdict, why) before acting on it, and
