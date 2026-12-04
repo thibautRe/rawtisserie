@@ -270,13 +270,23 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
       .send({ id: row!.id, offset: 0, ...(link && { link, linkExpiresAt: linkExpiresAt!.toISOString() }) });
   });
 
-  /** The uploads of an import not taken in yet (an agent's, to finish it), with what the server has of each. */
+  /**
+   * The uploads of an import not taken in yet (an agent's, to finish it), with what the
+   * server has of each; and the merges its files taken in still wait for (`merges`: the
+   * JPEG each replaces, both still out of the trash), with the RAW's render status.
+   */
   app.get('/api/uploads', { config: { ...limited.config, mcp: agents('finish_import') } }, async (request) => {
     const { import: importId } = z.object({ import: z.uuid() }).parse(request.query);
+    const ownerId = currentUser(request).id;
     const rows = (await db.query(sql`
-      SELECT * FROM uploads WHERE owner_id = ${currentUser(request).id} AND import_id = ${importId}
+      SELECT * FROM uploads WHERE owner_id = ${ownerId} AND import_id = ${importId}
       ORDER BY created_at, id`)) as Uploads[];
-    return { uploads: await Promise.all(rows.map(listed)) };
+    const merges = (await db.query(sql`
+      SELECT s.id AS source, v.id AS target, v.render_status AS "renderStatus"
+      FROM ${VERSIONS_FROM} JOIN versions s ON s.id = v.merge_from
+      WHERE p.owner_id = ${ownerId} AND v.import_id = ${importId} AND v.trashed_at IS NULL AND s.trashed_at IS NULL
+      ORDER BY v.created_at, v.id`)) as { source: string; target: string; renderStatus: string }[];
+    return { uploads: await Promise.all(rows.map(listed)), merges };
   });
 
   /** How much of it the server has. */
@@ -352,7 +362,12 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
           const sha256 = hash.digest('hex');
           await uploads(db).update({ id: row.id }, { sha256 });
           // Checked like the versions' columns when stored.
-          const columns: Partial<Versions> = { import_id: row.import_id, ...versionColumns(row) };
+          const columns: Partial<Versions> = {
+            import_id: row.import_id,
+            ...versionColumns(row),
+            // Merged into it once rendered (`pendingMerges`): kept by the version, as the upload goes.
+            merge_from: row.replaces,
+          };
           const result = await ingestReceived(
             user.id,
             row.filename,

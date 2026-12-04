@@ -287,7 +287,8 @@ export async function merge(
           color_label = coalesce(color_label, ${c.colorLabel ?? null}),
           flag = coalesce(flag, ${c.flag ?? null}),
           title = coalesce(title, ${c.title ?? null}),
-          description = coalesce(description, ${c.description ?? null})
+          description = coalesce(description, ${c.description ?? null}),
+          merge_from = NULL
         WHERE id = ${target.id}`);
       if (c.collectionId)
         await tx.query(sql`UPDATE photos SET collection_id = ${c.collectionId} WHERE id = ${target.photoId}`);

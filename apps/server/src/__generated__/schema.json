@@ -1697,6 +1697,13 @@
         "typeName": "TEXT"
       },
       {
+        "name": "merge_from",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 2950,
+        "typeName": "UUID"
+      },
+      {
         "name": "name",
         "isNullable": true,
         "hasDefault": false,

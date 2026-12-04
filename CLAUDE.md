@@ -199,8 +199,11 @@ documentation site) are in docs/guide/.
   and takes the whole file in one PUT, for the agent's `curl`; `imports.agent_name` says
   which agent. `merge_photos` (8.20, `photos/merge.ts`, `POST /api/versions/merge`) merges
   an image into the RAW of the same capture and trashes it; `uploads.replaces` merges a
-  RAW over a version once it's in (`finish_import`, after its first render reads its
-  capture time). Merging refuses anything but an image into a RAW of the same camera
+  RAW over a version once it's in: its version keeps it (`versions.merge_from`, cleared
+  by the merge; local, not in `SentVersion`) until its first render reads its capture
+  time, and any `finish_import` of the import merges what's ready (`GET /api/uploads`'
+  `merges`). `finish_import` stops taking files in after `TAKE_IN_MS` and answers by
+  `FINISH_MS` (clients time out): what's left waits for the next call. Merging refuses anything but an image into a RAW of the same camera
   within a second (`refusal`): keep that check, agents rely on it.
   Tools answer links into the app (`appLinks`): the library's address has its filters and,
   when one photo is selected, `selected` (`useSelectedInAddress`; not a filter, kept out

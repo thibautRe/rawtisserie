@@ -195,6 +195,25 @@ test(
       const done = await post(`/api/uploads/${started.id}/complete`, {});
       assert.equal(done.created.length, 1);
       assert.equal((await app.inject({ method: 'GET', url })).statusCode, 404);
+
+      // The upload is gone, but its merge still waits, for any later finish_import to find.
+      const target = done.created[0].id as string;
+      const waiting = async () =>
+        (await app.inject({ method: 'GET', url: `/api/uploads?import=${importId}`, headers: { cookie } })).json();
+      const before = await waiting();
+      assert.deepEqual(before.uploads, []);
+      assert.deepEqual(
+        before.merges.map((m: { source: string; target: string }) => [m.source, m.target]),
+        [[burstJpeg, target]],
+      );
+      // Rendered: its capture time read (by hand here), merged, and no longer waiting.
+      await db.query(sql`
+        UPDATE photos SET captured_at = ${new Date(T + 60_000)}, camera_make = 'Sony', camera_model = 'ILCE-7M4'
+        WHERE id = (SELECT photo_id FROM versions WHERE id = ${target})`);
+      await db.query(sql`UPDATE versions SET render_status = 'ready' WHERE id = ${target}`);
+      const result = await post('/api/versions/merge', { pairs: [{ source: burstJpeg, target }] });
+      assert.equal(result.applied, true, JSON.stringify(result.refused));
+      assert.deepEqual((await waiting()).merges, []);
     });
   },
 );

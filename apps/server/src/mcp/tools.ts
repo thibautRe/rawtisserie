@@ -854,6 +854,20 @@ interface OpenUpload {
   replaces: string | null;
 }
 
+/** `GET /api/uploads`: an import's uploads not taken in yet, and its merges still waiting. */
+interface ImportUploads {
+  uploads: OpenUpload[];
+  merges: { source: string; target: string; renderStatus: string }[];
+}
+
+/**
+ * `finish_import` answers before clients give up on a call (claude.ai's timed out on 39
+ * RAW files): it takes files in for `TAKE_IN_MS`, then waits for renders to merge until
+ * `FINISH_MS`. What's left is for the next call.
+ */
+const TAKE_IN_MS = 25_000;
+const FINISH_MS = 40_000;
+
 // ── Tools ───────────────────────────────────────────────────────────────────
 
 /** Links to the app at `origin` (the server's, as the client reached it). */
@@ -1762,10 +1776,12 @@ export function registerTools(
         description:
           'Take in the files of an import (start_import) that were sent whole: each becomes a photo in the library, ' +
           'rendered in the background. Answers the new versions, the files skipped and why, and those not all sent ' +
-          '(send them again, then call this again; abandon drops them).' +
+          '(send them again, then call this again; abandon drops them). It takes in what it can in under a minute: ' +
+          'if some are left (waiting), call it again, as many times as it says.' +
           (has('delete')
-            ? ' Files that replace a JPEG are merged into it once their capture time is read (their first render): ' +
-              'those not read in time are answered as toMerge, for merge_photos.'
+            ? ' Files that replace a JPEG are merged into it once their capture time is read (their first render), ' +
+              'by this call or a later one: those not read yet are answered as toMerge. Call it again a few ' +
+              'minutes later to merge them (or merge_photos with the pairs).'
             : ''),
         inputSchema: z.object({
           import: Uuid,
@@ -1777,15 +1793,20 @@ export function registerTools(
       handle(async (args) => {
         const { import: importId, abandon } = args;
         const leaveTags = 'leaveTags' in args ? (args.leaveTags as string[] | undefined) : undefined;
-        const { uploads } = await api.get<{ uploads: OpenUpload[] }>(
-          `/api/uploads?${queryString({ import: importId })}`,
-        );
+        const started = Date.now();
+        const listUploads = () => api.get<ImportUploads>(`/api/uploads?${queryString({ import: importId })}`);
+        const { uploads } = await listUploads();
         const created: { name: string; id: string }[] = [];
         const skipped: { name: string; reason: string }[] = [];
         const notSent: { name: string; received: number; size: number }[] = [];
         const failed: { name: string; error: string }[] = [];
-        const toMerge: { source: string; target: string }[] = [];
+        let waiting = 0;
         for (const u of uploads) {
+          // Clients give up on a call after a while: the rest is for the next one.
+          if (Date.now() - started > TAKE_IN_MS) {
+            waiting++;
+            continue;
+          }
           if (u.offset !== u.size) {
             if (abandon) await api.delete(`/api/uploads/${u.id}`);
             else notSent.push({ name: u.filename, received: u.offset, size: u.size });
@@ -1797,33 +1818,39 @@ export function registerTools(
             );
             for (const s of done.skipped) skipped.push({ name: u.filename, reason: s.reason });
             const first = done.created[0];
-            if (first) {
-              created.push({ name: u.filename, id: first.id });
-              if (u.replaces) toMerge.push({ source: u.replaces, target: first.id });
-            }
+            if (first) created.push({ name: u.filename, id: first.id });
           } catch (err) {
             if (!(err instanceof ApiError)) throw err;
             failed.push({ name: u.filename, error: err.message });
           }
         }
-        // Merged once the RAW's capture time is read (its first render), as long as that takes here.
+        // The import's RAWs waiting to replace their JPEGs, whichever call took them in: merged
+        // once their capture time is read (their first render), as long as that takes here.
         let merged: ReturnType<typeof mergeBrief> | undefined;
+        const pair = ({ source, target }: { source: string; target: string }) => ({ source, target });
+        let toMerge = (await listUploads()).merges.map(pair);
         if (toMerge.length && has('delete')) {
-          const until = Date.now() + RENDER_WAIT_MS;
           let ready: typeof toMerge = [];
           for (;;) {
-            const states = await Promise.all(toMerge.map(async (p) => (await entry(api, p.target)).renderStatus));
-            ready = toMerge.filter((_, i) => states[i] !== 'pending');
-            if (ready.length === toMerge.length || Date.now() > until) break;
+            const { merges } = await listUploads();
+            toMerge = merges.map(pair);
+            ready = merges.filter((m) => m.renderStatus !== 'pending').map(pair);
+            if (ready.length === toMerge.length || Date.now() - started > FINISH_MS) break;
             await new Promise((resolve) => setTimeout(resolve, 1000));
           }
+          const mergePairs = (pairs: typeof ready) =>
+            api.post<MergeResult>('/api/versions/merge', { pairs, leaveTags } satisfies MergeRequest);
           if (ready.length) {
-            const result = await api.post<MergeResult>('/api/versions/merge', {
-              pairs: ready,
-              leaveTags,
-            } satisfies MergeRequest);
+            let result = await mergePairs(ready);
+            // A refused pair stops a merge: the others go without it, and it's answered.
+            const { refused } = result;
+            const rest = ready.filter((p) => !refused.some((r) => r.source.id === p.source));
+            if (!result.applied && refused.length && rest.length) {
+              result = { ...(await mergePairs(rest)), refused };
+              ready = rest;
+            }
             merged = mergeBrief(result, await collectionPaths(api));
-            if (result.applied) toMerge.splice(0, toMerge.length, ...toMerge.filter((p) => !ready.includes(p)));
+            if (result.applied) toMerge = toMerge.filter((p) => !ready.some((r) => r.target === p.target));
           }
         }
         const { total } = await api.get<{ total: number }>(
@@ -1838,10 +1865,16 @@ export function registerTools(
             note: 'Not all of these arrived: PUT them again to their addresses, then call finish_import again',
           }),
           ...(failed.length && { failed }),
+          ...(waiting && {
+            waiting,
+            waitingNote: 'Not taken in yet (this call ran out of time): call finish_import again',
+          }),
           ...(merged && { merged }),
           ...(toMerge.length && {
             toMerge,
-            toMergeNote: 'Not merged yet (still rendering, or refused above): merge_photos with these pairs',
+            toMergeNote:
+              'Not merged yet (still rendering, or refused above): call finish_import again in a few minutes, ' +
+              'or merge_photos with these pairs',
           }),
           versionsInImport: total,
           link: links.library(queryString({ import: importId })),
