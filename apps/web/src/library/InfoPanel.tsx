@@ -72,7 +72,7 @@ import { LABEL_COLORS } from './FilterSidebar.tsx';
 import { BLOCKS_PROPS, PanelBlock } from './PanelBlock.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { ShowInRow, type ShowIn } from './ShowIn.tsx';
-import { PhotoTags, TagInput, TagList } from './PhotoTags.tsx';
+import { EditableTags, PhotoTags, TagList } from './PhotoTags.tsx';
 import { VersionList } from './VersionList.tsx';
 
 export const PANEL_PROPS = { as: 'aside', w: '80', flexShrink: 0, borderLeftWidth: '1px' } as const;
@@ -876,6 +876,12 @@ function PhotoStack({ photos }: { photos: Photo[] }) {
  * Several photos: what they have in common (among those shown: a selection by filter may
  * hold photos not loaded yet), and what to do with all of them.
  */
+const NONE_IN_COMMON = (
+  <Text textStyle="xs" color="fg.muted">
+    None in common
+  </Text>
+);
+
 function BulkPanel({
   photos,
   count,
@@ -924,19 +930,21 @@ function BulkPanel({
         />
       </PanelBlock>
       <PanelBlock title={count > photos.length ? 'Tags in common (of those shown)' : 'Tags in common'}>
-        {access.edit && (
-          <TagInput exclude={commonTags} placeholder="Add a tag to all…" onAdd={(tags) => onPatch({ addTags: tags })} />
-        )}
-        {commonTags.length ? (
-          <TagList
+        {access.edit ? (
+          <EditableTags
             tags={commonTags}
+            placeholder="Add a tag to all…"
             onShow={(tag) => onShowFilter('tag', tag)}
-            onRemove={access.edit ? (tag) => onPatch({ removeTags: [tag] }) : undefined}
+            onEdit={(add, remove) =>
+              onPatch({ ...(add.length && { addTags: add }), ...(remove.length && { removeTags: remove }) })
+            }
+            where="on the selected photos"
+            empty={NONE_IN_COMMON}
           />
+        ) : commonTags.length ? (
+          <TagList tags={commonTags} onShow={(tag) => onShowFilter('tag', tag)} />
         ) : (
-          <Text textStyle="xs" color="fg.muted">
-            None in common
-          </Text>
+          NONE_IN_COMMON
         )}
       </PanelBlock>
       <PanelBlock title="Actions">

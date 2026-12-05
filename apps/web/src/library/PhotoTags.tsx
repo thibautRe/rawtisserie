@@ -1,6 +1,6 @@
 import { Box, IconButton, Input, Stack, Text } from '@chakra-ui/react';
 import { Pencil, Tag, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { displayTag, normalizeTag } from '../lib/tags.ts';
 import { useTagCompletion } from './TagCompletion.tsx';
 import { ShowInRow, type ShowIn } from './ShowIn.tsx';
@@ -25,24 +25,44 @@ export function PhotoTags({
         No tags
       </Text>
     );
-  return <EditableTags tags={tags} onChange={onChange} onShow={onShow} />;
+  return (
+    <EditableTags
+      tags={tags}
+      placeholder="Add tag…"
+      onShow={onShow}
+      onEdit={(add, remove) => {
+        const next = [...new Set([...tags.filter((t) => !remove.includes(t)), ...add])];
+        if (next.length !== tags.length || next.some((t) => !tags.includes(t))) onChange(next);
+      }}
+    />
+  );
 }
 
 /**
- * The tag input and the photo's tags. A tag's pencil moves it into the input, out of the
- * list: Enter replaces it with what's typed; leaving the input (or Esc) puts it back unchanged.
+ * The tag input and a list of tags: one photo's, or those a selection has in common. A
+ * tag's pencil moves it into the input, out of the list: Enter replaces it with what's
+ * typed; leaving the input (or Esc) puts it back unchanged. `onEdit` gets what to add
+ * and what to take off (a tag edited into itself is only added).
  */
-function EditableTags({
+export function EditableTags({
   tags,
-  onChange,
+  placeholder,
+  onEdit,
   onShow,
+  where,
+  empty,
 }: {
   tags: string[];
-  onChange: (tags: string[]) => void;
+  placeholder: string;
+  /** Whose tags these are, in the pencil's title (`TagList`'s `where`). */
+  where?: string;
+  onEdit: (add: string[], remove: string[]) => void;
   onShow: (tag: string) => void;
+  /** Shown below the input when there are no tags. */
+  empty?: ReactNode;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
-  // Another photo's tags: whatever was being edited was this one's.
+  // Other tags (another photo's): whatever was being edited was the previous ones'.
   const [shown, setShown] = useState(tags);
   if (shown !== tags) {
     setShown(tags);
@@ -53,21 +73,26 @@ function EditableTags({
     <Stack gap="1.5">
       <TagInput
         exclude={others}
-        placeholder="Add tag…"
+        placeholder={placeholder}
         editing={editing}
         onCancel={() => setEditing(null)}
         onAdd={(added) => {
+          const edited = editing;
           setEditing(null);
-          const next = [...new Set([...others, ...added])];
-          if (next.length !== tags.length || next.some((t) => !tags.includes(t))) onChange(next);
+          onEdit(added, edited !== null && !added.includes(edited) ? [edited] : []);
         }}
       />
-      <TagList
-        tags={others}
-        onShow={onShow}
-        onEdit={setEditing}
-        onRemove={(tag) => onChange(tags.filter((t) => t !== tag))}
-      />
+      {tags.length ? (
+        <TagList
+          tags={others}
+          onShow={onShow}
+          onEdit={setEditing}
+          where={where}
+          onRemove={(tag) => onEdit([], [tag])}
+        />
+      ) : (
+        empty
+      )}
     </Stack>
   );
 }
@@ -163,6 +188,7 @@ export function TagList({
   onShow,
   onRemove,
   onEdit,
+  where = 'on this photo',
   showIn,
 }: {
   tags: readonly string[];
@@ -171,6 +197,8 @@ export function TagList({
   onRemove?: (tag: string) => void;
   /** None: no pencil. Puts the tag in the tag input to change it. */
   onEdit?: (tag: string) => void;
+  /** Whose tag the pencil edits, in its title. */
+  where?: string;
   showIn?: ShowIn;
 }) {
   if (!tags.length) return null;
@@ -215,7 +243,7 @@ export function TagList({
                 color="fg.subtle"
                 _hover={{ color: 'fg', bg: 'transparent' }}
                 aria-label={`Edit ${displayTag(tag)}`}
-                title={`Edit ${displayTag(tag)} on this photo`}
+                title={`Edit ${displayTag(tag)} ${where}`}
                 onClick={() => onEdit(tag)}
               >
                 <Pencil />
