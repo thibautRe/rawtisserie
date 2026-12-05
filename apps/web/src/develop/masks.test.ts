@@ -96,6 +96,8 @@ test('a mask in a few words', () => {
     maskSummary({ ...defaultMask, drawn: [shape, shape], luminance: [-3, -1, 1, 3], opacity: 0.6, blend: 'softLight' }),
     '2 shapes · luminance · 60 % · soft light',
   );
+  // A source mask's blend mode isn't used.
+  assert.equal(maskSummary({ ...defaultMask, drawn: [shape], source: true, blend: 'screen' }), '1 shape · source');
   assert.equal(maskSummary({ ...defaultMask, invert: true, enabled: false }), 'inverted');
 });
 

@@ -367,7 +367,8 @@ export function maskIsActive(mask: Mask | undefined): boolean {
 
 /**
  * What a mask does, in a few words (`2 shapes · luminance · 60 %`), for where it's
- * folded or listed: its shapes, ranges, inversion, opacity and blend mode.
+ * folded or listed: its shapes, ranges, inversion, opacity, and the blend mode or whether
+ * it masks the module's source.
  */
 export function maskSummary(mask: Mask): string {
   const n = mask.drawn.length;
@@ -376,7 +377,8 @@ export function maskSummary(mask: Mask): string {
     ...RANGE_KEYS.filter((k) => mask[k]).map((k) => RANGES[k].label.toLowerCase()),
     mask.invert ? 'inverted' : null,
     mask.opacity < 1 ? `${Math.round(mask.opacity * 100)} %` : null,
-    mask.blend !== 'normal' ? mask.blend.replace(/[A-Z]/g, (c) => ` ${c.toLowerCase()}`) : null,
+    mask.source ? 'source' : null,
+    !mask.source && mask.blend !== 'normal' ? mask.blend.replace(/[A-Z]/g, (c) => ` ${c.toLowerCase()}`) : null,
   ].filter(Boolean);
   // Whether it's on is the fold's switch.
   return parts.join(' · ') || 'everywhere';

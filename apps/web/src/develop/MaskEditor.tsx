@@ -21,6 +21,7 @@ import {
   type ModuleKind,
   type RasterShape,
   SHAPE_OPS,
+  SOURCE_MASK_KINDS,
   type ShapeOp,
   type ShapeType,
   addMaskShape,
@@ -500,12 +501,43 @@ export function MaskEditor({
     onChange: (v: number) => onChange(edit({ [key]: v })),
     onCommit: (v: number) => onCommit(edit({ [key]: v })),
   });
+  // Glow and diffuse may take what they spread from the mask, and spread it anywhere.
+  const sourceable = SOURCE_MASK_KINDS.includes(kind);
+  const source = sourceable && mask.source;
   return (
     <Stack gap="1.5">
       <Stack gap="1.5" opacity={mask.enabled ? 1 : 0.5}>
-        <GroupTitle first hint="How the module's output mixes with its input, inside the mask">
+        <GroupTitle
+          first
+          hint={
+            source
+              ? 'The mask selects what the module spreads from; the result lands anywhere'
+              : "How the module's output mixes with its input, inside the mask"
+          }
+        >
           Blending
         </GroupTitle>
+        {sourceable && (
+          <Switch.Root
+            size="xs"
+            colorPalette="orange"
+            checked={mask.source}
+            onCheckedChange={(d) =>
+              onCommit(edit({ source: d.checked }), `${title()}: mask ${d.checked ? 'the source' : 'the result'}`)
+            }
+            title={
+              kind === 'glow'
+                ? 'The light comes from the masked part only, and glows past the mask’s edge (bloom and halos around a subject). Off, the mask limits where the glow lands.'
+                : 'The masked part of the image is diffused and laid over the rest, so it spreads past the mask’s edge. Off, the mask limits where the module applies.'
+            }
+          >
+            <Switch.HiddenInput />
+            <Switch.Control />
+            <Switch.Label textStyle="2xs" color="fg.muted">
+              {kind === 'glow' ? 'Mask where the light comes from' : 'Mask what spreads'}
+            </Switch.Label>
+          </Switch.Root>
+        )}
         <ParamSlider
           label="Opacity"
           min={0}
@@ -515,38 +547,40 @@ export function MaskEditor({
           format={(v) => `${Math.round(v * 100)} %`}
           {...bind('opacity')}
         />
-        <HStack gap="2">
-          <Text asChild textStyle="xs" color="fg.muted" w="16" flexShrink={0}>
-            <label htmlFor={blendSelectId}>Blend</label>
-          </Text>
-          <NativeSelect.Root size="xs" flex="1">
-            <NativeSelect.Field
-              id={blendSelectId}
-              value={mask.blend}
-              title={`${BLEND_TITLES[mask.blend]}. ${
-                display
-                  ? 'After filmic, it blends display-referred (encoded sRGB).'
-                  : 'Before filmic, it blends scene-referred (linear).'
-              }`}
-              onChange={(ev) => {
-                const blend = ev.target.value as BlendMode;
-                onCommit(edit({ blend }), `${title()}: blend ${BLEND_LABELS[blend].toLowerCase()}`);
-              }}
-            >
-              {BLEND_GROUPS.map((g) => (
-                <optgroup key={g.label} label={g.label}>
-                  {g.modes.map((mode) => (
-                    <option key={mode} value={mode} title={BLEND_TITLES[mode]}>
-                      {BLEND_LABELS[mode]}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </NativeSelect.Field>
-            <NativeSelect.Indicator />
-          </NativeSelect.Root>
-        </HStack>
-        {!display && FULCRUM_BLEND_MODES.includes(mask.blend) && (
+        {!source && (
+          <HStack gap="2">
+            <Text asChild textStyle="xs" color="fg.muted" w="16" flexShrink={0}>
+              <label htmlFor={blendSelectId}>Blend</label>
+            </Text>
+            <NativeSelect.Root size="xs" flex="1">
+              <NativeSelect.Field
+                id={blendSelectId}
+                value={mask.blend}
+                title={`${BLEND_TITLES[mask.blend]}. ${
+                  display
+                    ? 'After filmic, it blends display-referred (encoded sRGB).'
+                    : 'Before filmic, it blends scene-referred (linear).'
+                }`}
+                onChange={(ev) => {
+                  const blend = ev.target.value as BlendMode;
+                  onCommit(edit({ blend }), `${title()}: blend ${BLEND_LABELS[blend].toLowerCase()}`);
+                }}
+              >
+                {BLEND_GROUPS.map((g) => (
+                  <optgroup key={g.label} label={g.label}>
+                    {g.modes.map((mode) => (
+                      <option key={mode} value={mode} title={BLEND_TITLES[mode]}>
+                        {BLEND_LABELS[mode]}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </NativeSelect.Field>
+              <NativeSelect.Indicator />
+            </NativeSelect.Root>
+          </HStack>
+        )}
+        {!source && !display && FULCRUM_BLEND_MODES.includes(mask.blend) && (
           <ParamSlider
             label="Fulcrum"
             min={-3}
@@ -562,36 +596,39 @@ export function MaskEditor({
           Shapes
         </GroupTitle>
         <ShapeToolBar ui={ui} target="mask" id={id} kind={kind} noun="mask shapes" onUi={onUi}>
-          <Menu.Root positioning={{ placement: 'bottom-start' }} onSelect={(d) => addRaster(d.value)}>
-            <Menu.Trigger asChild>
-              <IconButton
-                aria-label="Mask of another module"
-                title="Mask of another module: where a module before this one applies, as a shape"
-              >
-                <Layers />
-              </IconButton>
-            </Menu.Trigger>
-            <Portal>
-              <Menu.Positioner>
-                <Menu.Content minW="48" maxH="min(24rem, 60vh)" overflowY="auto">
-                  <Menu.ItemGroup>
-                    <Menu.ItemGroupLabel>Use the mask of</Menu.ItemGroupLabel>
-                    {sources.length ? (
-                      sources.map((s) => (
-                        <Menu.Item key={s.id} value={s.id}>
-                          {s.title}
+          {/* Multiple exposure's mask is made on the sensor, before any other. */}
+          {kind !== 'multipleExposure' && (
+            <Menu.Root positioning={{ placement: 'bottom-start' }} onSelect={(d) => addRaster(d.value)}>
+              <Menu.Trigger asChild>
+                <IconButton
+                  aria-label="Mask of another module"
+                  title="Mask of another module: where a module before this one applies, as a shape"
+                >
+                  <Layers />
+                </IconButton>
+              </Menu.Trigger>
+              <Portal>
+                <Menu.Positioner>
+                  <Menu.Content minW="48" maxH="min(24rem, 60vh)" overflowY="auto">
+                    <Menu.ItemGroup>
+                      <Menu.ItemGroupLabel>Use the mask of</Menu.ItemGroupLabel>
+                      {sources.length ? (
+                        sources.map((s) => (
+                          <Menu.Item key={s.id} value={s.id}>
+                            {s.title}
+                          </Menu.Item>
+                        ))
+                      ) : (
+                        <Menu.Item value="" disabled>
+                          No module before this one
                         </Menu.Item>
-                      ))
-                    ) : (
-                      <Menu.Item value="" disabled>
-                        No module before this one
-                      </Menu.Item>
-                    )}
-                  </Menu.ItemGroup>
-                </Menu.Content>
-              </Menu.Positioner>
-            </Portal>
-          </Menu.Root>
+                      )}
+                    </Menu.ItemGroup>
+                  </Menu.Content>
+                </Menu.Positioner>
+              </Portal>
+            </Menu.Root>
+          )}
         </ShapeToolBar>
         {editing && ui.tool !== 'select' && mask.drawn.length > 0 && (
           <HStack gap="2">

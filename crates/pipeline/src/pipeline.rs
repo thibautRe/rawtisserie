@@ -21,7 +21,7 @@ use crate::ops::diffuse::{DiffuseOp, Planes};
 use crate::ops::glow::GlowOp;
 use crate::ops::lines::{self, GuideLine, Segment};
 use crate::ops::mask::{self, Drawn, MaskPlane, MaskStage, RasterParts, SourceMask};
-use crate::ops::multiple_exposure::{ExposureStore, Layer};
+use crate::ops::multiple_exposure::{ExposureStore, Layer, LayerMask};
 use crate::ops::perspective::{self, Fit, FitMode, Guide, Perspective};
 use crate::ops::point::{self, FILMIC_LUT_SIZE, FilmicStage, PointOps};
 use crate::ops::primaries::{ColorPrimariesStage, FieldWeights, WeightsKey};
@@ -133,6 +133,17 @@ pub struct Developer {
     diffused: Vec<(u64, Image)>,
     /// Raw denoise: models, tiles, and the denoised photo (see `denoising.rs`).
     denoising: denoising::Denoising,
+    /// Multiple exposure's input and mask over the last render asked for them (see
+    /// [`on_base`](Self::on_base)), by what they depend on.
+    on_base: Option<(u64, Rc<OnBase>)>,
+}
+
+/// What [`Developer::on_base`] gives: multiple exposure's input (this photo alone,
+/// through the geometry) and its mask, over a render's region.
+pub(crate) struct OnBase {
+    pub input: Vec<Rgb>,
+    /// `None` without a mask.
+    pub mask: Option<Vec<f32>>,
 }
 
 /// Most diffuse outputs kept for the next render.
@@ -522,6 +533,7 @@ impl Developer {
             point_ops: PointOpsCache::default(),
             sensor_clip: None,
             diffused: Vec::new(),
+            on_base: None,
         }
     }
 
@@ -551,6 +563,7 @@ impl Developer {
         self.slots.clear();
         self.point_ops = PointOpsCache { luts: std::mem::take(&mut self.point_ops.luts), ..Default::default() };
         self.sensor_clip = None;
+        self.on_base = None;
     }
 
     /// The creative LUTs recipes can use (LUT instances whose table isn't there are
@@ -688,8 +701,12 @@ impl Developer {
         let patch = size.region.is_some();
         let padding = if patch {
             let detail = steps.iter().map(|s| s.margin((width, height))).sum::<usize>();
-            let whole =
-                params.modules.iter().filter(|m| m.enabled).filter_map(mask::active).filter(|m| m.feathers_whole());
+            let whole = params
+                .modules
+                .iter()
+                .filter(|m| m.enabled && m.module.kind() > ModuleKind::MultipleExposure)
+                .filter_map(mask::active)
+                .filter(|m| m.feathers_whole());
             let whole = whole.map(|m| mask::feather_margin(m.feather, m.edge_aware, scale));
             let tones = params
                 .modules
@@ -1266,6 +1283,9 @@ impl Developer {
         if !kind.maskable() {
             return None;
         }
+        if kind == ModuleKind::MultipleExposure {
+            return Some(self.on_base(params, size)?.input.clone());
+        }
         let as_shot = self.photo.as_shot_illuminant;
         self.spatial(params, size);
         if kind < ModuleKind::Exposure {
@@ -1296,9 +1316,12 @@ impl Developer {
             let r = self.output_region(params, size);
             return Some(vec![1.0; r.width * r.height]);
         };
+        let kind = instance.module.kind();
+        if kind == ModuleKind::MultipleExposure {
+            return self.on_base(params, size)?.mask.clone();
+        }
         let drawn = Drawn::of(params, &m).is_some();
         let stage = MaskStage::new(&m, drawn);
-        let kind = instance.module.kind();
         let as_shot = self.photo.as_shot_illuminant;
         let spatial = kind < ModuleKind::Exposure;
         self.spatial(params, size);
@@ -1360,6 +1383,50 @@ impl Developer {
             [ev(crate::color::luminance(*c)), s, h, ev(c[0]), ev(c[1]), ev(c[2]), m]
         });
         Some(measures.collect())
+    }
+
+    /// Multiple exposure's input over a render of `params` within `size` (this photo's
+    /// base without the other one, through the geometry) and its mask there, made on the
+    /// base as the layer applies it (`ops::multiple_exposure::LayerMask`). For the views
+    /// of the mask and its ranges: the render doesn't need them. `None` without an enabled
+    /// multiple exposure.
+    pub(crate) fn on_base(&mut self, params: &EditParams, size: RenderSize) -> Option<Rc<OnBase>> {
+        use std::hash::{Hash, Hasher};
+        let instance = params.modules.iter().find(|m| m.enabled && m.module.kind() == ModuleKind::MultipleExposure)?;
+        let layer_mask = LayerMask::of(params, instance);
+        self.spatial(params, size);
+        let plan = self.plan(params, size);
+        let factor = match (plan.patch, &self.base) {
+            (false, Some((f, _))) => *f,
+            _ => Self::binning(plan.scale),
+        };
+        let transform = self.transform(params);
+        let frame = demosaic::base_size(&self.photo, factor);
+        let (width, height) = plan.frame;
+        let bounds = if plan.patch {
+            geometry::source_bounds(frame, &transform, width, height, plan.region)
+        } else {
+            Region::full(frame.0, frame.1)
+        };
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        format!("{:p} {factor} {bounds:?} {transform:?} {:?} {:?}", Rc::as_ptr(&self.photo), plan.frame, plan.region)
+            .hash(&mut h);
+        serde_json::to_string(&layer_mask.as_ref().map(|m| (&m.mask, &m.drawn))).unwrap_or_default().hash(&mut h);
+        let key = h.finish();
+        if let Some((k, v)) = &self.on_base
+            && *k == key
+        {
+            return Some(Rc::clone(v));
+        }
+        let base = demosaic::develop_base_region(&self.photo, factor, bounds);
+        let input = geometry::apply_region(&base, bounds, frame, &transform, width, height, plan.region).pixels;
+        let mask = layer_mask.map(|m| {
+            let values = m.values(&self.photo, factor, bounds, Some(&base));
+            geometry::apply_plane_region(&values, bounds, frame, &transform, width, height, plan.region)
+        });
+        let v = Rc::new(OnBase { input, mask });
+        self.on_base = Some((key, Rc::clone(&v)));
+        Some(v)
     }
 
     /// Run the geometry stage for `key`, from the whole base or from a patch, retouched
@@ -1600,6 +1667,13 @@ fn point_masks_key(params: &EditParams, plan: &Plan, geometry: GeometryKey) -> O
     (!masks.is_empty()).then(|| PointMasksKey { geometry, steps: plan.steps.clone(), drawn: plan.drawn.clone(), masks })
 }
 
+impl DetailOp {
+    /// Whether `mask` selects what the step spreads from rather than where it applies.
+    fn source_mask(&self, mask: &params::Mask) -> bool {
+        mask.source && matches!(self, DetailOp::Glow { .. } | DetailOp::Diffuse { .. })
+    }
+}
+
 impl DetailStep {
     /// How much of the render around a region the step needs for the region's pixels.
     fn margin(&self, frame: (usize, usize)) -> usize {
@@ -1651,48 +1725,62 @@ fn detail_pass(
 ) -> Option<DetailPass> {
     let mut step_masks = Vec::new();
     let mut sources: Vec<(String, SourceMask)> = Vec::new();
+    let origin = (plan.padded.x, plan.padded.y);
     for (i, step) in steps.iter().enumerate() {
-        let before = step.mask.as_ref().map(|_| img.clone());
+        // The mask, measured on the step's input.
+        let values = step.mask.as_ref().map(|m| {
+            let completed = match (m.drawn.as_ref(), drawn.raster(&m.id)) {
+                (Some(d), Some(parts)) => Some(complete_raster(parts, d, &sources, guide, plan.scale)),
+                _ => None,
+            };
+            let plane =
+                completed.as_deref().or_else(|| drawn.planes.iter().find(|q| q.id == m.id).map(|q| q.alpha.as_slice()));
+            if m.mask.feathers_whole() {
+                let stage = MaskStage::parametric(&m.mask);
+                let mut v: Vec<f32> =
+                    img.pixels.iter().enumerate().map(|(k, px)| stage.eval(*px, plane.map_or(1.0, |q| q[k]))).collect();
+                mask::feather(&mut v, &img, m.mask.feather, m.mask.edge_aware, plan.scale);
+                v.into_iter().map(|a| stage.finish(a)).collect::<Vec<f32>>()
+            } else {
+                let stage = MaskStage::new(&m.mask, m.drawn.is_some());
+                let drawn = |k: usize| if stage.drawn { plane.map_or(0.0, |q| q[k]) } else { 1.0 };
+                img.pixels.iter().enumerate().map(|(k, px)| stage.eval(*px, drawn(k))).collect::<Vec<f32>>()
+            }
+        });
+        // A source mask selects what the step spreads from; the others where it lands.
+        let source = values.as_deref().filter(|_| step.mask.as_ref().is_some_and(|m| step.op.source_mask(&m.mask)));
         if step.active {
+            let before = values.as_ref().filter(|_| source.is_none()).map(|_| img.clone());
             match step.op {
                 DetailOp::Equalizer { params, scale } => {
                     equalizer::apply_in_frame(&mut img, &params, scale, plan.frame)
                 }
-                DetailOp::Glow { params, scale } => {
-                    GlowOp::new(&params, scale).apply(&mut img, (plan.padded.x, plan.padded.y))
-                }
-                DetailOp::Diffuse { params, scale } => img = diffuse(i, &params, scale, &img)?,
+                DetailOp::Glow { params, scale } => GlowOp::new(&params, scale).apply_from(&mut img, origin, source),
+                DetailOp::Diffuse { params, scale } => match source {
+                    // The masked part, diffused, over the rest: (1 − m)·in + D(m·in).
+                    Some(m) => {
+                        let mut input = img.clone();
+                        input.pixels.iter_mut().zip(m).for_each(|(p, m)| *p = p.map(|c| c * m));
+                        let mut out = diffuse(i, &params, scale, &input)?;
+                        out.pixels.iter_mut().zip(&img.pixels).zip(m).for_each(|((o, p), m)| {
+                            (0..3).for_each(|c| o[c] += (1.0 - m) * p[c]);
+                        });
+                        img = out;
+                    }
+                    None => img = diffuse(i, &params, scale, &img)?,
+                },
+            }
+            if let (Some(mut out), Some(m), Some(values)) = (before, step.mask.as_ref(), values.as_ref()) {
+                Blend::scene(&m.mask).mix_all(&mut out.pixels, &img.pixels, values);
+                img.pixels = out.pixels;
             }
         }
-        let Some((m, before)) = step.mask.as_ref().zip(before) else {
+        let (Some(m), Some(values)) = (step.mask.as_ref(), values) else {
             if step.source {
                 sources.push((step.id.clone(), None));
             }
             continue;
         };
-        // The mask is measured on the step's input.
-        let completed = match (m.drawn.as_ref(), drawn.raster(&m.id)) {
-            (Some(d), Some(parts)) => Some(complete_raster(parts, d, &sources, guide, plan.scale)),
-            _ => None,
-        };
-        let plane =
-            completed.as_deref().or_else(|| drawn.planes.iter().find(|q| q.id == m.id).map(|q| q.alpha.as_slice()));
-        let values = if m.mask.feathers_whole() {
-            let stage = MaskStage::parametric(&m.mask);
-            let mut v: Vec<f32> =
-                before.pixels.iter().enumerate().map(|(k, px)| stage.eval(*px, plane.map_or(1.0, |q| q[k]))).collect();
-            mask::feather(&mut v, &before, m.mask.feather, m.mask.edge_aware, plan.scale);
-            v.into_iter().map(|a| stage.finish(a)).collect()
-        } else {
-            let stage = MaskStage::new(&m.mask, m.drawn.is_some());
-            let drawn = |k: usize| if stage.drawn { plane.map_or(0.0, |q| q[k]) } else { 1.0 };
-            before.pixels.iter().enumerate().map(|(k, px)| stage.eval(*px, drawn(k))).collect::<Vec<f32>>()
-        };
-        if step.active {
-            let mut out = before.pixels;
-            Blend::scene(&m.mask).mix_all(&mut out, &img.pixels, &values);
-            img.pixels = out;
-        }
         let plane = MaskPlane { id: m.id.clone(), alpha: values };
         step_masks.push(plane.crop(plan.padded.width, inner));
         if step.source {

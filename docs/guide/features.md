@@ -143,6 +143,7 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
 - Glow: bloom, halation and diffusion-filter looks.
 - Multiple exposure: blend another photo into this one (added, averaged, or the lighter or
   darker of the two, with a soft transition), balance their exposures, and turn or mirror it.
+  A mask keeps the other photo to part of this one (its ranges read this photo).
 
 **Retouch and masks**
 
@@ -152,6 +153,8 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
   of luminance, saturation, hue or a channel (picked from the image with a click or a
   rectangle), another module's mask, feathering that follows edges, opacity and blend
   modes.
+- Glow and diffuse can mask their source instead: the light (or what diffuses) comes from
+  the masked part only and spreads past its edge, for bloom and halos around a subject.
 
 A module can be used more than once in a recipe, each instance with its own settings and
 mask.

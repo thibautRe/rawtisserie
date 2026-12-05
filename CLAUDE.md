@@ -43,7 +43,11 @@ documentation site) are in docs/guide/.
   has mask cases). A mask also carries the blend mode (`ops/blend.rs`): scene-referred
   before filmic (fulcrum = the neutral value), on encoded sRGB for LUTs. LUT masks are
   measured on filmic's input, and only uniform LUTs (no shapes, no ranges) may be baked
-  into filmic's table (`point::bakeable`).
+  into filmic's table (`point::bakeable`). Glow and diffuse may mask their source instead
+  (`Mask::source`, `SOURCE_MASK_KINDS`): the detail pass measures every step's mask
+  before running it. Multiple exposure's mask is made on the base, in the sensor frame
+  (`multiple_exposure::LayerMask`, ranges on this photo alone): it's in `Layer::key`, out
+  of `drawn_masks`, never a raster source, and its views read `Developer::on_base`.
 - An instance may carry `autoTune: true` (filmic and tone curve only, both languages):
   a preset or style asked for its auto-tune, not run yet. The default recipe's filmic
   has it: a new image's first history entry (`AUTO_RECIPE_LABEL`) is that recipe

@@ -128,6 +128,18 @@ impl Developer {
         let region = self.output_region(params, size);
         let area = area.intersect(&region)?;
         let step = ((area.width * area.height) as f32 / PICK_PIXELS as f32).sqrt().ceil().max(1.0) as usize;
+        let index = |width: usize| -> Vec<usize> {
+            (area.y..area.bottom())
+                .step_by(step)
+                .flat_map(|y| {
+                    (area.x..area.right()).step_by(step).map(move |x| (y - region.y) * width + (x - region.x))
+                })
+                .collect()
+        };
+        if kind == ModuleKind::MultipleExposure {
+            let on_base = self.on_base(params, size)?;
+            return Some(index(region.width).iter().map(|&i| on_base.input[i]).collect());
+        }
         let as_shot = self.photo.as_shot_illuminant;
         let ops = (kind >= ModuleKind::Exposure).then(|| {
             let before = EditParams {
@@ -138,12 +150,7 @@ impl Developer {
             self.point_ops.input_ops(&before, as_shot)
         });
         let (_, img, masks) = self.spatial(params, size);
-        let index: Vec<usize> = (area.y..area.bottom())
-            .step_by(step)
-            .flat_map(|y| {
-                (area.x..area.right()).step_by(step).map(move |x| (y - region.y) * img.width + (x - region.x))
-            })
-            .collect();
+        let index = index(img.width);
         let pixels = Image { width: index.len(), height: 1, pixels: index.iter().map(|&i| img.pixels[i]).collect() };
         Some(match ops {
             Some(ops) => {

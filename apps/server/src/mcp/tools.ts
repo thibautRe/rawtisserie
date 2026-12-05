@@ -35,6 +35,7 @@ import {
   type DrawnShape,
   type EditParams,
   MASKABLE_KINDS,
+  SOURCE_MASK_KINDS,
   MODULE_KINDS,
   COPY_EXCLUDED,
   MODULE_TITLES,
@@ -761,6 +762,7 @@ function inputOf(recipe: EditParams, id: string): string {
     .filter((m) => m.enabled)
     .map((m) => m.id);
   const notes = [
+    kind === 'multipleExposure' && 'this photo alone, before the other one is blended in',
     MODULE_KINDS.indexOf(kind) <= MODULE_KINDS.indexOf('exposure') &&
       'colours as shot, before colour calibration (white balance, channel mixer)',
     MODULE_KINDS.indexOf(kind) < MODULE_KINDS.indexOf('filmic') &&
@@ -2051,6 +2053,14 @@ export function registerTools(
           invert: z.boolean().optional(),
           opacity: z.number().min(0).max(1).optional(),
           blend: z.enum(BLEND_MODES).optional(),
+          source: z
+            .boolean()
+            .optional()
+            .describe(
+              'Glow and diffuse only: the mask selects what the module spreads from, not where it lands (light ' +
+                'from the masked part glows past its edge; diffuse spreads the masked part over the rest). The ' +
+                'blend mode is then unused',
+            ),
           enabled: z.boolean().optional().describe('The mask on or off (off: the instance applies everywhere)'),
           images: z
             .enum(['both', 'render', 'mask', 'none'])
@@ -2077,6 +2087,8 @@ export function registerTools(
             const resolved = resolveInstance(recipe, module, newInstance);
             const { kind, instanceId } = resolved;
             if (!MASKABLE_KINDS.includes(kind)) throw new ApiError(400, `${MODULE_TITLES[kind]} can't be masked`);
+            if (fields.source && !SOURCE_MASK_KINDS.includes(kind))
+              throw new ApiError(400, `Only glow and diffuse can mask their source, not ${MODULE_TITLES[kind]}`);
             masked = instanceId;
             measuredOn = inputOf(resolved.recipe, instanceId);
             let next = resolved.recipe;
@@ -2110,6 +2122,8 @@ export function registerTools(
                     drawn.push({ shape: sh.shape, op: sh.op ?? was.op });
                     continue;
                   }
+                  if (sh.type === 'mask' && kind === 'multipleExposure')
+                    throw new ApiError(400, "Multiple exposure's mask is made on the sensor: it can't reuse a mask");
                   if (sh.type === 'mask' && !rasterSources(next, instanceId).some((m) => m.id === sh.module))
                     throw new ApiError(
                       400,

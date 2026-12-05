@@ -599,16 +599,18 @@ export const SINGLE_INSTANCE_KINDS: readonly ModuleKind[] = [
 ];
 
 /**
- * Kinds whose instances can have a mask: the spatial and point modules before filmic, and
- * the creative LUTs after it. Mirrors `ModuleKind::maskable`.
- */
-/**
  * Kinds with an auto-tune that a preset or style can ask for: filmic's white and black
  * exposure, the tone curve's node range. Must match `ModuleKind::auto_tunable` in Rust.
  */
 export const AUTO_TUNE_KINDS: readonly ModuleKind[] = ['filmic', 'toneCurve'];
 
+/**
+ * Kinds whose instances can have a mask: multiple exposure (made on the base, in the sensor
+ * frame: no raster shapes), the spatial and point modules before filmic, and the creative
+ * LUTs after it. Mirrors `ModuleKind::maskable`.
+ */
 export const MASKABLE_KINDS: readonly ModuleKind[] = [
+  'multipleExposure',
   'diffuse',
   'contrastEqualizer',
   'glow',
@@ -619,6 +621,12 @@ export const MASKABLE_KINDS: readonly ModuleKind[] = [
   'toneCurve',
   'lut',
 ];
+
+/**
+ * Kinds whose mask may select what the module spreads from rather than where it applies
+ * (`Mask.source`). Mirrors `ModuleKind::source_maskable`.
+ */
+export const SOURCE_MASK_KINDS: readonly ModuleKind[] = ['diffuse', 'glow'];
 
 /**
  * Whether a kind blends display-referred (after filmic, on encoded sRGB: no fulcrum)
@@ -723,6 +731,13 @@ export interface Mask {
    * EV relative to middle grey (scene-referred kinds only).
    */
   blendFulcrum: number;
+  /**
+   * The mask selects what the module spreads from, not where its result lands (glow and
+   * diffuse only, `SOURCE_MASK_KINDS`): a glow's light comes from the masked part only and
+   * spills past it; diffuse spreads the masked part and lays it over the rest. The blend
+   * mode doesn't apply then.
+   */
+  source: boolean;
 }
 
 export const defaultMask: Readonly<Mask> = Object.freeze<Mask>({
@@ -740,6 +755,7 @@ export const defaultMask: Readonly<Mask> = Object.freeze<Mask>({
   opacity: 1,
   blend: 'normal',
   blendFulcrum: 0,
+  source: false,
 });
 
 export type ModuleInstance<K extends ModuleKind = ModuleKind> = {
@@ -1246,6 +1262,7 @@ export function maskParams(input: unknown): Mask {
     opacity: num(p.opacity, defaultMask.opacity),
     blend: BLEND_MODES.includes(p.blend as BlendMode) ? (p.blend as BlendMode) : defaultMask.blend,
     blendFulcrum: num(p.blendFulcrum, defaultMask.blendFulcrum),
+    source: typeof p.source === 'boolean' ? p.source : defaultMask.source,
   };
 }
 
@@ -1587,7 +1604,9 @@ function normalize(input: ModuleInstance[], shapes: Record<string, Shape> = {}):
       const { mask: _, ...rest } = modules[i]!;
       modules[i] = rest as ModuleInstance;
     } else if (m.mask) {
-      const mask = mapMaskShapeRefs(m.mask, exists);
+      // Multiple exposure's mask is made on the sensor, before any other mask.
+      let mask = mapMaskShapeRefs(m.mask, m.kind === 'multipleExposure' ? drawnShape : exists);
+      if (mask.source && !SOURCE_MASK_KINDS.includes(m.kind)) mask = { ...mask, source: false };
       if (mask !== m.mask) modules[i] = { ...modules[i]!, mask };
     }
   }
@@ -2061,12 +2080,14 @@ export function addMaskShape(
 
 /**
  * The instances whose mask a raster shape in instance `id`'s mask can read (roadmap
- * 4.15): those of maskable kinds before it in the pipeline, enabled or not. Mirrors where
- * the pipeline looks for a raster shape's source.
+ * 4.15): those of maskable kinds before it in the pipeline, enabled or not, but multiple
+ * exposure (whose mask is made on the sensor, and which can't have raster shapes). Mirrors
+ * where the pipeline looks for a raster shape's source.
  */
 export function rasterSources(params: EditParams, id: string): ModuleInstance[] {
   const at = params.modules.findIndex((m) => m.id === id);
-  return at < 0 ? [] : params.modules.slice(0, at).filter((m) => MASKABLE_KINDS.includes(m.kind));
+  if (at < 0 || params.modules[at]!.kind === 'multipleExposure') return [];
+  return params.modules.slice(0, at).filter((m) => MASKABLE_KINDS.includes(m.kind) && m.kind !== 'multipleExposure');
 }
 
 /** Remove drawn part `index` of instance `id`'s mask (and its shape, unless something else uses it). */

@@ -1230,6 +1230,37 @@ of `FilterSidebar` can be reused as it is (it reads and writes the address throu
 the picker opens on the library's current filters, and whether the same picker should
 serve elsewhere later (choosing a photo for anything else that refers to one).
 
+### 4.17 A mask on multiple exposure (M) — done
+
+> **Done** 2026-12-05 (#5). Multiple exposure is maskable (`MASKABLE_KINDS` /
+> `maskable`); its mask is made on the base, where the blend happens
+> (`multiple_exposure::LayerMask`): drawn shapes rasterised in the sensor frame at the
+> base's binning (as retouch spots are), ranges measured on this photo alone (the
+> module's input: the mask says where the other photo goes, not what of it), the feather
+> (blur or edge-aware, steered by this photo) reading a margin developed around a patch,
+> so regions match (`tests/regions.rs`, `masked_multiple_exposure`). Then invert,
+> opacity and the mask's blend mode, as anywhere. The mask is part of `Layer::key`, so
+> editing it develops the base again. Raster shapes can't be used (normalising drops
+> them, the editor doesn't offer them, `set_mask` refuses them), and it isn't a raster
+> source for later masks. The overlay, the range views and picking read
+> `Developer::on_base` (this photo through the geometry, and the mask resampled there),
+> computed on demand and kept for the last render. Agents mask it with `set_mask` like any
+> module: shapes are in sensor coordinates for every mask already.
+
+### 4.18 Source masks for glow and diffuse (S–M) — done
+
+> **Done** 2026-12-05, from the agent's ideas (2026-11-30: "glow from a mask's source
+> only"). A mask's `source` (glow and diffuse, `SOURCE_MASK_KINDS` /
+> `source_maskable`) makes it select what the module spreads from rather than where its
+> result lands: a glow's bright pass is weighted by the mask (`GlowOp::apply_from`) and
+> its light lands anywhere; diffuse runs on `m·in` and adds `(1 − m)·in` back, so the
+> masked part spreads past the edge (bloom, a subject's halo) and the rest stays. The
+> blend mode doesn't apply then (the editor hides it). The detail pass computes every
+> step's mask on its input before running it; diffuse jobs diffuse the masked input, so
+> `diffuse_key` (which holds the mask) still covers it (`tests/diffuse_jobs.rs`). A raster
+> shape reading such a mask gets the source mask. In the editor, a switch at the top of
+> the mask's Blending group ("Mask where the light comes from", "Mask what spreads").
+
 ## M7 — Hosted service: storage, quotas, history size (L–XL overall)
 
 ### 7.1 Object storage backend (M) — done

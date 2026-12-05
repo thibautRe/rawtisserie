@@ -98,7 +98,15 @@ cached with the spatial stages; the pool workers get it with their strip. Withou
 feather, the ranges are evaluated per pixel in the fused pass, so a masked colour slider
 costs about as much as an unmasked one. A feathered mask with ranges is computed whole
 with the spatial stages instead, on the module's input: edits before it then re-render
-like spatial edits. Spatial modules blend their output through the mask.
+like spatial edits. Spatial modules blend their output through the mask, unless glow
+or diffuse masks its source (`Mask::source`): a glow's bright pass is then weighted by the
+mask and the light lands anywhere, and diffuse spreads the masked part of its input
+(`m·in`) and adds the rest (`(1 − m)·in`), so what's masked spreads past the edge.
+Multiple exposure's mask is made on the base instead (`LayerMask` in
+`ops/multiple_exposure.rs`), before retouch and geometry: shapes rasterised in the sensor
+frame at the base's binning, ranges measured on this photo alone, the feather reading a
+margin developed around a patch, so regions match. Its key is part of the layer's, so
+editing it develops the base again; it can't reuse another module's mask.
 The editor shows a mask (or one of its ranges alone) in yellow over the image, and can
 paint the module's input as luminance, saturation, hue or one channel in the colours of the range
 sliders' tracks, to see how the image is laid out along each. It edits a mask's shapes

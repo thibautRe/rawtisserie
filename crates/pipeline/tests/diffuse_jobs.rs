@@ -66,6 +66,13 @@ fn diffusing_channels_elsewhere_gives_the_same_render() {
         // Cached now: nothing left to do.
         assert!(dev.next_diffuse_job(&p, size).is_none(), "{name}");
     }
+    // A source mask: the job diffuses the masked part of its input.
+    p.modules[masked].mask.as_mut().unwrap().source = true;
+    let size = RenderSize::fit(900, 900);
+    let want = developer().render(&p, size, Quality::Final).data;
+    let (got, jobs) = render_with_jobs(&mut developer(), &p, size);
+    assert_eq!(jobs, 2);
+    assert!(got == want, "source mask: differs from the developer's own render");
 }
 
 #[test]

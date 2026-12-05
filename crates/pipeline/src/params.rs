@@ -202,12 +202,14 @@ impl ModuleKind {
         matches!(self, ModuleKind::Filmic | ModuleKind::ToneCurve)
     }
 
-    /// Kinds whose instances can have a [`Mask`]: the spatial and point modules before
-    /// filmic, and the creative LUTs after it. Must match `MASKABLE_KINDS` in TS.
+    /// Kinds whose instances can have a [`Mask`]: multiple exposure (on the base, see
+    /// [`crate::ops::multiple_exposure`]), the spatial and point modules before filmic,
+    /// and the creative LUTs after it. Must match `MASKABLE_KINDS` in TS.
     pub fn maskable(self) -> bool {
         matches!(
             self,
-            ModuleKind::Diffuse
+            ModuleKind::MultipleExposure
+                | ModuleKind::Diffuse
                 | ModuleKind::ContrastEqualizer
                 | ModuleKind::Glow
                 | ModuleKind::Exposure
@@ -217,6 +219,12 @@ impl ModuleKind {
                 | ModuleKind::ToneCurve
                 | ModuleKind::Lut
         )
+    }
+
+    /// Kinds whose mask may select what the module spreads from rather than where it
+    /// applies ([`Mask::source`]). Must match `SOURCE_MASK_KINDS` in TS.
+    pub fn source_maskable(self) -> bool {
+        matches!(self, ModuleKind::Diffuse | ModuleKind::Glow)
     }
 
     /// Whether the kind blends display-referred (after filmic, on encoded sRGB) rather
@@ -349,12 +357,16 @@ impl EditParams {
                 // Raster shapes have no place on the sensor to retouch.
                 r.spots.retain(|s| shapes.get(&s.shape).is_some_and(|s| !s.is_raster()));
             }
-            if !m.module.kind().maskable() {
+            let kind = m.module.kind();
+            if !kind.maskable() {
                 m.mask = None;
             }
-            m.auto_tune &= m.module.kind().auto_tunable();
+            m.auto_tune &= kind.auto_tunable();
             if let Some(mask) = &mut m.mask {
-                mask.drawn.retain(|d| shapes.contains_key(&d.shape));
+                // Multiple exposure's mask is made on the sensor, before any other mask.
+                let on_base = kind == ModuleKind::MultipleExposure;
+                mask.drawn.retain(|d| shapes.get(&d.shape).is_some_and(|s| !(on_base && s.is_raster())));
+                mask.source &= kind.source_maskable();
             }
         }
         let used: std::collections::HashSet<String> = self.shape_refs().map(str::to_owned).collect();
@@ -648,6 +660,12 @@ pub struct Mask {
     /// The value some blend modes leave unchanged, in EV relative to middle grey
     /// (modules before filmic only): multiply, divide, screen, overlay, soft and hard light.
     pub blend_fulcrum: f32,
+    /// The mask selects what the module spreads from, not where its result lands
+    /// (glow and diffuse only, [`ModuleKind::source_maskable`]): a glow's light comes
+    /// from the masked part only and spills past it; diffuse spreads the masked part of
+    /// the image (`m·in`) and lays it over the rest (`(1 − m)·in`). The blend mode
+    /// doesn't apply then.
+    pub source: bool,
 }
 
 /// How a module's output `b` combines with its input `a` (roadmap 4.11), before the
@@ -725,6 +743,7 @@ impl Default for Mask {
             opacity: 1.0,
             blend: BlendMode::Normal,
             blend_fulcrum: 0.0,
+            source: false,
         }
     }
 }
@@ -743,7 +762,7 @@ impl Mask {
 
     /// The same mask with the normal blend: what selects where it applies, without how.
     pub fn selection(&self) -> Self {
-        Self { blend: BlendMode::Normal, blend_fulcrum: 0.0, ..self.clone() }
+        Self { blend: BlendMode::Normal, blend_fulcrum: 0.0, source: false, ..self.clone() }
     }
 
     pub fn has_ranges(&self) -> bool {

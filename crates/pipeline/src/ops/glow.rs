@@ -174,11 +174,19 @@ impl GlowOp {
 
     /// Adds the glow to `img`, whose top left pixel is at `origin` in the frame.
     pub fn apply(&self, img: &mut Image, origin: (usize, usize)) {
+        self.apply_from(img, origin, None);
+    }
+
+    /// [`apply`](Self::apply), with the light taken only from where `source` (0 … 1 per
+    /// pixel of `img`, a source mask) is: the bright pass is weighted by it, and the glow
+    /// lands anywhere.
+    pub fn apply_from(&self, img: &mut Image, origin: (usize, usize), source: Option<&[f32]>) {
         if !self.active() {
             return;
         }
         let (w, h) = (img.width, img.height);
-        let Some([x0, y0, x1, y1]) = self.bright_box(img) else { return };
+        debug_assert!(source.is_none_or(|m| m.len() == w * h));
+        let Some([x0, y0, x1, y1]) = self.bright_box(img, source) else { return };
         // The box with the reach, in frame coordinates, out to whole cells (pixels
         // outside the image repeat its edges, as the blurs do).
         let (reach, cell) = (self.reach(), self.cell());
@@ -192,18 +200,21 @@ impl GlowOp {
         let mut px = Vec::with_capacity(bw * bh);
         let mut row = vec![[0.0f32; 3]; bw];
         for fy in fy0..fy1 {
-            let src = &img.pixels[at(fy, oy, h) * w..][..w];
+            let y = at(fy, oy, h);
+            let src = &img.pixels[y * w..][..w];
+            let weight = source.map(|m| &m[y * w..][..w]);
+            let bright = |x: usize| {
+                let b = self.bright(src[x]);
+                weight.map_or(b, |m| b.map(|c| c * m[x]))
+            };
             // Pixels before and after the image repeat its edges.
             let (first, last) = (ox.clamp(fx0, fx1), (ox + w).clamp(fx0, fx1));
-            row[first - fx0..last - fx0]
-                .iter_mut()
-                .zip(&src[first - ox..last - ox])
-                .for_each(|(r, &p)| *r = self.bright(p));
+            row[first - fx0..last - fx0].iter_mut().zip(first - ox..last - ox).for_each(|(r, x)| *r = bright(x));
             if first > fx0 {
-                row[..first - fx0].fill(self.bright(src[0]));
+                row[..first - fx0].fill(bright(0));
             }
             if last < fx1 {
-                row[last - fx0..].fill(self.bright(src[w - 1]));
+                row[last - fx0..].fill(bright(w - 1));
             }
             px.extend_from_slice(&row);
         }
@@ -332,14 +343,19 @@ impl GlowOp {
     }
 
     /// The smallest box `[x0, y0, x1, y1]` (inclusive) around the pixels above the
-    /// threshold, if any.
-    fn bright_box(&self, img: &Image) -> Option<[usize; 4]> {
+    /// threshold (where `source` isn't 0), if any.
+    fn bright_box(&self, img: &Image, source: Option<&[f32]>) -> Option<[usize; 4]> {
         let floor = self.threshold - self.knee;
-        let above = |p: &Rgb| p[0].max(p[1]).max(p[2]) > floor;
+        let w = img.width;
         let mut b: Option<[usize; 4]> = None;
-        for (y, row) in img.pixels.chunks_exact(img.width).enumerate() {
-            let Some(first) = row.iter().position(above) else { continue };
-            let last = row.iter().rposition(above).unwrap_or(first);
+        for (y, row) in img.pixels.chunks_exact(w).enumerate() {
+            let weight = source.map(|m| &m[y * w..][..w]);
+            let above = |x: usize| {
+                let p = row[x];
+                p[0].max(p[1]).max(p[2]) > floor && weight.is_none_or(|m| m[x] > 0.0)
+            };
+            let Some(first) = (0..w).position(above) else { continue };
+            let last = (0..w).rposition(above).unwrap_or(first);
             b = Some(match b {
                 None => [first, y, last, y],
                 Some([x0, y0, x1, _]) => [x0.min(first), y0, x1.max(last), y],
@@ -479,6 +495,33 @@ mod tests {
         let mut dim = Image { width: w, height: h, pixels: vec![[0.5; 3]; w * h] };
         g.apply(&mut dim, (0, 0));
         assert!(dim.pixels.iter().all(|p| *p == [0.5; 3]));
+    }
+
+    #[test]
+    fn a_source_mask_keeps_the_light_of_the_masked_part_only() {
+        // Two lights; the source mask keeps the left one.
+        let (w, h) = (161, 61);
+        let mut img = Image { width: w, height: h, pixels: vec![[0.1; 3]; w * h] };
+        img.pixels[30 * w + 76] = [100.0; 3];
+        img.pixels[30 * w + 120] = [100.0; 3];
+        let source: Vec<f32> = (0..w * h).map(|k| if k % w < 80 { 1.0 } else { 0.0 }).collect();
+        let g = op(Glow { threshold: 2.0, softness: 0.0, radius: 8.0, strength: 1.0, ..Glow::default() });
+        let mut only_left = img.clone();
+        only_left.pixels[30 * w + 120] = [0.1; 3];
+        g.apply(&mut only_left, (0, 0));
+        let mut masked = img.clone();
+        g.apply_from(&mut masked, (0, 0), Some(&source));
+        for (k, (a, b)) in masked.pixels.iter().zip(&only_left.pixels).enumerate() {
+            // The right light stays, without a glow; the left one's glow spills past x = 80.
+            let want = if k == 30 * w + 120 { [100.0; 3] } else { *b };
+            assert!((0..3).all(|c| (a[c] - want[c]).abs() < 1e-5), "{k}: {a:?} {want:?}");
+        }
+        assert!(masked.get(85, 30)[0] > 0.1 + 1e-4);
+        // A mask of 1 everywhere changes nothing.
+        let (mut a, mut b) = (img.clone(), img);
+        g.apply(&mut a, (0, 0));
+        g.apply_from(&mut b, (0, 0), Some(&vec![1.0; w * h]));
+        assert_eq!(a.pixels, b.pixels);
     }
 
     #[test]

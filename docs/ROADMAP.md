@@ -86,9 +86,7 @@ launch, is done), 4.2's auto-apply rules.
    - **Adjusting by hue**: calm one colour, shift another (darktable's colour equalizer);
      colour primaries covers part of it.
    - **Dehaze.**
-   - **Glow from a mask's source only**: today a glow's mask limits both where its light
-     comes from and where it lands, so it can't spill past it; a mask (or an option)
-     for the source alone would make bloom and halos around selected objects possible.
+   - ~~**Glow from a mask's source only**~~: done 2026-12-05 (4.18), for diffuse too.
    - **Despeckling range masks**: a range mask picks up noise (speckles where noise or
      vignetting push saturation into the range); a minimum region size or a despeckle
      setting would clean it in one step.
@@ -235,6 +233,12 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 - [4.15 Raster masks: another module's mask as a shape](ROADMAP-ARCHIVE.md#415-raster-masks-another-modules-mask-as-a-shape-m--done).
   Later, if wanted: bitmap masks (painted, or AI segmentation).
 - [4.16 A photo picker for multiple exposure](ROADMAP-ARCHIVE.md#416-a-photo-picker-for-multiple-exposure-sm--done)
+- [4.17 A mask on multiple exposure](ROADMAP-ARCHIVE.md#417-a-mask-on-multiple-exposure-m--done).
+  Later, if wanted: its mask as a raster source for later masks (it would have to be
+  resampled through the geometry).
+- [4.18 Source masks for glow and diffuse](ROADMAP-ARCHIVE.md#418-source-masks-for-glow-and-diffuse-sm--done).
+  Later, if wanted: the same for the contrast equalizer (it works on log luminance, where
+  a masked-out source has no meaning as it is).
 
 ### 4.2 Presets (M) — partly done
 
@@ -273,23 +277,6 @@ auto_apply jsonb, position)`.
   default): parametric ranges and gradients travel well, drawn paths and strokes rarely.
 
 ---
-
-### 4.17 A mask on multiple exposure (M)
-
-Keep the other photo out of part of this one (asked in #5). The blend happens on the base,
-in the sensor frame, before retouch and geometry, where masks don't go today: they're
-drawn through the geometry into the output frame and measured on a point or spatial
-module's input. So multiple exposure (`MASKABLE_KINDS` / `maskable`) needs its mask made
-on the base: drawn shapes are already in normalised sensor coordinates and retouch
-rasterises its spots there (`ops/retouch.rs`), so the drawn part can follow that path,
-at the base's binning, for a region from its patch with the feather's reach as margin
-(`tests/regions.rs`); the mask's key goes into the layer's (`Layer::key`), so the base
-is developed again when it changes. Opacity and invert as anywhere.
-
-Open: ranges (luminance…) measured on which photo, this one, the other or the blend;
-whether edge-aware feathering (EIGF on the guide) is worth it at the base; raster shapes
-can't be used (they're other instances' masks in the output frame, after it); agents'
-`set_mask` converts shapes from the frame they see, so it needs the sensor's way too.
 
 ## M5 — Compare (M–L) — developer done
 

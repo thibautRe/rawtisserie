@@ -8,6 +8,15 @@
 //! the quarter turns and mirror it's given (as this photo is shown: they're carried to
 //! the sensor through this photo's orientation). The modes are Fujifilm's in-camera ones;
 //! lighten and darken may go from one photo to the other gradually (`transition`).
+//!
+//! Its mask (roadmap 4.17, [`LayerMask`]) is made there too, on the base, before any
+//! other mask: drawn shapes are rasterised in the sensor frame at the base's binning (as
+//! retouch spots are), ranges are measured on this photo (the module's input: where the
+//! other one goes, not what it is), and the feather (blur or edge-aware, steered by this
+//! photo) reads a margin around the pixels asked for, developed for it, so that a patch
+//! gets the pixels of the whole base. The blend is then mixed in through the mask, in its
+//! blend mode, like any instance's output. Raster shapes have no place there (they're
+//! later instances' masks, in the output frame): `normalize` drops them.
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -17,7 +26,9 @@ use crate::color;
 use crate::decode::{Orient, RawPhoto};
 use crate::demosaic;
 use crate::image::{Image, Region};
-use crate::params::{self, EditParams, ExposureBlend};
+use crate::ops::blend::Blend;
+use crate::ops::mask::{self, Drawn, MaskStage};
+use crate::params::{self, EditParams, ExposureBlend, ModuleKind};
 
 /// The photos multiple exposures may blend in, by the SHA-256 of their file. Recipes
 /// whose photo isn't here render without it.
@@ -55,6 +66,8 @@ pub struct Layer {
     pub transition: f32,
     /// How the other photo is turned on this one's sensor (flip first, then quarter turns).
     pub orient: Orient,
+    /// Where it goes, if not everywhere.
+    pub mask: Option<LayerMask>,
     /// Changes with any of them (never 0, which stands for no layer in cache keys).
     pub key: u64,
 }
@@ -63,7 +76,9 @@ impl Layer {
     /// The layer of `params`' enabled multiple exposure on `base`, if it has a photo
     /// `store` has.
     pub fn of(params: &EditParams, base: &RawPhoto, store: &ExposureStore) -> Option<Layer> {
-        let m = params.get::<params::MultipleExposure>()?;
+        let instance = params.modules.iter().find(|m| m.enabled && m.module.kind() == ModuleKind::MultipleExposure)?;
+        let m = <params::MultipleExposure as params::ModuleParams>::get(&instance.module)?;
+        let mask = LayerMask::of(params, instance);
         let photo_ref = m.photo.as_ref()?;
         let photo = store.get(&photo_ref.sha256)?;
         // As this photo is shown: its orientation and the geometry's turns.
@@ -80,7 +95,10 @@ impl Layer {
         gains.map(f32::to_bits).hash(&mut h);
         transition.to_bits().hash(&mut h);
         (orient.flip, orient.quarter_turns).hash(&mut h);
-        Some(Layer { photo, blend: m.blend, gains, transition, orient, key: h.finish().max(1) })
+        if let Some(mask) = &mask {
+            serde_json::to_string(&(&mask.mask, &mask.drawn)).unwrap_or_default().hash(&mut h);
+        }
+        Some(Layer { photo, blend: m.blend, gains, transition, orient, mask, key: h.finish().max(1) })
     }
 
     /// The cache key of an optional layer: 0 without one.
@@ -91,7 +109,95 @@ impl Layer {
     /// Blend this layer into `img`, pixels `at` of `base`'s base image for `factor`.
     pub fn apply(&self, img: &mut Image, base: &RawPhoto, factor: usize, at: Region) {
         let other = other_region(base, &self.photo, self.orient, factor, at);
-        blend(img, &other, self.blend, self.gains, self.transition);
+        let Some(mask) = &self.mask else {
+            blend(img, &other, self.blend, self.gains, self.transition);
+            return;
+        };
+        let values = mask.values(base, factor, at, Some(img));
+        let mut blended = img.clone();
+        blend(&mut blended, &other, self.blend, self.gains, self.transition);
+        Blend::scene(&mask.mask).mix_all(&mut img.pixels, &blended.pixels, &values);
+    }
+}
+
+/// A multiple exposure's mask, made on the base (see the module's docs).
+#[derive(Clone, Debug)]
+pub struct LayerMask {
+    pub mask: params::Mask,
+    /// Its drawn part, if it has one.
+    pub drawn: Option<Drawn>,
+}
+
+impl LayerMask {
+    /// The mask of `instance` (a multiple exposure of `params`), if it has one that does anything.
+    pub fn of(params: &EditParams, instance: &params::ModuleInstance) -> Option<Self> {
+        let m = mask::active(instance)?;
+        Some(Self { mask: m.clone(), drawn: Drawn::of(params, m) })
+    }
+
+    /// How far its feather reads around each pixel, in base pixels at `scale`.
+    fn margin(&self, scale: f32) -> usize {
+        if self.mask.feathers_whole() {
+            mask::feather_margin(self.mask.feather, self.mask.edge_aware, scale)
+        } else {
+            self.drawn.as_ref().map_or(0, |d| d.margin(scale))
+        }
+    }
+
+    /// The mask over pixels `at` of `photo`'s base image for `factor`, 0 … 1, measured on
+    /// that base (`input`, when given, holds its pixels `at`). The same values whatever
+    /// `at` is.
+    pub fn values(&self, photo: &RawPhoto, factor: usize, at: Region, input: Option<&Image>) -> Vec<f32> {
+        let factor = factor.max(1);
+        let scale = 1.0 / factor as f32;
+        let frame = demosaic::base_size(photo, factor);
+        let padded = at.padded(self.margin(scale), frame.0, frame.1);
+        let developed;
+        let guide = match input {
+            Some(img) if padded == at => img,
+            _ => {
+                developed = demosaic::develop_base_region(photo, factor, padded);
+                &developed
+            }
+        };
+        let n = padded.width * padded.height;
+        let mut plane = self.drawn.as_ref().map(|d| {
+            let mut p = vec![0.0f32; n];
+            if let Some((r, alpha)) = mask::rasterize(d, frame, padded) {
+                for (row, src) in alpha.chunks_exact(r.width).enumerate() {
+                    let k = (r.y - padded.y + row) * padded.width + (r.x - padded.x);
+                    p[k..k + r.width].copy_from_slice(src);
+                }
+            }
+            p
+        });
+        let values = if self.mask.feathers_whole() {
+            let stage = MaskStage::parametric(&self.mask);
+            let mut v: Vec<f32> = guide
+                .pixels
+                .iter()
+                .enumerate()
+                .map(|(k, px)| stage.eval(*px, plane.as_ref().map_or(1.0, |p| p[k])))
+                .collect();
+            mask::feather(&mut v, guide, self.mask.feather, self.mask.edge_aware, scale);
+            v.into_iter().map(|a| stage.finish(a)).collect::<Vec<f32>>()
+        } else {
+            if let (Some(p), Some(d)) = (plane.as_mut(), self.drawn.as_ref()) {
+                mask::feather(p, guide, d.feather, d.edge_aware, scale);
+            }
+            let stage = MaskStage::new(&self.mask, plane.is_some());
+            guide
+                .pixels
+                .iter()
+                .enumerate()
+                .map(|(k, px)| stage.eval(*px, plane.as_ref().map_or(1.0, |p| p[k])))
+                .collect()
+        };
+        if padded == at {
+            return values;
+        }
+        let (x, y) = (at.x - padded.x, at.y - padded.y);
+        (0..at.height).flat_map(|j| &values[(y + j) * padded.width + x..][..at.width]).copied().collect()
     }
 }
 

@@ -393,6 +393,25 @@ const samples: unknown[] = [
       { kind: 'retouch' },
     ],
   },
+  // Multiple exposure's mask, made on the sensor: no raster shapes. Source masks on glow
+  // and diffuse only.
+  {
+    version: 8,
+    modules: [
+      {
+        kind: 'multipleExposure',
+        params: { photo: { sha256: 'ab12' } },
+        mask: { drawn: [{ shape: 'e' }, { shape: 'r', op: 'union' }], luminance: [-1, 0, 4, 5], feather: 8 },
+      },
+      { kind: 'glow', mask: { drawn: [{ shape: 'e' }], source: true } },
+      { kind: 'diffuse', mask: { drawn: [{ shape: 'e' }, { shape: 'r', op: 'difference' }], source: true } },
+      { kind: 'exposure', mask: { luminance: [-1, 0, 4, 5], source: true } },
+    ],
+    shapes: {
+      e: { type: 'ellipse', center: [0.3, 0.4], radii: [0.1, 0.2] },
+      r: { type: 'raster', source: 'glow' },
+    },
+  },
   { version: 8, modules: [{ kind: 'multipleExposure', params: { photo: { name: 'no hash' }, ev: 2 } }] },
   { version: 8, modules: [{ kind: 'multipleExposure', params: { photo: null, blend: 'additive' } }] },
   // Pending auto-tunes (roadmap 8.7): only on kinds that have one, and only `true`.

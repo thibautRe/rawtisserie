@@ -45,7 +45,7 @@ use super::filters;
 use super::lut::{BitsLut, CEILING, FINE, FLOOR, log2_fast};
 use crate::color::{self, MIDDLE_GREY, luminance};
 use crate::image::{Image, Region, Rgb};
-use crate::params::{self, EditParams, ModuleInstance, ShapeOp};
+use crate::params::{self, EditParams, ModuleInstance, ModuleKind, ShapeOp};
 use crate::shapes::Shape;
 
 /// Below this saturation (`s_uv`), hues fade out: greys have none.
@@ -227,12 +227,13 @@ pub fn feather_margin(feather: f32, edge_aware: bool, scale: f32) -> usize {
     }
 }
 
-/// The drawn masks of the recipe's enabled, masked instances, by id, in pipeline order.
+/// The drawn masks of the recipe's enabled, masked instances, by id, in pipeline order
+/// (but multiple exposure's, made on the base: `crate::ops::multiple_exposure`).
 pub fn drawn_masks(params: &EditParams) -> Vec<(String, Drawn)> {
     params
         .modules
         .iter()
-        .filter(|m| m.enabled)
+        .filter(|m| m.enabled && m.module.kind() != ModuleKind::MultipleExposure)
         .filter_map(|m| Some((m.id.clone(), Drawn::of(params, active(m)?)?)))
         .collect()
 }
