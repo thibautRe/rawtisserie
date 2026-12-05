@@ -94,7 +94,7 @@ function EditorForm({
   const plan = planEdit({ tag, path, shortcut }, info);
   const levels = pathLevels(path, info);
   // Suggested as it's typed: where it can go, anywhere but inside itself. Picking one
-  // goes on inside it.
+  // (Enter, or Tab as in the tag input) goes on inside it.
   const places = useMemo(
     () => [...info].flatMap(([value, i]) => (tag !== null && isUnder(value, tag) ? [] : [{ value, count: i.photos }])),
     [info, tag],
@@ -103,6 +103,7 @@ function EditorForm({
     input: path,
     exclude: NONE,
     onPick: (p) => setPath(p + SEPARATOR),
+    onFill: setPath,
     id: PATH_INPUT_ID,
     tags: places,
     create: false,
