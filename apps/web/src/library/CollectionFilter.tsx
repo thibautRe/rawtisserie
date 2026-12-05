@@ -231,7 +231,8 @@ export function CollectionFilter({
     if (add) search.toggle('collection', id);
     else search.setAll('collection', picked.length === 1 && picked[0] === id ? [] : [id]);
   };
-  const clicking = {
+  /** A collection's row (`siblings`: its level, as shown). */
+  const clicking = (id: string, siblings: { id: string }[]) => ({
     onPointerDown: (e: React.PointerEvent) => {
       click.current = {
         shift: e.shiftKey,
@@ -241,7 +242,14 @@ export function CollectionFilter({
       if (e.shiftKey) e.preventDefault();
     },
     onKeyDown: () => (click.current = KEYBOARD),
-  };
+    // Firefox doesn't pass a click with Shift, Ctrl or ⌘ on from the label to the box (it
+    // stays unchanged): those are picked here, in every browser, and the box is left alone.
+    onClick: (e: React.MouseEvent) => {
+      if (!(e.shiftKey || e.ctrlKey || e.metaKey) || (e.target as Element).matches('input')) return;
+      e.preventDefault();
+      pick(id, siblings);
+    },
+  });
 
   const level = (nodes: CollectionNode[], depth: number, parent: string): React.ReactNode[] => {
     const all = searching || more.has(parent);
@@ -288,7 +296,7 @@ export function CollectionFilter({
               checked={on}
               title={displayCollection(collectionPath(byId, n.id))}
               onCheckedChange={() => pick(n.id, shown)}
-              {...clicking}
+              {...clicking(n.id, shown)}
             >
               <Checkbox.HiddenInput />
               <Checkbox.Control />
@@ -377,7 +385,7 @@ export function CollectionFilter({
           ps="5"
           checked={picked.includes(NO_COLLECTION)}
           onCheckedChange={() => pick(NO_COLLECTION, [])}
-          {...clicking}
+          {...clicking(NO_COLLECTION, [])}
         >
           <Checkbox.HiddenInput />
           <Checkbox.Control />
