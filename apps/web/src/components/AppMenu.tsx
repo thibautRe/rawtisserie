@@ -19,7 +19,16 @@ export const AppMenu = memo(function AppMenu() {
   const { pathname } = useLocation();
 
   return (
-    <Menu.Root>
+    // Through `onSelect`, not the items' `onClick`: a disabled item still gets the click.
+    <Menu.Root
+      onSelect={({ value }) => {
+        if (value === 'library') navigate(libraryPath());
+        else if (value === 'settings') navigate('/settings');
+        else if (value === 'admin') navigate('/admin');
+        else if (value === 'logout') logout.mutate(undefined, { onSuccess: () => navigate('/login') });
+        else if (value === 'login') navigate('/login');
+      }}
+    >
       <Menu.Trigger asChild>
         <IconButton aria-label="RAWtisserie menu" title="RAWtisserie" size="sm" variant="ghost">
           <LogoMark size={30} />
@@ -30,7 +39,7 @@ export const AppMenu = memo(function AppMenu() {
           <Menu.Content minW="52">
             {user ? (
               <>
-                <Menu.Item value="library" disabled={pathname === '/'} onClick={() => navigate(libraryPath())}>
+                <Menu.Item value="library" disabled={pathname === '/'}>
                   <Images /> Library
                 </Menu.Item>
                 <Menu.Separator />
@@ -45,27 +54,20 @@ export const AppMenu = memo(function AppMenu() {
                     </Box>
                   )}
                 </Box>
-                <Menu.Item
-                  value="settings"
-                  disabled={pathname.startsWith('/settings')}
-                  onClick={() => navigate('/settings')}
-                >
+                <Menu.Item value="settings" disabled={pathname.startsWith('/settings')}>
                   <Settings /> Settings
                 </Menu.Item>
                 {user.isAdmin && (
-                  <Menu.Item value="admin" disabled={pathname === '/admin'} onClick={() => navigate('/admin')}>
+                  <Menu.Item value="admin" disabled={pathname === '/admin'}>
                     <ShieldCheck /> Admin
                   </Menu.Item>
                 )}
-                <Menu.Item
-                  value="logout"
-                  onClick={() => logout.mutate(undefined, { onSuccess: () => navigate('/login') })}
-                >
+                <Menu.Item value="logout">
                   <LogOut /> Log out
                 </Menu.Item>
               </>
             ) : (
-              <Menu.Item value="login" onClick={() => navigate('/login')}>
+              <Menu.Item value="login">
                 <LogIn /> Log in
               </Menu.Item>
             )}
