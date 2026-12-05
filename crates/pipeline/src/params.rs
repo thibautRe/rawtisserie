@@ -848,6 +848,9 @@ pub enum SpotMode {
     Fill,
     /// Blur what is there.
     Blur,
+    /// Fill from the edge: what surrounds the shape, interpolated smoothly across it
+    /// (no source). For small spots: it has no texture of its own.
+    Inpaint,
 }
 
 /// Lens correction (see [`crate::lens`]): from the data embedded in the file, or from

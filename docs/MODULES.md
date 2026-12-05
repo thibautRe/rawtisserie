@@ -76,7 +76,8 @@ are converted from Lab units at about 12 L* per EV and 50 a*b* per unit of colou
 
 `ops/retouch.rs` follows Ansel's `retouch` and `heal`: spots heal (copy the source, then
 blend it into the target's surroundings with a Laplace solve on square roots), clone,
-fill with a colour, or blur. They work on the base image, in the sensor frame, so they
+fill with a colour, blur, or inpaint (ours: the same Laplace solve on the pixels, from
+the ring around the shape, with no source; for spots a few pixels wide). They work on the base image, in the sensor frame, so they
 stay put when the crop, rotation or lens correction changes. The base is retouched in
 place, and each spot keeps the pixels it overwrote, so moving a spot only redoes the
 spots, not the demosaic. A zoomed-in region develops a patch that also covers what the

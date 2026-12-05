@@ -90,7 +90,13 @@ export const WHITE_TARGET_CURVE: SliderCurve = {
 /** For parameters that span decades (positive). */
 export const LOG_CURVE: SliderCurve = { toPosition: (v) => Math.log10(Math.max(v, 1e-9)), toValue: (p) => 10 ** p };
 
-export const SPOT_MODE_LABELS: Record<SpotMode, string> = { heal: 'Heal', clone: 'Clone', fill: 'Fill', blur: 'Blur' };
+export const SPOT_MODE_LABELS: Record<SpotMode, string> = {
+  heal: 'Heal',
+  clone: 'Clone',
+  fill: 'Fill',
+  blur: 'Blur',
+  inpaint: 'Inpaint',
+};
 export const SHAPE_LABELS: Record<ShapeType, string> = {
   ellipse: 'ellipse',
   gradient: 'gradient',

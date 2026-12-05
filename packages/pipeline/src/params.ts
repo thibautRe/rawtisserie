@@ -395,7 +395,11 @@ export const NEUTRAL_TEMPERATURE = 6504;
 export const TONE_RANGES = ['shadows', 'midtones', 'highlights'] as const;
 export type ToneRange = (typeof TONE_RANGES)[number];
 
-export const SPOT_MODES = ['heal', 'clone', 'fill', 'blur'] as const;
+/**
+ * How a spot fills its shape: heal (the source, blended into the surroundings), clone (the
+ * source as it is), fill (a colour), blur, or inpaint (from the edge, no source: for small spots).
+ */
+export const SPOT_MODES = ['heal', 'clone', 'fill', 'blur', 'inpaint'] as const;
 export type SpotMode = (typeof SPOT_MODES)[number];
 
 /**

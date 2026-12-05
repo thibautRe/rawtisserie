@@ -1,4 +1,4 @@
-//! Spot removal (roadmap 4.4): heal, clone, fill and blur inside drawn shapes, on the
+//! Spot removal (roadmap 4.4): heal, clone, fill, blur and inpaint inside drawn shapes, on the
 //! base image (sensor frame), before lens correction and the rest of the geometry.
 //!
 //! Follows Ansel's `src/iop/retouch.c` and `src/pixel/heal.c` (upstream commit
@@ -14,6 +14,10 @@
 //!   heal algorithm, its default), so that the source's noise takes the amplitude it
 //!   would have at the target's level.
 //! * **Fill** paints a colour; **blur** is a Gaussian blur of what is there.
+//! * **Inpaint** (ours, #12) solves the same Laplace equation on the pixels themselves,
+//!   with the ring of pixels around the shape as the boundary: a smooth fill from the
+//!   edge, with no source to pick. Meant for spots a few pixels wide, as it has no
+//!   texture (noise) of its own.
 //!
 //! Deviations from Ansel:
 //! * no wavelet decomposition (Ansel can retouch only some scales); no bilateral blur;
@@ -80,6 +84,8 @@ fn plan(stamp: &Stamp, frame: (usize, usize), scale: f32) -> Option<Plan> {
     let reads = match stamp.spot.mode {
         SpotMode::Heal | SpotMode::Clone => union(target, shifted(target, offset, frame)),
         SpotMode::Fill => target,
+        // The boundary: one pixel around the shape's bounds.
+        SpotMode::Inpaint => target.padded(1, w, h),
         SpotMode::Blur => target.padded(filters::reach(blur_sigma(&stamp.spot, scale)), w, h),
     };
     Some(Plan { target, reads, offset })
@@ -157,6 +163,10 @@ pub fn apply(img: &mut Image, at: Region, frame: (usize, usize), stamps: &[Stamp
             SpotMode::Fill => {
                 let color = stamp.spot.color;
                 view.blend(img, &mask, opacity, |_, _| color);
+            }
+            SpotMode::Inpaint => {
+                let filled = inpaint(&view, img, &mask, plan.reads);
+                view.blend(img, &mask, opacity, |i, _| filled[i]);
             }
             SpotMode::Blur => {
                 let sigma = blur_sigma(&stamp.spot, scale);
@@ -260,6 +270,30 @@ fn heal(view: &View, img: &Image, mask: &ShapeMask, offset: (i64, i64)) -> Vec<R
     let fixed: Vec<bool> = mask.alpha.iter().map(|&a| a <= 0.0).collect();
     solve_laplace(&mut diff, &fixed, r.width, r.height);
     src.iter().zip(&diff).map(|(s, d)| [0, 1, 2].map(|c| decode(s[c], d[c]))).collect()
+}
+
+/// The mask's region filled from what surrounds the shape: ΔI = 0 inside it (where the
+/// mask isn't 0), the pixels of `around` (the region padded by one, within the frame)
+/// outside it as the boundary. Where the shape reaches the frame's edge, that edge
+/// reflects.
+fn inpaint(view: &View, img: &Image, mask: &ShapeMask, around: Region) -> Vec<Rgb> {
+    let r = mask.region;
+    let (w, h) = (around.width, around.height);
+    let mut v = view.read_shifted(img, around, (0, 0));
+    let fixed: Vec<bool> = (0..w * h)
+        .map(|i| {
+            let (x, y) = (around.x + i % w, around.y + i / w);
+            let inside = x >= r.x && x < r.right() && y >= r.y && y < r.bottom();
+            !inside || mask.alpha[(y - r.y) * r.width + (x - r.x)] <= 0.0
+        })
+        .collect();
+    solve_laplace(&mut v, &fixed, w, h);
+    (0..r.width * r.height)
+        .map(|i| {
+            let (x, y) = (r.x + i % r.width, r.y + i / r.width);
+            v[(y - around.y) * w + (x - around.x)]
+        })
+        .collect()
 }
 
 /// Ansel's cap on relaxation iterations (its default `max_heal_iter`).
@@ -453,6 +487,25 @@ mod tests {
         let blurred = whole(&[stamp(SpotMode::Blur, [0.0, 0.0])]);
         let (before, after) = (image().get(40, 40)[0], blurred.get(40, 40)[0]);
         assert!(after > before + 0.02, "{before} → {after}");
+    }
+
+    #[test]
+    fn inpaint_fills_the_dot_from_around_it() {
+        // No source: the ramp around the dot, carried across it.
+        let out = whole(&[stamp(SpotMode::Inpaint, [0.0, 0.0])]);
+        for x in [36, 40, 44] {
+            let (at, ramp) = (out.get(x, 40), 0.1 + 0.002 * x as f32);
+            assert!((at[0] - ramp).abs() < 2e-3, "({x}, 40): {at:?} vs {ramp}");
+            assert!((at[2] / at[0] - 0.8).abs() < 0.01);
+        }
+        assert_eq!(out.get(60, 40), image().get(60, 40));
+        // A patch holding the ring around the shape gives the same pixels.
+        let stamps = [stamp(SpotMode::Inpaint, [0.0, 0.0])];
+        let area = Region { x: 38, y: 38, width: 4, height: 4 };
+        let at = needed(&stamps, FRAME, 1.0, area);
+        let mut img = image().crop(at);
+        apply(&mut img, at, FRAME, &stamps, 1.0);
+        assert_eq!(img.get(40 - at.x, 40 - at.y), out.get(40, 40));
     }
 
     #[test]

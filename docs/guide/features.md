@@ -146,7 +146,8 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
 
 **Retouch and masks**
 
-- Retouch: heal, clone, fill or blur spots.
+- Retouch: heal, clone, fill, blur or inpaint spots (inpaint fills a small spot from what
+  surrounds it, with no source to pick).
 - Masks on most modules: drawn shapes (ellipses, gradients, paths, brush strokes), ranges
   of luminance, saturation, hue or a channel (picked from the image with a click or a
   rectangle), another module's mask, feathering that follows edges, opacity and blend
