@@ -870,7 +870,10 @@ developer's panels, assume a wide window.
   2026-11-19 (NOTES.md): the loupe scrolls down to the photo's info panel (without its
   preview, rating, flag and label: the loupe has them), the photo shown selected
   meanwhile. Capture lines (loupe, developer, info panel) put the settings first: focal
-  length, aperture, shutter speed, ISO, then the lens and the camera last (`captureLine`). Not done: pinching the grid to change its
+  length, aperture, shutter speed, ISO, then the lens and the camera last (`captureLine`).
+  2026-12-05 (#9–#11): Back closes the loupe (an entry of the history of its own,
+  `useBackCloses`), its bar's toggles are in a menu, and another version picked in its
+  details is the one it shows. Not done: pinching the grid to change its
   columns, swiping a sheet closed.
 - **10.2 Developer (after M6):** phones can't develop full RAWs in wasm at an acceptable
   speed, so wait for cloud processing; then the panels as a bottom sheet over the image.

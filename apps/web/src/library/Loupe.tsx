@@ -8,15 +8,41 @@
  * otherwise a selection away), the photo's details sit below
  * it: the loupe scrolls to them.
  */
-import { Box, Button, Circle, Flex, HStack, IconButton, Image, Switch, Text, Theme } from '@chakra-ui/react';
-import { Check, ChevronDown, Focus, Info, LayoutGrid, SlidersHorizontal, Star, X } from 'lucide-react';
+import {
+  Box,
+  Button,
+  Circle,
+  Flex,
+  HStack,
+  IconButton,
+  Image,
+  Menu,
+  Portal,
+  Switch,
+  Text,
+  Theme,
+} from '@chakra-ui/react';
+import {
+  Check,
+  ChevronDown,
+  ChevronsRight,
+  EllipsisVertical,
+  Focus,
+  Info,
+  LayoutGrid,
+  SlidersHorizontal,
+  Star,
+  X,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useZoomInfo } from '../api/hooks.ts';
 import { type BulkPatch, COLOR_LABELS, type Photo } from '@rawtisserie/api';
 import { useZoom } from '../develop/useZoom.ts';
 import type { ZoomLayout } from '../develop/zoom.ts';
 import { captureLine, formatDateTime } from '../lib/format.ts';
+import { useBackCloses } from '../lib/useBackCloses.ts';
 import { useElementSize } from '../lib/useElementSize.ts';
+import { useNarrow } from '../lib/useNarrow.ts';
 import { LABEL_COLORS } from './FilterSidebar.tsx';
 import { FilmRoll } from './FilmRoll.tsx';
 import { FocusOverlay } from '../components/FocusOverlay.tsx';
@@ -102,6 +128,10 @@ export function Loupe({
   const [id, setId] = useState(startId);
   const index = Math.max(0, order.indexOf(id));
   const photo = seen.current.get(id)!;
+  // Phones: Back closes it, as it would a page (roadmap 10.1). Its entry first, so that
+  // what `onShow` puts in the address isn't in the one Back returns to.
+  const narrow = useNarrow();
+  useBackCloses(narrow, () => onClose(id));
   useEffect(() => onShow?.(id), [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const below = useRef<HTMLDivElement>(null);
 
@@ -348,68 +378,114 @@ export function Loupe({
               {zoom ? `${Math.round(scale * 100)} %` : 'Fit'}
             </Button>
           )}
-          {onChange && (
-            <Switch.Root
-              size="sm"
-              colorPalette="orange"
-              checked={autoAdvance}
-              onCheckedChange={(e) => setAutoAdvance(e.checked)}
-              title="Move on after a rating or a flag (A)"
-            >
-              <Switch.HiddenInput />
-              <Switch.Control />
-              <Switch.Label hideBelow="md">Auto-advance</Switch.Label>
-            </Switch.Root>
+          {/* Phones: the toggles in a menu, to leave the name and the count room. */}
+          {narrow ? (
+            <Menu.Root positioning={{ placement: 'bottom-end' }}>
+              <Menu.Trigger asChild>
+                <IconButton size="sm" variant="ghost" color="white" aria-label="Loupe options" title="Loupe options">
+                  <EllipsisVertical />
+                </IconButton>
+              </Menu.Trigger>
+              <Portal>
+                <Menu.Positioner>
+                  <Menu.Content minW="56">
+                    {onChange && (
+                      <Menu.CheckboxItem value="autoAdvance" checked={autoAdvance} onCheckedChange={setAutoAdvance}>
+                        <ChevronsRight /> Auto-advance
+                        <Menu.ItemIndicator />
+                      </Menu.CheckboxItem>
+                    )}
+                    <Menu.CheckboxItem
+                      value="compare"
+                      checked={compared}
+                      disabled={!canCompare}
+                      onCheckedChange={setComparing}
+                    >
+                      <LayoutGrid /> Compare side by side
+                      <Menu.ItemIndicator />
+                    </Menu.CheckboxItem>
+                    <Menu.CheckboxItem value="focus" checked={showFocus} onCheckedChange={setShowFocus}>
+                      <Focus /> Show where it’s in focus
+                      <Menu.ItemIndicator />
+                    </Menu.CheckboxItem>
+                    {onDevelop && (
+                      <Menu.Item value="develop" onSelect={() => onDevelop(photo.id)}>
+                        <SlidersHorizontal /> Develop
+                      </Menu.Item>
+                    )}
+                    <Menu.Item value="hide" onSelect={() => setShowInfo(false)}>
+                      <Info /> Hide the bars
+                    </Menu.Item>
+                  </Menu.Content>
+                </Menu.Positioner>
+              </Portal>
+            </Menu.Root>
+          ) : (
+            <>
+              {onChange && (
+                <Switch.Root
+                  size="sm"
+                  colorPalette="orange"
+                  checked={autoAdvance}
+                  onCheckedChange={(e) => setAutoAdvance(e.checked)}
+                  title="Move on after a rating or a flag (A)"
+                >
+                  <Switch.HiddenInput />
+                  <Switch.Control />
+                  <Switch.Label hideBelow="md">Auto-advance</Switch.Label>
+                </Switch.Root>
+              )}
+              <IconButton
+                size="sm"
+                variant={compared ? 'subtle' : 'ghost'}
+                color="white"
+                aria-label="Compare side by side (C)"
+                aria-pressed={compared}
+                title={
+                  canCompare
+                    ? 'Compare side by side (C)'
+                    : `Compare side by side (C): open the loupe on 2 to ${MAX_COMPARE} selected photos`
+                }
+                disabled={!canCompare}
+                onClick={() => setComparing((c) => !c)}
+              >
+                <LayoutGrid />
+              </IconButton>
+              <IconButton
+                size="sm"
+                variant={showFocus ? 'subtle' : 'ghost'}
+                color="white"
+                aria-label="Show where the photo is in focus (F)"
+                aria-pressed={showFocus}
+                title="Show where the photo is in focus (F)"
+                onClick={() => setShowFocus((s) => !s)}
+              >
+                <Focus />
+              </IconButton>
+              {onDevelop && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  color="white"
+                  aria-label="Develop (D)"
+                  title="Develop (D)"
+                  onClick={() => onDevelop(photo.id)}
+                >
+                  <SlidersHorizontal />
+                </IconButton>
+              )}
+              <IconButton
+                size="sm"
+                variant="ghost"
+                color="white"
+                aria-label="Hide the details (I)"
+                title="Hide the details (I)"
+                onClick={() => setShowInfo(false)}
+              >
+                <Info />
+              </IconButton>
+            </>
           )}
-          <IconButton
-            size="sm"
-            variant={compared ? 'subtle' : 'ghost'}
-            color="white"
-            aria-label="Compare side by side (C)"
-            aria-pressed={compared}
-            title={
-              canCompare
-                ? 'Compare side by side (C)'
-                : `Compare side by side (C): open the loupe on 2 to ${MAX_COMPARE} selected photos`
-            }
-            disabled={!canCompare}
-            onClick={() => setComparing((c) => !c)}
-          >
-            <LayoutGrid />
-          </IconButton>
-          <IconButton
-            size="sm"
-            variant={showFocus ? 'subtle' : 'ghost'}
-            color="white"
-            aria-label="Show where the photo is in focus (F)"
-            aria-pressed={showFocus}
-            title="Show where the photo is in focus (F)"
-            onClick={() => setShowFocus((s) => !s)}
-          >
-            <Focus />
-          </IconButton>
-          {onDevelop && (
-            <IconButton
-              size="sm"
-              variant="ghost"
-              color="white"
-              aria-label="Develop (D)"
-              title="Develop (D)"
-              onClick={() => onDevelop(photo.id)}
-            >
-              <SlidersHorizontal />
-            </IconButton>
-          )}
-          <IconButton
-            size="sm"
-            variant="ghost"
-            color="white"
-            aria-label="Hide the details (I)"
-            title="Hide the details (I)"
-            onClick={() => setShowInfo(false)}
-          >
-            <Info />
-          </IconButton>
           <IconButton
             size="sm"
             variant="ghost"

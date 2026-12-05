@@ -124,7 +124,13 @@ export function LibraryPage() {
    * picked, those only (in the library's order). Selected by filter (Ctrl+A), it goes
    * through the whole list, as with one.
    */
-  const [loupe, setLoupe] = useState<{ id: string; only: string[] | null; compare?: boolean } | null>(restored.loupe);
+  const [loupe, setLoupe] = useState<{
+    id: string;
+    only: string[] | null;
+    compare?: boolean;
+    /** Opened again on another photo (another version): a new loupe. */
+    opening?: number;
+  } | null>(restored.loupe);
   // Select all (Ctrl+A) selects every photo the filters match (roadmap 8.13).
   const grid = useGridSelection(items, restored, { scope: search.search, total, pending: library.isPending });
   const [ask, askDialog] = useConfirmLarge();
@@ -634,7 +640,8 @@ export function LibraryPage() {
     onShowVersion: (id: string) => {
       selectOne(id);
       if (!loupe) return;
-      if (items.some((p) => p?.id === id)) setLoupe({ id, only: null });
+      // A new loupe (its key): the open one keeps the photo it shows, whatever `id` it's given.
+      if (items.some((p) => p?.id === id)) setLoupe({ id, only: null, opening: Date.now() });
       else {
         setLoupe(null);
         if (narrow) setInfoOpen(true);
@@ -963,6 +970,7 @@ export function LibraryPage() {
       {/* Once its photo is in (coming back from the developer, its page may not be yet). */}
       {loupe && loupeRun.photos.some((p) => p.id === loupe.id) && (
         <Loupe
+          key={loupe.opening}
           photos={loupeRun.photos}
           startId={loupe.id}
           compare={loupe.compare}

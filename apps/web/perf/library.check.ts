@@ -2502,15 +2502,43 @@ test('on a phone: filters in a drawer, a tap opens the loupe and a swipe moves o
   await page.waitForTimeout(300);
   assert.deepEqual(sent.at(-1), { path: `/api/versions/${shownId}`, body: { tags: ['seascape'] } });
   sent.length = 0;
+  // The bar's toggles are in a menu, leaving the name and the count room.
   // A click: Chrome takes a tap right after a swipe's fling as stopping the fling (no click).
+  await page.getByRole('button', { name: 'Loupe options' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Show where it’s in focus' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Show where the photo is in focus (F)' }).count(), 0);
   // Without its bars, the loupe still has a button to close it.
-  await page.getByRole('button', { name: 'Hide the details (I)' }).click();
+  await page.getByRole('menuitem', { name: 'Hide the bars' }).click();
   await page.getByRole('button', { name: 'Show the details (I)' }).waitFor();
   if (process.env.LOUPE_SHOT) await page.screenshot({ path: process.env.LOUPE_SHOT });
+  // Chromium has the Navigation API, to see the loupe's entry in the history come and go.
+  const entry = () =>
+    page.evaluate(
+      () => (window as { navigation?: { currentEntry: { index: number } } }).navigation?.currentEntry.index,
+    );
+  const before = await entry();
   await page.getByRole('button', { name: 'Close (Esc)' }).tap();
   await page.getByRole('button', { name: 'Close (Esc)' }).waitFor({ state: 'detached' });
   // The photo shown was selected for the details: closing leaves no selection.
   await page.getByText('6 photos').waitFor();
+  // Its entry in the history went with it.
+  if (before !== undefined)
+    await page.waitForFunction(
+      (i) =>
+        (window as unknown as { navigation: { currentEntry: { index: number } } }).navigation.currentEntry.index ===
+        i - 1,
+      before,
+    );
+
+  // Back closes it, as it would a page, and leaves the library as it was. (Its bars stay
+  // hidden, as they were left.)
+  const library = page.url();
+  await page.locator('[data-photo-id="v4"]').tap();
+  await page.getByRole('button', { name: 'Close (Esc)' }).waitFor();
+  await page.goBack();
+  await page.getByRole('button', { name: 'Close (Esc)' }).waitFor({ state: 'detached' });
+  await page.getByText('6 photos').waitFor();
+  assert.equal(page.url(), library);
 
   // A long press selects, then taps add to the selection rather than opening the loupe.
   const card = (await page.locator('[data-photo-id="v1"]').boundingBox())!;
@@ -2537,6 +2565,33 @@ test('on a phone: filters in a drawer, a tap opens the loupe and a swipe moves o
   await page.getByText('2 selected').waitFor();
   await page.getByRole('button', { name: 'Clear the selection' }).tap();
   await page.getByText('6 photos').waitFor();
+});
+
+test("on a phone, another version picked in the loupe's details is the one it shows", async () => {
+  await open('/?q=beach', PHONE);
+  const trio = ['v1', 'v3', 'v5'].map((id, i) => ({
+    id,
+    name: null,
+    index: i + 1,
+    edited: false,
+    thumbUrl: null,
+    rating: 0,
+    flag: null,
+    colorLabel: null,
+  }));
+  siblings = Object.fromEntries(trio.map((v) => [v.id, trio]));
+  await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
+  await page.locator('[data-photo-id="v1"]').tap();
+  await page.getByText('1 / 3').waitFor();
+  const details = page.locator('[data-loupe-details]');
+  await page.getByRole('button', { name: 'Scroll to the details' }).click();
+  await details.getByRole('button', { name: 'Version 3' }).click();
+  await page.getByText('3 / 3').waitFor();
+  await details.locator('[aria-current]', { hasText: 'Version 3' }).waitFor();
+  // A new loupe on it, in the same entry of the history: Back closes it.
+  await page.goBack();
+  await page.getByText('3 / 3').waitFor({ state: 'detached' });
+  await page.getByText('3 photos').waitFor();
 });
 
 test('Ctrl+A selects every photo the filters match, loaded or not; actions on it ask first and go by filter', async () => {
@@ -2675,4 +2730,8 @@ test('the trash: what the library shows of a photo, read-only, by tag or collect
   await details.getByText('city', { exact: true }).waitFor();
   await details.getByRole('button', { name: 'Restore' }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 0);
+  // Back closes it, as in the library.
+  await page.goBack();
+  await details.waitFor({ state: 'detached' });
+  assert.equal(new URL(page.url()).pathname, '/settings/trash');
 });
