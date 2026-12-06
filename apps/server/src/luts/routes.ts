@@ -38,11 +38,6 @@ const lutDto = (row: Row): UserLut => ({
 });
 
 /**
- * Give the user the LUT packed in `body` (`parseLut(file).takePacked()` in the app, or
- * from another instance) under `name`. One they already have (even removed) comes back
- * under the new name.
- */
-/**
  * Packed LUTs (`application/octet-stream`) read whole, up to `LUT_MAX_BYTES`, for
  * `addLut`. Parsers are a plugin's own: every plugin with a route taking one needs this
  * (the LUT routes, and transfers' `/api/transfer/luts`).
@@ -55,6 +50,11 @@ export function acceptPackedLuts(app: FastifyInstance) {
   );
 }
 
+/**
+ * Give the user the LUT packed in `body` (`parseLut(file).takePacked()` in the app, or
+ * from another instance) under `name`. One they already have (even removed) comes back
+ * under the new name.
+ */
 export async function addLut(userId: string, name: string, body: unknown): Promise<Row> {
   if (!(body instanceof Uint8Array) || !PACKED_MAGIC.every((b, i) => body[i] === b)) {
     throw badRequest('Expected a packed LUT (application/octet-stream)');
