@@ -3,9 +3,10 @@
  * `ModulePanel`, and every slider by module kind with the tabs and folds it's on, so that
  * the spotlight (roadmap 2.6) knows them without the panel rendering them.
  *
- * `SPOTLIGHT_SLIDERS` repeats the panel's slider labels: `npm run test:spotlight`
- * focuses each one through the spotlight, so a slider renamed, moved or added in
- * `ModulePanel` without this list fails it.
+ * `SPOTLIGHT_SLIDERS` repeats the slider labels of the modules' controls
+ * (`modulePanel/modules/`): `npm run test:spotlight` focuses each one through the
+ * spotlight, so a slider renamed or moved without this list fails it, and
+ * `panelCatalog.test.ts` fails for a slider added without it.
  */
 import {
   type EqualizerCurve,

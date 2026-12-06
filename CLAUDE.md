@@ -327,7 +327,8 @@ documentation site) are in docs/guide/.
 - The spotlight (roadmap 2.6, a prototype: `develop/Spotlight.tsx`) knows every slider
   of the module panel from `develop/panelCatalog.ts` (`SPOTLIGHT_SLIDERS`, with the tabs
   and folds each is on): a slider added, renamed or moved in a module's controls (`modulePanel/modules/`) goes there
-  too. `npm run test:spotlight -w @rawtisserie/web` focuses each one and fails otherwise.
+  too: `panelCatalog.test.ts` fails for one missing, and `npm run test:spotlight -w
+@rawtisserie/web` focuses each one, failing for one misplaced.
 - The developer's main thread must stay idle during a drag: Chakra's style resolution is
   what's expensive, not the pixels. Sections of `ModulePanel` and the other panels are
   memoised. A module's controls are a component of their own (`modulePanel/modules/`):
