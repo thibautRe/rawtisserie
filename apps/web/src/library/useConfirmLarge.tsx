@@ -12,13 +12,13 @@ interface Question {
 
 /**
  * Actions on a large selection ask first, with the number (roadmap 8.13): `ask` runs
- * `run` at once for up to `LARGE_SELECTION` photos, else after the dialog it returns
- * (to render) is confirmed.
+ * `run` at once for up to `above` photos (`LARGE_SELECTION` unless given), else after
+ * the dialog it returns (to render) is confirmed.
  */
 export function useConfirmLarge() {
   const [asking, setAsking] = useState<(Question & { run: () => void }) | null>(null);
-  const ask = (count: number, question: Question, run: () => void) => {
-    if (count > LARGE_SELECTION) setAsking({ ...question, run });
+  const ask = (count: number, question: Question, run: () => void, above = LARGE_SELECTION) => {
+    if (count > above) setAsking({ ...question, run });
     else run();
   };
   const dialog = (

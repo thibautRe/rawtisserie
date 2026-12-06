@@ -58,7 +58,7 @@ import {
 import { CopyEditsDialog } from '../develop/presets.tsx';
 import { LibraryExportDialog } from '../export/LibraryExportDialog.tsx';
 import { type BatchEdit, fetchRecipe } from './batchEdit.ts';
-import { patchQuestion, photoCount } from './selectionText.ts';
+import { LONG_EXPORT, MAX_EXPORT, patchQuestion, photoCount } from './selectionText.ts';
 import { useConfirmLarge } from './useConfirmLarge.tsx';
 import { FilterActions, FilterCount, FilterSidebar } from './FilterSidebar.tsx';
 import { SortSelect } from './SortSelect.tsx';
@@ -300,11 +300,27 @@ export function LibraryPage() {
   /** Export the selection (all the photos a selection by filter holds, asked to the server). */
   const exportSelection = () => {
     if (!grid.count) return;
+    if (grid.count > MAX_EXPORT) {
+      toaster.create({
+        type: 'warning',
+        title: `Too many photos to export (${photoCount(grid.count)})`,
+        description: `Select ${MAX_EXPORT.toLocaleString('en-US')} at most, and export the rest in another go.`,
+      });
+      return;
+    }
     const target = grid.target();
-    ask(grid.count, { title: `Export ${photoCount(grid.count)}?`, confirm: 'Export' }, () =>
-      'ids' in target
-        ? setExporting(selectedPhotos)
-        : void fetchTargetPhotos(target).then(setExporting).catch(failed('Could not list the photos')),
+    ask(
+      grid.count,
+      {
+        title: `Export ${photoCount(grid.count)}?`,
+        body: 'Exports run in this tab: this many will take a long time, and the tab must stay open.',
+        confirm: 'Export',
+      },
+      () =>
+        'ids' in target
+          ? setExporting(selectedPhotos)
+          : void fetchTargetPhotos(target).then(setExporting).catch(failed('Could not list the photos')),
+      LONG_EXPORT,
     );
   };
 

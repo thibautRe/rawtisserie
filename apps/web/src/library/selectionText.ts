@@ -4,6 +4,11 @@ import { displayTag } from '../lib/tags.ts';
 /** Selections larger than this ask before an action (roadmap 8.13). */
 export const LARGE_SELECTION = 200;
 
+/** Exports run in the browser, a photo at a time: above this many they ask first, saying it's long. */
+export const LONG_EXPORT = 100;
+/** The most photos one export takes: more would run for hours in a tab. */
+export const MAX_EXPORT = 1000;
+
 /** `1 photo`, `1,240 photos`. */
 export const photoCount = (n: number) => `${n.toLocaleString('en-US')} photo${n === 1 ? '' : 's'}`;
 

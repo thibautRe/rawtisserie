@@ -67,7 +67,8 @@ each time.
 
 - Apply a preset or style to a whole selection.
 - Copy a photo's edits (all of them, or the modules you pick) and paste them onto others.
-- Export a single photo or a selection.
+- Export a single photo or a selection, up to 1,000 photos at a time (above 100, the app
+  asks first: exports run in the browser tab, and take a while).
 - Send photos, or your whole library with its presets, styles and LUTs, to another
   RAWtisserie instance. An instance that moved to another address (or a new token from
   there) is edited from its row's menu in Settings, keeping what was sent there.
