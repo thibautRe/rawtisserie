@@ -973,9 +973,9 @@ Ideas, roughly by value for effort:
     holds a dozen caches on `Rc`/`RefCell` (31 uses in 5 files), so it can't be `Send`,
     which M6's native renderer (rayon, axum or N-API) needs. Move the cache slots and
     planning out of it and decide `Rc` → `Arc` before M6 starts, not during it.
-  - **Split `mcp/tools.ts` and `photos/routes.ts` (S–M each):** 55 tools in one
-    ~2,900-line file, and 28 routes in one function. By domain (tags, collections,
-    masks, imports, curation); mechanical.
+  - **Split `mcp/tools.ts` and `photos/routes.ts` (S–M each):** `mcp/tools.ts` done
+    2026-12-06 (54 tools in ten domain files under `mcp/tools/`, their source
+    unchanged). Left: `photos/routes.ts`, 28 routes in one function.
   - **TS types generated from Rust (M–L):** `params`, `metadata`, `shapes`, `frame` and
     `export` are written twice (CLAUDE.md lists the mirrors). Generating the TS types
     (`ts-rs` or `tsify`) and keeping the hand-written TS logic would halve the

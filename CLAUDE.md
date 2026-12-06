@@ -177,7 +177,8 @@ documentation site) are in docs/guide/.
   other instances only, `tokenUser(request, scope)`). Its tools never query the database:
   they call the app's routes in-process as the token's user (`Api`, `app.inject` with an
   `asUser` pass), so a route's checks and limits apply to them too; a new tool wraps a
-  route. Its scope decides whether it's registered. Parity with the app: every `/api/`
+  route, in its domain's file (`mcp/tools/`: tags, collections, masks…, sharing
+  `tools/common.ts`). Its scope decides whether it's registered. Parity with the app: every `/api/`
   route says in its config whether agents get it (`config: { mcp: agents('tool', …) }`,
   or `notForAgents('why')`: `mcp/exposure.ts`), or the server won't start; `parity.test.ts`
   checks the tools named exist and every tool has a route. Tools take the routes' own
