@@ -24,6 +24,13 @@ export function focusTagInput(): boolean {
  * ARIA combobox, which also tells Chakra's TagsInput to leave Enter to us) and render
  * `list` just below it, in a `position: relative` box.
  */
+/**
+ * Whether an Escape is for a tag input's open suggestions: a dialog around it passes it
+ * to its `onEscapeKeyDown`, and keeps open (the dialog hears it before the input does).
+ */
+export const escapesSuggestions = (e: KeyboardEvent) =>
+  e.target instanceof HTMLElement && e.target.matches('[role="combobox"][aria-expanded="true"]');
+
 export function useTagCompletion({
   input,
   exclude,

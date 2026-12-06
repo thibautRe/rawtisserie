@@ -11,7 +11,7 @@ import { toaster } from '../components/toaster.tsx';
 import { type Shortcut, formatShortcut, pressOf } from '../lib/keys.ts';
 import { type TagInfo, pathLevels, planEdit, plural } from '../lib/tagManager.ts';
 import { SEPARATOR, displayTag, isUnder, tagName } from '../lib/tags.ts';
-import { useTagCompletion } from './TagCompletion.tsx';
+import { escapesSuggestions, useTagCompletion } from './TagCompletion.tsx';
 
 /**
  * What the tag editor opens on: a tag to edit, or a new one (under `parent`), and the
@@ -54,6 +54,8 @@ export function TagEditor({
     <Dialog.Root
       open={!!target}
       onOpenChange={(e) => !e.open && onClose()}
+      // Escape closes the path's suggestions first.
+      onEscapeKeyDown={(e) => escapesSuggestions(e) && e.preventDefault()}
       // The field it was opened for (the dialog moves the focus as it opens).
       initialFocusEl={() =>
         document.querySelector<HTMLElement>(t?.focus === 'shortcut' ? '[data-shortcut-recorder]' : `#${PATH_INPUT_ID}`)

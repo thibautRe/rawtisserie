@@ -963,6 +963,13 @@ test('tags are managed from the filters: edited, merged, created and deleted, sa
   // picking one goes on inside it.
   await act('People|Alice', 'Edit…');
   await path.fill('fam');
+  // Escape closes the suggestions, not the dialog; typing shows them again.
+  await page.getByRole('option', { name: /^Family\s*\d+$/ }).waitFor();
+  await path.press('Escape');
+  await page.getByRole('listbox').waitFor({ state: 'detached' });
+  assert.equal(await path.isVisible(), true);
+  await path.press('Backspace');
+  await page.keyboard.type('m');
   await page.getByRole('option', { name: /^Family\s*\d+$/ }).click();
   assert.equal(await path.inputValue(), 'Family|');
   await page.keyboard.type('Alice');
