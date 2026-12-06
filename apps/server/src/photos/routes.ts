@@ -62,7 +62,7 @@ import {
   ListRequest,
   PhotoFilters,
   PhotoListQuery,
-  SORTS,
+  orderBy,
   Target,
   listClause,
   parseLibraryQuery,
@@ -434,7 +434,7 @@ export async function photoRoutes(
       const rows = await db.query(sql`
       SELECT v.id FROM ${VERSIONS_FROM}
       WHERE ${listClause(user.id, query, keep)} AND v.id <> ALL(${except}::uuid[])
-      ORDER BY ${SORTS[query.sort]}`);
+      ORDER BY ${orderBy(query)}`);
       return { ids: rows.map((r) => r.id as string) };
     },
   );

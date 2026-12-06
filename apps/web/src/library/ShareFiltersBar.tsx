@@ -10,12 +10,13 @@ import { useShares, useUpdateShare } from '../api/shares.ts';
 import { SHARING_PATH } from '../components/ShareDialog.tsx';
 import { toaster } from '../components/toaster.tsx';
 import { photoCount } from './selectionText.ts';
+import { isSortParam } from './sortParams.ts';
 import { type LibrarySearch, useEditedShare } from './useLibrarySearch.ts';
 
 /** A query string's filters, comparable whatever their order (the sort left out). */
 const filtersOf = (query: string) =>
   [...new URLSearchParams(query)]
-    .filter(([k]) => k !== 'sort')
+    .filter(([k]) => !isSortParam(k))
     .map(([k, v]) => `${k}=${v}`)
     .sort()
     .join('&');

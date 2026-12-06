@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'react-router';
+import { isSortParam } from './sortParams.ts';
 
 /**
  * The filters as the address has them now. React Router hands updaters the params of
@@ -9,11 +10,11 @@ import { useSearchParams } from 'react-router';
 const latest = (prev: URLSearchParams) =>
   typeof window === 'undefined' ? new URLSearchParams(prev) : new URLSearchParams(window.location.search);
 
-/** How many filters `params` has: the flags shown count as one, and so do the imports, ratings, collections, formats and versions shown (`id`); the sort and how tags combine (`tagAny`) aren't filters. */
+/** How many filters `params` has: the flags shown count as one, and so do the imports, ratings, collections, formats and versions shown (`id`); the sort (and its seed) and how tags combine (`tagAny`) aren't filters. */
 export function countFilters(params: URLSearchParams): number {
   return [...params.keys()].filter(
     (k, i, keys) =>
-      k !== 'sort' &&
+      !isSortParam(k) &&
       k !== 'tagAny' &&
       (!['flag', 'import', 'rating', 'collection', 'format', 'id', 'stem'].includes(k) || keys.indexOf(k) === i),
   ).length;
@@ -85,7 +86,7 @@ function useSearchOps(
   const clear = useCallback(
     () =>
       update((next) => {
-        for (const k of [...new Set(next.keys())]) if (k !== 'sort' && k !== EDIT_SHARE_PARAM) next.delete(k);
+        for (const k of [...new Set(next.keys())]) if (!isSortParam(k) && k !== EDIT_SHARE_PARAM) next.delete(k);
       }),
     [update],
   );

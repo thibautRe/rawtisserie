@@ -23,6 +23,7 @@ import { toaster } from '../components/toaster.tsx';
 import { ApiError, api } from './client.ts';
 import { clearOriginals } from './originals.ts';
 import { mergePages } from './pages.ts';
+import { SORT_PARAMS } from '../library/sortParams.ts';
 import { type LibraryScope, OWN_LIBRARY, scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
 import type { Collection } from '../lib/collections.ts';
 import type { Shortcut } from '../lib/keys.ts';
@@ -317,7 +318,7 @@ export function usePhotos(search: string) {
 export function useFacets(search: string) {
   const scope = useLibraryScope();
   const params = new URLSearchParams(search);
-  params.delete('sort');
+  for (const k of SORT_PARAMS) params.delete(k);
   return useQuery({
     queryKey: scopedKey(scope, ['facets', params.toString()]),
     queryFn: () => api.get<Facets>(`${scope.api}/versions/facets?${params}`),

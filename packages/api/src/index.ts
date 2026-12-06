@@ -94,6 +94,11 @@ export const LIBRARY_SORTS = [
   },
   { value: 'ratingDesc', label: 'Highest rated', description: 'Highest rating first, then newest captured' },
   { value: 'filename', label: 'Filename', description: 'By file name' },
+  {
+    value: 'random',
+    label: 'Random',
+    description: 'Shuffled, the same way for the same seed (seed: any word; the library picks a new one to reshuffle)',
+  },
 ] as const;
 export type LibrarySort = (typeof LIBRARY_SORTS)[number]['value'];
 export type ColorLabel = (typeof COLOR_LABELS)[number];

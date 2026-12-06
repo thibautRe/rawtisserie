@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { AGENT_SCOPES, LIBRARY_SORTS } from '@rawtisserie/api';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { buildApp } from '../app.ts';
-import { PhotoFilters, SORTS } from '../photos/query.ts';
+import { PhotoFilters, SORT_VALUES } from '../photos/query.ts';
 import type { Api } from './api.ts';
 import { declared } from './exposure.ts';
 import { registerTools } from './tools.ts';
@@ -52,5 +52,5 @@ test("agents filter and sort with the library's vocabulary", () => {
   const search = tools().get('search_photos')!.inputSchema!.shape!;
   const filters = (search.filters as { unwrap: () => { shape: Record<string, unknown> } }).unwrap().shape;
   for (const key of Object.keys(PhotoFilters.shape)) assert.ok(key in filters, `agents can't filter by ${key}`);
-  assert.deepEqual(Object.keys(SORTS).sort(), LIBRARY_SORTS.map((s) => s.value).sort());
+  assert.deepEqual([...SORT_VALUES].sort(), LIBRARY_SORTS.map((s) => s.value).sort());
 });

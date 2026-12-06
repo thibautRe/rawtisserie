@@ -73,7 +73,7 @@ import { z } from 'zod';
 import { type Api, ApiError, queryString } from './api.ts';
 import { type AgentShape, toAgentShape, toRecipeShape } from './masks.ts';
 import { describeModule } from './modules.ts';
-import { PhotoFilters } from '../photos/query.ts';
+import { PhotoFilters, SortSeed } from '../photos/query.ts';
 import { CurateEntrySchema, MAX_CURATE } from '../photos/curate.ts';
 import { BulkPatchFields, CurationFields, VersionPatch } from '../photos/routes.ts';
 import { agentFields, agentLabel, cropTo, difference } from './values.ts';
@@ -920,6 +920,7 @@ export function registerTools(
             .enum(SORTS)
             .optional()
             .describe(LIBRARY_SORTS.map((s) => `${s.value}: ${s.description}`).join('; ')),
+          seed: SortSeed,
           limit: z.number().int().min(1).max(500).optional().describe('At most 100 unless compact (default 50)'),
           offset: z.number().int().min(0).optional(),
           compact: z
@@ -929,9 +930,9 @@ export function registerTools(
         }),
         annotations: read,
       },
-      handle(async ({ filters, sort, limit, offset, compact }) => {
+      handle(async ({ filters, sort, seed, limit, offset, compact }) => {
         if (!compact && limit && limit > 100) return refused('At most 100 a page, or 500 with compact');
-        const filtered = `${await filterQuery(api, filters ?? {})}&${queryString({ sort })}`;
+        const filtered = `${await filterQuery(api, filters ?? {})}&${queryString({ sort, seed })}`;
         const query = `${filtered}&${queryString({ limit: limit ?? 50, offset })}`;
         const [page, paths] = await Promise.all([
           api.get<{ versions: Photo[]; total: number }>(`/api/versions?${query}`),

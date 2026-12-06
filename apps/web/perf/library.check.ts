@@ -2449,6 +2449,24 @@ test('filters saved as a preset, then applied again over others', async () => {
   await page.waitForURL((u) => u.searchParams.get('q') === 'beach' && u.searchParams.get('sort') === 'filename');
 });
 
+test('the random sort keeps a seed in the address, which Shuffle and filters treat as the sort', async () => {
+  await open('/?q=beach');
+  await cards().first().waitFor();
+  await page.getByRole('combobox', { name: 'Sort' }).selectOption('random');
+  await page.waitForURL((u) => u.searchParams.get('sort') === 'random' && !!u.searchParams.get('seed'));
+  const seed = new URL(page.url()).searchParams.get('seed');
+  await page.getByRole('button', { name: 'Shuffle again' }).click();
+  await page.waitForURL((u) => !!u.searchParams.get('seed') && u.searchParams.get('seed') !== seed);
+  const shuffled = new URL(page.url()).searchParams.get('seed');
+  // Clearing the filters keeps the order.
+  await page.getByText('Clear all').click();
+  await page.waitForURL((u) => !u.searchParams.has('q'));
+  assert.equal(new URL(page.url()).searchParams.get('seed'), shuffled);
+  // Another sort drops the seed.
+  await page.getByRole('combobox', { name: 'Sort' }).selectOption('filename');
+  await page.waitForURL((u) => u.searchParams.get('sort') === 'filename' && !u.searchParams.has('seed'));
+});
+
 /** The uploads started, by what the app said of each file. */
 const started = () =>
   sent

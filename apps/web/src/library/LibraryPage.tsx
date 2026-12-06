@@ -63,6 +63,7 @@ import { LONG_EXPORT, MAX_EXPORT, patchQuestion, photoCount } from './selectionT
 import { useConfirmLarge } from './useConfirmLarge.tsx';
 import { FilterActions, FilterCount, FilterSidebar } from './FilterSidebar.tsx';
 import { SortSelect } from './SortSelect.tsx';
+import { isSortParam } from './sortParams.ts';
 import { HEADER_SIZE } from '../lib/headerSize.ts';
 import { SearchBox } from './SearchBox.tsx';
 import { InfoPanel } from './InfoPanel.tsx';
@@ -676,7 +677,7 @@ export function LibraryPage() {
     onShowFilter: (key: 'tag' | 'collection', value: string) =>
       search.edit(
         (next) => {
-          for (const k of [...new Set(next.keys())]) if (k !== 'sort' && k !== EDIT_SHARE_PARAM) next.delete(k);
+          for (const k of [...new Set(next.keys())]) if (!isSortParam(k) && k !== EDIT_SHARE_PARAM) next.delete(k);
           next.set(key, value);
         },
         { push: true },

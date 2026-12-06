@@ -1,6 +1,7 @@
 /** Library filtering: query-string → SQL conditions over `versions v JOIN photos p` (trash left out). */
 import {
   FLAG_FILTERS,
+  LIBRARY_SORTS,
   type LibrarySort,
   FORMAT_GROUPS,
   FORMAT_SPELLINGS,
@@ -121,7 +122,7 @@ export type PhotoFilters = z.infer<typeof PhotoFilters>;
  * Capture times tie within a burst: many cameras (Sony's) record whole seconds only. The
  * file name's counter orders those, in the same direction as the date.
  */
-export const SORTS: Record<LibrarySort, SQLQuery> = {
+const FIXED_SORTS: Record<Exclude<LibrarySort, 'random'>, SQLQuery> = {
   capturedDesc: sql`p.captured_at DESC NULLS LAST, p.original_filename DESC, p.id, v.position, v.id`,
   capturedAsc: sql`p.captured_at ASC NULLS LAST, p.original_filename, p.id, v.position, v.id`,
   importedDesc: sql`p.created_at DESC, p.original_filename DESC, p.id, v.position, v.id`,
@@ -132,8 +133,30 @@ export const SORTS: Record<LibrarySort, SQLQuery> = {
   filename: sql`p.original_filename, p.id, v.position, v.id`,
 };
 
+/** Every sort (`LIBRARY_SORTS`). */
+export const SORT_VALUES = LIBRARY_SORTS.map((s) => s.value) as [LibrarySort, ...LibrarySort[]];
+
+/**
+ * A list's ORDER BY. `random` shuffles by a hash of the seed and the version: the same
+ * seed gives the same order, so pages (`offset`), positions and the film roll agree,
+ * and a new seed shuffles again.
+ */
+export function orderBy({ sort, seed }: { sort: LibrarySort; seed?: string | undefined }): SQLQuery {
+  if (sort === 'random') return sql`md5(${seed ?? ''}::text || v.id::text), v.id`;
+  return FIXED_SORTS[sort];
+}
+
+/** `random`'s seed: a short word, any one. */
+export const SortSeed = z
+  .string()
+  .max(32)
+  .regex(/^[\w-]*$/)
+  .optional()
+  .describe('For the random sort: the same seed gives the same order (keep it to page through), another reshuffles');
+
 export const PhotoListQuery = PhotoFilters.extend({
-  sort: z.enum(Object.keys(SORTS) as [keyof typeof SORTS]).default('capturedDesc'),
+  sort: z.enum(SORT_VALUES).default('capturedDesc'),
+  seed: SortSeed,
   limit: z.coerce.number().int().min(1).max(500).default(200),
   offset: z.coerce.number().int().min(0).default(0),
 });

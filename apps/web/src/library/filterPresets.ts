@@ -1,10 +1,11 @@
 import { FORMAT_GROUPS, type FormatGroup } from '@rawtisserie/api';
+import { SORT_PARAMS, isSortParam } from './sortParams.ts';
 import { describeRating, describeTags } from './tagFilter.ts';
 
 /** The library's query string without its sort: the filters a preset saves. */
 export function filtersOf(params: URLSearchParams): string {
   const kept = new URLSearchParams(params);
-  kept.delete('sort');
+  for (const k of SORT_PARAMS) kept.delete(k);
   return kept.toString();
 }
 
@@ -12,7 +13,7 @@ export function filtersOf(params: URLSearchParams): string {
 export function sameFilters(a: string, b: string): boolean {
   const pairs = (q: string) =>
     [...new URLSearchParams(q)]
-      .filter(([k, v]) => k !== 'sort' && v !== '')
+      .filter(([k, v]) => !isSortParam(k) && v !== '')
       .map(([k, v]) => `${k}=${v}`)
       .sort();
   const [x, y] = [pairs(a), pairs(b)];
@@ -22,9 +23,11 @@ export function sameFilters(a: string, b: string): boolean {
 /** The library's address with `query`'s filters, keeping its sort. */
 export function withFilters(params: URLSearchParams, query: string): URLSearchParams {
   const next = new URLSearchParams(query);
-  next.delete('sort');
-  const sort = params.get('sort');
-  if (sort) next.set('sort', sort);
+  for (const k of SORT_PARAMS) {
+    next.delete(k);
+    const value = params.get(k);
+    if (value) next.set(k, value);
+  }
   return next;
 }
 

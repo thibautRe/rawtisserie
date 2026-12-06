@@ -44,6 +44,9 @@ each time.
 - Filter by camera, lens, ISO, focal length, aperture, file format (all RAW files, all
   images, or some formats), date, collection, rating range, flags, labels and tags. Tags can be combined: all of them, any of them, or excluded (from a tag's menu).
 - Save filters to come back to them.
+- Sort by capture date, import, last edit, rating or file name, or shuffle (**Random**:
+  the order stays put while you browse, page after page and in the loupe; the shuffle
+  button beside it reshuffles).
 - The address has the filters and, when one photo is selected, that photo: bookmark it
   to come back to it (agents give such links too).
 - Ctrl/⌘+A selects everything the filters match, not only the photos loaded on screen.

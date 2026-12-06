@@ -1,27 +1,50 @@
-import { NativeSelect } from '@chakra-ui/react';
+import { HStack, IconButton, NativeSelect } from '@chakra-ui/react';
+import { Shuffle } from 'lucide-react';
 import { HEADER_SIZE } from '../lib/headerSize.ts';
 import { LIBRARY_SORTS } from '@rawtisserie/api';
+import { newSortSeed } from './sortParams.ts';
 import type { LibrarySearch } from './useLibrarySearch.ts';
 
 /** The sorts, as the server has them (`LIBRARY_SORTS`). */
 const SORTS = LIBRARY_SORTS;
 
-/** The library's sort, kept with its filters (`sort`; none: newest first). */
+/**
+ * The library's sort, kept with its filters (`sort`; none: newest first). The random
+ * sort gets a seed in the address too (`seed`), so its pages, the loupe and the film roll
+ * keep one order, and a link shows it; Shuffle picks a new one.
+ */
 export function SortSelect({ search }: { search: LibrarySearch }) {
+  const sort = search.params.get('sort') ?? 'capturedDesc';
+  const choose = (value: string) =>
+    search.edit((next) => {
+      if (value === 'capturedDesc') next.delete('sort');
+      else next.set('sort', value);
+      if (value === 'random') next.set('seed', newSortSeed());
+      else next.delete('seed');
+    });
   return (
-    <NativeSelect.Root size={HEADER_SIZE} w={{ base: 'full', md: '40' }}>
-      <NativeSelect.Field
-        aria-label="Sort"
-        value={search.params.get('sort') ?? 'capturedDesc'}
-        onChange={(e) => search.set('sort', e.target.value === 'capturedDesc' ? null : e.target.value)}
-      >
-        {SORTS.map((s) => (
-          <option key={s.value} value={s.value}>
-            {s.label}
-          </option>
-        ))}
-      </NativeSelect.Field>
-      <NativeSelect.Indicator />
-    </NativeSelect.Root>
+    <HStack gap="1" w={{ base: 'full', md: 'auto' }} flexShrink="0">
+      <NativeSelect.Root size={HEADER_SIZE} w={{ base: 'full', md: '40' }}>
+        <NativeSelect.Field aria-label="Sort" value={sort} onChange={(e) => choose(e.target.value)}>
+          {SORTS.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </NativeSelect.Field>
+        <NativeSelect.Indicator />
+      </NativeSelect.Root>
+      {sort === 'random' && (
+        <IconButton
+          size={HEADER_SIZE}
+          variant="outline"
+          aria-label="Shuffle again"
+          title="Shuffle again"
+          onClick={() => search.set('seed', newSortSeed())}
+        >
+          <Shuffle />
+        </IconButton>
+      )}
+    </HStack>
   );
 }

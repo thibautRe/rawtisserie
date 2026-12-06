@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { HEADER_SIZE } from '../lib/headerSize.ts';
 import { EDIT_SHARE_PARAM, type LibrarySearch } from './useLibrarySearch.ts';
+import { isSortParam } from './sortParams.ts';
 
 /** How long typing pauses before the search applies. */
 export const SEARCH_DEBOUNCE_MS = 300;
@@ -56,7 +57,7 @@ export function SearchBox({ search }: { search: LibrarySearch }) {
           const value = text.trim();
           sent.current.push(value);
           search.edit((next) => {
-            for (const k of [...new Set(next.keys())]) if (k !== 'sort' && k !== EDIT_SHARE_PARAM) next.delete(k);
+            for (const k of [...new Set(next.keys())]) if (!isSortParam(k) && k !== EDIT_SHARE_PARAM) next.delete(k);
             if (value) next.set('q', value);
           });
         }}

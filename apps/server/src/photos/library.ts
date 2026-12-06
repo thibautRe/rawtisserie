@@ -12,7 +12,7 @@ import { HttpError, notFound } from '../errors.ts';
 import type Photos from '../__generated__/photos.ts';
 import { ZoomError } from '../render/zoom.ts';
 import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow } from './dto.ts';
-import { FILE_FORMAT, type PhotoFilters, type PhotoListQuery, SORTS, type Scope, whereClause } from './query.ts';
+import { FILE_FORMAT, type PhotoFilters, type PhotoListQuery, orderBy, type Scope, whereClause } from './query.ts';
 import { RENDER_FORMATS, type RenderFormat, type RenderSize, originalKey, renderKey } from './storage.ts';
 import { VERSION_TAG_LEVELS } from './tags.ts';
 import { storage } from '../storage/index.ts';
@@ -47,7 +47,7 @@ export async function listPage(
   const [rows, [{ count }], outside] = await Promise.all([
     db.query(sql`
       SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM}
-      WHERE ${where} ORDER BY ${SORTS[q.sort]} LIMIT ${q.limit} OFFSET ${q.offset}`),
+      WHERE ${where} ORDER BY ${orderBy(q)} LIMIT ${q.limit} OFFSET ${q.offset}`),
     db.query(sql`SELECT count(*)::int AS count FROM ${VERSIONS_FROM} WHERE ${where}`),
     keep.length
       ? db.query(sql`
@@ -67,7 +67,7 @@ export async function listPage(
 export async function positionOf(scope: Scope, q: ListQuery, version: string): Promise<VersionPosition> {
   const [row] = await db.query(sql`
     SELECT n FROM (
-      SELECT v.id, (row_number() OVER (ORDER BY ${SORTS[q.sort]}) - 1)::int AS n
+      SELECT v.id, (row_number() OVER (ORDER BY ${orderBy(q)}) - 1)::int AS n
       FROM ${VERSIONS_FROM} WHERE ${whereClause(scope, q)}
     ) listed WHERE id = ${version}`);
   return { index: (row?.n as number | undefined) ?? null };
