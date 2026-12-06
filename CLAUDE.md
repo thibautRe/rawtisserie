@@ -293,7 +293,10 @@ documentation site) are in docs/guide/.
   (`retouch::needed`); `tests/regions.rs` checks it.
 - `Developer` caches intermediate images (base → geometry → diffuse/equalizer/glow) keyed by the
   parameters that affect them. A new spatial/geometry parameter must go into the
-  matching cache key in `pipeline.rs`, or edits won't invalidate the cache. Per-pixel
+  matching cache key in `pipeline.rs`, or edits won't invalidate the cache:
+  `tests/cache_keys.rs` changes each value of the golden recipes, one at a time, and
+  fails if a developer that had rendered the recipe renders it differently from a fresh
+  one (a new parameter is covered once a golden recipe holds it). Per-pixel
   operations belong in `ops/point.rs` (`PointOps`), which re-runs on every render. Keep
   it cheap: precompute in `PointOps::new` and use lookup tables, not `powf`/`exp` per pixel.
 - Geometry (`ops/geometry.rs`) maps output pixels to the base through a homography

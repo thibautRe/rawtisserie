@@ -555,6 +555,18 @@ impl Developer {
         &self.photo.metadata
     }
 
+    /// Drop what was made from the base (the sizes' slots, point operations, diffuse
+    /// planes), keeping the base: what a render then gives depends only on its keys and
+    /// the base's binning factor, which a cached base keeps across sizes. For tests
+    /// (`tests/cache_keys.rs`).
+    #[doc(hidden)]
+    pub fn release_all_but_base(&mut self) {
+        self.slots.clear();
+        self.point_ops = PointOpsCache { luts: std::mem::take(&mut self.point_ops.luts), ..Default::default() };
+        self.diffused.clear();
+        self.on_base = None;
+    }
+
     /// Drop all cached intermediate images to free memory.
     pub fn release_cache(&mut self) {
         self.base = None;

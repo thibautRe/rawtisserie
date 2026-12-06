@@ -961,12 +961,14 @@ Ideas, roughly by value for effort:
     be stale; handlers read the rest through `usePanel()`. Left: `panelCatalog.ts` (the
     spotlight's sliders) could be derived from the controls instead of kept in step by
     hand, and `DeveloperView.tsx` (~2,000 lines, ~70 hooks) is the next large file.
-  - **Turn CLAUDE.md's "remember to" rules into failing tests (M):** a test that changes
-    each spatial parameter and checks the matching cache key changes (`GeometryKey`,
-    `MasksKey`, `PointMasksKey`, `diffuse_key` in `pipeline.rs`: today a missed one is
-    caught only if a region or strip test happens to cover it); and a checklist test that
-    every `MODULE_KINDS` entry has its panel, spotlight entry, preset groups and
-    documented parameters for `describe_module`.
+  - **CLAUDE.md's "remember to" rules as failing tests — done** 2026-12-06:
+    `tests/cache_keys.rs` changes every number and switch of the golden recipes (859
+    distinct edits, masks and shapes included) and checks a developer that had rendered
+    the recipe gives what a fresh one does (it found a crop near the frame's edge
+    panicking). The module checklist was mostly there already (`panelCatalog.test.ts`
+    for the panel, `presets.test.ts` for preset groups, `mcp.test.ts` for
+    `describe_module`); the missing part, a slider left out of the spotlight's
+    catalogue, now fails `panelCatalog.test.ts`.
   - **`Developer` before M6 (M):** `pipeline.rs` (~1,800 lines, no unit tests of its own)
     holds a dozen caches on `Rc`/`RefCell` (31 uses in 5 files), so it can't be `Send`,
     which M6's native renderer (rayon, axum or N-API) needs. Move the cache slots and
