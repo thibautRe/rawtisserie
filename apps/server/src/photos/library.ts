@@ -14,7 +14,7 @@ import { ZoomError } from '../render/zoom.ts';
 import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow } from './dto.ts';
 import { FILE_FORMAT, type PhotoFilters, type PhotoListQuery, SORTS, type Scope, whereClause } from './query.ts';
 import { RENDER_FORMATS, type RenderFormat, type RenderSize, originalKey, renderKey } from './storage.ts';
-import { TAG_LEVELS } from './tags.ts';
+import { VERSION_TAG_LEVELS } from './tags.ts';
 import { storage } from '../storage/index.ts';
 import type { z } from 'zod';
 
@@ -102,7 +102,7 @@ export async function facetsOf(scope: Scope, filters: PhotoFilters, { imports = 
       WHERE ${notByFormat} GROUP BY 1 ORDER BY 2 DESC, 1`),
     // Every level of the tree, counting the versions under it once.
     db.query(sql`
-      SELECT n AS value, count(DISTINCT v.id)::int AS count FROM ${VERSIONS_FROM}, unnest(v.tags) t, ${TAG_LEVELS}
+      SELECT n AS value, count(*)::int AS count FROM ${VERSIONS_FROM}, ${VERSION_TAG_LEVELS}
       WHERE ${where} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 500`),
     db.query(sql`
       SELECT v.rating AS value, count(*)::int AS count FROM ${VERSIONS_FROM} WHERE ${notByRating} GROUP BY 1 ORDER BY 1`),

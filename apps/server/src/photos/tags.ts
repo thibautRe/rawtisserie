@@ -50,6 +50,15 @@ export const TAG_LEVELS = sql`LATERAL (
 ) levels`;
 
 /**
+ * Each level of version `v`'s tags as `n`, once per version (`People` once for
+ * `People|Alice` and `People|Bob`): count versions per level with `count(*)`. Use as a
+ * lateral join. Deduplicating within each version keeps it a small sort per version,
+ * where `count(DISTINCT v.id)` over every level sorted them all (spilling to disk on
+ * 40k versions: 2.5x slower).
+ */
+export const VERSION_TAG_LEVELS = sql`LATERAL (SELECT DISTINCT n FROM unnest(v.tags) t, ${TAG_LEVELS}) version_levels`;
+
+/**
  * A keyboard shortcut, as the app records it: a sequence of key presses (two for
  * Ctrl+Alt+O, Ctrl+Alt+A), each by its physical key (`code`, as the layout doesn't
  * matter) and what it showed (`key`, for display).
@@ -259,9 +268,9 @@ export async function tagRoutes(app: FastifyInstance) {
     const [levels, own] = await Promise.all([
       db.query(sql`
         SELECT n AS value,
-          count(DISTINCT v.id) FILTER (WHERE v.trashed_at IS NULL)::int AS photos,
-          count(DISTINCT v.id) FILTER (WHERE v.trashed_at IS NOT NULL)::int AS trashed
-        FROM ${VERSIONS_FROM}, unnest(v.tags) t, ${TAG_LEVELS}
+          (count(*) FILTER (WHERE v.trashed_at IS NULL))::int AS photos,
+          (count(*) FILTER (WHERE v.trashed_at IS NOT NULL))::int AS trashed
+        FROM ${VERSIONS_FROM}, ${VERSION_TAG_LEVELS}
         WHERE p.owner_id = ${user.id} GROUP BY 1`),
       db.query(sql`SELECT tag, shortcut FROM user_tags WHERE owner_id = ${user.id} ORDER BY tag`),
     ]);
