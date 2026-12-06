@@ -995,13 +995,12 @@ Ideas, roughly by value for effort:
 - **Rust tooling — done** 2026-12-01: rustfmt (`rustfmt.toml`: 120 columns) and clippy
   (warnings as errors; lints set in the workspace's `Cargo.toml`) run in the pre-commit
   hook and in CI.
-- **Slider perf budget:** `npm run test:perf -w @rawtisserie/web` is over its 50 %
-  main-thread budget on "primaries hue" (~52 %) and "equalizer mix" (~51–55 %), on the
-  code from before retouch too. On 2026-11-18 more rows were over on the same machine,
-  before 3.6 as after (measured against the previous commit's wasm): filmic contrast
-  and straighten (~64 % busy), image rates for exposure (9–13 fps), glow (6 fps) and
-  straighten (2 fps, ~530 ms a geometry render at 835 px). Find what the main thread does in those drags (likely
-  their sections' restyling) or revisit the budget.
+- **Slider perf budget:** on 2026-12-06 (M3 Max, on battery in Low Power Mode) every
+  drag of `npm run test:perf -w @rawtisserie/web` is within the 50 % main-thread budget
+  (29–49 %, equalizer mix the highest), before and after the module panel's split. Two
+  image-rate budgets miss in that power mode only: glow (7 fps < 8) and straighten
+  (3.5 < 4). Earlier notes (2026-11-18, more rows over) predate that machine. Check on
+  mains power before revisiting the budget.
 - **Limits against unintended use** (from NOTES.md, 2026-11-18).
 
   > **Done** (`apps/server/src/limits.ts`). As built: rate limits per user (per address
