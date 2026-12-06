@@ -335,8 +335,18 @@ function UsersSection({ myId }: { myId: string }) {
 }
 
 /** A quota in GB, or unlimited. Lowering it below the usage deletes nothing. */
+/** Common quotas, offered as pills under the field, in GB. */
+const QUOTA_PRESETS: { gb: number; label: string }[] = [
+  { gb: 5, label: '5 GB' },
+  { gb: 10, label: '10 GB' },
+  { gb: 50, label: '50 GB' },
+  { gb: 512, label: '512 GB' },
+  { gb: 1024, label: '1 TB' },
+];
+
 function QuotaFields({ initial }: { initial: number | null }) {
   const [unlimited, setUnlimited] = useState(initial === null);
+  const [gb, setGb] = useState(() => String(initial === null ? 50 : Number((initial / GB).toFixed(2))));
   return (
     <Stack gap="3">
       <Field.Root disabled={unlimited}>
@@ -347,9 +357,32 @@ function QuotaFields({ initial }: { initial: number | null }) {
           min="0"
           step="any"
           required={!unlimited}
-          defaultValue={initial === null ? 50 : Number((initial / GB).toFixed(2))}
+          value={gb}
+          onChange={(e) => setGb(e.target.value)}
           {...NUMERIC}
         />
+        <HStack gap="1.5" wrap="wrap">
+          {QUOTA_PRESETS.map((p) => {
+            const current = !unlimited && Number(gb) === p.gb;
+            return (
+              <Button
+                key={p.gb}
+                type="button"
+                size="2xs"
+                borderRadius="full"
+                variant={current ? 'subtle' : 'outline'}
+                colorPalette={current ? 'orange' : undefined}
+                aria-pressed={current}
+                onClick={() => {
+                  setGb(String(p.gb));
+                  setUnlimited(false);
+                }}
+              >
+                {p.label}
+              </Button>
+            );
+          })}
+        </HStack>
         <Field.HelperText>Original files only (RAW files and images); previews don’t count.</Field.HelperText>
       </Field.Root>
       <Checkbox.Root name="unlimited" checked={unlimited} onCheckedChange={(e) => setUnlimited(!!e.checked)}>
