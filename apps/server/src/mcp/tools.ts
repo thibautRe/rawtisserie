@@ -1708,7 +1708,8 @@ export function registerTools(
           'file gets an upload address of its own, valid some hours and only for it: send the whole file there with ' +
           'a PUT (curl -sS --fail-with-body -T <file> <url>; send it again if it fails), then call finish_import. ' +
           "Collection, tags, rating, label and flag are given for all files, or per file (the file's win). Sidecars " +
-          "(.xmp) aren't read: give what they say as tags, rating and label." +
+          "(.xmp) aren't read: give what they say as tags, rating and label. Files the server won't start yet (too " +
+          'many uploads in progress) are answered as notStarted, after those that got an address.' +
           (has('delete')
             ? ' A file given replaces (a version in the library: its JPEG) is its RAW: finish_import merges the ' +
               'JPEG into it, as merge_photos does.'
@@ -1756,7 +1757,10 @@ export function registerTools(
         const skipped: { name: string; reason: string; versionId?: string }[] = [];
         const seen = new Set<string>();
         let expiresAt: string | undefined;
-        for (const file of files) {
+        // Files not started because the server refused one (too many uploads in progress, a
+        // rate limit): those started before keep their addresses, answered with the rest.
+        const refused: { names: string[]; reason: string }[] = [];
+        for (const [index, file] of files.entries()) {
           const sha256 = file.sha256.toLowerCase();
           const k = knownBy.get(sha256);
           if (seen.has(sha256)) {
@@ -1789,25 +1793,33 @@ export function registerTools(
           } as typeof file;
           const replaces = (file as { replaces?: string }).replaces;
           const modified = fields.modified ? Date.parse(fields.modified) : NaN;
-          const started = await api.post<{
-            id?: string;
-            link?: string;
-            linkExpiresAt?: string;
-            skipped?: { reason: string };
-          }>('/api/uploads', {
-            name: file.name,
-            size: file.size,
-            ...(Number.isFinite(modified) && { modified }),
-            import: importId,
-            allowDeleted: !!allowDeleted,
-            link: true,
-            ...(fields.collection && { collection: fields.collection.split('|').map((n) => n.trim()) }),
-            ...(fields.tags && { tags: fields.tags }),
-            ...(fields.rating !== undefined && { rating: fields.rating }),
-            ...(fields.label && { label: fields.label }),
-            ...(fields.flag && { flag: fields.flag }),
-            ...(replaces && { replaces }),
-          });
+          const started = await api
+            .post<{
+              id?: string;
+              link?: string;
+              linkExpiresAt?: string;
+              skipped?: { reason: string };
+            }>('/api/uploads', {
+              name: file.name,
+              size: file.size,
+              ...(Number.isFinite(modified) && { modified }),
+              import: importId,
+              allowDeleted: !!allowDeleted,
+              link: true,
+              ...(fields.collection && { collection: fields.collection.split('|').map((n) => n.trim()) }),
+              ...(fields.tags && { tags: fields.tags }),
+              ...(fields.rating !== undefined && { rating: fields.rating }),
+              ...(fields.label && { label: fields.label }),
+              ...(fields.flag && { flag: fields.flag }),
+              ...(replaces && { replaces }),
+            })
+            .catch((err: unknown) => {
+              // Refused before any was started: the call failed as a whole, nothing to keep.
+              if (!(err instanceof ApiError) || !send.length) throw err;
+              refused.push({ names: files.slice(index).map((f) => f.name), reason: err.message });
+              return null;
+            });
+          if (!started) break;
           if (started.skipped) {
             skipped.push({ name: file.name, reason: started.skipped.reason });
             continue;
@@ -1825,6 +1837,12 @@ export function registerTools(
               `arrived), then finish_import with import ${importId}`,
           }),
           ...(skipped.length && { skipped }),
+          ...(refused[0] && {
+            notStarted: refused[0].names,
+            notStartedNote:
+              `Refused (${refused[0].reason}): send the files above, call finish_import, ` +
+              `then give these to start_import again with import ${importId}`,
+          }),
           link: links.library(queryString({ import: importId })),
         });
       }),
