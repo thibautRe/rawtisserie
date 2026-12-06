@@ -985,8 +985,9 @@ Ideas, roughly by value for effort:
   - **Tests still missing (S–M each):** (OAuth and sign-in routes: done 2026-12-06,
     `oauth/flow.test.ts`, `auth/routes.test.ts`; LUT routes too,
     `luts/routes.test.ts`.) The zoom
-    and measure workers, and most MCP tools' behaviour (only their registration,
-    masks, values and imports are tested); `darktable/struct.ts`'s layouts, tested
+    and measure workers, and the MCP tools that edit or look at photos (the library's
+    are tested on a database since 2026-12-06, `mcp/library.test.ts`: tags,
+    collections, curation, saved searches, the trash); `darktable/struct.ts`'s layouts, tested
     only through `importedEdits.test.ts`.
 - **Performance budget:** extend `bench.rs` per module and record numbers in PRs
   (findings so far: [PERFORMANCE.md](PERFORMANCE.md)).
