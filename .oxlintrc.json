@@ -1,0 +1,94 @@
+{
+  // oxlint runs ESLint's rules (core, typescript-eslint, react, react-hooks, unicorn…) natively.
+  // typescript-eslint itself can't load TypeScript 7, which has no JS API; oxlint's type-aware
+  // rules run on typescript-go (oxlint-tsgolint). `npm run lint`, `npm run lint:fix`.
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "unicorn", "import", "oxc", "promise", "node"],
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "options": { "typeAware": true },
+  "ignorePatterns": ["**/__generated__/**", "**/dist/**", "packages/pipeline/wasm/**", "target/**"],
+  "rules": {
+    // The hooks rules, which the memoised panels rely on (see CLAUDE.md).
+    "react-hooks/rules-of-hooks": "error",
+    "react-hooks/exhaustive-deps": "error",
+
+    // A floating promise loses its rejection: await it, `void` it on purpose, or catch it.
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "allowForKnownSafeCalls": [
+          { "from": "package", "package": "node:test", "name": ["test", "describe", "it", "suite"] }
+        ]
+      }
+    ],
+    "typescript/no-misused-promises": ["error", { "checksVoidReturn": false }],
+    "typescript/await-thenable": "error",
+    // Off: tsgolint doesn't apply noUncheckedIndexedAccess, so it takes needed `!`s for unnecessary.
+    "typescript/no-unnecessary-type-assertion": "off",
+    // Off: it takes `[...typedArray]` (a plain array, for deepEqual) for a useless copy.
+    "unicorn/no-useless-spread": "off",
+    // Off: casts from parsed JSON and wasm are how the code reads untyped data.
+    "typescript/no-unsafe-type-assertion": "off",
+    "eslint/no-unused-vars": [
+      "error",
+      { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "ignoreRestSiblings": true }
+    ],
+    "eslint/eqeqeq": ["error", "smart"],
+    "eslint/no-var": "error",
+    "eslint/prefer-const": "error",
+    "eslint/no-console": ["error", { "allow": ["warn", "error", "info"] }],
+    "typescript/consistent-type-imports": ["error", { "fixStyle": "inline-type-imports" }],
+    // Strings sort fine as they are; numbers don't.
+    "typescript/require-array-sort-compare": ["error", { "ignoreStringArrays": true }],
+    "unicorn/prefer-node-protocol": "error",
+
+    // Off: they don't fit this code base.
+    // The automatic JSX runtime.
+    "react/react-in-jsx-scope": "off",
+    // React Compiler rules: the app doesn't use the compiler, and reads refs during render
+    // on purpose (`latest`, `useStableCallback`) to keep slider drags cheap.
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
+    "react/exhaustive-effect-dependencies": "off",
+    "react/memo-dependencies": "off",
+    "react/use-memo": "off",
+    "react/immutability": "off",
+    "react/purity": "off",
+    "react/globals": "off",
+    "react/preserve-manual-memoization": "off",
+    // Render props (`details={(photo) => …}`) are taken for components.
+    "react/no-unstable-nested-components": "off",
+    // Fastify awaits async handlers.
+    "oxc/no-async-endpoint-handlers": "off",
+    // Workers' postMessage has no target origin.
+    "unicorn/require-post-message-target-origin": "off",
+    // Prettier decides line breaks.
+    "eslint/no-unexpected-multiline": "off",
+    // Style, not bugs: sorting a fresh array in place, shadowing, helpers defined where used,
+    // `onmessage =` on workers, `new Array(n)`, side-effect imports of fonts and CSS.
+    "unicorn/no-array-sort": "off",
+    "unicorn/no-array-reverse": "off",
+    "unicorn/no-new-array": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "unicorn/prefer-add-event-listener": "off",
+    "eslint/no-shadow": "off",
+    "eslint/no-underscore-dangle": "off",
+    "import/no-unassigned-import": "off",
+    // `.then(() => setState(…))` needs no return value.
+    "promise/always-return": "off",
+    // Effects' cleanups and early returns make it noise in TypeScript, which checks returns.
+    "typescript/consistent-return": "off",
+    // Template literals and String() of numbers, arrays and FormData values are meant.
+    "typescript/restrict-template-expressions": "off",
+    "typescript/no-base-to-string": "off",
+    // A signal's `aborted` changes outside the loop.
+    "eslint/no-unmodified-loop-condition": "off"
+  },
+  "overrides": [
+    {
+      // Scripts, tests and browser checks print.
+      "files": ["**/scripts/**", "**/perf/**", "**/*.test.ts", "scripts/**"],
+      "rules": { "eslint/no-console": "off", "typescript/no-unsafe-class-instance-assignment": "off" }
+    }
+  ]
+}

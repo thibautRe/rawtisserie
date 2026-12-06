@@ -22,9 +22,13 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "cargo test --workspace && npm test --workspaces --if-present",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "lint": "oxlint --type-aware --report-unused-disable-directives-severity=error",
+    "lint:fix": "oxlint --type-aware --fix"
   },
   "devDependencies": {
+    "oxlint": "^1.96.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "prettier": "3.9.10"
   }
 }
