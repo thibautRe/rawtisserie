@@ -917,7 +917,8 @@ Ideas, roughly by value for effort:
   formats' count went from 1.2 s to 50 ms; the tags' count then led, its 180k (version,
   level) rows sorted to count each version once (on disk): levels are now made distinct
   within each version (`VERSION_TAG_LEVELS`, also the tag tree's), 650 → 250 ms. Left: the search itself (`ILIKE '%…%'` over six
-  columns and the tags, about 90 ms a query, in each of the ~10 a search runs). Only
+  columns and the tags, in each of the ~10 queries a search runs): in production a search
+  answers in 0.5–0.6 s (it was about 2 s), the list alone 300–400 ms. Only
   `pg_trgm` GIN indexes would serve it, with the condition reshaped to use them (the tags
   as text, e.g. a generated column): only if libraries get much bigger.
 
