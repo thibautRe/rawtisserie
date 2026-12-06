@@ -32,7 +32,7 @@ import {
 import { lensfun } from '@rawtisserie/pipeline/node';
 import { currentUser, requireUser } from '../auth/routes.ts';
 import { db, historyEntries, photos, sql, versions } from '../db.ts';
-import type { Queryable, SQLQuery } from '@databases/pg';
+import type { Queryable } from '@databases/pg';
 import { badRequest, conflict, notFound } from '../errors.ts';
 import type HistoryEntries from '../__generated__/history_entries.ts';
 import type Photos from '../__generated__/photos.ts';
@@ -157,12 +157,31 @@ export function toColumns<T>(patch: VersionPatch, fields: Partial<Record<keyof V
   return out as Partial<T>;
 }
 
-/** A change to the curation of the versions of a `Target` (ids, or what a filter matches). */
-/** What a bulk change sets on each version (agents' `curate_photos` takes the same). */
-export const BulkPatchFields = VersionPatch.pick({ rating: true, flag: true, colorLabel: true }).extend({
+/** The curation a change per version sets (`curate.ts`, agents' `curate_batch`). */
+export const CurationFields = VersionPatch.pick({ rating: true, flag: true, colorLabel: true }).extend({
   addTags: z.array(Tag).optional().describe('Tags to add: paths, levels separated by "|"'),
   removeTags: z.array(Tag).optional().describe('Tags to remove'),
 });
+
+/**
+ * What a bulk change sets on the versions of a `Target` (agents' `curate_photos` takes the
+ * same): their curation, and corrections of their photos' metadata that hold for a whole
+ * shoot (a manual lens, an artist), each photo changed once. Not the capture time nor the
+ * exposure, which differ from shot to shot.
+ */
+export const BulkPatchFields = CurationFields.extend(
+  VersionPatch.pick({
+    cameraMake: true,
+    cameraModel: true,
+    lens: true,
+    focalLength: true,
+    fNumber: true,
+    gpsLatitude: true,
+    gpsLongitude: true,
+    artist: true,
+    copyright: true,
+  }).shape,
+);
 
 const Bulk = z.object({ patch: BulkPatchFields }).and(Target);
 type _SentBulk = Fits<{ patch: BulkPatch } & ApiTarget, z.input<typeof Bulk>>;
@@ -322,45 +341,63 @@ export async function photoRoutes(
   });
 
   /**
-   * Rate, flag, label or tag a selection. Versions picked by id come back changed; for a
-   * filter (it may be thousands), only how many changed.
+   * Rate, flag, label or tag a selection, or correct its photos' metadata. Versions picked
+   * by id come back changed; for a filter (it may be thousands), only how many changed. A
+   * version counts as changed when it or its photo did.
    */
   app.post('/api/versions/bulk', { config: { mcp: agents('curate_photos') } }, async (request) => {
     const user = currentUser(request);
     const { patch, ...target } = Bulk.parse(request.body);
     const { addTags, removeTags, ...simple } = patch;
-    const sets = [sql`updated_at = now()`];
-    // Only the versions it changes are updated and counted (`count`); `unchanged` already were.
-    const differs: SQLQuery[] = [];
-    for (const [key, value] of Object.entries(toColumns<Versions>(simple, VERSION_FIELDS))) {
-      sets.push(sql`${sql.ident(key)} = ${value}`);
-      differs.push(sql`${sql.ident(key)} IS DISTINCT FROM ${value}`);
-    }
+    /** `SET` and the condition that it changes something, for a table's columns. */
+    const assignments = (columns: Record<string, unknown>) => ({
+      sets: [sql`updated_at = now()`, ...Object.entries(columns).map(([k, v]) => sql`${sql.ident(k)} = ${v}`)],
+      differs: Object.entries(columns).map(([k, v]) => sql`${sql.ident(k)} IS DISTINCT FROM ${v}`),
+    });
+    // Only the rows it changes are updated and counted (`count`); `unchanged` already were.
+    const version = assignments(toColumns<Versions>(simple, VERSION_FIELDS));
+    const photo = assignments(toColumns<Photos>(simple, PHOTO_FIELDS));
     if (addTags?.length || removeTags?.length) {
       const tags = sql`ARRAY(
         SELECT DISTINCT t FROM unnest(tags || ${addTags ?? []}::text[]) t
         WHERE t <> ALL(${removeTags ?? []}::text[]) ORDER BY 1)`;
-      sets.push(sql`tags = ${tags}`);
-      differs.push(sql`tags IS DISTINCT FROM ${tags}`);
+      version.sets.push(sql`tags = ${tags}`);
+      version.differs.push(sql`tags IS DISTINCT FROM ${tags}`);
     }
-    const targeted = sql`SELECT v.id FROM ${VERSIONS_FROM} WHERE ${targetClause(user.id, target)}`;
     // A tag taken off may have been its last photo's (`keepingEmptied`).
     const [matched, updated] = await db.tx(async (tx) => {
-      const [{ n }] = (await tx.query(sql`SELECT count(*)::int AS n FROM (${targeted}) t`)) as [{ n: number }];
-      const changed = await keepingEmptied(tx, user.id, removeTags ?? [], () =>
-        differs.length
-          ? tx.query(sql`
-              UPDATE versions SET ${sql.join(sets, sql`, `)}
-              WHERE id IN (${targeted}) AND (${sql.join(differs, sql` OR `)})
-              RETURNING id`)
-          : Promise.resolve([]),
-      );
-      return [n, changed] as const;
+      // Read once, before anything changes: a filter may be on what the change sets (the lens).
+      const targeted = (await tx.query(sql`
+        SELECT v.id, v.photo_id FROM ${VERSIONS_FROM} WHERE ${targetClause(user.id, target)}`)) as {
+        id: string;
+        photo_id: string;
+      }[];
+      const ids = targeted.map((r) => r.id);
+      const changed = new Set<string>();
+      await keepingEmptied(tx, user.id, removeTags ?? [], async () => {
+        if (version.differs.length) {
+          const rows = await tx.query(sql`
+            UPDATE versions SET ${sql.join(version.sets, sql`, `)}
+            WHERE id = ANY(${ids}::uuid[]) AND (${sql.join(version.differs, sql` OR `)})
+            RETURNING id`);
+          for (const r of rows) changed.add(r.id as string);
+        }
+      });
+      if (photo.differs.length) {
+        const rows = await tx.query(sql`
+          UPDATE photos SET ${sql.join(photo.sets, sql`, `)}
+          WHERE id = ANY(${[...new Set(targeted.map((r) => r.photo_id))]}::uuid[])
+            AND (${sql.join(photo.differs, sql` OR `)})
+          RETURNING id`);
+        const photoIds = new Set(rows.map((r) => r.id as string));
+        for (const r of targeted) if (photoIds.has(r.photo_id)) changed.add(r.id);
+      }
+      return [targeted.length, [...changed]] as const;
     });
     const unchanged = matched - updated.length;
     if (!('ids' in target)) return { versions: [], count: updated.length, unchanged };
     const rows = (await db.query(sql`
-      SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM} WHERE v.id = ANY(${updated.map((r) => r.id)})`)) as VersionRow[];
+      SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM} WHERE v.id = ANY(${updated})`)) as VersionRow[];
     return { versions: rows.map(versionDto), count: rows.length, unchanged };
   });
 

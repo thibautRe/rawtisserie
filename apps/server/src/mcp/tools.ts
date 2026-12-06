@@ -75,7 +75,7 @@ import { type AgentShape, toAgentShape, toRecipeShape } from './masks.ts';
 import { describeModule } from './modules.ts';
 import { PhotoFilters } from '../photos/query.ts';
 import { CurateEntrySchema, MAX_CURATE } from '../photos/curate.ts';
-import { BulkPatchFields, VersionPatch } from '../photos/routes.ts';
+import { BulkPatchFields, CurationFields, VersionPatch } from '../photos/routes.ts';
 import { agentFields, agentLabel, cropTo, difference } from './values.ts';
 
 export const INSTRUCTIONS = `RAWtisserie is a photo library and RAW developer. Its library lists versions of photos
@@ -1358,10 +1358,13 @@ export function registerTools(
     server.registerTool(
       'curate_photos',
       {
-        title: 'Rate, flag, label or tag photos',
+        title: 'Rate, flag, label, tag or correct the metadata of photos',
         description:
           'Set the rating, flag or colour label of photos, and add or remove tags, by ids or by filters (every ' +
-          'photo they match, in the library: not those in the trash). Answers how many changed, and how many already ' +
+          'photo they match, in the library: not those in the trash). It also corrects metadata that holds for a ' +
+          'whole shoot (camera, lens, focal length, f-number, GPS, artist, copyright; null clears a correction): ' +
+          "that is the photo's, so every version of it changes, including versions the target leaves out. " +
+          'Answers how many changed, and how many already ' +
           'were as asked (unchanged). To rename, merge ' +
           'or delete a tag everywhere, trashed photos included, use rename_tag, merge_tags, delete_tag or ' +
           'bulk_update_tags instead: adding and removing tags here leaves the old one on trashed photos.',
@@ -1391,9 +1394,7 @@ export function registerTools(
           'whole batch. For the same change on many photos, curate_photos is simpler.',
         inputSchema: z.object({
           entries: z
-            .array(
-              z.object({ target: CurateEntrySchema.shape.target, ...agentFields(BulkPatchFields.partial().shape) }),
-            )
+            .array(z.object({ target: CurateEntrySchema.shape.target, ...agentFields(CurationFields.partial().shape) }))
             .min(1)
             .max(MAX_CURATE),
           dryRun: DryRun,

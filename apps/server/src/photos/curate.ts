@@ -19,7 +19,7 @@ import { db, sql } from '../db.ts';
 import { agents } from '../mcp/exposure.ts';
 import { VERSIONS_FROM } from './dto.ts';
 import { type Fits, STEM } from './query.ts';
-import { BulkPatchFields } from './routes.ts';
+import { CurationFields } from './routes.ts';
 import { keepingEmptied } from './tags.ts';
 import type Versions from '../__generated__/versions.ts';
 
@@ -51,7 +51,7 @@ export const CurateTargetSchema = z.union([
     .strict(),
 ]);
 
-export const CurateEntrySchema = BulkPatchFields.extend({ target: CurateTargetSchema });
+export const CurateEntrySchema = CurationFields.extend({ target: CurateTargetSchema });
 
 const CurateBody = z.object({
   entries: z.array(CurateEntrySchema).min(1).max(MAX_CURATE),

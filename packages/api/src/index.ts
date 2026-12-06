@@ -235,13 +235,34 @@ export type PhotoPatch = Partial<
   >
 >;
 
-export interface BulkPatch {
+/** Curation set on versions, many at once or one by one (`CurateEntry`). */
+export interface CurationPatch {
   rating?: number;
   flag?: Flag | null;
   colorLabel?: ColorLabel | null;
   addTags?: string[];
   removeTags?: string[];
 }
+
+/**
+ * `POST /api/versions/bulk`'s change: curation, and corrections of the photos' metadata
+ * that hold for a whole shoot (each photo's, so every version of it); null clears one.
+ */
+export type BulkPatch = CurationPatch &
+  Partial<
+    Pick<
+      Photo,
+      | 'cameraMake'
+      | 'cameraModel'
+      | 'lens'
+      | 'focalLength'
+      | 'fNumber'
+      | 'gpsLatitude'
+      | 'gpsLongitude'
+      | 'artist'
+      | 'copyright'
+    >
+  >;
 
 /**
  * Which version an entry of `POST /api/versions/batch` changes: by id, or by its file's
@@ -251,7 +272,7 @@ export interface BulkPatch {
 export type CurateTarget = { id: string } | { file: string; captured?: string };
 
 /** One entry of `POST /api/versions/batch`: a change to one version. */
-export interface CurateEntry extends BulkPatch {
+export interface CurateEntry extends CurationPatch {
   target: CurateTarget;
 }
 

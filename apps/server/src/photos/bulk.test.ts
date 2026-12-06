@@ -94,5 +94,43 @@ test(
       });
       assert.deepEqual([filtered.count, filtered.unchanged], [3, 0]);
     });
+
+    await t.test('metadata corrections change each photo once, even under a filter on what they set', async () => {
+      await db.query(sql`UPDATE photos SET lens = '----' WHERE owner_id = ${userId} AND original_filename LIKE 'DSC%'`);
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/versions/bulk',
+        headers: { cookie },
+        payload: { filter: 'lens=----', except: [], patch: { lens: 'TTArtisan 50mm F0.95', focalLength: 50 } },
+      });
+      assert.equal(res.statusCode, 200, res.body);
+      // DSC01's two versions and DSC02's one in the library; its trashed one isn't counted.
+      assert.deepEqual([res.json().count, res.json().unchanged], [3, 0]);
+      const lenses = await db.query(sql`
+        SELECT original_filename AS name, lens, focal_length FROM photos
+        WHERE owner_id = ${userId} AND original_filename LIKE 'DSC%' ORDER BY 1`);
+      assert.deepEqual(
+        lenses.map((r) => [r.name, r.lens, Number(r.focal_length)]),
+        [
+          ['DSC01.ARW', 'TTArtisan 50mm F0.95', 50],
+          ['DSC02.ARW', 'TTArtisan 50mm F0.95', 50],
+        ],
+      );
+      assert.deepEqual(await list('lens=----'), []);
+      const again = await app.inject({
+        method: 'POST',
+        url: '/api/versions/bulk',
+        headers: { cookie },
+        payload: { ids: [first!, second!], patch: { lens: 'TTArtisan 50mm F0.95', rating: 2 } },
+      });
+      assert.deepEqual([again.json().count, again.json().unchanged], [2, 0]);
+      const same = await app.inject({
+        method: 'POST',
+        url: '/api/versions/bulk',
+        headers: { cookie },
+        payload: { ids: [first!, second!], patch: { lens: 'TTArtisan 50mm F0.95' } },
+      });
+      assert.deepEqual([same.json().count, same.json().unchanged], [0, 2]);
+    });
   },
 );
