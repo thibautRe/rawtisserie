@@ -152,7 +152,8 @@ what to look at, e.g. turn on clipping indicators for the exposure steps), which
 change the value, step forward/back and skip, and whether the sequence is fixed or a
 preset. It builds on 2.5 (every slider usable from the keyboard) and fits the history
 (2.2): one entry per step. It must fit the panels as they are now (modules as blocks,
-the mask as a fold at the end of each: 4.13).
+the mask as a fold at the end of each: 4.13). Split `ModulePanel` first ([Code
+health](#cross-cutting), Cross-cutting): 2.6 works on every module's controls.
 
 ---
 
@@ -318,7 +319,8 @@ auto_apply jsonb, position)`.
 1. **Native multithreaded renderer.** Build the same Rust crate natively with rayon
    (row-parallel loops behind a `parallel` feature; wasm stays single-threaded for
    now). Expose it as a small Rust render service (axum) or a N-API addon. This alone
-   speeds up server thumbnails and exports several times.
+   speeds up server thumbnails and exports several times. First, `Developer` must be
+   `Send` ([Code health](#cross-cutting), Cross-cutting).
 2. **Interactive sessions.** The client opens a WebSocket per open version. The service
    decodes the original once and holds the `Developer` with all its caches. The client
    streams recipes (latest-wins, drafts while dragging); the server streams back
@@ -944,6 +946,42 @@ Ideas, roughly by value for effort:
   > one recipe already gives a mean of about 0.5. New modules should add a recipe that
   > uses them (for 3.1, one with lens correction on).
 
+- **Code health** (a wide pass over the code base, 2026-12-06). Done the same day:
+  oxlint in CI and the pre-commit hook (`.oxlintrc.json`: ESLint's rules, type-aware ones
+  on typescript-go, since typescript-eslint can't load TypeScript 7; it found the
+  developer's render job ignoring compare and crop mode, and `remoteFetch` dropping
+  headers it didn't get as an object); the browser checks in CI (`test:browser`, all of
+  `apps/web/perf/*.check.ts`); tests on a database for chunked uploads
+  (`photos/uploads.test.ts`) and sending to another instance (`transfer/send.test.ts`,
+  the server receiving its own transfer). Still open, roughly in this order:
+  - **Split `ModulePanel` (L, before 2.6 and the next module):** `develop/ModulePanel.tsx`
+    is one memoised component of ~2,600 lines; every module's controls are closures
+    inside it sharing `latest`, `views` and `commit` (`modulePanel/` holds a few pieces).
+    One file per module kind, typed as a `ModuleUi<K>`, with an editor object or context
+    instead of closures. `panelCatalog.ts` (the spotlight's sliders) could then be derived
+    from the same definitions instead of kept in step by hand. `DeveloperView.tsx`
+    (~2,000 lines, ~70 hooks) is the next one, split along the way.
+  - **Turn CLAUDE.md's "remember to" rules into failing tests (M):** a test that changes
+    each spatial parameter and checks the matching cache key changes (`GeometryKey`,
+    `MasksKey`, `PointMasksKey`, `diffuse_key` in `pipeline.rs`: today a missed one is
+    caught only if a region or strip test happens to cover it); and a checklist test that
+    every `MODULE_KINDS` entry has its panel, spotlight entry, preset groups and
+    documented parameters for `describe_module`.
+  - **`Developer` before M6 (M):** `pipeline.rs` (~1,800 lines, no unit tests of its own)
+    holds a dozen caches on `Rc`/`RefCell` (31 uses in 5 files), so it can't be `Send`,
+    which M6's native renderer (rayon, axum or N-API) needs. Move the cache slots and
+    planning out of it and decide `Rc` → `Arc` before M6 starts, not during it.
+  - **Split `mcp/tools.ts` and `photos/routes.ts` (S–M each):** 55 tools in one
+    ~2,900-line file, and 28 routes in one function. By domain (tags, collections,
+    masks, imports, curation); mechanical.
+  - **TS types generated from Rust (M–L):** `params`, `metadata`, `shapes`, `frame` and
+    `export` are written twice (CLAUDE.md lists the mirrors). Generating the TS types
+    (`ts-rs` or `tsify`) and keeping the hand-written TS logic would halve the
+    duplication and end type drift. Best before the next `EDIT_PARAMS_VERSION`.
+  - **Tests still missing (S–M each):** OAuth and sign-in routes, LUT routes, the zoom
+    and measure workers, and most MCP tools' behaviour (only their registration,
+    masks, values and imports are tested); `darktable/struct.ts`'s layouts, tested
+    only through `importedEdits.test.ts`.
 - **Performance budget:** extend `bench.rs` per module and record numbers in PRs
   (findings so far: [PERFORMANCE.md](PERFORMANCE.md)).
   Point modules must not use transcendental functions per pixel; anything nontrivial
