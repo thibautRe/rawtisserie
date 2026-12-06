@@ -2,30 +2,18 @@ import {
   type BulkPatch,
   COLOR_LABELS,
   type Facets,
-  type InspectViewRequest,
-  type MaskMeasureRequest,
-  type MaskMeasures,
-  type Photo,
   type PhotoPatch,
   type Target as ApiTarget,
   type VersionListRequest,
-  type VersionFrame,
-  type VersionSharpness,
-  type OutputMeasures,
   type VersionPage,
   type VersionPosition,
-  type ZoomInfo,
 } from '@rawtisserie/api';
-import path from 'node:path';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   AUTO_RECIPE_LABEL,
   AUTO_RECIPE_LABELS,
   defaultRecipe,
-  focusCells,
-  focusView,
-  type EditParams,
   normalizeEditParams,
   originalRecipe,
 } from '@rawtisserie/pipeline';
@@ -38,24 +26,9 @@ import type HistoryEntries from '../__generated__/history_entries.ts';
 import type Photos from '../__generated__/photos.ts';
 import type Versions from '../__generated__/versions.ts';
 import type { RenderQueue } from '../render/queue.ts';
-import { renderSource } from '../render/source.ts';
 import type { ZoomRenderer } from '../render/zoom.ts';
-import { ZOOM_TILE } from '../render/zoomTypes.ts';
-import sharp from 'sharp';
-import { gridSvg } from './grid.ts';
-import { paintFocus, sharpnessOf } from './sharpness.ts';
-import { outputMeasures } from '../render/measure.ts';
 import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow, versionDetailDto, versionDto } from './dto.ts';
-import {
-  clientGone,
-  facetsOf,
-  listPage as libraryPage,
-  positionOf,
-  sendOriginal,
-  sendRender,
-  zoomFailed,
-} from './library.ts';
-import { type SkipKind, ingestFile, versionFor } from './ingest.ts';
+import { facetsOf, listPage as libraryPage, positionOf, sendRender } from './library.ts';
 import {
   type Fits,
   Kept,
@@ -72,13 +45,14 @@ import {
 
 type ListQuery = z.infer<typeof PhotoListQuery>;
 type _SentList = Fits<VersionListRequest, z.input<typeof ListRequest>>;
-import { storeFocus } from './focus.ts';
 import { RENDER_SIZES, type RenderSize } from './storage.ts';
 import { Tag, keepingEmptied } from './tags.ts';
-import { MAX_COUNT, RATE_LIMITS, checkCount } from '../limits.ts';
-import { type McpExposure, agents, notForAgents } from '../mcp/exposure.ts';
+import { MAX_COUNT, checkCount } from '../limits.ts';
+import { agents, notForAgents } from '../mcp/exposure.ts';
+import { originalRoutes } from './originals.ts';
+import { viewRoutes } from './views.ts';
 
-const Id = z.object({ id: z.uuid() });
+export const Id = z.object({ id: z.uuid() });
 export const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 const nullableText = (max: number) =>
   z
@@ -232,20 +206,20 @@ const BatchHistoryChange = z.object({
     .max(200),
 });
 
+/** A version of the user's in the library (or, with `inTrash`, in their trash too). */
+export async function findVersion(ownerId: string, id: string, { inTrash = false } = {}) {
+  const [row] = (await db.query(sql`
+    SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM}
+    WHERE v.id = ${id} AND p.owner_id = ${ownerId} AND (v.trashed_at IS NULL OR ${inTrash})`)) as VersionRow[];
+  if (!row) throw notFound('Photo not found');
+  return row;
+}
+
 export async function photoRoutes(
   app: FastifyInstance,
   { renderQueue, zoom }: { renderQueue: RenderQueue; zoom: ZoomRenderer },
 ) {
   app.addHook('preHandler', requireUser);
-
-  /** A version of the user's in the library (or, with `inTrash`, in their trash too). */
-  const findVersion = async (ownerId: string, id: string, { inTrash = false } = {}) => {
-    const [row] = (await db.query(sql`
-      SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM}
-      WHERE v.id = ${id} AND p.owner_id = ${ownerId} AND (v.trashed_at IS NULL OR ${inTrash})`)) as VersionRow[];
-    if (!row) throw notFound('Photo not found');
-    return row;
-  };
 
   const versionDetail = async (ownerId: string, id: string) => {
     const row = await findVersion(ownerId, id);
@@ -659,351 +633,8 @@ export async function photoRoutes(
     },
   );
 
-  // ── Zoomed-in views (culling loupe) ──────────────────────────────────────
-
-  // The trash's loupe zooms too (and shows focus).
-  const zoomSource = async (ownerId: string, id: string) => {
-    await findVersion(ownerId, id, { inTrash: true });
-    const source = await renderSource(id);
-    if (!source) throw notFound('Photo not found');
-    return source;
-  };
-  /**
-   * The zoom levels of a version's current recipe (level 0 is 100 %, each next one half
-   * of it), and the key its tiles are cached under (the history revision).
-   */
-  app.get(
-    '/api/versions/:id/zoom',
-    { config: { mcp: notForAgents('the loupe’s tiles: agents zoom with view_photo’s region') } },
-    async (request, reply) => {
-      const { id } = Id.parse(request.params);
-      const source = await zoomSource(currentUser(request).id, id);
-      const { levels, focus, measured } = await zoom.levels(source, clientGone(reply)).catch((err) => {
-        throw zoomFailed(err);
-      });
-      if (measured) await storeFocus(source.photoId, source.storageKey, measured);
-      return { key: String(source.revision), tileSize: ZOOM_TILE, levels, focus } satisfies ZoomInfo;
-    },
-  );
-
-  /** One tile of a zoom level (`ZOOM_TILE` square, smaller at the right and bottom edges). */
-  app.get(
-    '/api/versions/:id/zoom/:level/:col/:row',
-    {
-      config: {
-        mcp: notForAgents('the loupe’s tiles: agents zoom with view_photo’s region'),
-        rateLimit: RATE_LIMITS.zoomTiles,
-      },
-    },
-    async (request, reply) => {
-      const { id, level, col, row } = Id.extend({
-        level: z.coerce.number().int().min(0).max(8),
-        col: z.coerce.number().int().min(0).max(1000),
-        row: z.coerce.number().int().min(0).max(1000),
-      }).parse(request.params);
-      const source = await zoomSource(currentUser(request).id, id);
-      const jpeg = await zoom.tile(source, level, col, row, clientGone(reply)).catch((err) => {
-        throw zoomFailed(err);
-      });
-      const versioned = (request.query as Record<string, string>).k === String(source.revision);
-      return reply
-        .header('content-type', 'image/jpeg')
-        .header('cache-control', versioned ? 'private, max-age=31536000, immutable' : 'private, no-cache')
-        .send(Buffer.from(jpeg.buffer, jpeg.byteOffset, jpeg.byteLength));
-    },
-  );
-
-  // ── Inspecting a version (roadmap 8.17: what agents see to mask it) ──────
-  // Renders of the current recipe by the zoom worker (which keeps the photo decoded),
-  // in its frame: what the MCP server's mask tools read and draw in.
-
-  const Fraction = z.number().min(0).max(1);
-  const Point = z.tuple([Fraction, Fraction]);
-  const Rect = z.tuple([Fraction, Fraction, Fraction, Fraction]);
-  /** The inspecting routes' options: their rate limit, and the tools that use them. */
-  const inspectConfig = (mcp: McpExposure) => ({ config: { rateLimit: RATE_LIMITS.inspect, mcp } });
-
-  /** The current recipe's frame at full size, and how it maps onto the sensor (where shapes live). */
-  app.get(
-    '/api/versions/:id/frame',
-    inspectConfig(agents('set_mask', 'get_mask', 'set_crop')),
-    async (request, reply) => {
-      const { id } = Id.parse(request.params);
-      const source = await zoomSource(currentUser(request).id, id);
-      const frame = await zoom.frame(source, clientGone(reply)).catch((err) => {
-        throw zoomFailed(err);
-      });
-      return { revision: source.revision, ...frame } satisfies VersionFrame;
-    },
-  );
-
-  const InspectOverlay = z.object({
-    instance: z.string().max(100),
-    part: z.enum(['mask', 'luminance', 'saturation', 'hue', 'red', 'green', 'blue']),
-    values: z.boolean(),
-  });
-  /**
-   * A version's focus map on its frame (roadmap 8.9), measured now if it never was (then
-   * stored, as the loupe's levels do); null if the photo has none.
-   */
-  const focusOnFrame = async (source: Awaited<ReturnType<typeof zoomSource>>, reply: FastifyReply) => {
-    const { levels, focus, measured } = await zoom.levels(source, clientGone(reply)).catch((err) => {
-      throw zoomFailed(err);
-    });
-    if (measured) await storeFocus(source.photoId, source.storageKey, measured);
-    if (!focus) return null;
-    const { width, height } = levels[0]!;
-    return { view: focusView(focus.map, await focusCells(focus.map), focus.mapping, width, height), width, height };
-  };
-
-  /**
-   * `source` rendering history step `step` of the version rather than its current one
-   * (0: the original, as the developer's step 0 shows it).
-   */
-  const atStep = async (source: Awaited<ReturnType<typeof zoomSource>>, id: string, step: number) => {
-    let params: EditParams;
-    if (step === 0) {
-      const photo = await photos(db).findOne({ id: source.photoId });
-      if (!photo?.exif) throw badRequest('The original isn’t known yet: try again once the photo is rendered');
-      params = originalRecipe(photo.exif as never);
-    } else {
-      const entry = await historyEntries(db).findOne({ version_id: id, seq: step });
-      if (!entry) throw notFound(`No step ${step} in this photo’s history`);
-      params = normalizeEditParams(entry.recipe);
-    }
-    return { ...source, params, autoDefaults: false, importedEdits: null };
-  };
-
-  const InspectView = z.object({
-    size: z.number().int().min(64).max(2048),
-    region: Rect.refine(([x0, y0, x1, y1]) => x1 > x0 && y1 > y0, 'An empty region').optional(),
-    overlay: InspectOverlay.optional(),
-    grid: z.boolean().optional(),
-    focus: z.boolean().optional(),
-    step: z.number().int().min(0).optional(),
-  }) satisfies z.ZodType<InspectViewRequest & { grid?: boolean }>;
-
-  /**
-   * A render of the current recipe as JPEG (interactive quality, as the developer shows
-   * it), of a region if asked (up to 100 %), with the mask overlay and a grid of the
-   * frame's fractions if asked.
-   */
-  app.post('/api/versions/:id/view', inspectConfig(agents('view_photo')), async (request, reply) => {
-    const { id } = Id.parse(request.params);
-    const body = InspectView.parse(request.body);
-    const current = await zoomSource(currentUser(request).id, id);
-    const source = body.step === undefined ? current : await atStep(current, id, body.step);
-    const region = body.region ?? null;
-    const { rgba, width, height } = await zoom
-      .view(source, body.size, region, body.overlay ?? null, clientGone(reply))
-      .catch((err) => {
-        throw zoomFailed(err);
-      });
-    if (body.focus) {
-      const focus = await focusOnFrame(source, reply);
-      if (focus) paintFocus(rgba, width, height, focus.view, region ?? [0, 0, 1, 1]);
-    }
-    let image = sharp(Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength), {
-      raw: { width, height, channels: 4 },
-    });
-    if (body.grid) image = image.composite([{ input: Buffer.from(gridSvg(width, height, region ?? [0, 0, 1, 1])) }]);
-    const jpeg = await image.removeAlpha().jpeg({ quality: 85 }).toBuffer();
-    return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, no-cache').send(jpeg);
-  });
-
-  const Area = z.union([
-    z.object({ name: z.string().max(100).optional(), rect: Rect }),
-    z.object({
-      name: z.string().max(100).optional(),
-      ellipse: z.object({ center: Point, size: z.tuple([Fraction, Fraction]), rotation: z.number().optional() }),
-    }),
-    z.object({ name: z.string().max(100).optional(), polygon: z.array(Point).min(3).max(200) }),
-  ]);
-  const MeasureRequest = z.object({
-    instance: z.string().max(100),
-    areas: z.array(Area).max(10),
-  }) satisfies z.ZodType<MaskMeasureRequest>;
-
-  const OutputRequest = z.object({ areas: z.array(Area).max(10).default([]) });
-
-  /** The final image's tones and clipping (its render, as displayed), in areas of the frame. */
-  app.post('/api/versions/:id/output', inspectConfig(agents('measure_photo')), async (request, reply) => {
-    const { id } = Id.parse(request.params);
-    const { areas } = OutputRequest.parse(request.body ?? {});
-    const source = await zoomSource(currentUser(request).id, id);
-    const { rgba, width, height } = await zoom.view(source, 1024, null, null, clientGone(reply)).catch((err) => {
-      throw zoomFailed(err);
-    });
-    return { revision: source.revision, areas: outputMeasures(rgba, width, height, areas) } satisfies OutputMeasures;
-  });
-
-  const SharpnessRequest = z.object({ areas: z.array(Area).max(10).default([]) });
-
-  /** How sharp areas of a version's frame are (its focus map): the whole frame if none. */
-  app.post('/api/versions/:id/sharpness', inspectConfig(agents('sharpness')), async (request, reply) => {
-    const { id } = Id.parse(request.params);
-    const { areas } = SharpnessRequest.parse(request.body ?? {});
-    const source = await zoomSource(currentUser(request).id, id);
-    const focus = await focusOnFrame(source, reply);
-    if (!focus) throw notFound('No focus map for this photo');
-    return {
-      revision: source.revision,
-      areas: sharpnessOf(focus.view, areas, focus.width / focus.height),
-    } satisfies VersionSharpness;
-  });
-
-  /** What a maskable instance's mask ranges measure on its input, in areas of the frame. */
-  app.post('/api/versions/:id/measure', inspectConfig(agents('measure_photo')), async (request, reply) => {
-    const { id } = Id.parse(request.params);
-    const { instance, areas } = MeasureRequest.parse(request.body);
-    const source = await zoomSource(currentUser(request).id, id);
-    const measured = await zoom.measure(source, 1024, instance, areas, clientGone(reply)).catch((err) => {
-      throw zoomFailed(err);
-    });
-    return { revision: source.revision, areas: measured } satisfies MaskMeasures;
-  });
-
-  // ── Photos (original files) ───────────────────────────────────────────────
-
-  /**
-   * Which of these files the user has: in the library, only in the trash, or deleted for
-   * good. By SHA-256 (`hashes`), or before hashing them by name, size and modification
-   * time (`files`, as the upload recorded them: files imported before that aren't found,
-   * and a file deleted for good is only known by its hash). An import asks before
-   * sending them; the upload checks again.
-   */
-  app.post('/api/photos/check', { config: { mcp: agents('start_import') } }, async (request) => {
-    const { hashes = [], files = [] } = z
-      .object({
-        hashes: z.array(Sha256).max(1000).optional(),
-        files: z
-          .array(z.object({ name: z.string().max(1000), size: z.number().int().min(0), modified: z.number().int() }))
-          .max(5000)
-          .optional(),
-      })
-      .refine((b) => b.hashes?.length || b.files?.length, 'Nothing to check')
-      .parse(request.body);
-    const user = currentUser(request);
-    const rows = hashes.length
-      ? ((await db.query(sql`
-          SELECT p.sha256, p.original_filename AS filename,
-            (SELECT v.id FROM versions v WHERE v.photo_id = p.id AND v.trashed_at IS NULL
-              ORDER BY v.position, v.id LIMIT 1) AS version_id
-          FROM photos p WHERE p.owner_id = ${user.id} AND p.sha256 = ANY(${hashes})`)) as {
-          sha256: string;
-          filename: string;
-          version_id: string | null;
-        }[])
-      : [];
-    const deleted = hashes.length
-      ? ((await db.query(sql`
-          SELECT sha256 FROM deleted_originals WHERE owner_id = ${user.id} AND sha256 = ANY(${hashes})`)) as {
-          sha256: string;
-        }[])
-      : [];
-    const byName = files.length
-      ? ((await db.query(sql`
-          SELECT DISTINCT ON (f.i) f.i,
-            EXISTS (SELECT 1 FROM versions v WHERE v.photo_id = p.id AND v.trashed_at IS NULL) AS in_library
-          FROM jsonb_to_recordset(${JSON.stringify(files.map((f, i) => ({ ...f, i })))}::jsonb)
-            AS f(i int, name text, size bigint, modified bigint)
-          JOIN photos p ON p.owner_id = ${user.id} AND p.original_filename = f.name AND p.file_size = f.size
-            AND p.file_modified_at = 'epoch'::timestamptz + f.modified * interval '1 millisecond'
-          ORDER BY f.i, in_library DESC`)) as { i: number; in_library: boolean }[])
-      : [];
-    const known = new Set(rows.map((r) => r.sha256));
-    return {
-      files: [
-        ...rows.map((r) => ({
-          sha256: r.sha256,
-          status: r.version_id ? ('library' as const) : ('trash' as const),
-          filename: r.filename,
-          /** Its first version in the library. */
-          ...(r.version_id && { versionId: r.version_id }),
-        })),
-        ...deleted.filter((d) => !known.has(d.sha256)).map((d) => ({ sha256: d.sha256, status: 'deleted' as const })),
-      ],
-      /** By index in `files`: those found. */
-      named: byName.map((r) => ({ index: r.i, status: r.in_library ? ('library' as const) : ('trash' as const) })),
-    };
-  });
-
-  /**
-   * Upload one or more RAW files (multipart/form-data, field name `files`). Each gets one
-   * version, marked with `import` (the client's id for this import) when given. A file
-   * deleted before (for good, or only in the trash) is skipped unless `allowDeleted`.
-   */
-  app.post(
-    '/api/photos',
-    {
-      config: {
-        mcp: notForAgents('files sent from the browser in one request: agents import through start_import’s addresses'),
-      },
-    },
-    async (request, reply) => {
-      const user = currentUser(request);
-      const query = z
-        .object({
-          import: z.uuid().optional(),
-          allowDeleted: z.enum(['true', 'false']).optional(),
-          /** The file's modification time (ms since the epoch), as the browser saw it. */
-          modified: z.coerce.number().int().optional(),
-        })
-        .parse(request.query);
-      const importId = query.import ?? null;
-      // When it began, for the library's list of imports (its versions are counted there).
-      if (importId)
-        await db.query(sql`INSERT INTO imports (owner_id, id) VALUES (${user.id}, ${importId}) ON CONFLICT DO NOTHING`);
-      const created: Photo[] = [];
-      const skipped: { filename: string; kind: SkipKind; reason: string }[] = [];
-
-      for await (const part of request.files()) {
-        const filename = path.basename(part.filename || 'unnamed');
-        const result = await ingestFile(user.id, filename, part.file, {
-          allowDeleted: query.allowDeleted === 'true',
-          version: { import_id: importId },
-          modifiedAt: query.modified === undefined ? null : new Date(query.modified),
-        });
-        const taken = await versionFor(result, filename, { import_id: importId });
-        if ('skipped' in taken) {
-          skipped.push(taken.skipped);
-          continue;
-        }
-        created.push(versionDto(await findVersion(user.id, taken.versionId)));
-        renderQueue.enqueue(taken.versionId);
-      }
-      return reply.code(created.length ? 201 : 200).send({ created, skipped });
-    },
-  );
-
-  app.get(
-    '/api/photos/:id/original',
-    {
-      config: {
-        mcp: notForAgents('original files, for the browser’s developer: agents see renders'),
-        rateLimit: false,
-      },
-    },
-    async (request, reply) => {
-      const { id } = Id.parse(request.params);
-      return sendOriginal(reply, await photos(db).findOne({ id, owner_id: currentUser(request).id }));
-    },
-  );
-
-  // By its hash: what multiple exposures refer to another photo by.
-  app.get(
-    '/api/originals/:sha256',
-    {
-      config: {
-        mcp: notForAgents('original files, for the browser’s developer: agents see renders'),
-        rateLimit: false,
-      },
-    },
-    async (request, reply) => {
-      const sha256 = Sha256.parse((request.params as { sha256: string }).sha256);
-      return sendOriginal(reply, await photos(db).findOne({ sha256, owner_id: currentUser(request).id }));
-    },
-  );
+  viewRoutes(app, { zoom });
+  originalRoutes(app, { renderQueue });
 }
 
 /**
