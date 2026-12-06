@@ -15,7 +15,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
                  ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules
                  ├─▶ M5 Compare ............ developer done; the library later
-                 └─▶ M8 Library workflow ... done, but 8.15 phase 2 and 8.20's rest
+                 └─▶ M8 Library workflow ... done, but 8.15 phase 2
 M6 Cloud processing ── independent; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11 done; the rest before opening sign-ups
 M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, spinner, landing page, /develop page to do
@@ -484,7 +484,7 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 - [8.8 Append or apply per module in styles](ROADMAP-ARCHIVE.md#88-append-or-apply-per-module-in-styles-sm--done)
 - [8.10 Sending to another instance](ROADMAP-ARCHIVE.md#810-sending-to-another-instance-m--done)
 - [8.11 JPEG and other non-RAW images](ROADMAP-ARCHIVE.md#811-jpeg-and-other-non-raw-images-l--done).
-  Later: grouping RAW + JPEG pairs (8.20).
+  Grouping RAW + JPEG pairs: not planned for now (8.20).
 - [8.12 Boolean tag filters and rating ranges](ROADMAP-ARCHIVE.md#812-boolean-tag-filters-and-rating-ranges-m--done)
 - [8.13 Select everything the filters match](ROADMAP-ARCHIVE.md#813-select-everything-the-filters-match-m--done)
 - [8.14 Collections](ROADMAP-ARCHIVE.md#814-collections-l--done).
@@ -762,12 +762,12 @@ results, `search_photos`' `compact` and `curate_photos`' unchanged count are don
   capture) stops the whole merge; dry run. Policy: tags together but `leaveTags` (each
   with those under it), the higher rating, the target's label, flag, title and
   description unless it has none, the target's photo into the source's collection, then
-  the source trashed (`trashed_via`). A source's edits are reported, not carried. Left:
-  **the app's action** on a selection (the route is there: a menu item and the dry run in
-  its confirm dialog) (S–M).
-- **Grouping instead of merging:** the JPEG kept as the RAW's companion (8.11's
-  "later"), shown as one in the library. Open: whether merging makes grouping
-  unnecessary. (L)
+  the source trashed (`trashed_via`). A source's edits are reported, not carried. Not planned for now
+  (2026-12-06, #7 closed): **the app's action** on a selection (the route is there: a menu
+  item and the dry run in its confirm dialog) (S–M).
+- **Grouping instead of merging: not planned for now** (2026-12-06, #7 closed): the JPEG
+  kept as the RAW's companion (8.11's "later"), shown as one in the library. Merging may
+  make it unnecessary. (L)
 
 ---
 
