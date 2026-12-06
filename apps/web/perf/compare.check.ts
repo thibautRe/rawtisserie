@@ -254,6 +254,15 @@ test('H hides everything but the image while held, a short press keeps it hidden
   // At fit (the tests before zoomed in), once the view has settled.
   await page.getByTitle(/^Zoom:/).click();
   await page.getByRole('menuitemradio', { name: 'Fit' }).click();
+  // The fitted render for the whole viewport is in (until then, it is the side-by-side
+  // one, half as wide, however long it takes on a slow machine): the image is wider than
+  // half its window. (Not as wide as the window: fitting leaves a margin around it.)
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('canvas[data-image="edited"]')!;
+    // Its window, as `compareOff` finds the compared image's.
+    const window = canvas.parentElement!.parentElement!.parentElement!;
+    return canvas.getBoundingClientRect().width > window.clientWidth / 2 + 1;
+  });
   let before = await box(edited());
   for (let i = 0; i < 20; i++) {
     await page.waitForTimeout(250);
@@ -264,12 +273,16 @@ test('H hides everything but the image while held, a short press keeps it hidden
   const button = page.getByRole('button', { name: /the interface/ });
   // Held: everything goes at once, the button too, and comes back on release.
   await page.keyboard.down('h');
-  await page.waitForTimeout(50);
-  assert.equal(await hidden(), true);
-  assert.equal(await button.isVisible(), false);
-  await page.waitForTimeout(400);
-  assert.deepEqual(await box(edited()), before);
-  await page.keyboard.up('h');
+  try {
+    await page.waitForTimeout(50);
+    assert.equal(await hidden(), true);
+    assert.equal(await button.isVisible(), false);
+    await page.waitForTimeout(400);
+    assert.deepEqual(await box(edited()), before);
+  } finally {
+    // Released even when failing, or every test after this one finds the interface hidden.
+    await page.keyboard.up('h');
+  }
   assert.equal(await hidden(), false);
   // A short press: it stays hidden, with the button left to bring it back.
   await page.keyboard.press('h');
