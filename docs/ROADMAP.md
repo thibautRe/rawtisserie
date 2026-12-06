@@ -905,6 +905,14 @@ Ideas, roughly by value for effort:
 - **P.7 GPU final stage (L).** Upload the cached spatial image as a texture and run the
   point operations in a shader: full size at display rate. But it's a third copy of the
   colour maths (Rust, TS, shader) to keep in parity. Only if P.2–P.5 aren't enough.
+- **P.8 Library search on large libraries (S–M).** A text search takes about 2 s on the
+  server in production on a 40k-photo library (asked 2026-12-06; the box no longer sends
+  one per keystroke). `q` is a chain of `ILIKE '%…%'` over six columns and the tags'
+  `unnest` (`whereClause`, `photos/query.ts`), which no plain index serves, and a search
+  also asks for the facets and counts. First measure (`EXPLAIN ANALYZE` on production's
+  data) which of the list, the count and the facets is slow; likely remedies are
+  `pg_trgm` GIN indexes (the tags need an indexable text form, e.g. a generated column),
+  or one search text per version kept up to date.
 
 ---
 
