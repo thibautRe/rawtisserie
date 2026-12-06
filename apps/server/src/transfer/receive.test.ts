@@ -15,3 +15,10 @@ test('the receiving side reads packed LUTs (`/api/transfer/luts`), not only JSON
   await app.close();
   assert.ok(accepts);
 });
+
+test("a received photo's size comes from the sent metadata, as a render would read it", async () => {
+  const { exifColumns } = await import('./receive.ts');
+  assert.deepEqual(exifColumns({ width: 5304, height: 7952, lensModel: '----' }), { width: 5304, height: 7952 });
+  assert.deepEqual(exifColumns({ width: '5304', height: 7952 }), {});
+  assert.deepEqual(exifColumns({ width: 5304 }), {});
+});

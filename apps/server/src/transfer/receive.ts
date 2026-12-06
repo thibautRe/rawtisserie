@@ -282,7 +282,7 @@ async function update(userId: string, versionId: string, meta: SentVersion, isNe
       },
     );
     const photo = toColumns<Photos>(meta.patch, PHOTO_FIELDS);
-    if (meta.exif) Object.assign(photo, { exif: meta.exif });
+    if (meta.exif) Object.assign(photo, { exif: meta.exif, ...exifColumns(meta.exif) });
     // In the sender's collection; one without collection there leaves it where it is here.
     if (meta.collection) Object.assign(photo, { collection_id: await collectionAt(tx, userId, meta.collection) });
     if (Object.keys(photo).length) await tx.query(updatePhoto(v.photo_id, photo));
@@ -300,6 +300,17 @@ async function update(userId: string, versionId: string, meta: SentVersion, isNe
     const revision = ops ? (await applyHistoryChange(tx, userId, versionId, { ops }))!.revision : v.revision;
     await versions(tx).update({ id: versionId }, { origin_revision: revision });
   });
+}
+
+/**
+ * The columns a render fills from the file's metadata that aren't corrections (those come
+ * in `patch`): the copy's renders never read them, since it already has `exif`.
+ */
+export function exifColumns(exif: Record<string, unknown>): Pick<Partial<Photos>, 'width' | 'height'> {
+  const { width, height } = exif;
+  const size = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0;
+  // Without both, the copy keeps what it has.
+  return size(width) && size(height) ? { width, height } : {};
 }
 
 function updatePhoto(id: string, columns: Partial<Photos>) {
