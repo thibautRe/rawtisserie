@@ -440,6 +440,7 @@ export function DeveloperView({
   useEffect(() => {
     const win = zoomWindow.current;
     const el = stage.current;
+    const shared = pointer.current;
     if (!win || !el) return;
     let at: [number, number] | null = null;
     let queued = 0;
@@ -467,8 +468,8 @@ export function DeveloperView({
       win.removeEventListener('pointermove', move);
       win.removeEventListener('pointerleave', leave);
       cancelAnimationFrame(queued);
-      pointer.current.at = null;
-      backend.pointer(null, pointer.current.zoomed);
+      shared.at = null;
+      backend.pointer(null, shared.zoomed);
     };
   }, [backend]);
   // The pipette (`I`): clicks on the image pin samples, kept in sensor coordinates (as
@@ -544,6 +545,7 @@ export function DeveloperView({
       toneRange: comparing || framing ? null : rangeOverlay,
     };
     return { params: fitEffective, width, height, scale, overlays, scope: scopeRequest };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`: render again once denoised.
   }, [
     denoisedRenders,
     fitEffective,
@@ -558,7 +560,9 @@ export function DeveloperView({
     maskOverlay,
     toneOverlay,
     rangeOverlay,
-  ]); // eslint-disable-line react-hooks/exhaustive-deps
+    comparing,
+    framing,
+  ]);
   const { frame, error, pending } = useRenderLoop(backend, job);
   // On the image's frame: again only when the geometry changes, not with every frame.
   const focus = useFocusView(
@@ -598,6 +602,7 @@ export function DeveloperView({
         },
         compare: true,
       },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`: render again once denoised.
     [compareParams, job.width, job.height, clipping, dpr, denoisedRenders, comparedOverlays],
   );
   const { frame: compareFrame, pending: comparePending } = useRenderLoop(backend, compareJob);
@@ -623,7 +628,7 @@ export function DeveloperView({
     if (!hasPendingAutoTune(live)) return;
     if (end === 1 && AUTO_RECIPE_LABELS.includes(entries[0]!.label)) void amendTuned(live);
     else void commitTuned(live, 'Auto-tune');
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+  });
 
   // The image is seen through a window: the viewport, or the inside of the ISO 12646
   // frame, which keeps its place and shape when zooming.
@@ -998,10 +1003,12 @@ export function DeveloperView({
   };
 
   const [exportOpen, setExportOpen] = useState(false);
+  const [sourceWidth, sourceHeight] = [frame?.sourceWidth, frame?.sourceHeight];
   const exportImageSize = useMemo(
-    () => (frame ? { width: frame.sourceWidth, height: frame.sourceHeight } : null),
-    [frame?.sourceWidth, frame?.sourceHeight],
-  ); // eslint-disable-line react-hooks/exhaustive-deps
+    () =>
+      sourceWidth !== undefined && sourceHeight !== undefined ? { width: sourceWidth, height: sourceHeight } : null,
+    [sourceWidth, sourceHeight],
+  );
   const openExport = useStableCallback(() => setExportOpen(true));
   const closeExport = useStableCallback(() => setExportOpen(false));
   const onExport = useStableCallback((settings: ExportSettings) => void exportPhoto(settings));
@@ -1456,10 +1463,11 @@ export function DeveloperView({
   const { entries, end } = history;
   const versionsNode = useMemo(() => versions?.(autosave.whenSaved), [versions, autosave.whenSaved]);
   const actionsNode = useMemo(() => actions?.({ entries, end }), [actions, entries, end]);
+  const saves = !!save;
   const saveState = useMemo(
-    () => save && { status: autosave.status, retry: autosave.flush },
-    [!!save, autosave.status, autosave.flush],
-  ); // eslint-disable-line react-hooks/exhaustive-deps
+    () => (saves ? { status: autosave.status, retry: autosave.flush } : undefined),
+    [saves, autosave.status, autosave.flush],
+  );
 
   return (
     <SampleContext.Provider value={samples}>

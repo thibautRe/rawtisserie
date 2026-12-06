@@ -185,7 +185,7 @@ export const ParamSlider = memo(
       setTyping(true);
     };
 
-    const pos = curve.toPosition;
+    const pos = (v: number) => curve.toPosition(v);
     const percent = (v: number) => `${((pos(v) - pos(lo)) / (pos(hi) - pos(lo))) * 100}%`;
     const segment: React.CSSProperties = { position: 'absolute', top: 0, bottom: 0 };
     // The neutral point, which a tick marks (detents have a dot per value instead).

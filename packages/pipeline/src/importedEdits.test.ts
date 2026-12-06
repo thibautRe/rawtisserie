@@ -735,7 +735,7 @@ test("darktable's colour equalizer: its curves read at our control colours", asy
   // Untouched: nothing moves.
   const neutral = await read({});
   for (const k of ['red', 'yellow', 'green', 'cyan', 'blue', 'magenta'] as const)
-    assert.ok(Math.abs(neutral[k].saturation) < 1e-3 && Math.abs(neutral[k].hue) < 1e-3, `${k}`);
+    assert.ok(Math.abs(neutral[k].saturation) < 1e-3 && Math.abs(neutral[k].hue) < 1e-3, k);
   // Blues desaturated: our blue loses saturation, our yellow keeps it.
   const blue = await read({ sat_blue: 0.5 });
   assert.ok(blue.blue.saturation < -10, `${blue.blue.saturation}`);

@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { type Browser, type Page, chromium, firefox } from 'playwright';
+import { type Browser, type Download, type Page, chromium, firefox } from 'playwright';
 import { type PreviewServer, build, preview } from 'vite';
 import { existsSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
@@ -1186,7 +1186,7 @@ test(
     originals = { p1: RAW, p3: RAW, p5: RAW };
     // Parts of a byte: each photo starts a new one.
     await page.evaluate(() => localStorage.setItem('debug.exportPartSize', '1'));
-    const downloads: import('playwright').Download[] = [];
+    const downloads: Download[] = [];
     page.on('download', (d) => downloads.push(d));
     await page.keyboard.press('Control+a');
     await page.keyboard.press('Control+e');

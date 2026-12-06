@@ -38,8 +38,6 @@
     "eslint/prefer-const": "error",
     "eslint/no-console": ["error", { "allow": ["warn", "error", "info"] }],
     "typescript/consistent-type-imports": ["error", { "fixStyle": "inline-type-imports" }],
-    // Strings sort fine as they are; numbers don't.
-    "typescript/require-array-sort-compare": ["error", { "ignoreStringArrays": true }],
     "unicorn/prefer-node-protocol": "error",
 
     // Off: they don't fit this code base.
@@ -81,6 +79,10 @@
     // Template literals and String() of numbers, arrays and FormData values are meant.
     "typescript/restrict-template-expressions": "off",
     "typescript/no-base-to-string": "off",
+    // Strings sort fine without a comparison (numbers don't, but are rarely sorted here).
+    "typescript/require-array-sort-compare": "off",
+    // Database types say number where pg gives a bigint's string: Number() is needed.
+    "typescript/no-unnecessary-type-conversion": "off",
     // A signal's `aborted` changes outside the loop.
     "eslint/no-unmodified-loop-condition": "off"
   },

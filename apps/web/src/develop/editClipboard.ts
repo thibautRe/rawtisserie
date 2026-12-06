@@ -6,7 +6,6 @@
 import {
   COPY_EXCLUDED,
   type EditParams,
-  type ModuleKind,
   type StyleMode,
   type StylePayload,
   normalizeStyle,

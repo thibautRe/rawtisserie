@@ -12,7 +12,7 @@
  */
 import { HStack, Input, Stack, Text } from '@chakra-ui/react';
 import { type EditParams, MODULE_KINDS, type ModuleKind, hasKind } from '@rawtisserie/pipeline';
-import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useEffect, useMemo, useState } from 'react';
 import { MODULE_TITLES, instanceTitle } from './changes.ts';
 import type { PanelFocus } from './modulePanel/chrome.tsx';
 import { SPOTLIGHT_SLIDERS, SPOTLIGHT_VIEWS } from './panelCatalog.ts';
@@ -182,6 +182,7 @@ export function Spotlight({
         SPOTLIGHT_SLIDERS as Record<string, SpotlightSlider[]>,
         seen,
       ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `learnt`: `seen` grew.
     [modules, learnt],
   );
   const matches = useMemo(() => rankEntries(query, entries).slice(0, SHOWN), [query, entries]);

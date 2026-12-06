@@ -8,7 +8,8 @@
 import { Readable } from 'node:stream';
 import { AGENT_SCOPES, type TokenScope } from '@rawtisserie/api';
 import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import type { SessionUser } from '../auth/sessions.ts';
 import { RATE_LIMITS } from '../limits.ts';
 import { originOf, resourceMetadataUrl } from '../oauth/routes.ts';
@@ -75,7 +76,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     request.agent = access;
   });
 
-  const serve = async (request: FastifyRequest, reply: import('fastify').FastifyReply) => {
+  const serve = async (request: FastifyRequest, reply: FastifyReply) => {
     const access = request.agent!;
     const url = new URL(request.url, `${request.protocol}://${request.host}`);
     const headers = new Headers();
@@ -95,9 +96,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     });
     reply.code(response.status);
     response.headers.forEach((value, name) => reply.header(name, value));
-    return reply.send(
-      response.body ? Readable.fromWeb(response.body as import('node:stream/web').ReadableStream) : null,
-    );
+    return reply.send(response.body ? Readable.fromWeb(response.body as WebReadableStream) : null);
   };
   const config = {
     rateLimit: { ...RATE_LIMITS.mcp, keyGenerator: (request: FastifyRequest) => `mcp:${request.agent?.tokenId}` },

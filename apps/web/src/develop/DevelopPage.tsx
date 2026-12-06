@@ -137,7 +137,7 @@ export function LocalDevelopPage() {
         await api.post(`/api/versions/${version.id}/history`, { ops });
       }
       toaster.create({ type: 'success', title: 'Added to your library' });
-      navigate(`/versions/${version.id}/develop`);
+      void navigate(`/versions/${version.id}/develop`);
     } catch (err) {
       toaster.create({
         type: 'error',

@@ -50,7 +50,7 @@ import { StorageBreakdown, StorageMeter } from '../components/StorageMeter.tsx';
 import { TransferSummary } from '../components/transfer.tsx';
 import { ImportSummary, InterruptedImport } from '../library/ImportToast.tsx';
 import { type Review, ReviewBody, sampleReview } from '../library/ImportReview.tsx';
-import { type ImportRun, sampleRun } from '../library/imports.ts';
+import { type ImportItem, type ImportRun, sampleRun } from '../library/imports.ts';
 import type { ColorLabel, Flag, Photo, Transfer, VersionSummary } from '@rawtisserie/api';
 import { PhotoCard } from '../library/PhotoCard.tsx';
 import { VersionList } from '../library/VersionList.tsx';
@@ -260,6 +260,11 @@ const SAMPLE_VERSIONS: VersionSummary[] = SAMPLE_PHOTOS.slice(0, 4).map(([, p], 
 }));
 
 const SAMPLE = 'From raw to well done: 0123456789 — ƒ/2.8 · 1/250 s · ISO 400 · +0.33 EV';
+
+/** `n` copies of an item, each its own object. */
+const repeat = (n: number, item: Partial<ImportItem>): Partial<ImportItem>[] =>
+  Array.from({ length: n }, () => ({ ...item }));
+
 const COLOURS = [
   ['bg', 'page'],
   ['bg.panel', 'panels'],
@@ -1215,10 +1220,10 @@ const IMPORT_TOASTS = [
     'Importing',
     sampleRun(
       [
-        ...Array(30).fill({ status: 'imported' }),
+        ...repeat(30, { status: 'imported' }),
         { status: 'skipped', kind: 'duplicate', reason: 'Already in your library as DSC01003.ARW' },
         { status: 'uploading', sent: 12e6 },
-        ...Array(55).fill({}),
+        ...repeat(55, {}),
       ],
       false,
     ),
@@ -1227,19 +1232,19 @@ const IMPORT_TOASTS = [
     'Waiting for the server',
     {
       ...sampleRun(
-        [...Array(30).fill({ status: 'imported' }), { status: 'uploading', sent: 40e6 }, ...Array(56).fill({})],
+        [...repeat(30, { status: 'imported' }), { status: 'uploading', sent: 40e6 }, ...repeat(56, {})],
         false,
       ),
       waitingForServer: true,
     },
   ],
-  ['Done', sampleRun(Array(87).fill({ status: 'imported' }), true)],
+  ['Done', sampleRun(repeat(87, { status: 'imported' }), true)],
   [
     'Done, with problems',
     sampleRun(
       [
-        ...Array(80).fill({ status: 'imported' }),
-        ...Array(1200).fill({
+        ...repeat(80, { status: 'imported' }),
+        ...repeat(1200, {
           status: 'skipped',
           kind: 'duplicate',
           reason: 'Already in your library as DSC00412.ARW',

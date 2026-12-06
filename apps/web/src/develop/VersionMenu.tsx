@@ -25,7 +25,7 @@ export function VersionMenu({ photo, whenSaved }: { photo: PhotoDetail; whenSave
   const several = photo.versions.length > 1;
   const label = versionLabel({ name: photo.versionName, index: photo.versionIndex });
 
-  const open = (id: string, replace = false) => navigate(`/versions/${id}/develop`, { replace });
+  const open = (id: string, replace = false) => void navigate(`/versions/${id}/develop`, { replace });
 
   const onSelect = async (value: string) => {
     if (value.startsWith('go:')) return open(value.slice(3));
@@ -54,7 +54,7 @@ export function VersionMenu({ photo, whenSaved }: { photo: PhotoDetail; whenSave
     await moveToTrash([photo]);
     const next = photo.versions[index + 1] ?? photo.versions[index - 1];
     if (next) open(next.id, true);
-    else navigate(libraryPath(), { replace: true });
+    else void navigate(libraryPath(), { replace: true });
   };
 
   return (

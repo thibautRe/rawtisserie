@@ -3,7 +3,8 @@
 # format:check`, `cargo fmt --check`). Staged files are formatted and staged again. A file
 # that also has unstaged changes is only checked: formatting it would put those changes in
 # the commit too. When Rust is committed, clippy runs too (on the working copy: a second or
-# two once built), warnings as errors, as in CI.
+# two once built), warnings as errors, as in CI. When TypeScript is committed, oxlint checks
+# those files (on the working copy too), as `npm run lint` does in CI.
 # Set up by `npm install` (the `prepare` script: core.hooksPath = .githooks).
 set -euo pipefail
 
@@ -13,6 +14,7 @@ prettier="$root/node_modules/.bin/prettier"
 rustfmt=$(command -v rustfmt || echo "$HOME/.cargo/bin/rustfmt")
 # rustup's proxy is there even when the component isn't installed: ask it.
 "$rustfmt" --version >/dev/null 2>&1 || rustfmt=
+oxlint="$root/node_modules/.bin/oxlint"
 cargo=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
 "$cargo" clippy --version >/dev/null 2>&1 || cargo=
 
@@ -87,6 +89,21 @@ if [ $rust_staged = 1 ]; then
     fi
   else
     echo "pre-commit: clippy isn't installed (rustup component add clippy): Rust not linted." >&2
+  fi
+fi
+
+ts_staged=()
+for f in "${staged[@]}"; do
+  case $f in *.ts | *.tsx) ts_staged+=("$f") ;; esac
+done
+if [ ${#ts_staged[@]} -gt 0 ]; then
+  if [ -x "$oxlint" ]; then
+    if ! "$oxlint" --type-aware --report-unused-disable-directives-severity=error --quiet -- "${ts_staged[@]}"; then
+      echo "pre-commit: oxlint found problems (above): fix them, or disable one on its line with a reason." >&2
+      exit 1
+    fi
+  else
+    echo "pre-commit: oxlint isn't installed (npm install): TypeScript not linted." >&2
   fi
 fi
 

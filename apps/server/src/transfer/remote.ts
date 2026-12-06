@@ -83,13 +83,15 @@ export async function remoteFetch(
   init: RequestInit & { timeoutMs?: number } = {},
 ): Promise<Response> {
   await checkAddress(remote.url);
+  const headers = new Headers(init.headers);
+  headers.set('authorization', `Bearer ${remote.token}`);
   let res: Response;
   try {
     res = await fetch(remote.url + path, {
       ...init,
       // A redirect could lead anywhere: not followed.
       redirect: 'manual',
-      headers: { ...init.headers, authorization: `Bearer ${remote.token}` },
+      headers,
       signal: AbortSignal.timeout(init.timeoutMs ?? 30_000),
     });
   } catch (err) {

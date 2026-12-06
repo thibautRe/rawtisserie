@@ -936,8 +936,10 @@ export const defaultModuleParams: { readonly [K in ModuleKind]: ModuleParams[K] 
     whiteLevel: 1,
     gamutCoverage: 67,
     brightnessSmoothing: 100,
-    // Ansel's 1/√2.
+    // Ansel's 1/√2, rounded as in params.rs (the defaults must match).
+    // eslint-disable-next-line oxc/approx-constant
     saturationSmoothing: 0.7071,
+    // eslint-disable-next-line oxc/approx-constant
     hueSmoothing: 0.7071,
     neutralProtection: 0,
   },
@@ -989,9 +991,6 @@ function defaultToneMixer(): ToneMixer {
     normalizeBlue: true,
   };
 }
-
-/** Middle grey, linear. Mirrors `color::MIDDLE_GREY`. */
-const MIDDLE_GREY = 0.1845;
 
 /**
  * The weights of colour balance's shadows, mid-tones and highlights at a luminance `ev`

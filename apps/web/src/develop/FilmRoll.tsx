@@ -60,7 +60,9 @@ export const FilmRoll = memo(function FilmRoll({ currentId }: { currentId: strin
   const open = useCallback(
     (photo: Photo, index: number) => {
       lastIndex.current = index;
-      navigate(developPath(scope, photo.id), { state: { photo: { filename: photo.filename } } satisfies DevelopState });
+      void navigate(developPath(scope, photo.id), {
+        state: { photo: { filename: photo.filename } } satisfies DevelopState,
+      });
     },
     [navigate, scope],
   );

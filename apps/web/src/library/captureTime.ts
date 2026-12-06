@@ -117,7 +117,7 @@ async function jpegDate(read: Read, start: number): Promise<CaptureTime | null> 
 }
 
 const indexOf = (bytes: Uint8Array, text: string) => {
-  const codes = [...text].map((c) => c.charCodeAt(0));
+  const codes = Array.from(text, (c) => c.charCodeAt(0));
   outer: for (let i = 0; i + codes.length <= bytes.length; i++) {
     for (let j = 0; j < codes.length; j++) if (bytes[i + j] !== codes[j]) continue outer;
     return i;

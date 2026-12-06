@@ -67,7 +67,7 @@ const RECTILINEAR = 1;
 export const lens: Translator = {
   operations: ['lens'],
   kinds: ['lens'],
-  translate(entry, bytes, { base, metadata }): Translation {
+  translate(entry, bytes, { base }): Translation {
     const dt = entry.modversion === 10;
     const p = (dt ? LENS_DT_V10 : entry.modversion === 5 ? LENS_ANSEL_V5 : null)?.read(bytes) as Record<
       string,

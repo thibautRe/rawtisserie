@@ -39,7 +39,6 @@ import {
   type Xy,
   hueChromaToXy,
   asShotTemperature,
-  illuminantXy,
   mixerMatrix,
   mixerRows,
   mixerWhite,
@@ -1188,14 +1187,11 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
       {sections('colorCalibration', [asShotIlluminant, detecting], (e) => {
         const page = e.view.calibration;
         const v = e.values;
-        const light = illuminantXy(v, asShotIlluminant);
         const asShotStart = v.illuminant === 'asShot' ? asShotTemperature(asShotIlluminant) : null;
         // Handlers read the instance and the as-shot light when called (sliders keep their first ones).
         const temperaturePatch = (t: number) => setTemperature(e.current(), t, latest.current.asShotIlluminant);
         const adapts = v.illuminant === 'asShot' || v.adaptation !== 'none';
         const picksNeutral = shapeUi.pick?.kind === 'neutral' && shapeUi.pick.id === e.id;
-        const white = mixerWhite(v);
-        const matrix = mixerMatrix(v);
         const modified = (p: CalibrationPage) =>
           CALIBRATION_PAGE_KEYS[p].some((k) => JSON.stringify(v[k]) !== JSON.stringify(e.defaults[k]));
         return (

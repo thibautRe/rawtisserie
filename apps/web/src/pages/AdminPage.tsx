@@ -1,12 +1,10 @@
 import {
   Badge,
-  Box,
   Button,
   Checkbox,
   CloseButton,
   Dialog,
   Field,
-  Flex,
   HStack,
   Heading,
   IconButton,

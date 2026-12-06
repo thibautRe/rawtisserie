@@ -558,7 +558,7 @@ export function ShapeOverlay(props: Props) {
     // In the capture phase: before the developer's shortcuts (Esc leaves it).
     window.addEventListener('keydown', down, true);
     return () => window.removeEventListener('keydown', down, true);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   // Leaving the path tool (another tool, comparing…) keeps a path drawn, as Esc does: it's
   // closed into a shape, or dropped if too short for one. Cancel drops it first.
@@ -570,7 +570,7 @@ export function ShapeOverlay(props: Props) {
       setHover(null);
       undone.current = [];
     }
-  }, [ui.tool]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ui.tool]);
 
   // ── Drawing ──
 

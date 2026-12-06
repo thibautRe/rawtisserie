@@ -111,7 +111,7 @@ const mulVec = (m: number[][], v: number[]) => m.map((r) => r[0]! * v[0]! + r[1]
 /** darktable's `dt_XYZ_2_JzAzBz` then `dt_JzAzBz_2_JzCzhz`, on XYZ (D65) as its blending gives it. */
 function jzczhz(xyz: number[]): [number, number, number] {
   const [b, g, c1, c2, c3, n, p, d, d0] = [
-    1.15, 0.66, 0.8359375, 18.8515625, 18.6875, 0.159301758, 134.034375, -0.56, 1.6295499532821566e-11,
+    1.15, 0.66, 0.8359375, 18.8515625, 18.6875, 0.159301758, 134.034375, -0.56, 1.6295499532821565e-11,
   ];
   const X = b * xyz[0]! - (b - 1) * xyz[2]!;
   const Y = g * xyz[1]! - (g - 1) * xyz[0]!;

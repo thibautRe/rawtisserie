@@ -200,12 +200,13 @@ export function LibraryPage() {
     if (!grid.count) setInfoOpen(false);
   }, [grid.count]);
   const loupeStart = focusedId ?? [...selection][0] ?? null;
-  const openLoupe = (id: string, compare = false) =>
+  const openLoupe = useStableCallback((id: string, compare: boolean = false) =>
     setLoupe({
       id,
       compare,
       only: !grid.allMatching && grid.count > 1 && selection.has(id) ? selectedPhotos.map((p) => p.id) : null,
-    });
+    }),
+  );
   // The loupe goes through the photos in, around the one it opened on (up to a page not
   // in yet, which it asks for as it gets there), or through those it was opened on.
   const loupeRun = useMemo(() => {
@@ -250,13 +251,14 @@ export function LibraryPage() {
   // A share exports when it gives the originals, through its routes.
   const canExport = access.edit || access.originals;
   const exportSource = useMemo(() => (scope.share ? sharedExportSource(scope.api) : undefined), [scope]);
-  const develop = useCallback((id: string) => navigate(developPath(scope, id)), [navigate, scope]);
+  const develop = useCallback((id: string) => void navigate(developPath(scope, id)), [navigate, scope]);
   const openDevelop = useCallback((photo: Photo) => develop(photo.id), [develop]);
   // Phones: a tap opens the loupe, or while photos are selected adds or removes one.
   const tap = useStableCallback((_e: React.MouseEvent, photo: Photo) =>
     grid.count ? grid.toggle(photo.id) : openLoupe(photo.id),
   );
-  const longPress = useCallback((photo: Photo) => grid.toggle(photo.id), [grid.toggle]);
+  const { toggle } = grid;
+  const longPress = useCallback((photo: Photo) => toggle(photo.id), [toggle]);
 
   /** The selection's ids, in the library's order: asked to the server for a selection by filter. */
   const selectionIds = async () => {
@@ -594,6 +596,7 @@ export function LibraryPage() {
     canDevelop,
     canExport,
     develop,
+    openLoupe,
   ]);
 
   // ── Import (button or drag & drop) ──

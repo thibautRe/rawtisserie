@@ -29,7 +29,7 @@ export function useTrashWithUndo() {
           href={TRASH_PATH}
           onClick={(e) => {
             e.preventDefault();
-            navigate(TRASH_PATH);
+            void navigate(TRASH_PATH);
           }}
         >
           Open the trash

@@ -482,7 +482,7 @@ function SinglePanel({
           {(access.edit || access.originals) && (
             <Menu.Root
               onSelect={({ value }) => {
-                if (value === 'develop') navigate(developPath(scope, photo.id));
+                if (value === 'develop') void navigate(developPath(scope, photo.id));
                 else if (value === 'export') onExport();
                 else if (value === 'duplicate' || value === 'original') onDuplicate(value === 'original');
                 else if (value === 'delete') onDelete([photo]);

@@ -112,7 +112,7 @@ export function ratingSet(params: URLSearchParams): number[] {
 export function setRatings(params: URLSearchParams, set: readonly number[]): void {
   params.delete('rating');
   params.delete('ratingMin');
-  const sorted = [...new Set(set)].filter((n) => RATINGS.includes(n)).sort();
+  const sorted = [...new Set(set)].filter((n) => RATINGS.includes(n)).sort((a, b) => a - b);
   if (!sorted.length || sorted.length === RATINGS.length) return;
   const min = sorted[0]!;
   if (min > 0 && sorted.length === 6 - min && sorted.every((n, i) => n === min + i)) {

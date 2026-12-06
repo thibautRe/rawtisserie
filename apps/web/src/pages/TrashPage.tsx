@@ -96,7 +96,8 @@ export function TrashPage() {
   const tap = useStableCallback((_e: React.MouseEvent, photo: Photo) =>
     selection.size ? grid.toggle(photo.id) : setLoupe(photo.id),
   );
-  const longPress = useCallback((photo: Photo) => grid.toggle(photo.id), [grid.toggle]);
+  const { toggle } = grid;
+  const longPress = useCallback((photo: Photo) => toggle(photo.id), [toggle]);
 
   const onRestore = (versions: TrashItem[]) =>
     restore.mutate(

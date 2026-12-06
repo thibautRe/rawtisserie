@@ -22,11 +22,11 @@ export const AppMenu = memo(function AppMenu() {
     // Through `onSelect`, not the items' `onClick`: a disabled item still gets the click.
     <Menu.Root
       onSelect={({ value }) => {
-        if (value === 'library') navigate(libraryPath());
-        else if (value === 'settings') navigate('/settings');
-        else if (value === 'admin') navigate('/admin');
-        else if (value === 'logout') logout.mutate(undefined, { onSuccess: () => navigate('/login') });
-        else if (value === 'login') navigate('/login');
+        if (value === 'library') void navigate(libraryPath());
+        else if (value === 'settings') void navigate('/settings');
+        else if (value === 'admin') void navigate('/admin');
+        else if (value === 'logout') logout.mutate(undefined, { onSuccess: () => void navigate('/login') });
+        else if (value === 'login') void navigate('/login');
       }}
     >
       <Menu.Trigger asChild>

@@ -168,7 +168,7 @@ export function useImporter() {
     rememberSorting(review.sorting, [...review.picked.files, ...review.picked.pairs]);
     const plan = planCollections(files.files, review.times, review.sorting);
     const fileTags = review.importEdits ? review.fileTags : withoutEdits(review.fileTags);
-    navigate(importPath(startImport(files, deps, review.known, from.current, fileTags, plan.of)));
+    void navigate(importPath(startImport(files, deps, review.known, from.current, fileTags, plan.of)));
   };
   const importEdits = (include: boolean) =>
     setReview((r) => (r?.phase === 'ready' ? { ...r, importEdits: include } : r));
@@ -243,7 +243,7 @@ function Interrupted({ run, deps, navigate }: { run: ImportRun; deps: ImportDeps
       }
       toaster.dismiss(interruptedId(run.id));
       resumeImport(run, found, deps);
-      navigate(importPath(run.id));
+      void navigate(importPath(run.id));
     } finally {
       setBusy(false);
     }
