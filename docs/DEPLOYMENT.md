@@ -290,8 +290,9 @@ once. Without a bucket, dumps stay in `BACKUP_DIR` for `BACKUP_KEEP_DAYS`.
 `BACKUP_DIR/.last-success` is when the last dump was safe; the monitor alerts when
 it's older than `BACKUP_MAX_AGE_HOURS` (26). Use a bucket of its own and an S3 user limited to it. Those credentials sit on
 the VPS and can delete dumps: if that's a concern, turn on versioning or object lock on
-the bucket. The dumps are not encrypted by us. They cover the database only; the
-originals are another matter (7.1, 7.3).
+the bucket. The dumps are not encrypted by us. They cover the database only. Copies in another region, of the dumps and of the
+originals, and what to do when something is lost: [DISASTER-RECOVERY.md](DISASTER-RECOVERY.md)
+(roadmap 7.12).
 
 **Alerts** (`deploy/monitor/`, the `monitor` service: a shell script in Alpine with
 curl): every 5 minutes it checks the disk holding `BACKUP_DIR` (above

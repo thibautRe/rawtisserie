@@ -463,6 +463,23 @@ Ceph or Garage) can cost several times less per TB than managed object storage, 
 price of operating it (disk replacement, monitoring, on-call). Only once 7.1 makes the
 backend a configuration choice and the volume justifies it.
 
+### 7.12 An archive of originals, and disaster recovery (M overall)
+
+Proposed 2026-12-06; the plan is [DISASTER-RECOVERY.md](DISASTER-RECOVERY.md). The
+originals (604 GB) and the database dumps are in one 1-AZ region (GRA), and the VPS
+holds keys that can delete both. This is what's left of 7.3.
+
+1. On OVH: try replication and the lifecycle rules on test buckets, then replicate
+   `originals/` and `luts/` to a versioned archive bucket in `eu-west-par` that moves
+   them to Cold Archive. Replicate deletions as delete markers, and expire them after
+   60 days. Do the same for the dumps (Standard), and replicate existing objects with
+   a batch job. Done in the control panel, nothing in the repo. **S**
+2. The archive check (backup service and monitor: originals in the database missing
+   from the archive), and a read-only S3 user for it. **S**
+3. Restore scripts in `deploy/backup/` (originals from the archive, versions hidden
+   since an incident, a dump from Paris), and a quarterly drill. **M**
+4. Later: a copy with another provider, for losing the OVH account. **S–M**
+
 ---
 
 ## M8 — Library workflow
