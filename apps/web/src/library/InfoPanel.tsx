@@ -11,7 +11,6 @@ import {
   Input,
   Menu,
   Portal,
-  Spinner,
   Stack,
   Text,
   Textarea,
@@ -74,6 +73,7 @@ import { commandLabel } from '../lib/keys.ts';
 import { ShowInRow, type ShowIn } from './ShowIn.tsx';
 import { EditableTags, PhotoTags, TagList } from './PhotoTags.tsx';
 import { VersionList } from './VersionList.tsx';
+import { WaitSpinner } from '../components/WaitSpinner.tsx';
 
 export const PANEL_PROPS = { as: 'aside', w: '80', flexShrink: 0, borderLeftWidth: '1px' } as const;
 
@@ -438,17 +438,7 @@ function SinglePanel({
           display={inLoupe ? 'none' : undefined}
         >
           {photo.previewUrl && (
-            <Image
-              src={photo.previewUrl}
-              alt=""
-              position="absolute"
-              inset="0"
-              w="full"
-              h="full"
-              objectFit="contain"
-              opacity={photo.renderStatus === 'pending' || preview.status === 'loading' ? 0.6 : 1}
-              transition="opacity 0.15s"
-            />
+            <Image src={photo.previewUrl} alt="" position="absolute" inset="0" w="full" h="full" objectFit="contain" />
           )}
           {/* Previews of the highlighted preset or style, while the apply menu is open. */}
           <Box
@@ -464,11 +454,13 @@ function SinglePanel({
           >
             <canvas ref={preview.canvasRef} />
           </Box>
-          {(photo.renderStatus === 'pending' || preview.status === 'loading') && (
-            <Center position="absolute" inset="0" pointerEvents="none">
-              <Spinner color="orange.solid" />
-            </Center>
-          )}
+          <WaitSpinner
+            position="absolute"
+            bottom="2"
+            right="2"
+            busy={photo.renderStatus === 'pending' || preview.status === 'loading'}
+            progress={photo.id}
+          />
         </Box>
         <HStack align="start" gap="2">
           <Box flex="1" minW="0">
