@@ -155,7 +155,7 @@ export function AdminOverview() {
           <StatTile
             label="From invitations"
             value={formatCount(users.invited)}
-            detail={`${plural(invitations.active, 'active invitation')}`}
+            detail={plural(invitations.active, 'active invitation')}
           />
         </Tiles>
       </OverviewGroup>

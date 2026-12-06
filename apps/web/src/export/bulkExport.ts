@@ -142,7 +142,7 @@ async function download(url: string, signal: AbortSignal): Promise<ArrayBuffer> 
     } catch (err) {
       const final = err instanceof ApiError && err.status < 500;
       if (signal.aborted || final || attempt >= DOWNLOAD_RETRIES.length)
-        throw new Error(`Could not download the original (${message(err)})`);
+        throw new Error(`Could not download the original (${message(err)})`, { cause: err });
       await new Promise((r) => setTimeout(r, DOWNLOAD_RETRIES[attempt]));
     }
   }

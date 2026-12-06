@@ -30,7 +30,7 @@ import { PHOTO_FIELDS, Sha256, VERSION_FIELDS, applyHistoryChange, toColumns } f
 import { checkPresetCount } from '../presets/routes.ts';
 import type { RenderQueue } from '../render/queue.ts';
 import { instanceId } from './instance.ts';
-import { Hello, PROTOCOL, type ReceivedStatus, SentPreset, SentVersion } from './protocol.ts';
+import { type Hello, PROTOCOL, type ReceivedStatus, SentPreset, SentVersion } from './protocol.ts';
 import { tokenUser } from './tokens.ts';
 import { notForAgents } from '../mcp/exposure.ts';
 

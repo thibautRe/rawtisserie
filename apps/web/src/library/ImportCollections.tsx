@@ -231,7 +231,7 @@ export function ImportCollections({
         {[
           plan.groups.length
             ? fresh === plan.groups.length
-              ? `${plural(fresh, 'new collection')}`
+              ? plural(fresh, 'new collection')
               : fresh
                 ? `${plural(fresh, 'new collection')}, ${plural(plan.groups.length - fresh, 'added to')}`
                 : `Added to ${plural(plan.groups.length, 'collection')} you have`

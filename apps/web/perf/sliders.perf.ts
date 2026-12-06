@@ -218,7 +218,7 @@ if (!existsSync(raw)) {
 await build({ root, logLevel: 'warn' });
 const server = await preview({ root, logLevel: 'warn', preview: { port: 4179, strictPort: true } });
 const browser = await chromium.launch({ channel: 'chromium' });
-let results: Awaited<ReturnType<typeof drag>>[] = [];
+const results: Awaited<ReturnType<typeof drag>>[] = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   page.on('pageerror', (e) => console.error('page error:', e.message));

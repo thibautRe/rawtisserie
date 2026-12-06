@@ -214,7 +214,7 @@ export async function oauthRoutes(app: FastifyInstance) {
     approve: z.boolean(),
     scopes: z.array(z.enum(AGENT_SCOPES)).default([]),
     name: z.string().trim().min(1).max(100),
-  }) satisfies z.ZodType<OAuthDecision, unknown>;
+  }) satisfies z.ZodType<OAuthDecision>;
 
   app.post(
     '/api/oauth/authorize',
