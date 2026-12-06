@@ -4,8 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { HEADER_SIZE } from '../lib/headerSize.ts';
 import { EDIT_SHARE_PARAM, type LibrarySearch } from './useLibrarySearch.ts';
 
+/** How long typing pauses before the search applies. */
+export const SEARCH_DEBOUNCE_MS = 300;
+
 /**
- * The library's search (`q`), as typed: each change applies at once. It shows the query
+ * The library's search (`q`), as typed: it applies once typing pauses for
+ * `SEARCH_DEBOUNCE_MS`, rather than a request per keystroke. It shows the query
  * the filters have, so one cleared elsewhere (Clear all, a link to a tag, Back) leaves it
  * too. Enter searches for what's typed alone: the other filters go, the sort stays.
  */
@@ -15,14 +19,20 @@ export function SearchBox({ search }: { search: LibrarySearch }) {
   // What was typed and not in the filters yet: the address follows in a transition, so
   // `q` may pass through each of them, which mustn't undo what's typed since.
   const sent = useRef<string[]>([]);
+  // What's typed and waiting for a pause.
+  const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const cancel = () => clearTimeout(pending.current);
   useEffect(() => {
     const i = sent.current.indexOf(q);
     if (i >= 0) sent.current = sent.current.slice(i + 1);
     else {
+      // Changed elsewhere: that wins over what's typed and not sent.
+      cancel();
       sent.current = [];
       setText(q);
     }
   }, [q]);
+  useEffect(() => cancel, []);
 
   return (
     <InputGroup startElement={<Search size={14} />} maxW={{ md: 'xs' }} flex={{ base: '1', md: 'initial' }}>
@@ -33,12 +43,16 @@ export function SearchBox({ search }: { search: LibrarySearch }) {
         onChange={(e) => {
           const value = e.target.value;
           setText(value);
-          sent.current.push(value);
-          search.set('q', value);
+          cancel();
+          pending.current = setTimeout(() => {
+            sent.current.push(value);
+            search.set('q', value);
+          }, SEARCH_DEBOUNCE_MS);
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
           e.preventDefault();
+          cancel();
           const value = text.trim();
           sent.current.push(value);
           search.edit((next) => {

@@ -2341,6 +2341,25 @@ test('the search box shows the filters’ query, and Enter searches for it alone
   assert.equal(await box().inputValue(), 'beach');
 });
 
+test('the search box searches once typing pauses, not on every key', async () => {
+  await open('/');
+  await cards().first().waitFor();
+  const queries: string[] = [];
+  const onRequest = (r: { url(): string }) => {
+    const q = new URL(r.url()).searchParams.get('q');
+    if (q !== null) queries.push(q);
+  };
+  page.on('request', onRequest);
+  try {
+    await page.getByPlaceholder('Search filename').pressSequentially('beach', { delay: 40 });
+    await page.waitForURL((u) => u.searchParams.get('q') === 'beach');
+    await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
+    assert.deepEqual([...new Set(queries)], ['beach']);
+  } finally {
+    page.off('request', onRequest);
+  }
+});
+
 test('file formats: a checklist under RAW and Image, in the technical filters', async () => {
   await open('/?format=raw');
   // Opened by its filter, as from a shared link.
