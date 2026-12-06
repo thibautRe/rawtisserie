@@ -663,8 +663,9 @@ all `notForAgents` for now), library reads through `Scope` (`photos/library.ts`)
 page at `/shared/:key`, read-only; Settings › Sharing, its "See filters" changing a
 share's filters from the library). Not in it: `share_marks` (per-viewer state), which no phase needed yet. A share
 of photos picked by hand holds 5000 at most (`ShareFilters`); bigger ones are a collection
-or a search. Library exports aren't offered to viewers (the developer exports one photo):
-phase 4's downloads.
+or a search. Library exports are offered to viewers when the share gives the originals
+(2026-12-06: `sharedExportSource` reads recipes, LUTs and blended photos through the
+share); phase 4's downloads are for those without.
 
 - Library reads go through a **scope**, `{ owner, clause }`, instead of the signed-in
   user: one's own library is `{ me }`, a share is `{ its owner, its query }`, and the

@@ -156,17 +156,24 @@ export async function fetchTargetIds(target: Target): Promise<string[]> {
   return (await api.post<{ ids: string[] }>('/api/versions/ids', target)).ids;
 }
 
-/** The photos a selection by filter holds, in the library's order: pages of the most the server gives. */
-export async function fetchTargetPhotos(target: Extract<Target, { filter: string }>): Promise<Photo[]> {
+/**
+ * The photos a selection by filter holds, in the library's order: pages of the most the
+ * server gives. `base` is where the library is read (a share's routes).
+ */
+export async function fetchTargetPhotos(
+  target: Extract<Target, { filter: string }>,
+  base = OWN_LIBRARY.api,
+): Promise<Photo[]> {
   const except = new Set(target.except);
   const photos: Photo[] = [];
   for (let offset = 0; ; offset += 500) {
     const params = new URLSearchParams(target.filter);
     params.set('limit', '500');
     params.set('offset', String(offset));
-    const page = target.keep?.length
-      ? await api.post<PhotoPage>('/api/versions/list', { query: params.toString(), keep: target.keep })
-      : await api.get<PhotoPage>(`/api/versions?${params}`);
+    const page =
+      target.keep?.length && base === OWN_LIBRARY.api
+        ? await api.post<PhotoPage>('/api/versions/list', { query: params.toString(), keep: target.keep })
+        : await api.get<PhotoPage>(`${base}/versions?${params}`);
     photos.push(...page.versions.filter((p) => !except.has(p.id)));
     if (!page.versions.length || offset + page.versions.length >= page.total) return photos;
   }

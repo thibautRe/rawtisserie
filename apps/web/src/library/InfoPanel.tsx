@@ -204,7 +204,7 @@ export function InfoPanel({
           {access.originals && (
             <>
               {' '}
-              · <b>D</b> develop
+              · <b>D</b> develop · <b>{commandLabel('Ctrl+E')}</b> export
             </>
           )}{' '}
           · <b>{commandLabel('Ctrl+A')}</b> select all · arrows to move.
@@ -503,8 +503,8 @@ function SinglePanel({
                         <Aperture /> Develop <Menu.ItemCommand>D</Menu.ItemCommand>
                       </Menu.Item>
                     )}
-                    {/* The library's export reads one's own LUTs and photos: through a share, the developer exports. */}
-                    {access.edit && (
+                    {/* Through a share, export reads its originals: only if it gives them. */}
+                    {(access.edit || access.originals) && (
                       <Menu.Item value="export">
                         <ImageDown /> Export… <Menu.ItemCommand>{commandLabel('Ctrl+E')}</Menu.ItemCommand>
                       </Menu.Item>
@@ -940,6 +940,11 @@ function BulkPanel({
         )}
       </PanelBlock>
       <PanelBlock title="Actions">
+        {(access.edit || access.originals) && (
+          <Button size="xs" variant="outline" onClick={onExport} title={`Export (${commandLabel('Ctrl+E')})`}>
+            <ImageDown /> Export {photoCount(count)}
+          </Button>
+        )}
         {access.edit && (
           <>
             <ApplyMenu onApply={onApplyEdit}>
@@ -947,9 +952,6 @@ function BulkPanel({
                 <Palette /> Apply a preset or style to {n}
               </Button>
             </ApplyMenu>
-            <Button size="xs" variant="outline" onClick={onExport} title={`Export (${commandLabel('Ctrl+E')})`}>
-              <ImageDown /> Export {photoCount(count)}
-            </Button>
             <DuplicateMenu onDuplicate={onDuplicate}>
               <Button size="xs" variant="outline">
                 <Copy /> Duplicate {n}

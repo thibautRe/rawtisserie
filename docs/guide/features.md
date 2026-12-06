@@ -82,7 +82,7 @@ each time.
 - People see the photos as your current edits render them, and can filter, sort and
   look at them in the loupe, but change nothing. Their location isn't shown.
 - Give the original files, and they can also open photos in the developer and export
-  them: nothing they do there is saved. The files keep everything the camera recorded,
+  them, one or a selection from the library: nothing they do there is saved. The files keep everything the camera recorded,
   location included.
 - Settings › Sharing lists your shares (who they're for, when they last opened them,
   links to rename or revoke) and those shared with you. Shares are renamed there too.

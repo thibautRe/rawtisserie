@@ -99,6 +99,8 @@ let patched = new Map<string, Partial<PhotoDetail>>();
 let originals: Record<string, string> = {};
 /** Versions whose current recipe is known (`/api/versions/recipes`); the others aren't read yet. */
 let recipes: Record<string, unknown> = {};
+/** Whether the share `s1` (`/shared/s1`, the library's photos) gives the original files. */
+let shareOriginals = true;
 /** Originals whose next download fails with a server error. */
 let flaky = new Set<string>();
 /** What `/api/versions/:id/zoom` gives, by version (the others aren't found). */
@@ -263,8 +265,19 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   trashQueries = [];
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url());
-    const path = url.pathname;
     const json = (body: unknown) => route.fulfill({ json: body });
+    // The share `s1` (roadmap 8.18): the library itself, read through its routes.
+    const shared = /^\/api\/shared\/s1(\/.*)?$/.exec(url.pathname);
+    if (shared && !shared[1])
+      return json({
+        id: 's1',
+        name: 'Beach',
+        ownerName: 'Bo',
+        role: 'view',
+        allowOriginals: shareOriginals,
+        own: false,
+      });
+    const path = shared ? `/api${shared[1]}` : url.pathname;
     const method = route.request().method();
     // Chunks are bytes: recorded by their upload below.
     if (method !== 'GET' && method !== 'PUT') sent.push({ path, body: route.request().postDataJSON() });
@@ -439,6 +452,8 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
       const given = { ...detail(p), ...patched.get(p.id) };
       return detailsHeld.then(() => json(given));
     }
+    // Through a share, a version's details carry its current recipe.
+    if (p && shared) return json({ ...detail(p), editParams: recipes[p.id] ?? null });
     if (p) return json({ ...detail(p), ...patched.get(p.id) });
     if (path === '/api/presets') return json({ presets: [] });
     if (path === '/api/collections' && method === 'POST') {
@@ -1120,6 +1135,44 @@ test(
     assert.equal(file.suggestedFilename(), 'beach-1.jpg');
     const { readFile } = await import('node:fs/promises');
     assert.equal((await readFile(await file.path())).readUInt16BE(0), 0xffd8);
+    await page.getByText('Exported beach-1.jpg').waitFor();
+  },
+);
+
+test(
+  'a share exports its photos through its routes when it gives the originals, and offers no export otherwise',
+  { skip: !existsSync(RAW) },
+  async () => {
+    shareOriginals = false;
+    await open('/shared/s1?q=beach');
+    await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
+    await cards().first().click();
+    await page.getByText('beach-1.ARW').first().waitFor();
+    // Neither a menu nor a button for it, and Ctrl+E does nothing.
+    assert.equal(await page.getByRole('button', { name: 'Actions' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: /^Export/ }).count(), 0);
+    await page.keyboard.press('Control+e');
+    await page.waitForTimeout(300);
+    assert.equal(await page.getByRole('heading', { name: 'Export', exact: true }).count(), 0);
+
+    shareOriginals = true;
+    await open('/shared/s1?q=beach');
+    await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
+    originals = { p1: RAW };
+    recipes = { v1: defaultEditParams };
+    const read: string[] = [];
+    page.on('request', (r) => read.push(new URL(r.url()).pathname));
+    await cards().first().click();
+    await page.getByRole('button', { name: 'Actions' }).click();
+    await page.getByRole('menuitem', { name: /^Export/ }).click();
+    await page.getByRole('heading', { name: 'Export', exact: true }).waitFor();
+    const download = page.waitForEvent('download', { timeout: 120_000 });
+    await page.getByRole('button', { name: 'Export JPEG' }).click();
+    const file = await download;
+    assert.equal(file.suggestedFilename(), 'beach-1.jpg');
+    // The recipe came from the share, not from one's own library.
+    assert.ok(read.includes('/api/shared/s1/versions/v1'));
+    assert.ok(!sent.some((s) => s.path === '/api/versions/recipes'));
     await page.getByText('Exported beach-1.jpg').waitFor();
   },
 );

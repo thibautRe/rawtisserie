@@ -13,18 +13,19 @@ import {
   denoiseKeyName,
   exportFilename,
   exportOptions,
+  normalizeEditParams,
   resolveAutoTunes,
 } from '@rawtisserie/pipeline';
 import { useSyncExternalStore } from 'react';
-import { ApiError } from '../api/client.ts';
-import { fetchDenoised, fetchOriginal, originalByHash } from '../api/originals.ts';
-import type { Photo } from '@rawtisserie/api';
+import { ApiError, api } from '../api/client.ts';
+import { fetchDenoised, fetchOriginal, originalByHash, originalByHashAt } from '../api/originals.ts';
+import type { Photo, PhotoDetail } from '@rawtisserie/api';
 import { toaster } from '../components/toaster.tsx';
 import { backendMeasures } from '../develop/autoTune.ts';
 import { photoExportInfo, photoFilenameFields } from '../develop/exportInfo.ts';
 import { fetchDenoiseModel } from '../develop/denoiseModels.ts';
 import { LocalRenderBackend } from '../develop/localRenderBackend.ts';
-import { lutTable } from '../develop/luts.ts';
+import { lutTable, lutTableAt } from '../develop/luts.ts';
 import { saveBlob } from '../lib/download.ts';
 
 import { fetchRecipe } from '../library/batchEdit.ts';
@@ -33,6 +34,30 @@ import { archiveName, uniqueName } from './names.ts';
 import { PART_SIZE, PartedArchive } from './archive.ts';
 import { archiveSink, cleanUpArchives } from './spool.ts';
 import { defaultRecipeFor, preloadLensfun } from '../develop/lensfun.ts';
+
+/**
+ * Where an export reads what the photos' originals don't hold: their recipes, the LUTs
+ * and the photos their multiple exposures blend in. One's own library, or a share that
+ * gives the originals (roadmap 8.18), through its routes.
+ */
+export interface ExportSource {
+  /** A version's current recipe; null for one the server hasn't read yet. */
+  recipe: (id: string) => Promise<EditParams | null>;
+  luts: (id: string) => Promise<ArrayBuffer | null>;
+  exposures: (sha256: string) => Promise<ArrayBuffer | null>;
+}
+
+export const OWN_EXPORT_SOURCE: ExportSource = { recipe: fetchRecipe, luts: lutTable, exposures: originalByHash };
+
+/** A share's photos, read through its routes (`/api/shared/<key>`): the owner's current recipes. */
+export const sharedExportSource = (base: string): ExportSource => ({
+  recipe: async (id) => {
+    const { editParams } = await api.get<PhotoDetail>(`${base}/versions/${id}`);
+    return editParams ? normalizeEditParams(editParams) : null;
+  },
+  luts: lutTableAt(base),
+  exposures: originalByHashAt(base),
+});
 
 export interface ExportRun {
   total: number;
@@ -50,6 +75,8 @@ export interface ExportRun {
   retry: boolean;
   /** ZIPs saved so far: a large export is saved in parts (`archive.ts`). */
   parts: number;
+  /** Where it reads from, for a retry. */
+  source: ExportSource;
 }
 
 let run: ExportRun | null = null;
@@ -136,6 +163,7 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 export function startExport(
   photos: readonly Photo[],
   settings: ExportSettings,
+  source: ExportSource = OWN_EXPORT_SOURCE,
   retry?: { names: readonly string[] },
 ): boolean {
   if (exportRunning() || !photos.length) return false;
@@ -151,8 +179,9 @@ export function startExport(
     settings,
     retry: !!retry,
     parts: 0,
+    source,
   });
-  void exportAll(photos, settings, abort.signal, retry?.names).finally(() => {
+  void exportAll(photos, settings, source, abort.signal, retry?.names).finally(() => {
     if (controller === abort) controller = null;
   });
   return true;
@@ -164,10 +193,11 @@ export function startExport(
  */
 export function retryFailed(): boolean {
   if (run?.state !== 'finished' || !run.failed.length) return false;
-  const { failed, settings } = run;
+  const { failed, settings, source } = run;
   return startExport(
     failed.map((f) => f.photo),
     settings,
+    source,
     { names: failed.map((f) => f.name) },
   );
 }
@@ -175,6 +205,7 @@ export function retryFailed(): boolean {
 async function exportAll(
   photos: readonly Photo[],
   settings: ExportSettings,
+  source: ExportSource,
   signal: AbortSignal,
   given?: readonly string[],
 ) {
@@ -227,8 +258,8 @@ async function exportAll(
   /** Raw denoise runs in the export worker; `original` is the URL of the RAW file it has. */
   const newBackend = (original: () => string | null) => {
     const b = new LocalRenderBackend({ pool: false });
-    b.setLutSource(lutTable);
-    b.setExposureSource(originalByHash);
+    b.setLutSource(source.luts);
+    b.setExposureSource(source.exposures);
     b.setDenoiseSource({
       model: fetchDenoiseModel,
       original: () => {
@@ -254,7 +285,7 @@ async function exportAll(
   // download, nothing to denoise again.
   const prepare = (group: number[]): Promise<Settled<Input>> =>
     settle(
-      Promise.all(group.map((i) => fetchRecipe(photos[i]!.id))).then(async (recipes) => {
+      Promise.all(group.map((i) => source.recipe(photos[i]!.id))).then(async (recipes) => {
         const url = photos[group[0]!]!.originalUrl;
         const key = group.length === 1 && recipes[0] ? denoiseKeyName(recipes[0]) : null;
         const denoised = key ? await fetchDenoised(url, key) : null;

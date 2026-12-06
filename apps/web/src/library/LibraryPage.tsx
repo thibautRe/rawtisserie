@@ -57,6 +57,7 @@ import {
 } from '../develop/editClipboard.ts';
 import { CopyEditsDialog } from '../develop/presets.tsx';
 import { LibraryExportDialog } from '../export/LibraryExportDialog.tsx';
+import { sharedExportSource } from '../export/bulkExport.ts';
 import { type BatchEdit, fetchRecipe } from './batchEdit.ts';
 import { LONG_EXPORT, MAX_EXPORT, patchQuestion, photoCount } from './selectionText.ts';
 import { useConfirmLarge } from './useConfirmLarge.tsx';
@@ -245,6 +246,9 @@ export function LibraryPage() {
 
   /** The developer needs the original (a share may not give it), and a larger screen than a phone's (10.2). */
   const canDevelop = access.originals && !narrow;
+  // A share exports when it gives the originals, through its routes.
+  const canExport = access.edit || access.originals;
+  const exportSource = useMemo(() => (scope.share ? sharedExportSource(scope.api) : undefined), [scope]);
   const develop = useCallback((id: string) => navigate(developPath(scope, id)), [navigate, scope]);
   const openDevelop = useCallback((photo: Photo) => develop(photo.id), [develop]);
   // Phones: a tap opens the loupe, or while photos are selected adds or removes one.
@@ -299,7 +303,7 @@ export function LibraryPage() {
 
   /** Export the selection (all the photos a selection by filter holds, asked to the server). */
   const exportSelection = () => {
-    if (!grid.count) return;
+    if (!grid.count || !canExport) return;
     if (grid.count > MAX_EXPORT) {
       toaster.create({
         type: 'warning',
@@ -319,7 +323,7 @@ export function LibraryPage() {
       () =>
         'ids' in target
           ? setExporting(selectedPhotos)
-          : void fetchTargetPhotos(target).then(setExporting).catch(failed('Could not list the photos')),
+          : void fetchTargetPhotos(target, scope.api).then(setExporting).catch(failed('Could not list the photos')),
       LONG_EXPORT,
     );
   };
@@ -482,6 +486,11 @@ export function LibraryPage() {
       }
       // Without edit rights (a share), only moving, viewing and developing.
       if (!access.edit) {
+        if ((e.metaKey || e.ctrlKey) && key === 'e' && canExport) {
+          e.preventDefault();
+          latest.current.exportSelection();
+          return;
+        }
         if (e.metaKey || e.ctrlKey) return;
         if (key === 'arrowright') move(1);
         else if (key === 'arrowleft') move(-1);
@@ -582,6 +591,7 @@ export function LibraryPage() {
     applyToSelection,
     access.edit,
     canDevelop,
+    canExport,
     develop,
   ]);
 
@@ -942,7 +952,12 @@ export function LibraryPage() {
       </PanelDrawer>
       <CollectionPicker request={collectionPicker} onClose={() => setCollectionPicker(null)} />
       <ShareDialog request={shareRequest} onClose={() => setShareRequest(null)} />
-      <LibraryExportDialog photos={exporting} preview={exportPreview} onClose={() => setExporting(null)} />
+      <LibraryExportDialog
+        photos={exporting}
+        preview={exportPreview}
+        source={exportSource}
+        onClose={() => setExporting(null)}
+      />
       {copyDialog && (
         <CopyEditsDialog
           recipe={copyDialog.recipe}

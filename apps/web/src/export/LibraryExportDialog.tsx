@@ -6,7 +6,7 @@ import { ExportDialog } from '../develop/ExportDialog.tsx';
 import { photoFilenameFields } from '../develop/exportInfo.ts';
 import { useExportSetup } from '../develop/useExportSettings.ts';
 import { useStableCallback } from '../develop/useStableCallback.ts';
-import { startExport } from './bulkExport.ts';
+import { type ExportSource, startExport } from './bulkExport.ts';
 
 /**
  * The export dialog for library photos (roadmap 8.4): the developer's settings and
@@ -16,11 +16,14 @@ import { startExport } from './bulkExport.ts';
 export function LibraryExportDialog({
   photos,
   preview,
+  source,
   onClose,
 }: {
   /** The photos to export, in order; null when closed. */
   photos: readonly Photo[] | null;
   preview: Photo | null;
+  /** Where the photos are read from: one's own library unless given (a share). */
+  source?: ExportSource;
   onClose: () => void;
 }) {
   const setup = useExportSetup();
@@ -48,7 +51,7 @@ export function LibraryExportDialog({
   const onExport = useStableCallback((settings: ExportSettings) => {
     if (!photos) return;
     setup.remember(settings);
-    if (!startExport(photos, settings))
+    if (!startExport(photos, settings, source))
       toaster.create({ type: 'info', title: 'An export is already running', duration: 3000 });
   });
 
