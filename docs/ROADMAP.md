@@ -67,7 +67,7 @@ launch, is done), 4.2's auto-apply rules.
 
 1. M6 cloud processing. Step 1 (the native renderer) is useful on its own: server-side
    exports, faster denoise. Move it earlier if slow-hardware users become a priority.
-2. M7 before opening sign-ups: 7.4 lazy re-renders and 7.6 purge rejected, then 7.9
+2. M7 before opening sign-ups: 7.4 lazy re-renders, then 7.9
    plans and billing. 7.2 and 7.7 once storage and database costs are worth the
    complexity; 7.8 can start any time; 7.10 only at a few hundred TB.
 3. Smaller open items, any time: 3.10, 4.2's auto-apply rules, 8.15 phase 2, the
@@ -395,14 +395,11 @@ bill for each migration and a slow queue.
   them when they're shown in the grid or opened (a priority queue: visible first).
 - Update the note in `CLAUDE.md` about migrations when this lands.
 
-### 7.6 Purge rejected photos (S)
+### 7.6 Purge rejected photos: dropped (2026-12-06)
 
-Many photographers keep everything, rejects included.
-
-- A "Delete rejected" action in the library (reusing `DeleteVersionsDialog`): deletes
-  rejected versions, and their photos once no version is left.
-- Opt-in automatic deletion of versions rejected more than 30 days ago, with a reminder
-  before it runs. Goes through the trash (7.3).
+Not needed: filtering by rejected and deleting the selection already does it, and the
+trash empties itself after 30 days. A second automatic deletion, for rejects, would
+only confuse what gets deleted when.
 
 ### 7.7 History size (M)
 
