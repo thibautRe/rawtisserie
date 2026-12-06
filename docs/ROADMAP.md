@@ -905,14 +905,18 @@ Ideas, roughly by value for effort:
 - **P.7 GPU final stage (L).** Upload the cached spatial image as a texture and run the
   point operations in a shader: full size at display rate. But it's a third copy of the
   colour maths (Rust, TS, shader) to keep in parity. Only if P.2–P.5 aren't enough.
-- **P.8 Library search on large libraries (S–M).** A text search takes about 2 s on the
-  server in production on a 40k-photo library (asked 2026-12-06; the box no longer sends
-  one per keystroke). `q` is a chain of `ILIKE '%…%'` over six columns and the tags'
-  `unnest` (`whereClause`, `photos/query.ts`), which no plain index serves, and a search
-  also asks for the facets and counts. First measure (`EXPLAIN ANALYZE` on production's
-  data) which of the list, the count and the facets is slow; likely remedies are
-  `pg_trgm` GIN indexes (the tags need an indexable text form, e.g. a generated column),
-  or one search text per version kept up to date.
+- **P.8 Library search on large libraries (S–M).** ✅ Mostly done (2026-12-06): a text
+  search took about 2 s on the server in production on a 40k-photo library. Measured on
+  a 42k-version copy: the list and its count were never the issue (under 100 ms); the
+  filters' counts (`facetsOf`, eight queries side by side) took 1.1 s with no search at
+  all. Postgres JIT-compiled them (the tag levels' `generate_series` is estimated at 1000
+  rows), compiling took longer than running, and the compilations fought for the CPU:
+  JIT is off for the database (migration 40). The formats' count read each file's
+  extension with a regular expression, now `split_part` (10× faster). Counts went from
+  1.1 s to 90 ms, and 130 ms with a search. Left: the search itself (`ILIKE '%…%'` over six
+  columns and the tags, about 90 ms a query, in each of the ~10 a search runs). Only
+  `pg_trgm` GIN indexes would serve it, with the condition reshaped to use them (the tags
+  as text, e.g. a generated column): only if libraries get much bigger.
 
 ---
 
