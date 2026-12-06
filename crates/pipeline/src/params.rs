@@ -2016,7 +2016,9 @@ impl Crop {
         const MIN: f32 = 0.01;
         let x = self.x.clamp(0.0, 1.0 - MIN);
         let y = self.y.clamp(0.0, 1.0 - MIN);
-        Crop { x, y, width: self.width.clamp(MIN, 1.0 - x), height: self.height.clamp(MIN, 1.0 - y) }
+        // Not `clamp(MIN, 1.0 - x)`: `1.0 - (1.0 - MIN)` is a little under `MIN` in f32,
+        // and `clamp` panics when its bounds cross.
+        Crop { x, y, width: self.width.max(MIN).min(1.0 - x), height: self.height.max(MIN).min(1.0 - y) }
     }
 }
 
@@ -2026,6 +2028,13 @@ mod tests {
 
     fn kinds(p: &EditParams) -> Vec<ModuleKind> {
         p.modules.iter().map(|m| m.module.kind()).collect()
+    }
+
+    #[test]
+    fn a_crop_at_the_far_edge_is_sanitized() {
+        let crop = Crop { x: 1.02, y: 0.995, width: 0.12, height: 0.0 }.sanitized();
+        assert!(crop.x + crop.width <= 1.0 && crop.y + crop.height <= 1.0, "{crop:?}");
+        assert!(crop.width > 0.0 && crop.height > 0.0, "{crop:?}");
     }
 
     #[test]
