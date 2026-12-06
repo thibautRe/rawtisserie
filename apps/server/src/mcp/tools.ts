@@ -7,6 +7,8 @@ import {
   COLOR_LABELS,
   FLAG_FILTERS,
   LIBRARY_SORTS,
+  MAX_FILTER_IDS,
+  type CurateBatchResult,
   type FilterPreset,
   type LibrarySort,
   type Facets,
@@ -72,6 +74,7 @@ import { type Api, ApiError, queryString } from './api.ts';
 import { type AgentShape, toAgentShape, toRecipeShape } from './masks.ts';
 import { describeModule } from './modules.ts';
 import { PhotoFilters } from '../photos/query.ts';
+import { CurateEntrySchema, MAX_CURATE } from '../photos/curate.ts';
 import { BulkPatchFields, VersionPatch } from '../photos/routes.ts';
 import { agentFields, agentLabel, cropTo, difference } from './values.ts';
 
@@ -1371,6 +1374,61 @@ export function registerTools(
           patch,
         });
         return json({ changed: count, unchanged });
+      }),
+    );
+
+    server.registerTool(
+      'curate_batch',
+      {
+        title: 'Rate, flag, label or tag photos, each its own way',
+        description:
+          `A different change for each photo in one call (up to ${MAX_CURATE} entries), in order, all or nothing: ` +
+          'each entry names one version, by id or by its file name ({ file: "SWE00788.ARW" }, or the name without ' +
+          'its extension; with captured, a day or an ISO time, when the name repeats across years), and sets its ' +
+          'rating, flag or colour label, or adds and removes tags. Check with dryRun first (nothing is kept): it ' +
+          'answers each entry that would change something, before and after, and how many were already as asked. ' +
+          'An entry that can’t be done (no such version, a name meaning several: their ids are listed) stops the ' +
+          'whole batch. For the same change on many photos, curate_photos is simpler.',
+        inputSchema: z.object({
+          entries: z
+            .array(
+              z.object({ target: CurateEntrySchema.shape.target, ...agentFields(BulkPatchFields.partial().shape) }),
+            )
+            .min(1)
+            .max(MAX_CURATE),
+          dryRun: DryRun,
+        }),
+        annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      handle(async ({ entries, dryRun }) => {
+        const result = await api.post<CurateBatchResult>('/api/versions/batch', { entries, dryRun: !!dryRun });
+        const problems = result.entries.filter((e) => e.problem);
+        if (problems.length && !dryRun)
+          return refused(
+            `Nothing was changed: ${problems
+              .map(
+                (p) =>
+                  `entry ${p.index}: ${p.problem}` +
+                  (p.candidates?.length
+                    ? ` (${p.candidates.map((c) => `${c.id} ${c.filename} ${c.capturedAt ?? 'not read yet'}${c.versionName ? ` “${c.versionName}”` : ''}`).join('; ')})`
+                    : ''),
+              )
+              .join('; ')}`,
+          );
+        const ids = [...new Set(result.entries.flatMap((e) => (e.id ? [e.id] : [])))];
+        return json({
+          ...(dryRun && {
+            dryRun: problems.length
+              ? 'nothing was changed; the entries with a problem would stop it'
+              : 'nothing was changed',
+          }),
+          changed: result.changed,
+          unchanged: result.unchanged,
+          entries: result.entries,
+          ...(!dryRun &&
+            ids.length > 0 &&
+            ids.length <= MAX_FILTER_IDS && { link: links.library(ids.map((id) => `id=${id}`).join('&')) }),
+        });
       }),
     );
 

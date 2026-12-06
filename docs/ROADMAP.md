@@ -745,13 +745,14 @@ Asked in #7, after an agent merged 208 JPGs into their RAWs over MCP. Imported b
 a RAW and its camera JPEG are two photos (8.11). The `stem` filter, `photoId` in
 results, `search_photos`' `compact` and `curate_photos`' unchanged count are done; left:
 
-- **Per-photo changes in one call:** a batch of `{ id, rating, flag, colorLabel,
-addTags, removeTags }` entries, all or nothing with a dry run, as `/api/tags/batch`
-  does for tags (route first, for parity). Maybe conditional ratings (only if higher,
-  only if unrated). (M)
-- **Targets by file name:** write tools taking file names (and a capture date when names
-  repeat across years) rather than ids copied from searches. Or covered by the batch
-  taking stems? (S–M)
+- **Per-photo changes in one call, targets by file name: done** (2026-12-06).
+  `POST /api/versions/batch` (`apps/server/src/photos/curate.ts`) and agents'
+  `curate_batch`: entries of `{ target, rating, flag, colorLabel, addTags, removeTags }`,
+  in order, all or nothing, with a dry run answering each change before and after. A
+  target is an id, or a file name (whole, or without its extension; case ignored) with a
+  capture day or time when it repeats; a name meaning several versions answers their ids
+  and stops the batch. Left out for now: conditional ratings (only if higher, only if
+  unrated).
 - **Merging pairs: done** (2026-12-04, with 8.21). `POST /api/versions/merge`
   (`apps/server/src/photos/merge.ts`) and agents' `merge_photos`: pairs given, or found
   for the images a target names (a RAW of the same camera captured within a second; among

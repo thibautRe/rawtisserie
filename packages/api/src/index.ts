@@ -243,6 +243,69 @@ export interface BulkPatch {
   removeTags?: string[];
 }
 
+/**
+ * Which version an entry of `POST /api/versions/batch` changes: by id, or by its file's
+ * name (with or without the extension, case ignored), with its capture time when the name
+ * repeats (a date, `2024-07-09`, or a date-time, to the second; as `capturedAt` gives it).
+ */
+export type CurateTarget = { id: string } | { file: string; captured?: string };
+
+/** One entry of `POST /api/versions/batch`: a change to one version. */
+export interface CurateEntry extends BulkPatch {
+  target: CurateTarget;
+}
+
+/** `POST /api/versions/batch`: a change per version, in order, all or nothing. */
+export interface CurateBatch {
+  entries: CurateEntry[];
+  /** Answer what it would change, and keep nothing. */
+  dryRun?: boolean;
+}
+
+/** A version an entry's file name may mean. */
+export interface CurateCandidate {
+  id: string;
+  filename: string;
+  capturedAt: string | null;
+  /** The version's name, when it has one. */
+  versionName: string | null;
+}
+
+/** What an entry changed (or would): each field before and after, and the tags it added and removed. */
+export interface CurateChanges {
+  rating?: [number, number];
+  flag?: [Flag | null, Flag | null];
+  colorLabel?: [ColorLabel | null, ColorLabel | null];
+  addedTags?: string[];
+  removedTags?: string[];
+}
+
+/** An entry that changed its version (or would), or couldn't be done. */
+export interface CurateEntryResult {
+  /** Its place in `entries`, from 0. */
+  index: number;
+  /** The version it found. */
+  id?: string;
+  filename?: string;
+  changes?: CurateChanges;
+  /** Why it can't be done: then nothing of the batch is kept. */
+  problem?: string;
+  /** For a file name that names several versions, or none: those it may mean. */
+  candidates?: CurateCandidate[];
+}
+
+export interface CurateBatchResult {
+  dryRun: boolean;
+  /** Kept: not a dry run, and no entry had a problem. */
+  applied: boolean;
+  /** Entries that changed their version (or would). */
+  changed: number;
+  /** Entries whose version was already as asked. */
+  unchanged: number;
+  /** The entries that changed something, and those with a problem; unchanged ones are only counted. */
+  entries: CurateEntryResult[];
+}
+
 /** One change of `POST /api/tags/batch`: a tag (with those under it) renamed, merged into another, or deleted. */
 export type TagOperation =
   | { op: 'rename'; from: string; to: string }

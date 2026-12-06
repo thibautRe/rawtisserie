@@ -142,7 +142,7 @@ export const PhotoListQuery = PhotoFilters.extend({
 const EXTENSION = sql`lower(substring(p.original_filename from '\\.([^.]*)$'))`;
 
 /** The original's name without its extension. */
-const STEM = sql`regexp_replace(p.original_filename, '\\.[^.]*$', '')`;
+export const STEM = sql`regexp_replace(p.original_filename, '\\.[^.]*$', '')`;
 
 /** A photo's file format, as `fileFormat` (`@rawtisserie/api`) names it: '' without an extension. */
 export const FILE_FORMAT = sql`coalesce(CASE ${EXTENSION} ${sql.join(
