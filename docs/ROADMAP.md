@@ -982,7 +982,8 @@ Ideas, roughly by value for effort:
     `export` are written twice (CLAUDE.md lists the mirrors). Generating the TS types
     (`ts-rs` or `tsify`) and keeping the hand-written TS logic would halve the
     duplication and end type drift. Best before the next `EDIT_PARAMS_VERSION`.
-  - **Tests still missing (S–M each):** OAuth and sign-in routes, LUT routes, the zoom
+  - **Tests still missing (S–M each):** (OAuth and sign-in routes: done 2026-12-06,
+    `oauth/flow.test.ts`, `auth/routes.test.ts`.) LUT routes, the zoom
     and measure workers, and most MCP tools' behaviour (only their registration,
     masks, values and imports are tested); `darktable/struct.ts`'s layouts, tested
     only through `importedEdits.test.ts`.
