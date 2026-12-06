@@ -95,7 +95,8 @@ launch, is done), 4.2's auto-apply rules.
      instance, masked). No dedicated vignette module (decided 2026-11-30): the masked
      exposure is the way, with better presets if needed.
    - **Exports through MCP** ("a 4:5 JPEG at 2048 px for socials"): once exports can
-     run on the server (M6 step 1).
+     run on the server (M6 step 1). With the app's limits: a tool says how long a large
+     export will take before starting one above 100 photos, and refuses more than 1000.
 
 ---
 
