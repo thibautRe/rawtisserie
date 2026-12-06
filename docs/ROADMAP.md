@@ -152,8 +152,8 @@ what to look at, e.g. turn on clipping indicators for the exposure steps), which
 change the value, step forward/back and skip, and whether the sequence is fixed or a
 preset. It builds on 2.5 (every slider usable from the keyboard) and fits the history
 (2.2): one entry per step. It must fit the panels as they are now (modules as blocks,
-the mask as a fold at the end of each: 4.13). Split `ModulePanel` first ([Code
-health](#cross-cutting), Cross-cutting): 2.6 works on every module's controls.
+the mask as a fold at the end of each: 4.13). Each module's controls are a component
+since 2026-12-06 (`develop/modulePanel/modules/`).
 
 ---
 
@@ -954,13 +954,13 @@ Ideas, roughly by value for effort:
   `apps/web/perf/*.check.ts`); tests on a database for chunked uploads
   (`photos/uploads.test.ts`) and sending to another instance (`transfer/send.test.ts`,
   the server receiving its own transfer). Still open, roughly in this order:
-  - **Split `ModulePanel` (L, before 2.6 and the next module):** `develop/ModulePanel.tsx`
-    is one memoised component of ~2,600 lines; every module's controls are closures
-    inside it sharing `latest`, `views` and `commit` (`modulePanel/` holds a few pieces).
-    One file per module kind, typed as a `ModuleUi<K>`, with an editor object or context
-    instead of closures. `panelCatalog.ts` (the spotlight's sliders) could then be derived
-    from the same definitions instead of kept in step by hand. `DeveloperView.tsx`
-    (~2,000 lines, ~70 hooks) is the next one, split along the way.
+  - **Split `ModulePanel` — done** 2026-12-06: each module's controls are a component
+    in `develop/modulePanel/modules/` (the panel keeps the sections' chrome: presets,
+    instances, masks). What a section compares to re-render is, by construction, what its
+    controls take as props (`sections(kind, Controls, extra)`), so a value they show can't
+    be stale; handlers read the rest through `usePanel()`. Left: `panelCatalog.ts` (the
+    spotlight's sliders) could be derived from the controls instead of kept in step by
+    hand, and `DeveloperView.tsx` (~2,000 lines, ~70 hooks) is the next large file.
   - **Turn CLAUDE.md's "remember to" rules into failing tests (M):** a test that changes
     each spatial parameter and checks the matching cache key changes (`GeometryKey`,
     `MasksKey`, `PointMasksKey`, `diffuse_key` in `pipeline.rs`: today a missed one is

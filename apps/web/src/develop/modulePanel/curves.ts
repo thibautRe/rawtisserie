@@ -123,3 +123,6 @@ export const BLEACH_LABELS: Record<Bleach, string> = {
  * Memoised: a new frame re-renders the developer, not this. Handlers must be stable
  * (`useStableCallback`); they are read through `latest` anyway.
  */
+
+/** A strength slider from 0 to 200 % (lens corrections, raw denoise, glow). */
+export const percent = { min: 0, max: 2, step: 0.01, scale: 100, format: (v: number) => `${Math.round(v * 100)} %` };

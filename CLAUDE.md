@@ -326,11 +326,15 @@ documentation site) are in docs/guide/.
   `docs/PERFORMANCE.md`; read it before another performance pass.
 - The spotlight (roadmap 2.6, a prototype: `develop/Spotlight.tsx`) knows every slider
   of the module panel from `develop/panelCatalog.ts` (`SPOTLIGHT_SLIDERS`, with the tabs
-  and folds each is on): a slider added, renamed or moved in `ModulePanel` goes there
+  and folds each is on): a slider added, renamed or moved in a module's controls (`modulePanel/modules/`) goes there
   too. `npm run test:spotlight -w @rawtisserie/web` focuses each one and fails otherwise.
 - The developer's main thread must stay idle during a drag: Chakra's style resolution is
   what's expensive, not the pixels. Sections of `ModulePanel` and the other panels are
-  memoised, so `Section` deps must list everything its content reads, and handlers go
+  memoised. A module's controls are a component of their own (`modulePanel/modules/`):
+  they read in render only their editor and the props `sections` passes them, which are
+  the section's deps, so they can't show anything stale; handlers read the rest through
+  `usePanel()` (`modulePanel/panel.ts`). A new value shown needs a prop, not a read of
+  `latest`. Elsewhere, `Section` deps must list everything its content reads. Handlers go
   through `latest`/`useStableCallback` so they never see an old recipe. `ParamSlider`
   ignores its handlers when comparing props: give it a new `key` if it gets rebound. Check with
   `npm run test:perf -w @rawtisserie/web` (slider drags in a real browser, with budgets).
