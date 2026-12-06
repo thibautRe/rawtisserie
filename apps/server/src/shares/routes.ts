@@ -12,6 +12,7 @@ import type {
   NewShareLink,
   Share,
   ShareLinkCreated,
+  ShareLinkPatch,
   ShareMember,
   SharePatch,
   SharedLibrary,
@@ -87,6 +88,8 @@ const NewLinkBody = z.object({
   expiresAt: z.coerce.date().nullable().optional(),
 });
 type _SentNewLink = Fits<NewShareLink, z.input<typeof NewLinkBody>>;
+const LinkPatchBody = z.object({ label: z.string().trim().max(200).nullable() }).strict();
+type _SentLinkPatch = Fits<ShareLinkPatch, z.input<typeof LinkPatchBody>>;
 
 /** A share as its audience reads through it. */
 interface Access {
@@ -331,6 +334,21 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
       RETURNING id, NULL::uuid AS user_id, NULL AS display_name, NULL AS email, label, expires_at,
         accepted_at, last_seen_at, created_at`)) as MemberRow[];
     return reply.code(201).send({ member: memberDto(row!), token });
+  });
+
+  /** A link's name, for its owner only. */
+  app.patch('/api/shares/:id/members/:memberId', ownerConfig, async (request): Promise<ShareMember> => {
+    const user = currentUser(request);
+    const { id, memberId } = Id.extend({ memberId: z.uuid() }).parse(request.params);
+    const { label } = LinkPatchBody.parse(request.body);
+    await ownShare(user.id, id);
+    const [row] = (await db.query(sql`
+      UPDATE share_members m SET label = ${label || null}
+      WHERE m.id = ${memberId} AND m.share_id = ${id} AND m.token_hash IS NOT NULL
+      RETURNING m.id, NULL::uuid AS user_id, NULL AS display_name, NULL AS email, m.label, m.expires_at,
+        m.accepted_at, m.last_seen_at, m.created_at`)) as MemberRow[];
+    if (!row) throw notFound('No such link on this share');
+    return memberDto(row);
   });
 
   /** Take an account off it, or revoke a link. */

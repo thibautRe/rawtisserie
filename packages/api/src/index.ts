@@ -743,6 +743,11 @@ export interface NewShareLink {
   expiresAt?: string | null;
 }
 
+/** `PATCH /api/shares/:id/members/:memberId`: a link's new name (null: none). */
+export interface ShareLinkPatch {
+  label: string | null;
+}
+
 /** A new link and its token, shown once: the link is `/shared/<token>`. */
 export interface ShareLinkCreated {
   member: ShareMember;

@@ -4,6 +4,7 @@ import type {
   NewShareLink,
   Share,
   ShareLinkCreated,
+  ShareLinkPatch,
   ShareMember,
   SharePatch,
   SharedLibrary,
@@ -66,6 +67,12 @@ export const useCreateShareLink = () =>
 export const useRemoveShareMember = () =>
   useShareMutation(({ id, memberId }: { id: string; memberId: string }) =>
     api.delete(`/api/shares/${id}/members/${memberId}`),
+  );
+
+/** A link's name (null: none). */
+export const useRenameShareLink = () =>
+  useShareMutation(({ id, memberId, label }: { id: string; memberId: string; label: string | null }) =>
+    api.patch<ShareMember>(`/api/shares/${id}/members/${memberId}`, { label } satisfies ShareLinkPatch),
   );
 
 /** Leave a share made for the user. */

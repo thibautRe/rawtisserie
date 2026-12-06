@@ -84,7 +84,7 @@ each time.
   them: nothing they do there is saved. The files keep everything the camera recorded,
   location included.
 - Settings › Sharing lists your shares (who they're for, when they last opened them,
-  links to revoke) and those shared with you.
+  links to rename or revoke) and those shared with you. Shares are renamed there too.
 
 ## Developer
 

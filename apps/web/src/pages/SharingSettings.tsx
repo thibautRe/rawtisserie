@@ -9,6 +9,7 @@ import {
   Box,
   Button,
   Card,
+  Checkbox,
   Clipboard,
   CloseButton,
   Code,
@@ -23,11 +24,10 @@ import {
   Portal,
   Skeleton,
   Stack,
-  Switch,
   Text,
 } from '@chakra-ui/react';
 import { MAX_FILTER_IDS, type Share, type ShareMember } from '@rawtisserie/api';
-import { Eye, Filter, Link2, Plus, Trash2, UserPlus, X } from 'lucide-react';
+import { Eye, Filter, Link2, Pencil, Plus, Trash2, UserPlus, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -37,11 +37,13 @@ import {
   useDeleteShare,
   useLeaveShare,
   useRemoveShareMember,
+  useRenameShareLink,
   useSharedWithMe,
   useShares,
   useUpdateShare,
 } from '../api/shares.ts';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
+import { RenameDialog } from '../components/RenameDialog.tsx';
 import { toaster } from '../components/toaster.tsx';
 import { formatDateTime } from '../lib/format.ts';
 import { photoCount } from '../library/selectionText.ts';
@@ -93,8 +95,14 @@ function ShareCard({ share }: { share: Share }) {
   const update = useUpdateShare();
   const remove = useDeleteShare();
   const removeMember = useRemoveShareMember();
+  const renameLink = useRenameShareLink();
   const [adding, setAdding] = useState<'account' | 'link' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  /** The link being renamed. */
+  const [naming, setNaming] = useState<ShareMember | null>(null);
+  /** The account or link about to be taken off (kept while the dialog closes). */
+  const [removing, setRemoving] = useState<ShareMember | null>(null);
   const filters = filtersPath(share);
 
   const memberLabel = (m: ShareMember) =>
@@ -113,9 +121,21 @@ function ShareCard({ share }: { share: Share }) {
       <Card.Header>
         <HStack justify="space-between" align="start" gap="3">
           <Box minW="0">
-            <Heading size="sm" truncate>
-              {share.name}
-            </Heading>
+            <HStack gap="1" minW="0">
+              <Heading size="sm" truncate>
+                {share.name}
+              </Heading>
+              <IconButton
+                size="2xs"
+                variant="ghost"
+                color="fg.muted"
+                aria-label="Rename the share"
+                title="Rename the share"
+                onClick={() => setRenaming(true)}
+              >
+                <Pencil />
+              </IconButton>
+            </HStack>
             <Text textStyle="xs" color="fg.muted">
               {photoCount(share.photos)} · view only · shared {formatDateTime(share.createdAt)}
             </Text>
@@ -162,25 +182,21 @@ function ShareCard({ share }: { share: Share }) {
       </Card.Header>
       <Card.Body pt="0">
         <Stack gap="4">
-          <Switch.Root
+          <Checkbox.Root
             size="sm"
             checked={share.allowOriginals}
             onCheckedChange={(e) =>
               update.mutate(
-                { id: share.id, patch: { allowOriginals: e.checked } },
+                { id: share.id, patch: { allowOriginals: e.checked === true } },
                 { onError: failed('Could not change it') },
               )
             }
+            title="To open photos in the developer and export them. The files keep their location."
           >
-            <Switch.HiddenInput />
-            <Switch.Control />
-            <Switch.Label>
-              <Text textStyle="sm">Give the original files</Text>
-              <Text textStyle="xs" color="fg.muted">
-                To open photos in the developer and export them. The files keep their location.
-              </Text>
-            </Switch.Label>
-          </Switch.Root>
+            <Checkbox.HiddenInput />
+            <Checkbox.Control />
+            <Checkbox.Label>Give the original files</Checkbox.Label>
+          </Checkbox.Root>
 
           <Stack gap="1.5">
             <HStack justify="space-between">
@@ -189,7 +205,13 @@ function ShareCard({ share }: { share: Share }) {
               </Text>
               <Menu.Root onSelect={({ value }) => setAdding(value as 'account' | 'link')}>
                 <Menu.Trigger asChild>
-                  <IconButton size="2xs" variant="ghost" aria-label="Share with…" title="Share with…">
+                  <IconButton
+                    size="2xs"
+                    variant="solid"
+                    colorPalette="orange"
+                    aria-label="Share with…"
+                    title="Share with…"
+                  >
                     <Plus />
                   </IconButton>
                 </Menu.Trigger>
@@ -224,17 +246,30 @@ function ShareCard({ share }: { share: Share }) {
                     </Text>
                   )}
                 </Box>
-                <IconButton
-                  size="2xs"
-                  variant="ghost"
-                  aria-label={m.kind === 'link' ? 'Revoke this link' : 'Stop sharing with them'}
-                  title={m.kind === 'link' ? 'Revoke this link' : 'Stop sharing with them'}
-                  onClick={() =>
-                    removeMember.mutate({ id: share.id, memberId: m.id }, { onError: failed('Could not remove it') })
-                  }
-                >
-                  <X />
-                </IconButton>
+                <HStack gap="0.5" flexShrink="0">
+                  {m.kind === 'link' && (
+                    <IconButton
+                      size="2xs"
+                      variant="ghost"
+                      color="fg.muted"
+                      aria-label="Rename this link"
+                      title="Rename this link"
+                      onClick={() => setNaming(m)}
+                    >
+                      <Pencil />
+                    </IconButton>
+                  )}
+                  <IconButton
+                    size="2xs"
+                    variant="ghost"
+                    colorPalette="red"
+                    aria-label={m.kind === 'link' ? 'Revoke this link' : 'Stop sharing with them'}
+                    title={m.kind === 'link' ? 'Revoke this link' : 'Stop sharing with them'}
+                    onClick={() => setRemoving(m)}
+                  >
+                    <X />
+                  </IconButton>
+                </HStack>
               </HStack>
             ))}
           </Stack>
@@ -242,6 +277,59 @@ function ShareCard({ share }: { share: Share }) {
       </Card.Body>
       <AddAccountDialog share={share} open={adding === 'account'} onClose={() => setAdding(null)} />
       <NewLinkDialog share={share} open={adding === 'link'} onClose={() => setAdding(null)} />
+      <RenameDialog
+        title="Rename the share"
+        hint="Everyone it’s shared with sees this name."
+        maxLength={200}
+        open={renaming}
+        name={share.name}
+        placeholder="Name"
+        onClose={() => setRenaming(false)}
+        onRename={(name) =>
+          name &&
+          name !== share.name &&
+          update.mutate({ id: share.id, patch: { name } }, { onError: failed('Could not rename it') })
+        }
+      />
+      <RenameDialog
+        title="Rename the link"
+        hint="For you only, to tell your links apart. Whoever opens the link never sees it."
+        maxLength={200}
+        open={!!naming}
+        name={naming?.label ?? null}
+        placeholder="Family, Clients…"
+        onClose={() => setNaming(null)}
+        onRename={(label) =>
+          naming &&
+          label !== naming.label &&
+          renameLink.mutate(
+            { id: share.id, memberId: naming.id, label },
+            { onError: failed('Could not rename the link') },
+          )
+        }
+      />
+      <ConfirmDialog
+        text={
+          removing
+            ? removing.kind === 'link'
+              ? {
+                  title: `Revoke ${removing.label ? `the link “${removing.label}”` : 'this link'}?`,
+                  body: 'Whoever has it can no longer open the share. A link revoked can’t be brought back: make another.',
+                }
+              : {
+                  title: `Stop sharing “${share.name}” with ${removing.displayName}?`,
+                  body: 'They lose it at once. You can share it with them again later.',
+                }
+            : null
+        }
+        confirm={removing?.kind === 'link' ? 'Revoke' : 'Stop sharing'}
+        onConfirm={() => {
+          const m = removing!;
+          setRemoving(null);
+          removeMember.mutate({ id: share.id, memberId: m.id }, { onError: failed('Could not remove it') });
+        }}
+        onClose={() => setRemoving(null)}
+      />
       <ConfirmDialog
         text={
           confirmDelete
