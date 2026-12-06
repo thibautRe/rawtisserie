@@ -65,8 +65,13 @@ documentation site) are in docs/guide/.
   staged files are formatted and staged again; one that also has unstaged changes stops
   the commit if what's staged isn't formatted. Commits with Rust also run clippy
   (warnings as errors; workspace lints in `Cargo.toml`). Silence a finding with an
-  `#[allow]` saying why, never by changing ported upstream code to please it. CI checks
-  all three on everything. Formatting commits go into `.git-blame-ignore-revs`.
+  `#[allow]` saying why, never by changing ported upstream code to please it. Commits
+  with TypeScript run oxlint on those files (`npm run lint`, `.oxlintrc.json`: ESLint's
+  rules, type-aware ones included, since typescript-eslint can't load TypeScript 7):
+  silence a finding with `// eslint-disable-next-line rule -- why`; unused ones fail.
+  CI checks all four on everything. Formatting and autofix commits go into
+  `.git-blame-ignore-revs`. The browser checks (`npm run test:browser -w @rawtisserie/web`,
+  every `perf/*.check.ts`) run in CI too.
 - A commit that fixes a GitHub issue says so with a closing keyword (`Fixes #N`, `Closes #N`
   for a feature), not a bare `(#N)`: GitHub closes the issue once it's on `main`. Work only
   recorded in the roadmap mentions `#N` without one. `/housekeeping`

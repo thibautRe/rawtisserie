@@ -3,3 +3,6 @@
 
 # style(rust): format with rustfmt (120 columns)
 b0dca63b19b40a74cfea1360ab8dcbe0ff892435
+
+# style(lint): oxlint's automatic fixes
+c56f30d82f9a271301b1e4bfa5ae8d31abe65743

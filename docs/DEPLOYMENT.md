@@ -342,7 +342,7 @@ For the same reason, `git clone` on the VPS needs a read-only deploy key; copyin
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`), on every push to `main` and every pull
-request. Four jobs run in parallel:
+request. Five jobs run in parallel:
 
 - **Rust:** `cargo test --workspace`, golden-image tests included. The golden RAWs are
   cached by `raws.txt`'s hash; when the golden test fails, its renders and ΔE heatmaps
@@ -350,19 +350,23 @@ request. Four jobs run in parallel:
   checked against ansel-denoise's PyTorch fixtures (`scripts/fetch-nn-fixtures.sh`,
   cached by that script's hash).
 - **TypeScript:** builds the wasm (`wasm-bindgen` pinned to the crate's version), then
-  `format:check`, `typecheck`, the workspaces' tests and the production web build. The
+  `format:check`, `typecheck`, `lint` (oxlint, `.oxlintrc.json`), the workspaces' tests and the production web build. The
   tests get an S3 server (`rclone serve s3`, `TEST_S3_*`) and a Postgres service (the
   deployed version, `TEST_DATABASE_URL`) for those that need one, which skip without them.
+- **Browser checks:** builds the wasm and fetches the golden RAWs as above, installs
+  Playwright's Chromium (cached by the lockfile's hash), and runs `test:browser`: every
+  `apps/web/perf/*.check.ts`, one file at a time (each builds the app and serves it on its
+  port), the API mocked.
 - **Container image:** builds the `Dockerfile`, with Buildx's GitHub Actions cache; its
   last step checks the image (`check-image.ts`, above).
 - **Deploy configuration:** `docker compose config` on `deploy/compose.yaml`,
   `caddy validate` on the Caddyfile, `shellcheck` on the backup, monitor and deploy
   scripts and a build of their images.
 
-Then, on pushes to `main` only and once all four passed, **Publish the image** builds it
+Then, on pushes to `main` only and once all five passed, **Publish the image** builds it
 again from the cache and pushes it to GHCR (`latest` and `sha-<commit>`, see
 [On a VPS](#on-a-vps-deploy)), with the workflow's `GITHUB_TOKEN`, and **Deploy** puts
 it on the VPS ("Deploying from CI" in [On a VPS](#on-a-vps-deploy)).
 
-Not in CI yet: the browser checks (`test:sliders`, `test:library`, `test:ui`,
-`test:perf`), which need Playwright's Chromium.
+Not in CI: `test:perf`, the slider drags' main-thread budgets, which depend on the
+machine (see the roadmap's Cross-cutting).

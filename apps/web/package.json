@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -p .",
     "test": "node --test 'src/**/*.test.ts'",
+    "test:browser": "node --test --test-concurrency=1 perf/*.check.ts",
     "test:perf": "node perf/sliders.perf.ts",
     "test:sliders": "node --test perf/sliders.check.ts",
     "test:picker": "node --test perf/picker.check.ts",

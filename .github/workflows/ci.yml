@@ -87,6 +87,7 @@ jobs:
       - run: ./scripts/fetch-golden-raws.sh
       - run: npm run format:check
       - run: npm run typecheck
+      - run: npm run lint
       # An S3 server for the object store's tests (apps/server/src/storage).
       - name: Start an S3 server
         run: >-
@@ -100,6 +101,45 @@ jobs:
           TEST_S3_SECRET_ACCESS_KEY: ci-secret
           TEST_DATABASE_URL: postgres://ci:ci@localhost:5432/test
       - run: npm run build --workspaces --if-present
+
+  # The web app's checks in a real browser (apps/web/perf/*.check.ts), on the production
+  # build, the API mocked. `test:perf`'s budgets depend on the machine: not here.
+  browser:
+    name: Browser checks (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      # Must match the wasm-bindgen crate version in Cargo.toml.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.129
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run build:wasm
+      - name: Cache golden RAWs
+        uses: actions/cache@v6
+        with:
+          path: crates/pipeline/tests/golden/raws
+          key: golden-raws-${{ hashFiles('crates/pipeline/tests/golden/raws.txt') }}
+      - run: ./scripts/fetch-golden-raws.sh
+      - name: Cache Playwright's browsers
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright install --with-deps chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+      - run: npx playwright install-deps chromium
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+      - run: npm run test:browser -w @rawtisserie/web
 
   image:
     name: Container image
@@ -145,7 +185,7 @@ jobs:
   publish:
     name: Publish the image
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [rust, web, image, deploy-config]
+    needs: [rust, web, browser, image, deploy-config]
     runs-on: ubuntu-latest
     permissions:
       contents: read
