@@ -6,7 +6,7 @@ import { photoCount } from './selectionText.ts';
 /** Photos per row: the range and default, and where it's remembered, on wide screens and phones. */
 export const COLUMNS = {
   wide: { min: 3, max: 12, initial: 6, key: 'library.columns' },
-  narrow: { min: 2, max: 6, initial: 3, key: 'library.columns.narrow' },
+  narrow: { min: 1, max: 6, initial: 2, key: 'library.columns.narrow' },
 } as const;
 
 const storedColumns = (narrow: boolean) => {
