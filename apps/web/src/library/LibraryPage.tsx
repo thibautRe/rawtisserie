@@ -9,8 +9,6 @@ import {
   HStack,
   Heading,
   IconButton,
-  Input,
-  InputGroup,
   Menu,
   Portal,
   Spinner,
@@ -18,7 +16,7 @@ import {
   Text,
 } from '@chakra-ui/react';
 import type { EditParams } from '@rawtisserie/pipeline';
-import { ChevronDown, Eye, Filter, FolderInput, ListRestart, Maximize, Search, Upload, Users } from 'lucide-react';
+import { ChevronDown, Eye, Filter, FolderInput, ListRestart, Maximize, Upload, Users } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
@@ -65,6 +63,7 @@ import { useConfirmLarge } from './useConfirmLarge.tsx';
 import { FilterActions, FilterCount, FilterSidebar } from './FilterSidebar.tsx';
 import { SortSelect } from './SortSelect.tsx';
 import { HEADER_SIZE } from '../lib/headerSize.ts';
+import { SearchBox } from './SearchBox.tsx';
 import { InfoPanel } from './InfoPanel.tsx';
 import { type LibraryReturnState, saveLibraryView, savedLibraryView } from './libraryView.ts';
 import { Loupe } from './Loupe.tsx';
@@ -726,14 +725,7 @@ export function LibraryPage() {
         <HStack px="3" py="2" borderBottomWidth="1px" gap={{ base: '2', md: '3' }} bg="bg.panel">
           <AppMenu />
           {scope.share && <ShareTitle share={scope.share} />}
-          <InputGroup startElement={<Search size={14} />} maxW={{ md: 'xs' }} flex={{ base: '1', md: 'initial' }}>
-            <Input
-              size={HEADER_SIZE}
-              placeholder="Search filename, title, tags…"
-              defaultValue={search.params.get('q') ?? ''}
-              onChange={(e) => search.set('q', e.target.value)}
-            />
-          </InputGroup>
+          <SearchBox search={search} />
           {narrow && (
             <IconButton
               size={HEADER_SIZE}

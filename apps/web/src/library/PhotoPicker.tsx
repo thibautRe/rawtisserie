@@ -8,15 +8,13 @@ import {
   Flex,
   HStack,
   IconButton,
-  Input,
-  InputGroup,
   Portal,
   Spinner,
   Stack,
   Text,
 } from '@chakra-ui/react';
 import type { Photo } from '@rawtisserie/api';
-import { Filter, Search } from 'lucide-react';
+import { Filter } from 'lucide-react';
 import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useLibraryPhotos } from '../api/hooks.ts';
 import { PanelDrawer } from '../components/PanelDrawer.tsx';
@@ -25,6 +23,7 @@ import { FilterActions, FilterCount, FilterSidebar } from './FilterSidebar.tsx';
 import { PhotoGrid } from './PhotoGrid.tsx';
 import { SortSelect } from './SortSelect.tsx';
 import { HEADER_SIZE } from '../lib/headerSize.ts';
+import { SearchBox } from './SearchBox.tsx';
 import { useStateSearch } from './useLibrarySearch.ts';
 
 /** Columns of the picker's grid. */
@@ -128,18 +127,7 @@ export function PhotoPicker({
               </PanelDrawer>
               <Flex direction="column" flex="1" minW="0">
                 <HStack px="3" py="2" borderBottomWidth="1px" gap={{ base: '2', md: '3' }}>
-                  <InputGroup
-                    startElement={<Search size={14} />}
-                    maxW={{ md: 'xs' }}
-                    flex={{ base: '1', md: 'initial' }}
-                  >
-                    <Input
-                      size={HEADER_SIZE}
-                      placeholder="Search filename, title, tags…"
-                      defaultValue={search.params.get('q') ?? ''}
-                      onChange={(e) => search.set('q', e.target.value)}
-                    />
-                  </InputGroup>
+                  <SearchBox search={search} />
                   {narrow ? (
                     <IconButton
                       size={HEADER_SIZE}

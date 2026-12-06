@@ -2312,6 +2312,28 @@ test('Clear all leaves the trees unfolded where they showed a picked collection 
   assert.equal(await page.getByText('Alice', { exact: true }).count(), 1);
 });
 
+test('the search box shows the filters’ query, and Enter searches for it alone', async () => {
+  await open('/?q=beach&tag=People%7CAlice&sort=filename');
+  const box = () => page.getByPlaceholder('Search filename, title, tags…');
+  await box().waitFor();
+  assert.equal(await box().inputValue(), 'beach');
+  // Cleared with the rest: the box doesn't keep a query that isn't applied.
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await page.waitForURL((u) => u.search === '?sort=filename');
+  await page.waitForFunction(
+    () => (document.querySelector('input[placeholder^="Search filename"]') as HTMLInputElement).value === '',
+  );
+  // Typed with filters on, Enter leaves the query alone (and the sort).
+  await open('/?q=bea&tag=People%7CAlice&sort=filename');
+  await box().waitFor();
+  await box().press('End');
+  await box().pressSequentially('ch');
+  await page.waitForURL((u) => u.searchParams.get('q') === 'beach');
+  await box().press('Enter');
+  await page.waitForURL((u) => u.search === '?sort=filename&q=beach');
+  assert.equal(await box().inputValue(), 'beach');
+});
+
 test('file formats: a checklist under RAW and Image, in the technical filters', async () => {
   await open('/?format=raw');
   // Opened by its filter, as from a shared link.
