@@ -491,7 +491,7 @@ function postVersion(remote: Remote, meta: SentVersion, file: Readable | null) {
     method: 'POST',
     headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
     body: Readable.toWeb(Readable.from(body())) as ReadableStream,
-    // @ts-expect-error Node's fetch needs this for a streamed body.
+    // Node's fetch needs this for a streamed body.
     duplex: 'half',
     timeoutMs: file ? ORIGINAL_TIMEOUT_MS : undefined,
   });
