@@ -138,8 +138,12 @@ export const PhotoListQuery = PhotoFilters.extend({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-/** The original's extension, lower case (null without one). */
-const EXTENSION = sql`lower(substring(p.original_filename from '\\.([^.]*)$'))`;
+/**
+ * The original's extension, lower case (null without one). Not a regular expression: the
+ * formats' counts read it for every version in scope, and one made them ten times slower.
+ */
+const EXTENSION = sql`(CASE WHEN strpos(p.original_filename, '.') > 0
+  THEN lower(reverse(split_part(reverse(p.original_filename), '.', 1))) END)`;
 
 /** The original's name without its extension. */
 export const STEM = sql`regexp_replace(p.original_filename, '\\.[^.]*$', '')`;
