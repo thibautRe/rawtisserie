@@ -913,7 +913,10 @@ Ideas, roughly by value for effort:
   rows), compiling took longer than running, and the compilations fought for the CPU:
   JIT is off for the database (migration 40). The formats' count read each file's
   extension with a regular expression, now `split_part` (10× faster). Counts went from
-  1.1 s to 90 ms, and 130 ms with a search. Left: the search itself (`ILIKE '%…%'` over six
+  1.1 s to 90 ms, and 130 ms with a search. In production (39k versions, 60k tags) the
+  formats' count went from 1.2 s to 50 ms; the tags' count then led, its 180k (version,
+  level) rows sorted to count each version once (on disk): levels are now made distinct
+  within each version (`VERSION_TAG_LEVELS`, also the tag tree's), 650 → 250 ms. Left: the search itself (`ILIKE '%…%'` over six
   columns and the tags, about 90 ms a query, in each of the ~10 a search runs). Only
   `pg_trgm` GIN indexes would serve it, with the condition reshaped to use them (the tags
   as text, e.g. a generated column): only if libraries get much bigger.
