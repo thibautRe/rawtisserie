@@ -45,6 +45,10 @@ Where things are:
 …/region/{regionName}/storage/{name}/policy/{userId}`, `readOnly`, `readWrite`,
   `admin` or `deny`), restores and object versions.
 - When v1 and v2 both have an operation, prefer v2. v1 is where v2 has nothing yet.
+- Production's project is `rawtisserie-prod` (`GET /v2/publicCloud/project` gives its
+  id). In v2, a bucket's id is its region and name, `GRA_rawtisserie-photos`; v1 takes
+  the region and the name separately. Object listings (with `withVersions=true`), sizes
+  and the S3 users' bucket policies (`GET …/user/{userId}/policy`) are in v1.
 
 ## Calling
 
