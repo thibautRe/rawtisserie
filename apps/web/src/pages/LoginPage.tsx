@@ -91,6 +91,11 @@ export function LoginPage() {
             </Stack>
           </Card.Body>
         </Card.Root>
+        {authConfig && (!authConfig.allowSignup || authConfig.landingPage) && !invite && mode === 'login' && (
+          <Text textStyle="sm" color="fg.muted" textAlign="center">
+            Full access to the library is by invitation only.
+          </Text>
+        )}
         {(authConfig?.allowSignup || invite) && (
           <Text textStyle="sm" color="fg.muted">
             {mode === 'login' ? 'New here? ' : 'Already have an account? '}

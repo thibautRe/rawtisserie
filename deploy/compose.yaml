@@ -31,6 +31,7 @@ services:
       # Caddy is the only way in: its X-Forwarded-For is the client's address.
       TRUST_PROXY: 'true'
       ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
+      LANDING_PAGE: ${LANDING_PAGE:-false}
       DEFAULT_STORAGE_QUOTA_GB: ${DEFAULT_STORAGE_QUOTA_GB:-}
       RENDER_CONCURRENCY: ${RENDER_CONCURRENCY:-2}
       S3_BUCKET: ${S3_BUCKET:-}

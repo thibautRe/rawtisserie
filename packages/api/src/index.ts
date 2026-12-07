@@ -9,6 +9,14 @@ export interface User {
   isAdmin: boolean;
 }
 
+/** How the instance signs people in, and what signed-out visitors see (`GET /api/auth/config`). */
+export interface AuthConfig {
+  /** Sign-up without an invitation (`ALLOW_SIGNUP`). */
+  allowSignup: boolean;
+  /** Signed out, `/` shows the landing page rather than the sign-in page (`LANDING_PAGE`). */
+  landingPage: boolean;
+}
+
 /** A user's original files against their quota, in bytes (`quota` null: unlimited). */
 export interface StorageUsage {
   /** Everything stored, the trash included. */

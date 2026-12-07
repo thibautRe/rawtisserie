@@ -48,6 +48,8 @@ export const config = {
   denoiseModelsDir: path.resolve(repoRoot, process.env.DENOISE_MODELS_DIR ?? 'models/denoise'),
   /** Sign-up without an invitation. */
   allowSignup: process.env.ALLOW_SIGNUP === 'true',
+  /** Signed out, `/` shows the landing page (the project's front page); else the sign-in page. */
+  landingPage: process.env.LANDING_PAGE === 'true',
   /** Quota of accounts created without an invitation. */
   defaultStorageQuota: defaultStorageQuota(),
   cookieSecure: process.env.COOKIE_SECURE === 'true',

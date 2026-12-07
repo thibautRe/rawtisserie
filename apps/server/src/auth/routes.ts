@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { AuthConfig } from '@rawtisserie/api';
 import { claimInvitation, findInvitation, invitationProblem } from '../accounts/invitations.ts';
 import { config } from '../config.ts';
 import { db, users } from '../db.ts';
@@ -113,7 +114,7 @@ export async function authRoutes(app: FastifyInstance) {
   app.get(
     '/api/auth/config',
     { config: { mcp: notForAgents('signing in and the account are the user’s') } },
-    async () => ({ allowSignup: config.allowSignup }),
+    async (): Promise<AuthConfig> => ({ allowSignup: config.allowSignup, landingPage: config.landingPage }),
   );
 
   app.get(

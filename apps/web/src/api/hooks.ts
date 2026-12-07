@@ -32,6 +32,7 @@ import type {
   AccessTokenPatch,
   TokenScope,
   AdminStats,
+  AuthConfig,
   AdminUser,
   BulkPatch,
   FacetValue,
@@ -74,7 +75,7 @@ export function useMe() {
 export function useAuthConfig() {
   return useQuery({
     queryKey: ['auth-config'],
-    queryFn: () => api.get<{ allowSignup: boolean }>('/api/auth/config'),
+    queryFn: () => api.get<AuthConfig>('/api/auth/config'),
     staleTime: Infinity,
   });
 }

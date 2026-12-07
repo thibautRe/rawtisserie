@@ -400,6 +400,14 @@ documentation site) are in docs/guide/.
   and Back closes it (`useBackCloses`: an entry of the history while it's open). Layout-only changes
   go in responsive style props; touch targets are `{ base: 'sm', md: '2xs' }`. A new
   side panel or toolbar must work at 390 px: `test:library` has a phone case.
+- The landing page (roadmap M9, `landing/`): signed out, `/` (`pages/HomePage.tsx`) shows it
+  when the server says so (`LANDING_PAGE`, in `GET /api/auth/config`), else the sign-in
+  page; an address with a search (the library's filters, `selected`) always signs in first.
+  Its demo develops sample RAW files bundled from `landing/samples/`: DNGs binned down by
+  `cargo run --release --example demo_raw -- photo.ARW out.dng 1800`, listed in
+  `samples.ts` with their edit (AVIF), their version's geometry and a thumbnail of the
+  demo's start (the default recipe, auto-tuned, in that geometry: how it's made is said there). It loads
+  nothing of the pipeline until scrolled near. In a browser: `npm run test:landing -w @rawtisserie/web`.
 - `/ui` (`pages/UiPage.tsx`) shows the UI's building blocks on one page, with static data
   and a dark/light toggle: add new shared components and patterns there. Fonts are tokens (`theme.ts`): `heading`, `body`, `label` (small uppercase
   labels) and `numeric` (values that change as you edit, with `tabular-nums`). `npm run test:ui -w @rawtisserie/web` renders it in every mode

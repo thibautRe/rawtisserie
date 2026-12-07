@@ -18,7 +18,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  └─▶ M8 Library workflow ... done, but 8.15 phase 2
 M6 Cloud processing ── independent; exports on the server (admins) done; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11 done; the rest before opening sign-ups
-M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, spinner, landing page, /develop page to do
+M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, landing page first version; spinner, /develop page to do
 M10 Responsive ─────── library on phones done; the developer after M6
 ```
 
@@ -839,18 +839,25 @@ results, `search_photos`' `compact` and `curate_photos`' unchanged count are don
   (Golos Text, Schibsted Grotesk and Atkinson Hyperlegible Next were the runners-up).
 - **Spinner:** a branded loading indicator instead of the default one. Reuse it for
   long loads (RAW decode, first render) with a progress hint.
-- **Landing page (L, before 1.0):** `rawtisserie.com` (production since 2026-11-30) is
-  both the project's front page and the app: signed out, `/` shows a landing page (what
-  RAWtisserie is, screenshots, the public developer to try, sign-up or the hosted plans,
-  self-hosting, a link to the docs); signed in, the library as today. Decided 2026-11-30
+- **Landing page (L, before 1.0) — first version 2026-12-07:** `rawtisserie.com`
+  (production since 2026-11-30) is both the project's front page and the app: signed
+  out, `/` shows a landing page; signed in, the library as today. Decided 2026-11-30
   against putting the app on `app.rawtisserie.com`: on one origin the server sees the
   session cookie and picks the page, and moving the app again later would sign everyone
-  out once more. Still to decide: built into the web app as a route, or a prebuilt static
-  bundle the server (or Caddy) serves to signed-out visitors (SEO, deploys independent
-  of the app); its own headers if it embeds anything third-party, since the app's
-  cross-origin isolation (COOP/COEP) would block it; whether self-hosted instances show it
-  (probably not: a setting, the sign-in page otherwise). The docs site (`docs/guide/`)
-  can go on a subdomain (`docs.rawtisserie.com`) any time.
+  out once more. Built 2026-12-07 as a route of the web app (`landing/`, lazy, shown by
+  `pages/HomePage.tsx`) behind `LANDING_PAGE` (off: the sign-in page, as self-hosted
+  instances want): the pitch, the two ways in (`/develop`, signing in; "by invitation
+  only" there and on the sign-in page while sign-up is closed), the library's photos,
+  features, privacy and self-hosting. Below the fold, a demo developer (`landing/Demo.tsx`)
+  mounted when scrolled near: five landscape RAW files binned down to DNGs of 2–3 MB
+  (`examples/demo_raw.rs`), each starting from scratch (the default recipe, auto-tuned)
+  in its version's geometry, developed by the real pipeline with exposure, white balance, filmic auto-tune,
+  contrast, toe and shoulder, vibrance, saturation and the white-preserving mixer (hues
+  capped at ±55°), hold-to-compare and reset. `npm run test:landing`. Still to do:
+  screenshots of the library and the developer, hosted plans or sign-up when they exist,
+  a link to the docs once they're a site (`docs.rawtisserie.com`), SEO (the page is
+  rendered in the browser: a prebuilt static page later if it matters), the OpenGraph
+  image.
 - **`/develop` page:** the public developer is the front door. Give it a proper landing
   state (drop zone, short pitch, sample RAWs to try, link to sign up) and polish its
   empty and loading states.

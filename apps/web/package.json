@@ -18,7 +18,8 @@
     "test:spotlight": "node --test perf/spotlight.check.ts",
     "test:library": "node --test perf/library.check.ts",
     "test:ui": "node --test perf/ui.check.ts",
-    "test:shapes": "node --test perf/shapes.check.ts"
+    "test:shapes": "node --test perf/shapes.check.ts",
+    "test:landing": "node --test perf/landing.check.ts"
   },
   "dependencies": {
     "@chakra-ui/react": "^3.37.0",

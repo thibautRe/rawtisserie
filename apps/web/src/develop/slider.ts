@@ -135,7 +135,7 @@ export const tracks = {
    * Like `hue`, for a hue shift slider spanning ±`span`°, with the colours where `curve`
    * puts them.
    */
-  hueShift: (hue: number, span: 90 | 180, curve = LINEAR) => {
+  hueShift: (hue: number, span: number, curve = LINEAR) => {
     const [lo, hi] = [curve.toPosition(-span), curve.toPosition(span)];
     const at = (d: number) => ((curve.toPosition(d) - lo) / (hi - lo)) * 100;
     // Stops every 2.5° near 0, where a fine curve spreads the colours, then every 15°.
