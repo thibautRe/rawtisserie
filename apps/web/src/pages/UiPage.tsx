@@ -1204,7 +1204,8 @@ const SERVER_EXPORTS: [string, ShownExport, boolean][] = [
     ]),
     false,
   ],
-  ['one photo, ready', serverExport('done', [exportFile(0, 'done')]), true],
+  ['done, two to share', serverExport('done', [exportFile(0, 'done'), exportFile(1, 'done')]), true],
+  ['one photo, exported', serverExport('done', [exportFile(0, 'done')]), true],
 ];
 
 const TRANSFER: Transfer = {
