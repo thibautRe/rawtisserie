@@ -16,7 +16,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules
                  ├─▶ M5 Compare ............ developer done; the library later
                  └─▶ M8 Library workflow ... done, but 8.15 phase 2
-M6 Cloud processing ── independent; step 1 (native renderer) useful on its own
+M6 Cloud processing ── independent; exports on the server (admins) done; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11 done; the rest before opening sign-ups
 M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, spinner, landing page, /develop page to do
 M10 Responsive ─────── library on phones done; the developer after M6
@@ -94,9 +94,8 @@ launch, is done), 4.2's auto-apply rules.
      the export's (4.9), and a vignette is the built-in Vignette preset (an exposure
      instance, masked). No dedicated vignette module (decided 2026-11-30): the masked
      exposure is the way, with better presets if needed.
-   - **Exports through MCP** ("a 4:5 JPEG at 2048 px for socials"): once exports can
-     run on the server (M6 step 1). With the app's limits: a tool says how long a large
-     export will take before starting one above 100 photos, and refuses more than 1000.
+   - ~~**Exports through MCP**~~ ("a 4:5 JPEG at 2048 px for socials"): done for admins
+     2026-12-07 (`export_photos`, M6), up to 50 photos at once.
 
 ---
 
@@ -348,6 +347,21 @@ auto_apply jsonb, position)`.
    - Originals are read over the storage provider's internal network (free at OVH),
      so render workers should run in the same region as the object storage (7.1).
 
+**Exports on the server, for admins — done** 2026-12-07 (a part of step 1, before the
+native renderer). For exporting from a phone (to post on social networks) without
+developing RAW files there. The export dialog (library and developer, one's own library)
+has "Render on the server", on by default on phones. An export is a job (`exports`,
+`export_items`, `apps/server/src/exports/server.ts`) run one photo at a time on an export
+worker thread with the wasm pipeline's `renderExport`, raw denoise included (single
+threaded: minutes). Files are kept in the object store under `exports/` for 24 hours
+(`SERVER_EXPORT_HOURS`), outside the quota; at most 50 photos an export
+(`MAX_SERVER_EXPORT`) and 50 exports kept. The app follows them on every page
+(`ServerExportProgress`) and, once done, fetches the files so that Save, or Share where
+the browser can share files (a phone's share sheet), works right on the tap. Agents
+(admin tokens) get `export_photos` and `get_export`, which answer an address per file
+that authorises by itself. Open: who else gets it (a plan's entitlement, 7.9) once the
+native renderer makes it cheap; exports from a share; a ZIP for many files on a desktop.
+
 Prerequisite worth doing early: introduce `RenderBackend` while the developer is still
 small, even with only the local implementation.
 
@@ -505,8 +519,8 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 - [8.3 Fullscreen preview for culling](ROADMAP-ARCHIVE.md#83-fullscreen-preview-for-culling-m--done).
   Not done: two-up (M5), browser-side tiles for the public developer.
 - [8.4 Export from the library: one photo or a selection](ROADMAP-ARCHIVE.md#84-export-from-the-library-one-photo-or-a-selection-ml--done).
-  Not done: the grid has no context menu to add it to. Later: server-side jobs for
-  cloud-compute users, after M6 step 1; AVIF/JPEG XL.
+  Not done: the grid has no context menu to add it to. Server-side exports: done for
+  admins (2026-12-07, M6); for other users later. Later: AVIF/JPEG XL.
 - [8.5 Export options](ROADMAP-ARCHIVE.md#85-export-options-m--done)
 - [8.6 Copy and paste edits](ROADMAP-ARCHIVE.md#86-copy-and-paste-edits-sm--done)
 - [8.7 Auto-tune when applying a preset or style](ROADMAP-ARCHIVE.md#87-auto-tune-when-applying-a-preset-or-style-m--done)
@@ -521,8 +535,8 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
   tree, splitting a collection at a photo (select from it and move them into a new one
   instead), and a photo's collection in its card or the loupe.
 - [8.17 MCP server: the library for agents](ROADMAP-ARCHIVE.md#817-mcp-server-the-library-for-agents-l--done).
-  Not done: brushes, detected subjects and faces as shapes (with 8.16). Later: exports,
-  after M6 step 1.
+  Not done: brushes, detected subjects and faces as shapes (with 8.16). Exports: done for
+  admins (`export_photos`, 2026-12-07, M6).
 - [8.21 Imports through the MCP server](ROADMAP-ARCHIVE.md#821-imports-through-the-mcp-server-ml--done).
   Not done: sidecars (`.xmp`) read on the server (`fileTags.ts`, `importedEdits.ts` run in
   the browser; agents give tags, rating and label as arguments), and the review's

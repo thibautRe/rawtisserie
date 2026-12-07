@@ -238,6 +238,15 @@ documentation site) are in docs/guide/.
   their own, so the layout stays. Something new in the library that changes photos
   checks `edit`. An owner changes a share's filters from the library
   (`EDIT_SHARE_PARAM` in the address, kept when filters change; `ShareFiltersBar`).
+- Exports on the server (roadmap M6, admins only: `requireAdmin`): `exports/server.ts`
+  runs `exports`/`export_items` jobs one photo at a time on its worker (`exports/worker.ts`,
+  the wasm `renderExport` as the browser's export, raw denoise included), files under
+  `exports/<id>/<position>` in the object store, swept after `SERVER_EXPORT_HOURS`, outside
+  the quota. What an export writes and names files by (`photoExportInfo`,
+  `photoFilenameFields`, `uniqueName`) is in `@rawtisserie/api`, shared by both sides. The
+  app follows them (`export/serverExports.ts`) and fetches the files before Save or Share,
+  since a share sheet opens only right on a tap. Agents get `export_photos`/`get_export`
+  (admin tokens), with an address per export that authorises by itself (`link_hash`).
 - Storage quotas count original files only (`accounts/quota.ts`); anything new that
   stores user files must decide whether it counts, and check `fits` before storing.
   Admin-only routes use `requireAdmin` (and the page checks `isAdmin` too).
