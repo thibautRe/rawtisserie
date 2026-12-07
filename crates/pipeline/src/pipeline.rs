@@ -731,10 +731,12 @@ impl Developer {
             let feather = feather * (1 + drawn.iter().filter(|(_, d)| d.has_raster()).count());
             let padding = (detail + feather).next_multiple_of(32);
             // Light from past the margin would be missing from a glow, unevenly from one
-            // region to the next: a wide one gets all it reaches, up to the whole frame.
+            // region to the next: a wide one gets the whole frame, the same for every
+            // region, so that panning reuses it (`prepare_slot`) rather than developing
+            // most of the frame again for each.
             let wide_glow =
                 steps.iter().any(|s| matches!(s.op, DetailOp::Glow { .. }) && s.margin((width, height)) > MAX_PADDING);
-            if wide_glow { padding } else { padding.min(MAX_PADDING) }
+            if wide_glow { width.max(height) } else { padding.min(MAX_PADDING) }
         } else {
             0
         };
@@ -998,6 +1000,37 @@ impl Developer {
         self.slots.insert(0, slot);
         self.slots.truncate(MAX_SLOTS);
         let mut changed = false;
+
+        // Regions whose padding covers the same pixels (a wide glow develops the whole
+        // frame for each): the stages another region's slot made over them are moved
+        // here rather than made again. Kept in each slot, three full-size copies were too
+        // much for the browser's memory.
+        if self.slots[0].geometry.as_ref().map(|(k, _)| k) != Some(&gkey)
+            && let Some(at) = self.slots[1..].iter().position(|s| s.geometry.as_ref().is_some_and(|(k, _)| *k == gkey))
+        {
+            let (r, p) = (plan.region, plan.padded);
+            let inner = Region { x: r.x - p.x, y: r.y - p.y, ..r };
+            let donor = &mut self.slots[at + 1];
+            let geometry = donor.geometry.take();
+            let masks = donor.masks.take().map(|m| {
+                let cropped = if inner == Region::full(p.width, p.height) {
+                    m.planes.clone()
+                } else {
+                    m.planes.iter().map(|q| q.crop(p.width, inner)).collect()
+                };
+                DrawnMasks { cropped, ..m }
+            });
+            // Its masks over the region can't be cropped again from what's kept: made again.
+            let detail = donor.detail.take().filter(|d| d.step_masks.is_empty()).and_then(|d| {
+                let image = d.padded.as_ref()?.crop(inner);
+                Some(Detail { image, ..d })
+            });
+            donor.point_masks = None;
+            donor.sensor_clip = None;
+            let slot = &mut self.slots[0];
+            (slot.geometry, slot.masks, slot.detail) = (geometry, masks, detail);
+            changed = true;
+        }
 
         if self.slots[0].geometry.as_ref().map(|(k, _)| k) != Some(&gkey) {
             let slot = &mut self.slots[0];

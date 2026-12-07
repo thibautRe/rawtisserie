@@ -609,3 +609,21 @@ fn multiple_exposure_changes_the_render() {
     p.modules.retain(|m| m.module.kind() != rawtisserie_pipeline::params::ModuleKind::MultipleExposure);
     assert_eq!(dev.render(&p, size, Quality::Final).data, plain.data);
 }
+
+/// Panning at 100 % with a glow reaching past the margin: each region develops the whole
+/// frame, kept once (moved from one region's slot to the next), not per region. Three
+/// full-size copies ran the browser out of memory, which left the developer unusable.
+#[test]
+fn a_wide_glow_keeps_one_copy_of_the_frame() {
+    let mut dev = developer();
+    let mut p = EditParams::default_for(dev.metadata());
+    p.add(Glow { threshold: 0.0, radius: 1000.0, ..Glow::default() });
+    let at = |x| RenderSize::FULL.with_region(Region { x, y: 1000, width: 800, height: 600 });
+    let first = dev.render(&p, at(1000), Quality::Final);
+    let panned = dev.render(&p, at(1040), Quality::Final);
+    assert!(!dev.is_spatial_cached(&p, at(1000)), "the first region kept its own copy");
+    assert!(dev.is_spatial_cached(&p, at(1040)));
+    // The same pixels as developed for each region alone.
+    assert_eq!(dev.render(&p, at(1000), Quality::Final).data, first.data);
+    assert_eq!(developer().render(&p, at(1040), Quality::Final).data, panned.data);
+}
