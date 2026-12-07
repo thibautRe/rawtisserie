@@ -4,7 +4,20 @@
  * developer's controls. Mounted only once the visitor scrolls near it: the worker, the
  * wasm module and the RAW file are several MB.
  */
-import { Box, Button, Center, Flex, HStack, Image, Progress, Spinner, Stack, Tabs, Text } from '@chakra-ui/react';
+import {
+  Box,
+  Button,
+  type ButtonProps,
+  Center,
+  Flex,
+  HStack,
+  Image,
+  Progress,
+  Spinner,
+  Stack,
+  Tabs,
+  Text,
+} from '@chakra-ui/react';
 import {
   AUTO_TUNE_SIZE,
   type EditParams,
@@ -230,7 +243,8 @@ export function Demo() {
   return (
     <Stack gap="4">
       {/* The samples */}
-      <HStack gap="2" overflowX="auto" pb="1" role="group" aria-label="Sample photos">
+      {/* Padded: a scrolling row clips on every side, and the ring reaches 4px out. */}
+      <HStack gap="2" overflowX="auto" p="1" m="-1" role="group" aria-label="Sample photos">
         {SAMPLES.map((s) => (
           <Box
             key={s.id}
@@ -373,6 +387,7 @@ export function Demo() {
             <Button size="sm" variant="ghost" disabled={disabled || !edited} onClick={reset}>
               <RotateCcw /> Reset
             </Button>
+            <OpenOwn display={{ base: 'none', md: 'flex' }} ml="auto" />
           </HStack>
         </Stack>
 
@@ -552,11 +567,18 @@ export function Demo() {
           </Tabs.Root>
         </Box>
       </Flex>
-      <Button size="sm" variant="ghost" colorPalette="orange" asChild alignSelf={{ base: 'start', md: 'end' }}>
-        <Link to="/develop">
-          Open your own RAW file <ArrowRight />
-        </Link>
-      </Button>
+      <OpenOwn display={{ base: 'flex', md: 'none' }} alignSelf="start" />
     </Stack>
+  );
+}
+
+/** The way to the developer: beside compare and reset on wide screens, below the controls on phones. */
+function OpenOwn(props: ButtonProps) {
+  return (
+    <Button size="sm" variant="ghost" colorPalette="orange" asChild {...props}>
+      <Link to="/develop">
+        Open your own RAW file <ArrowRight />
+      </Link>
+    </Button>
   );
 }
