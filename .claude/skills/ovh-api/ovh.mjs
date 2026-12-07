@@ -5,16 +5,20 @@
 //   node ovh.mjs sections v2 [text]            sections whose path has `text`
 //   node ovh.mjs ops v2 <section> [text]       a section's operations
 //   node ovh.mjs find v2 <text>                operations in every section (path or summary)
+//   node ovh.mjs describe v2 <section> <METHOD> <path>   parameters, body and response
+//   node ovh.mjs call <METHOD> </v1|/v2 path> [--data JSON|@file] [--yes]
 //
 // A section is a developer hub path (`public-cloud/storage/object-storage/replication`)
 // or, starting with `/`, one of the APIs the version's root lists (`/cloud`): the hub
 // leaves much of v1 out (S3 users, their credentials and policies are only in `/cloud`).
-//   node ovh.mjs describe v2 <section> <METHOD> <path>   parameters, body and response
-//   node ovh.mjs call <METHOD> </v1|/v2 path> [--data JSON|@file] [--yes]
 //
-// The token is OVH_TOKEN, or the file ~/.config/ovh/token. Specs are cached for a day
+// Calls authenticate as a service account (OAuth2 client credentials): its id and
+// secret are in ~/.config/ovh/service-account.json (`{ "clientId", "clientSecret" }`),
+// or OVH_CLIENT_ID and OVH_CLIENT_SECRET. Its access tokens last an hour; the script
+// fetches one when needed and keeps it in ~/.cache/ovh-api/token.json until it
+// expires. OVH_TOKEN, when set, is used as it is instead. Specs are cached for a day
 // in ~/.cache/ovh-api.
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -106,13 +110,79 @@ function resolve(doc, node, seen = new Set()) {
   return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, resolve(doc, v, seen)]));
 }
 
-async function token() {
-  if (process.env.OVH_TOKEN) return process.env.OVH_TOKEN.trim();
+const TOKEN_URL = 'https://www.ovh.com/auth/oauth2/token';
+const ACCOUNT_FILE = path.join(homedir(), '.config', 'ovh', 'service-account.json');
+const TOKEN_FILE = path.join(CACHE, 'token.json');
+/** A token this close to its expiry is replaced rather than sent. */
+const TOKEN_MARGIN_MS = 60 * 1000;
+
+async function serviceAccount() {
+  if (process.env.OVH_CLIENT_ID && process.env.OVH_CLIENT_SECRET)
+    return { clientId: process.env.OVH_CLIENT_ID, clientSecret: process.env.OVH_CLIENT_SECRET };
+  let account;
   try {
-    return (await readFile(path.join(homedir(), '.config', 'ovh', 'token'), 'utf8')).trim();
-  } catch {
-    return fail('No token: set OVH_TOKEN, or put it in ~/.config/ovh/token (chmod 600).');
+    account = JSON.parse(await readFile(ACCOUNT_FILE, 'utf8'));
+  } catch (err) {
+    if (err.code !== 'ENOENT') fail(`${ACCOUNT_FILE} can't be read: ${err.message}`);
+    fail(
+      `No credentials: put the service account's id and secret in ${ACCOUNT_FILE} ` +
+        '({ "clientId": "…", "clientSecret": "…" }, chmod 600), or set OVH_CLIENT_ID and OVH_CLIENT_SECRET.',
+    );
   }
+  if (!account.clientId || !account.clientSecret) fail(`${ACCOUNT_FILE} needs clientId and clientSecret.`);
+  return account;
+}
+
+/**
+ * A bearer token: OVH_TOKEN as it is, or the service account's, from the cache while it
+ * lasts (`fresh` skips the cache: the API refused it).
+ */
+async function token({ fresh = false } = {}) {
+  if (process.env.OVH_TOKEN) return process.env.OVH_TOKEN.trim();
+  const { clientId, clientSecret } = await serviceAccount();
+  if (!fresh) {
+    try {
+      const saved = JSON.parse(await readFile(TOKEN_FILE, 'utf8'));
+      if (saved.clientId === clientId && saved.expiresAt - TOKEN_MARGIN_MS > Date.now()) return saved.accessToken;
+    } catch {
+      // None saved yet.
+    }
+  }
+  const response = await fetch(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+    body: new URLSearchParams({
+      grant_type: 'client_credentials',
+      client_id: clientId,
+      client_secret: clientSecret,
+      scope: 'all',
+    }),
+  });
+  const text = await response.text();
+  let answer = {};
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    // Not JSON: reported below.
+  }
+  if (!response.ok || !answer.access_token) {
+    // Only OVH's error, never the request: it holds the secret.
+    const reason = answer.error
+      ? `${answer.error}${answer.error_description ? `: ${answer.error_description}` : ''}`
+      : text;
+    fail(`No token from ${TOKEN_URL} (${response.status}): ${reason.slice(0, 500)}`);
+  }
+  const saved = {
+    clientId,
+    accessToken: answer.access_token,
+    expiresAt: Date.now() + (answer.expires_in ?? 3600) * 1000,
+  };
+  await mkdir(CACHE, { recursive: true });
+  // Created readable by the user only, before the token goes in.
+  await rm(TOKEN_FILE, { force: true });
+  await writeFile(TOKEN_FILE, JSON.stringify(saved), { mode: 0o600 });
+  await chmod(TOKEN_FILE, 0o600);
+  return saved.accessToken;
 }
 
 async function call(args) {
@@ -130,10 +200,15 @@ async function call(args) {
   }
   if (upper !== 'GET' && !args.includes('--yes'))
     fail(`${upper} changes things on the account: add --yes once the user has agreed to it.`);
-  const headers = { authorization: `Bearer ${await token()}`, accept: 'application/json' };
-  if (match[1] === 'v2') headers['X-Schemas-Version'] = SCHEMAS_VERSION;
-  if (body !== undefined) headers['content-type'] = 'application/json';
-  const response = await fetch(`${API}${target}`, { method: upper, headers, body });
+  const send = async (bearer) => {
+    const headers = { authorization: `Bearer ${bearer}`, accept: 'application/json' };
+    if (match[1] === 'v2') headers['X-Schemas-Version'] = SCHEMAS_VERSION;
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    return fetch(`${API}${target}`, { method: upper, headers, body });
+  };
+  let response = await send(await token());
+  // A saved token revoked or expired early: once more with a new one.
+  if (response.status === 401 && !process.env.OVH_TOKEN) response = await send(await token({ fresh: true }));
   const text = await response.text();
   let out = text;
   try {

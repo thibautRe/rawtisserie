@@ -57,9 +57,23 @@ node ovh.mjs call PUT /v2/publicCloud/project/<id>/storage/object/bucket/<name>/
 
 The path starts with its version. The script sends `authorization: Bearer <token>`
 and, to v2, `X-Schemas-Version: 2026-06`. Errors print the status, OVH's query id and
-the body, and exit 1. The token is `OVH_TOKEN` or the file `~/.config/ovh/token`. Never
-print it, write it into the repository, or pass it to anything but this script. If it's
-missing or expired (401, 403), ask the user for one. Don't look for it elsewhere.
+the body, and exit 1.
+
+It signs in as the user's OVH service account. The account's id and secret are in
+`~/.config/ovh/service-account.json` (`{ "clientId": "…", "clientSecret": "…" }`), or
+in `OVH_CLIENT_ID`/`OVH_CLIENT_SECRET`. The script exchanges them for an hour's access
+token (`https://www.ovh.com/auth/oauth2/token`), kept in
+`~/.cache/ovh-api/token.json` (mode 600) and replaced when it expires or the API
+refuses it. `OVH_TOKEN`, when set, is sent as it is instead. Never read, print or copy
+these files or variables, write them into the repository, or pass them to anything but
+this script. The script reads them itself.
+
+- **No credentials, or `invalid_client`:** the user creates a service account in the
+  Control Panel (Identity and Access Management → Identities → Service account) and
+  writes that file. Ask; don't look for credentials elsewhere.
+- **403 `Client::Forbidden`:** the account's IAM policy doesn't allow that action.
+  The API console shows each call's "IAM actions". Tell the user which one is
+  missing; don't work around it.
 
 **Only GET is free.** Anything else changes the account that runs production, so the
 script refuses it without `--yes`. Pass `--yes` only once the user has agreed to that
