@@ -241,13 +241,19 @@ Then make yourself an admin (see [Accounts](#accounts)).
 "Deploying from CI" in [On a VPS](#on-a-vps-deploy)). By hand, `./deploy.sh <full commit sha>` in
 the deploy directory does the same; it pins that build in `.env` (`RAWTISSERIE_IMAGE`),
 so rolling back is deploying an older commit's SHA. Migrations run when the app starts,
-and aren't undone by a rollback. A change to `deploy/` itself (compose file, Caddyfile,
-backup and monitor services, `deploy.sh`) isn't deployed by CI: copy the files across (`git pull`
-or `scp`), then `docker compose up -d`.
+and aren't undone by a rollback. `deploy/` itself (compose file, Caddyfile, backup and
+monitor services, `deploy.sh`) is deployed with it: the image carries the commit's
+`deploy/` (`/app/deploy`), and `deploy.sh` installs those files before starting it,
+refusing if the new compose file doesn't work with the machine's `.env`. Then
+`docker compose up -d` recreates whatever service's configuration changed, backup and
+monitor are rebuilt if theirs did, and Caddy reloads a new Caddyfile. A rollback puts
+back that commit's files too. `.env` is the machine's own: only `RAWTISSERIE_IMAGE` is
+written there. Images from before 2026-12-07 have no `deploy/`: deploying one leaves the
+files as they are.
 
 **Deploying from CI:** the workflow's last job, **Deploy**, after the image is
 published, connects to the VPS over SSH and runs `deploy.sh` with the commit's SHA:
-it pulls `sha-<commit>`, records it in `.env`, restarts the app and waits for
+it pulls `sha-<commit>`, installs its deploy files, records it in `.env`, restarts the app and waits for
 `/api/health`, failing with the app's logs if it doesn't answer. Its key is in the
 repository's secrets (`DEPLOY_SSH_KEY`, with the server's host key in
 `DEPLOY_KNOWN_HOSTS` and the address in the `DEPLOY_HOST` variable), and on the server

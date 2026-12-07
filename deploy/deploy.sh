@@ -3,6 +3,11 @@
 # command of its key (see docs/DEPLOYMENT.md, "Deploying from CI"), with the commit's
 # full SHA as the only input. Also works by hand: ./deploy.sh <sha>.
 #
+# The image carries that commit's deploy/ directory (/app/deploy): its files are
+# installed here first (compose file, Caddyfile, backup and monitor services, this
+# script), so the machine always runs the configuration of the build it runs, rolling
+# back included. .env is the machine's own and never touched, but for the image.
+#
 # The image is recorded in .env (RAWTISSERIE_IMAGE), so a later `docker compose up`
 # keeps it. Fails, with the app's last logs, if it doesn't answer its health check.
 set -eu
@@ -22,9 +27,42 @@ fi
 cd "$(dirname "$0")"
 image=ghcr.io/thibautre/rawtisserie:sha-$sha
 docker pull -q "$image" >/dev/null
+
+# The deploy files, from the image (older images have none: the files stay as they are).
+staging=$(mktemp -d)
+trap 'rm -rf "$staging"' EXIT
+container=$(docker create "$image")
+if docker cp "$container:/app/deploy/." "$staging" 2>/dev/null; then
+  docker rm "$container" >/dev/null
+  # Refused before anything changes if the new compose file doesn't work with this .env.
+  docker compose -f "$staging/compose.yaml" --env-file .env config --quiet
+  caddyfile=$(cat Caddyfile 2>/dev/null || true)
+  # Each file replaced whole (a new inode: this script, running, keeps reading its own).
+  (cd "$staging" && find . -type f) | while read -r file; do
+    if ! cmp -s "$staging/$file" "$file" 2>/dev/null; then
+      mkdir -p "$(dirname "$file")"
+      cp -p "$staging/$file" "$file.new"
+      mv "$file.new" "$file"
+      echo "updated ${file#./}"
+    fi
+  done
+  [ "$caddyfile" = "$(cat Caddyfile)" ] || caddy_changed=1
+else
+  docker rm "$container" >/dev/null
+  echo "no deploy files in $image: keeping these" >&2
+fi
+
 sed -i "s|^RAWTISSERIE_IMAGE=.*|RAWTISSERIE_IMAGE=$image|" .env
 grep -q "^RAWTISSERIE_IMAGE=$image\$" .env || echo "RAWTISSERIE_IMAGE=$image" >>.env
-docker compose up -d app
+# Everything, so a service whose configuration changed is recreated (the others are left
+# running). Backup and monitor are built here: their layers are cached, so this is quick
+# unless their files changed.
+docker compose build -q backup monitor
+docker compose up -d
+# Caddy reads its file at start: a new one is reloaded (no restart, no dropped requests).
+if [ "${caddy_changed:-}" ]; then
+  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+fi
 
 health="fetch('http://127.0.0.1:4000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
 for _ in $(seq 1 60); do

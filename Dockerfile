@@ -75,6 +75,10 @@ COPY --from=denoise-models /src/models/denoise models/denoise
 # missing one of its files fails to build here, not in production.
 RUN node apps/server/src/scripts/check-image.ts
 RUN mkdir /data && chown node:node /data
+# The machine's side of this build (compose file, Caddyfile, backup and monitor, the deploy
+# script): deploy.sh installs it from the image it deploys. Late: it changes more often
+# than the layers above, and it's small.
+COPY deploy deploy
 USER node
 # The commit it's built from (CI passes it, `--build-arg REVISION=…`): renders that failed
 # are tried again by each new build. Without it, each start counts as a new one. Last, so
