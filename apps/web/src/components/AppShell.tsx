@@ -1,6 +1,7 @@
-import { Box } from '@chakra-ui/react';
+import { Box, Stack } from '@chakra-ui/react';
 import { Outlet } from 'react-router';
 import { ExportProgress } from '../export/ExportProgress.tsx';
+import { ServerExportProgress } from '../export/ServerExportProgress.tsx';
 
 /** Full-height page. Navigation lives in each page's toolbar (see `AppMenu`). */
 export function AppShell() {
@@ -8,8 +9,11 @@ export function AppShell() {
     // dvh: on phones, the height between the browser's toolbars as they are now.
     <Box as="main" h="100dvh">
       <Outlet />
-      {/* A library export keeps going from one page to the next. */}
-      <ExportProgress />
+      {/* Exports keep going from one page to the next: the browser's, and the server's (admins). */}
+      <Stack position="fixed" bottom="4" left="4" zIndex="toast" gap="2" maxW="calc(100vw - 2rem)">
+        <ExportProgress />
+        <ServerExportProgress />
+      </Stack>
     </Box>
   );
 }

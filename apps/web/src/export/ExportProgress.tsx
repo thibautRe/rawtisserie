@@ -16,10 +16,6 @@ export function ExportProgress() {
 
   return (
     <Box
-      position="fixed"
-      bottom="4"
-      left="4"
-      zIndex="toast"
       w="xs"
       p="3"
       bg="bg.panel"

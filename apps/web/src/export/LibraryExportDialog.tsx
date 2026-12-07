@@ -7,6 +7,7 @@ import { photoFilenameFields } from '../develop/exportInfo.ts';
 import { useExportSetup } from '../develop/useExportSettings.ts';
 import { useStableCallback } from '../develop/useStableCallback.ts';
 import { type ExportSource, startExport } from './bulkExport.ts';
+import { startServerExport } from './serverExports.ts';
 
 /**
  * The export dialog for library photos (roadmap 8.4): the developer's settings and
@@ -17,6 +18,7 @@ export function LibraryExportDialog({
   photos,
   preview,
   source,
+  server = false,
   onClose,
 }: {
   /** The photos to export, in order; null when closed. */
@@ -24,6 +26,8 @@ export function LibraryExportDialog({
   preview: Photo | null;
   /** Where the photos are read from: one's own library unless given (a share). */
   source?: ExportSource;
+  /** Rendering on the server can be chosen (roadmap M6: admins, their own library). */
+  server?: boolean;
   onClose: () => void;
 }) {
   const setup = useExportSetup();
@@ -48,9 +52,10 @@ export function LibraryExportDialog({
   const [shown, setShown] = useState(photos);
   if (photos && photos !== shown) setShown(photos);
   const fields = useMemo(() => (shown ?? []).map(photoFilenameFields), [shown]);
-  const onExport = useStableCallback((settings: ExportSettings) => {
+  const onExport = useStableCallback((settings: ExportSettings, where: { server: boolean }) => {
     if (!photos) return;
     setup.remember(settings);
+    if (where.server) return void startServerExport({ ids: photos.map((p) => p.id) }, settings);
     if (!startExport(photos, settings, source))
       toaster.create({ type: 'info', title: 'An export is already running', duration: 3000 });
   });
@@ -66,6 +71,7 @@ export function LibraryExportDialog({
       filenameFields={fields}
       onClose={onClose}
       onExport={onExport}
+      server={server}
       onSavePreset={setup.savePreset}
       onDeletePreset={setup.deletePreset}
     />

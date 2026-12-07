@@ -39,6 +39,7 @@ import type { CompareVersion } from './compare.ts';
 import type { PhotoLoading } from './stage.tsx';
 import { useLeaveWarning } from '../lib/useLeaveWarning.ts';
 import { DeveloperView } from './DeveloperView.tsx';
+import { startServerExport } from '../export/serverExports.ts';
 import { chooseLocalExposure, localExposure, useExposurePicker } from './ExposurePicker.tsx';
 import type { ExposureSource } from './renderBackend.ts';
 import { FilmRoll } from './FilmRoll.tsx';
@@ -346,6 +347,7 @@ function LibraryDeveloper({ id }: { id: string }) {
   const scope = useLibraryScope();
   const access = useLibraryAccess();
   const shared = !!scope.share;
+  const { data: me } = useMe();
   const sources = useMemo(
     () => (shared ? { exposures: originalByHashAt(scope.api), luts: lutTableAt(scope.api) } : null),
     [shared, scope.api],
@@ -517,6 +519,12 @@ function LibraryDeveloper({ id }: { id: string }) {
         // entry (and its import) after the developer opened (the version keeps it either way).
         startWith={startWith ?? null}
         importedEdits={photo?.importedEdits ?? null}
+        // Exports on the server (roadmap M6): admins, in their own library.
+        serverExport={
+          me?.isAdmin && !shared && access.edit && photo
+            ? (settings) => void startServerExport({ ids: [photo.id] }, settings)
+            : undefined
+        }
         versions={
           !access.edit || !photo ? undefined : (whenSaved) => <VersionMenu photo={photo} whenSaved={whenSaved} />
         }

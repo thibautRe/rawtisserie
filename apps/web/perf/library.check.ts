@@ -16,7 +16,7 @@ import { type PreviewServer, build, preview } from 'vite';
 import { existsSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { defaultEditParams } from '@rawtisserie/pipeline';
-import type { Photo, PhotoDetail, TrashItem, ZoomInfo } from '@rawtisserie/api';
+import type { Photo, PhotoDetail, ServerExport, TrashItem, ZoomInfo } from '@rawtisserie/api';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const PORT = 4182;
@@ -190,6 +190,10 @@ const COLLECTIONS: MockCollection[] = [
   },
 ];
 let collections: MockCollection[] = [];
+/** The signed-in user is an admin (exports on the server, roadmap M6). */
+let admin = false;
+/** Exports on the server (`/api/exports`): done the second time they're asked about. */
+let serverExports: ServerExport[] = [];
 
 /** The trash: two photos, one deleted in the app, one by an agent, with tags and a collection. */
 const TRASH: TrashItem[] = [
@@ -263,6 +267,8 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   filterPresets = [];
   collections = COLLECTIONS.map((c) => ({ ...c }));
   trashQueries = [];
+  admin = false;
+  serverExports = [];
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url());
     const json = (body: unknown) => route.fulfill({ json: body });
@@ -370,7 +376,43 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
       }
       return json({ versions: [] });
     }
-    if (path === '/api/auth/me') return json({ user: { id: 'u', email: 'a@b.c', displayName: 'A', isAdmin: false } });
+    if (path === '/api/auth/me') return json({ user: { id: 'u', email: 'a@b.c', displayName: 'A', isAdmin: admin } });
+    if (path === '/api/exports' && method === 'POST') {
+      const { target, settings } = route.request().postDataJSON() as ServerExport & { target: { ids: string[] } };
+      const made: ServerExport = {
+        id: `e${serverExports.length}`,
+        status: 'running',
+        settings,
+        files: target.ids.map((versionId, position) => ({
+          position,
+          versionId,
+          name: `${PHOTOS.find((p) => p.id === versionId)?.filename.replace(/\.\w+$/, '')}.jpg`,
+          status: 'waiting',
+          error: null,
+          size: null,
+        })),
+        agentName: null,
+        createdAt: new Date().toISOString(),
+        finishedAt: null,
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      };
+      serverExports = [made, ...serverExports];
+      return route.fulfill({ status: 201, json: { export: made, link: '/api/export-links/t' } });
+    }
+    if (path === '/api/exports') return json(serverExports);
+    const serverExport = /^\/api\/exports\/(e\d+)(\/files\/\d+)?$/.exec(path);
+    if (serverExport) {
+      const e = serverExports.find((x) => x.id === serverExport[1])!;
+      if (serverExport[2])
+        return route.fulfill({ contentType: 'image/jpeg', body: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+      const done: ServerExport = {
+        ...e,
+        status: 'done',
+        files: e.files.map((f) => ({ ...f, status: 'done', size: 4 })),
+      };
+      serverExports = serverExports.map((x) => (x === e ? done : x));
+      return json(done);
+    }
     if (path === '/api/account/storage') return json({ used: 0, quota: null });
     if (path === '/api/versions/position') {
       const q = url.searchParams.get('q') ?? '';
@@ -2625,6 +2667,7 @@ test('on a phone: filters in a drawer, a tap opens the loupe and a swipe moves o
   await page.getByRole('menuitem', { name: /Export…/ }).click();
   const exportDialog = page.getByRole('dialog', { name: 'Export' });
   await exportDialog.getByRole('button', { name: 'Export JPEG' }).waitFor();
+  assert.equal(await exportDialog.getByText('Render on the server').count(), 0, 'offered to someone not an admin');
   const noSideways = await exportDialog.evaluate((el) =>
     [...el.querySelectorAll('*')].every((e) => e.getBoundingClientRect().right <= window.innerWidth + 0.5),
   );
@@ -2878,4 +2921,52 @@ test('the trash: what the library shows of a photo, read-only, by tag or collect
   await page.goBack();
   await details.waitFor({ state: 'detached' });
   assert.equal(new URL(page.url()).pathname, '/settings/trash');
+});
+
+test('an admin exports on the server from a phone, then saves the file (roadmap M6)', async () => {
+  await open('/', PHONE);
+  admin = true;
+  // No share sheet (Chromium has one on some systems): the files are downloaded.
+  await page.addInitScript(() => {
+    const proto = Navigator.prototype as unknown as Record<string, unknown>;
+    delete proto.share;
+    delete proto.canShare;
+  });
+  await page.reload();
+  await page.locator('[data-photo-id="v2"]').tap();
+  await page.getByText('2 / 6').waitFor();
+  const details = page.locator('[data-loupe-details]');
+  await page.getByRole('button', { name: 'Scroll to the details' }).click();
+  await details.getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: /Export…/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await dialog.getByRole('button', { name: 'Export JPEG' }).waitFor();
+  // On by default on a phone.
+  const onServer = dialog.getByLabel('Render on the server');
+  assert.equal(await onServer.isChecked(), true);
+  await dialog.getByRole('button', { name: 'Export JPEG' }).click();
+  const made = sent.find((r) => r.path === '/api/exports')?.body as { target: { ids: string[] } };
+  assert.deepEqual(made.target, { ids: ['v2'] });
+  // Followed until it's done, then its file is here to save.
+  const panel = page.getByRole('status', { name: 'Export on the server' });
+  await panel.getByText('city-2.jpg ready').waitFor();
+  const download = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  assert.equal((await download).suggestedFilename(), 'city-2.jpg');
+  // Dismissed, it stays so on the next visit.
+  await panel.getByRole('button', { name: 'Dismiss' }).click();
+  await panel.waitFor({ state: 'detached' });
+  await page.reload();
+  await page.locator('[data-photo-id="v2"]').waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await panel.count(), 0);
+
+  // On a desktop, the device develops them unless asked.
+  await open('/');
+  admin = true;
+  await page.reload();
+  await page.locator('[data-photo-id="v2"]').click();
+  await page.keyboard.press('Control+e');
+  const desk = page.getByRole('dialog', { name: 'Export' });
+  assert.equal(await desk.getByLabel('Render on the server').isChecked(), false);
 });

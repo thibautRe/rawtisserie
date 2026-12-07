@@ -158,6 +158,11 @@ interface Props {
   startWith?: HistorySnapshot | null;
   /** Edits from another application the version was imported with: warned about while their entry is current. */
   importedEdits?: string | null;
+  /**
+   * Export the version on the server (roadmap M6: admins, a library version), with its
+   * saved history: offered in the export dialog when given.
+   */
+  serverExport?: (settings: ExportSettings) => void;
   /** Extra toolbar actions, given the current history. */
   actions?: (history: HistorySnapshot) => React.ReactNode;
   /** Shown next to the file name (the version switcher), given a way to wait for pending saves. */
@@ -238,6 +243,7 @@ export function DeveloperView({
   revision = 0,
   startWith,
   importedEdits = null,
+  serverExport,
   actions,
   versions,
   compareVersions,
@@ -1011,7 +1017,20 @@ export function DeveloperView({
   );
   const openExport = useStableCallback(() => setExportOpen(true));
   const closeExport = useStableCallback(() => setExportOpen(false));
-  const onExport = useStableCallback((settings: ExportSettings) => void exportPhoto(settings));
+  const onExport = useStableCallback((settings: ExportSettings, where: { server: boolean }) => {
+    if (!where.server || !serverExport) return void exportPhoto(settings);
+    exportSetup.remember(settings);
+    // The server renders the saved history: what's shown, once the last change is in.
+    autosave.whenSaved().then(
+      () => serverExport(settings),
+      (err: unknown) =>
+        toaster.create({
+          type: 'error',
+          title: 'Export failed',
+          description: err instanceof Error ? err.message : undefined,
+        }),
+    );
+  });
 
   // Filmic auto-tune, measured on the image with the current crop.
   const autoTuneFilmic = async () => {
@@ -1551,6 +1570,7 @@ export function DeveloperView({
                 filenameFields={exportInfo.filename}
                 onClose={closeExport}
                 onExport={onExport}
+                server={!!serverExport}
                 onSavePreset={exportSetup.savePreset}
                 onDeletePreset={exportSetup.deletePreset}
               />

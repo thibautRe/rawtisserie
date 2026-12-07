@@ -33,6 +33,7 @@ import {
   useMoveToCollection,
   keepListed,
   useApplyFilters,
+  useMe,
 } from '../api/hooks.ts';
 import { collectionPath, displayCollection } from '../lib/collections.ts';
 import { CollectionPicker, type PickerRequest } from './CollectionPicker.tsx';
@@ -84,6 +85,7 @@ import { useStableCallback } from '../develop/useStableCallback.ts';
 export function LibraryPage() {
   // One's own library, or a share's (roadmap 8.18): what can be done comes from `access`.
   const scope = useLibraryScope();
+  const { data: me } = useMe();
   const access = useLibraryAccess();
   const search = useLibrarySearch();
   // Phones (roadmap 10.1): the filters and the info panel in drawers, a tap opens the
@@ -960,6 +962,8 @@ export function LibraryPage() {
         photos={exporting}
         preview={exportPreview}
         source={exportSource}
+        // Exports on the server (roadmap M6): admins, in their own library.
+        server={!!me?.isAdmin && !scope.share}
         onClose={() => setExporting(null)}
       />
       {copyDialog && (

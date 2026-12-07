@@ -40,7 +40,8 @@ import {
 import { BookmarkPlus, Trash2 } from 'lucide-react';
 import { ParamSlider } from './ParamSlider.tsx';
 import { ASPECTS, aspectText, parseAspect } from './aspect.ts';
-import { NARROW_QUERY } from '../lib/useNarrow.ts';
+import { NARROW_QUERY, useNarrow } from '../lib/useNarrow.ts';
+import { MAX_SERVER_EXPORT } from '@rawtisserie/api';
 
 /** The crop tool's ratios, except free-form; "original" is the photo's. */
 const FRAME_ASPECTS = ASPECTS.filter((a) => a.value !== 'free').map((a) =>
@@ -153,7 +154,13 @@ export interface ExportDialogProps {
   /** What file names can refer to: the photo's, or each photo's when exporting several. */
   filenameFields: FilenameFields | readonly FilenameFields[];
   onClose: () => void;
-  onExport: (settings: ExportSettings) => void;
+  /** `server`: rendered on the server (offered with `server`). */
+  onExport: (settings: ExportSettings, where: { server: boolean }) => void;
+  /**
+   * Rendering on the server can be chosen (roadmap M6, server exports: admins, library
+   * photos). On by default on phones, which are slow to develop RAW files.
+   */
+  server?: boolean;
   onSavePreset: (name: string, settings: ExportSettings) => void;
   onDeletePreset: (preset: ExportPreset) => void;
 }
@@ -174,10 +181,13 @@ export const ExportDialog = memo(function ExportDialog({
   filenameFields,
   onClose,
   onExport,
+  server = false,
   onSavePreset,
   onDeletePreset,
 }: ExportDialogProps) {
   const [settings, setSettings] = useState(initial);
+  const narrow = useNarrow();
+  const [onServer, setOnServer] = useState(false);
   const [presetId, setPresetId] = useState('');
   const [naming, setNaming] = useState<string | null>(null);
   /** A preset being saved: selected once it's in the list. */
@@ -202,6 +212,7 @@ export const ExportDialog = memo(function ExportDialog({
     setPresetId('');
     setNaming(null);
     setInvalid({});
+    setOnServer(server && narrow);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { frame, framed } = settings;
@@ -246,7 +257,7 @@ export const ExportDialog = memo(function ExportDialog({
   const visibleInvalid = Object.entries(invalid).some(
     ([name, bad]) => bad && (name.startsWith(`size.${sizeMode}`) || name === 'filename'),
   );
-  const canExport = !visibleInvalid;
+
   const estimate = exact && image ? estimateExportSize(settings, image) : null;
   // The user's presets (with an account), then the built-in ones.
   const allPresets = [...(presets ?? []), ...BUILTIN_EXPORT_PRESETS];
@@ -258,6 +269,8 @@ export const ExportDialog = memo(function ExportDialog({
   const name = names[0] ?? '';
   // Names that repeat get -2, -3… (`uniqueName`): say so, and how to tell them apart.
   const repeated = count - new Set(names).size;
+  const tooMany = server && onServer && count > MAX_SERVER_EXPORT;
+  const canExport = !visibleInvalid && !tooMany;
   const wideJpeg =
     settings.format === 'jpeg' && estimate && Math.max(estimate.width, estimate.height) > MAX_EXPORT_SIZE;
 
@@ -278,7 +291,7 @@ export const ExportDialog = memo(function ExportDialog({
                 e.preventDefault();
                 if (!canExport) return;
                 onClose();
-                onExport(settings);
+                onExport(settings, { server: server && onServer });
               }}
             >
               <Dialog.Header>
@@ -648,6 +661,27 @@ export const ExportDialog = memo(function ExportDialog({
                         />
                         <Text textStyle="xs" color="fg.muted">
                           Sizes are relative to the photo's shorter side. The framed image fits the export size.
+                        </Text>
+                      </Stack>
+                    )}
+                    {server && (
+                      <Stack gap="1">
+                        <Switch.Root
+                          size="sm"
+                          colorPalette="orange"
+                          checked={onServer}
+                          onCheckedChange={(e) => setOnServer(e.checked)}
+                        >
+                          <Switch.HiddenInput />
+                          <Switch.Control />
+                          <Switch.Label>Render on the server</Switch.Label>
+                        </Switch.Root>
+                        <Text textStyle="xs" color={tooMany ? 'fg.error' : 'fg.muted'}>
+                          {tooMany
+                            ? `At most ${MAX_SERVER_EXPORT} photos at once on the server.`
+                            : onServer
+                              ? 'The server makes the files, whether this page stays open or not, and keeps them a day: save or share them when they’re ready.'
+                              : 'This device develops the photos.'}
                         </Text>
                       </Stack>
                     )}
