@@ -97,12 +97,7 @@ export function LandingPage() {
             <Icon size="sm" color="fg.subtle">
               <LockKeyhole />
             </Icon>
-            <Text>
-              The developer is free for everyone. Full access to the library is by invitation only, for now.{' '}
-              <ChakraLink asChild color="orange.fg">
-                <Link to="/login">Log in</Link>
-              </ChakraLink>
-            </Text>
+            <Text>The developer is free for everyone. Full access to the library is by invitation only, for now.</Text>
           </HStack>
         </Stack>
       </Container>
@@ -193,7 +188,7 @@ export function LandingPage() {
           <Step
             when="Next · paid"
             title="The library, for everyone"
-            text="It opens as a paid service where you pay for what you need, rather than for a plan."
+            text="It opens as a paid service: you pay for what you store, not for the software you use."
           />
         </SimpleGrid>
       </Container>
