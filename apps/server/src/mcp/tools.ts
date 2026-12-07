@@ -10,6 +10,7 @@ import { agentLabel } from './values.ts';
 import { registerCollections } from './tools/collections.ts';
 import { registerCuration } from './tools/curation.ts';
 import { registerEdits } from './tools/edits.ts';
+import { registerExports } from './tools/exports.ts';
 import { registerImports } from './tools/imports.ts';
 import { registerLibrary } from './tools/library.ts';
 import { registerMasks } from './tools/masks.ts';
@@ -104,4 +105,5 @@ export function registerTools(
   registerEdits(context);
   registerMasks(context);
   registerTrash(context);
+  registerExports(context);
 }

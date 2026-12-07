@@ -32,6 +32,8 @@ terminates HTTPS. It ships as a [container image](#container-image), run on a VP
    │                  (wasm, AVIF by sharp), stopped    │  auto-tune write-back
    │                  after 2 min idle                  │
    │  zoom worker ─▶ 1 thread, last RAW kept decoded    │  loupe tiles at 100 %
+   │  export worker ─▶ 1 thread, one photo at a time    │  exports on the server
+   │                   (admins), stopped after 2 min    │  (kept 24 h, swept hourly)
    └─────────────┬──────────────────────┬───────────────┘
                  │ DATABASE_URL         │ S3_BUCKET, or STORAGE_DIR
    ┌─────────────▼─────────┐  ┌─────────▼───────────────────────────┐
@@ -39,7 +41,8 @@ terminates HTTPS. It ships as a [container image](#container-image), run on a VP
    │ users, photos,        │  │ originals/<storage_key>             │
    │ versions, history,    │  │ renders/<xx>/<version>-<size>.avif  │
    │                       │  │   (.jpg: made before AVIF)          │
-   │ presets, LUT rows     │  │ luts/<xx>/<id>.clut                 │
+   │ presets, LUT rows,    │  │ luts/<xx>/<id>.clut                 │
+   │ export jobs           │  │ exports/<export>/<position>         │
    └───────────────────────┘  └─────────────────────────────────────┘
 ```
 
@@ -117,8 +120,9 @@ too.
   on one origin, which cross-origin isolation (roadmap P.5) needs, and browsers cache
   originals, renders and tiles anyway. Traffic between the server and OVH's object
   storage in the same region is free.
-- **Workers read through it too:** the render and zoom workers fetch the original and
-  the uploaded LUTs from the store, and write renders to it.
+- **Workers read through it too:** the render, zoom and export workers fetch the
+  original and the uploaded LUTs from the store, and write renders (and exported files,
+  deleted a day later) to it.
 - **Moving a library** from disk to a bucket: the keys are the paths under
   `STORAGE_DIR`, so copy them across with the server stopped, then start it with the
   `S3_*` settings:
@@ -218,8 +222,8 @@ cp .env.example .env    # fill it in
 docker compose up -d
 ```
 
-**Memory:** at most `RENDER_CONCURRENCY` + 1 RAWs are decoded at once (the render
-queue and the zoom worker), and both stop their workers when idle, since WebAssembly
+**Memory:** at most `RENDER_CONCURRENCY` + 2 RAWs are decoded at once (the render
+queue, the zoom worker and the export worker), and all stop their workers when idle, since WebAssembly
 memory never shrinks. In case of a spike, the host has a 4 GB swap file rather than
 a memory limit on `app`, which would kill the whole server instead of slowing it down:
 

@@ -10,7 +10,7 @@ import { startUploadSweep } from './photos/uploads.ts';
 
 if (config.migrateOnStart) await migrate(db);
 
-const { app, renderQueue, transfers } = await buildApp();
+const { app, renderQueue, transfers, exports } = await buildApp();
 renderQueue.start();
 await renderQueue.enqueuePending();
 await deleteExpiredSessions();
@@ -20,6 +20,8 @@ startUploadSweep(app.log);
 startOAuthSweep(app.log);
 // Transfers to other instances that were running when the server stopped.
 transfers.kick();
+// Exports that were running, and the sweep of expired ones.
+exports.start();
 
 await app.listen({ port: config.port, host: config.host });
 

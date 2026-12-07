@@ -221,6 +221,60 @@
     ]
   },
   {
+    "name": "export_items",
+    "columns": [
+      {
+        "name": "error",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
+        "name": "export_id",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 2950,
+        "typeName": "UUID"
+      },
+      {
+        "name": "name",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
+        "name": "position",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 23,
+        "typeName": "INTEGER"
+      },
+      {
+        "name": "size",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 20,
+        "typeName": "BIGINT"
+      },
+      {
+        "name": "status",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
+        "name": "version_id",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 2950,
+        "typeName": "UUID"
+      }
+    ]
+  },
+  {
     "name": "export_presets",
     "columns": [
       {
@@ -264,6 +318,74 @@
         "hasDefault": true,
         "typeId": 1184,
         "typeName": "TIMESTAMPTZ"
+      }
+    ]
+  },
+  {
+    "name": "exports",
+    "columns": [
+      {
+        "name": "agent_name",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
+        "name": "created_at",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 1184,
+        "typeName": "TIMESTAMPTZ"
+      },
+      {
+        "name": "expires_at",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 1184,
+        "typeName": "TIMESTAMPTZ"
+      },
+      {
+        "name": "finished_at",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 1184,
+        "typeName": "TIMESTAMPTZ"
+      },
+      {
+        "name": "id",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 2950,
+        "typeName": "UUID"
+      },
+      {
+        "name": "link_hash",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
+        "name": "owner_id",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 2950,
+        "typeName": "UUID"
+      },
+      {
+        "name": "settings",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 3802,
+        "typeName": "JSONB"
+      },
+      {
+        "name": "status",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 25,
+        "typeName": "TEXT"
       }
     ]
   },

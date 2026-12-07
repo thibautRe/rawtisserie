@@ -6,7 +6,7 @@ import { db, exportPresets, sql, users } from '../db.ts';
 import { conflict, notFound } from '../errors.ts';
 import type ExportPresets from '../__generated__/export_presets.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
-import { notForAgents } from '../mcp/exposure.ts';
+import { agents, notForAgents } from '../mcp/exposure.ts';
 
 const Id = z.object({ id: z.uuid() });
 const Name = z.string().trim().min(1).max(200);
@@ -27,7 +27,8 @@ export async function exportRoutes(app: FastifyInstance) {
   /** The last settings (null before the first export) and the presets. */
   app.get(
     '/api/export-settings',
-    { config: { mcp: notForAgents('exports run in the browser (until M6 step 1)') } },
+    // The presets, for export_photos (admins: exports on the server).
+    { config: { mcp: agents('export_photos') } },
     async (request) => {
       const user = currentUser(request);
       const [row] = await users(db).find({ id: user.id }).select('export_settings').all();
@@ -41,7 +42,7 @@ export async function exportRoutes(app: FastifyInstance) {
 
   app.put(
     '/api/export-settings',
-    { config: { mcp: notForAgents('exports run in the browser (until M6 step 1)') } },
+    { config: { mcp: notForAgents('saving export settings and presets stays in the app') } },
     async (request) => {
       const user = currentUser(request);
       const { settings } = z.object({ settings: z.unknown() }).parse(request.body);
@@ -54,7 +55,7 @@ export async function exportRoutes(app: FastifyInstance) {
   /** Saving under a name the user already has replaces that preset. */
   app.post(
     '/api/export-presets',
-    { config: { mcp: notForAgents('exports run in the browser (until M6 step 1)') } },
+    { config: { mcp: notForAgents('saving export settings and presets stays in the app') } },
     async (request, reply) => {
       const user = currentUser(request);
       const input = z.object({ name: Name, settings: z.unknown() }).parse(request.body);
@@ -76,7 +77,7 @@ export async function exportRoutes(app: FastifyInstance) {
 
   app.patch(
     '/api/export-presets/:id',
-    { config: { mcp: notForAgents('exports run in the browser (until M6 step 1)') } },
+    { config: { mcp: notForAgents('saving export settings and presets stays in the app') } },
     async (request) => {
       const user = currentUser(request);
       const { id } = Id.parse(request.params);
@@ -99,7 +100,7 @@ export async function exportRoutes(app: FastifyInstance) {
 
   app.delete(
     '/api/export-presets/:id',
-    { config: { mcp: notForAgents('exports run in the browser (until M6 step 1)') } },
+    { config: { mcp: notForAgents('saving export settings and presets stays in the app') } },
     async (request) => {
       const user = currentUser(request);
       const { id } = Id.parse(request.params);

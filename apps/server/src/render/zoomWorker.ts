@@ -9,19 +9,17 @@ import {
   MODULE_KINDS,
   type ModuleKind,
   updateInstance,
-  defaultRecipe,
   developerMeasures,
   type FocusMap,
   hasPendingAutoTune,
-  importEdits,
-  lutIds,
   resolveAutoTunes,
   type SensorMapping,
 } from '@rawtisserie/pipeline';
-import { Developer, initPipeline, lensfun } from '@rawtisserie/pipeline/node';
+import { Developer, initPipeline } from '@rawtisserie/pipeline/node';
 import { readLut } from '../luts/files.ts';
 import { storage } from '../storage/index.ts';
 import { loadExposures } from './exposures.ts';
+import { startingRecipe } from './starting.ts';
 import { measureAreas } from './measure.ts';
 import { ZOOM_TILE, type ZoomLevels, type ZoomRequest, type ZoomResponse, type ZoomSource } from './zoomTypes.ts';
 
@@ -66,21 +64,6 @@ async function prepare(source: ZoomSource) {
     return { dev, params: resolved.get(params)! };
   }
   return { dev, params };
-}
-
-/** What a version without history shows: the default recipe, or the edits it was imported with on top. */
-async function startingRecipe(dev: Developer, importedEdits: string | null, luts: ZoomSource['userLuts']) {
-  const metadata = JSON.parse(dev.metadata());
-  const base = defaultRecipe(metadata, lensfun());
-  if (!importedEdits) return base;
-  const recipe = (await importEdits(importedEdits, { base, metadata, luts }).catch(() => null))?.recipe ?? base;
-  // The user's LUTs it found by name.
-  for (const id of lutIds(recipe)) {
-    if (dev.hasLut(id)) continue;
-    const lut = await readLut(id);
-    if (lut) dev.loadLut(lut);
-  }
-  return recipe;
 }
 
 function levels(dev: Developer, params: string): ZoomLevels {

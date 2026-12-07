@@ -80,6 +80,8 @@ export const MAX_COUNT = {
   shares: 200,
   /** Accounts and links on one share. */
   shareMembers: 200,
+  /** Exports rendered on the server, kept until they expire (`SERVER_EXPORT_HOURS`). */
+  serverExports: 50,
 } as const;
 
 /** The LUT tables a user's LUTs hold, hidden ones included (they don't count in the storage quota). */

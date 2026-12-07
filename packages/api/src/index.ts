@@ -1,4 +1,6 @@
-import type { EditParams, FocusMap, PhotoMetadata, SensorMapping } from '@rawtisserie/pipeline';
+import type { EditParams, ExportSettings, FocusMap, PhotoMetadata, SensorMapping } from '@rawtisserie/pipeline';
+
+export { photoExportInfo, photoFilenameFields, uniqueName, type ExportInfo } from './exportInfo.ts';
 
 export interface User {
   id: string;
@@ -864,4 +866,51 @@ export interface SharedWithMe {
   acceptedAt: string | null;
   lastSeenAt: string | null;
   createdAt: string;
+}
+
+// ── Exports rendered on the server (roadmap 6.7) ────────────────────────────
+
+/** Photos one server export takes at most. */
+export const MAX_SERVER_EXPORT = 50;
+/** How long a server export's files are kept, from when it was made. */
+export const SERVER_EXPORT_HOURS = 24;
+
+/** `POST /api/exports`: the versions to export, and how. */
+export interface ServerExportRequest {
+  target: Target;
+  settings: ExportSettings;
+}
+
+/** A file of a server export. */
+export interface ServerExportFile {
+  position: number;
+  /** Null once the version was deleted for good. */
+  versionId: string | null;
+  name: string;
+  status: 'waiting' | 'done' | 'failed';
+  error: string | null;
+  /** In bytes, once it's made. */
+  size: number | null;
+}
+
+export interface ServerExport {
+  id: string;
+  status: 'running' | 'done' | 'cancelled';
+  settings: ExportSettings;
+  files: ServerExportFile[];
+  /** The agent that asked for it, by its connection's name. */
+  agentName: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  /** When its files are deleted. */
+  expiresAt: string;
+}
+
+/**
+ * A server export just made, and an address for its files that authorises by itself
+ * (`<link>/<position>`), told only now.
+ */
+export interface ServerExportCreated {
+  export: ServerExport;
+  link: string;
 }

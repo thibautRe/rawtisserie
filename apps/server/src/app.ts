@@ -9,6 +9,7 @@ import { accountRoutes } from './accounts/routes.ts';
 import { authPlugin, authRoutes } from './auth/routes.ts';
 import { config } from './config.ts';
 import { exportRoutes } from './exports/routes.ts';
+import { ExportRunner, exportLinkRoutes, serverExportRoutes } from './exports/server.ts';
 import { isolationReports } from './isolation.ts';
 import { rateLimits } from './limits.ts';
 import { denoiseRoutes } from './denoise/routes.ts';
@@ -93,6 +94,10 @@ export async function buildApp() {
   await app.register(presetRoutes);
   await app.register(filterPresetRoutes);
   await app.register(exportRoutes);
+  // Exports rendered on the server (admins), and their files' addresses (signed out).
+  const exports = new ExportRunner(app.log);
+  await app.register(serverExportRoutes, { runner: exports });
+  await app.register(exportLinkRoutes);
   await app.register(lutRoutes, { renderQueue });
   await app.register(denoiseRoutes);
   await app.register(accountRoutes, { renderQueue });
@@ -132,8 +137,8 @@ export async function buildApp() {
   }
 
   app.addHook('onClose', async () => {
-    await Promise.all([renderQueue.stop(), zoom.stop()]);
+    await Promise.all([renderQueue.stop(), zoom.stop(), exports.stop()]);
   });
 
-  return { app, renderQueue, transfers };
+  return { app, renderQueue, transfers, exports };
 }
