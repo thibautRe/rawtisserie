@@ -1,12 +1,19 @@
 /**
  * Exports rendered on the server (roadmap M6, server exports; admins only): started from
- * the export dialog, run by the server whatever the page does, and followed here until
- * their files are ready. Those are then fetched, so that Save or Share hands them over at
- * once: a phone's share sheet (Save to Photos, a social network) only opens right on a tap.
+ * the export dialog, run by the server whatever the page does, and followed here while it
+ * renders. Each file is fetched as soon as it's made, so that Save or Share hands it over
+ * at once, while the others still render: a phone's share sheet (Save to Photos, a social
+ * network) only opens right on a tap.
  * The server keeps them a day; on another visit, the exports started in this browser and
  * not dismissed are shown again (not those of other browsers, nor agents').
  */
-import { type ServerExport, type ServerExportCreated, type ServerExportRequest, type Target } from '@rawtisserie/api';
+import {
+  type ServerExport,
+  type ServerExportCreated,
+  type ServerExportFile,
+  type ServerExportRequest,
+  type Target,
+} from '@rawtisserie/api';
 import type { ExportSettings } from '@rawtisserie/pipeline';
 import { useSyncExternalStore } from 'react';
 import { api } from '../api/client.ts';
@@ -20,16 +27,27 @@ import { saveBlob } from '../lib/download.ts';
 const MINE_KEY = 'serverExports.mine';
 const POLL_MS = 2000;
 
+/** A file of an export, fetched. */
+export interface ReadyFile {
+  file: File;
+  /** An object URL of it, for its thumbnail (revoked once the export is dismissed). */
+  url: string;
+}
+
 export interface ShownExport {
   export: ServerExport;
-  /** Its files, fetched once it's done (null until then, or if fetching failed). */
-  files: File[] | null;
+  /** Its files fetched so far, by position (one that couldn't be is downloaded by its address). */
+  files: Record<number, ReadyFile>;
+  /** Positions of files made that couldn't be fetched: downloaded from their address instead. */
+  unfetched: number[];
 }
 
 let shown: ShownExport[] = [];
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let loaded = false;
+/** Files being fetched, or that couldn't be, as `<export id>/<position>`: not fetched again. */
+const asked = new Set<string>();
 
 function update(next: ShownExport[]) {
   shown = next;
@@ -59,34 +77,37 @@ const keepMine = (ids: string[]) => localStorage.setItem(MINE_KEY, JSON.stringif
 
 const fileUrl = (id: string, position: number) => `/api/exports/${id}/files/${position}`;
 
-/** Fetch an export's files made, for Save or Share. */
-async function fetchFiles(e: ServerExport): Promise<File[] | null> {
-  try {
-    return await Promise.all(
-      e.files
-        .filter((f) => f.status === 'done')
-        .map(async (f) => {
-          const res = await fetch(fileUrl(e.id, f.position));
-          if (!res.ok) throw new Error(`${f.name}: ${res.status}`);
-          const blob = await res.blob();
-          return new File([blob], f.name, { type: blob.type });
-        }),
-    );
-  } catch {
-    return null;
-  }
+/** Fetch a file made, for Save or Share. */
+async function fetchFile(e: ServerExport, f: ServerExportFile): Promise<ReadyFile> {
+  const res = await fetch(fileUrl(e.id, f.position));
+  if (!res.ok) throw new Error(`${f.name}: ${res.status}`);
+  const blob = await res.blob();
+  const file = new File([blob], f.name, { type: blob.type });
+  return { file, url: URL.createObjectURL(file) };
 }
 
-/** Take in what the server says of an export: its files fetched once it's done. */
+/** Take in what the server says of an export, fetching the files made since. */
 function take(e: ServerExport) {
   const known = shown.find((s) => s.export.id === e.id);
-  const next: ShownExport = { export: e, files: known?.files ?? null };
+  const next: ShownExport = { export: e, files: known?.files ?? {}, unfetched: known?.unfetched ?? [] };
   update(known ? shown.map((s) => (s === known ? next : s)) : [next, ...shown]);
-  if (e.status !== 'running' && !next.files && e.files.some((f) => f.status === 'done'))
-    void fetchFiles(e).then((files) => {
-      const current = shown.find((s) => s.export.id === e.id);
-      if (current && files) update(shown.map((s) => (s === current ? { ...s, files } : s)));
-    });
+  for (const f of e.files) {
+    const key = `${e.id}/${f.position}`;
+    if (f.status !== 'done' || next.files[f.position] || asked.has(key)) continue;
+    asked.add(key);
+    fetchFile(e, f).then(
+      (ready) => {
+        const current = shown.find((s) => s.export.id === e.id);
+        if (!current) return URL.revokeObjectURL(ready.url);
+        update(shown.map((s) => (s === current ? { ...s, files: { ...s.files, [f.position]: ready } } : s)));
+      },
+      // Left to its address: Save downloads it from there (no share sheet for it).
+      () => {
+        const current = shown.find((s) => s.export.id === e.id);
+        if (current) update(shown.map((s) => (s === current ? { ...s, unfetched: [...s.unfetched, f.position] } : s)));
+      },
+    );
+  }
 }
 
 /** Ask the server about the exports running until none is. */
@@ -133,7 +154,7 @@ export async function startServerExport(target: Target, settings: ExportSettings
   } catch (err) {
     toaster.create({
       type: 'error',
-      title: 'Could not export on the server',
+      title: 'Could not start the export',
       description: err instanceof Error ? err.message : undefined,
     });
   }
@@ -146,6 +167,7 @@ export async function cancelServerExport(id: string) {
 /** Hide an export here (its files stay on the server until it expires). */
 export function dismissServerExport(id: string) {
   keepMine(mine().filter((x) => x !== id));
+  for (const r of Object.values(shown.find((s) => s.export.id === id)?.files ?? {})) URL.revokeObjectURL(r.url);
   update(shown.filter((s) => s.export.id !== id));
 }
 
@@ -153,20 +175,37 @@ export function dismissServerExport(id: string) {
 export const canShareFiles = (files: File[]) =>
   typeof navigator.canShare === 'function' && navigator.share !== undefined && navigator.canShare({ files });
 
-/**
- * Hand an export's files over: the share sheet where there is one, downloads otherwise.
- * Called right on the tap (the files are fetched already), or the share sheet won't open.
- */
-export function deliver(s: ShownExport) {
-  const { files } = s;
-  if (!files?.length) return;
+/** Whether a file made is still being fetched (Save or Share waits for it). */
+export const fetching = (s: ShownExport, f: ServerExportFile) =>
+  f.status === 'done' && !s.files[f.position] && !s.unfetched.includes(f.position);
+
+/** Hand files over: the share sheet where there is one, downloads otherwise. */
+function handOver(files: File[]) {
   if (canShareFiles(files)) {
     navigator.share({ files }).catch((err: unknown) => {
       // Closed without sharing: nothing to say.
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      toaster.create({ type: 'error', title: 'Could not share the files', description: String(err) });
+      toaster.create({ type: 'error', title: 'Could not share', description: String(err) });
     });
     return;
   }
   for (const f of files) saveBlob(f, f.name);
+}
+
+/**
+ * Hand a file of an export over, right on the tap (it's fetched already), or the share
+ * sheet won't open. One that couldn't be fetched is downloaded from its address.
+ */
+export function deliverFile(s: ShownExport, position: number) {
+  const ready = s.files[position];
+  if (ready) return handOver([ready.file]);
+  const f = s.export.files.find((x) => x.position === position);
+  if (!f || f.status !== 'done') return;
+  Object.assign(document.createElement('a'), { href: fileUrl(s.export.id, position), download: f.name }).click();
+}
+
+/** Hand all the files fetched over at once. */
+export function deliverAll(s: ShownExport) {
+  const files = Object.values(s.files).map((r) => r.file);
+  if (files.length) handOver(files);
 }

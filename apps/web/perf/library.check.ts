@@ -2950,11 +2950,14 @@ test('an admin exports on the server from a phone, then saves the file (roadmap 
   // Reloaded while it runs: shown again (this browser started it), followed until it's
   // done, then its file is here to save.
   const panel = page.getByRole('status', { name: 'Export on the server' });
-  await panel.getByText(/Exporting on the server|ready/).waitFor();
+  await panel.getByText(/Exporting|Ready/).waitFor();
   await page.reload();
-  await panel.getByText('city-2.jpg ready').waitFor();
+  await panel.getByText('Ready', { exact: true }).waitFor();
+  // Each photo has its own Save (Share with a share sheet), once its file is here.
+  const save = panel.getByRole('button', { name: 'Save city-2.jpg' });
+  await save.and(page.locator(':not([data-loading])')).waitFor();
   const download = page.waitForEvent('download');
-  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await save.click();
   assert.equal((await download).suggestedFilename(), 'city-2.jpg');
   const kept = serverExports;
   // Dismissed, it stays so on the next visit.

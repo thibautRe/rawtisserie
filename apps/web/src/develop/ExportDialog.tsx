@@ -42,6 +42,7 @@ import { ParamSlider } from './ParamSlider.tsx';
 import { ASPECTS, aspectText, parseAspect } from './aspect.ts';
 import { NARROW_QUERY, useNarrow } from '../lib/useNarrow.ts';
 import { MAX_SERVER_EXPORT } from '@rawtisserie/api';
+import { InfoTip } from '../components/InfoTip.tsx';
 
 /** The crop tool's ratios, except free-form; "original" is the photo's. */
 const FRAME_ASPECTS = ASPECTS.filter((a) => a.value !== 'free').map((a) =>
@@ -294,8 +295,36 @@ export const ExportDialog = memo(function ExportDialog({
                 onExport(settings, { server: server && onServer });
               }}
             >
-              <Dialog.Header>
-                <Dialog.Title>{count > 1 ? `Export ${count.toLocaleString('en')} photos` : 'Export'}</Dialog.Title>
+              {/* Clear of the close button. */}
+              <Dialog.Header pe="12" flexDirection="column" alignItems="stretch" gap="1">
+                <HStack justify="space-between" gap="3" wrap="wrap">
+                  <Dialog.Title>{count > 1 ? `Export ${count.toLocaleString('en')} photos` : 'Export'}</Dialog.Title>
+                  {server && (
+                    <HStack gap="1">
+                      <Switch.Root
+                        size="sm"
+                        colorPalette="orange"
+                        checked={onServer}
+                        onCheckedChange={(e) => setOnServer(e.checked)}
+                      >
+                        <Switch.HiddenInput />
+                        <Switch.Control />
+                        <Switch.Label textStyle="xs">Render on the server</Switch.Label>
+                      </Switch.Root>
+                      <InfoTip label="About rendering on the server">
+                        On: the server makes the files, whether this page stays open or not, and keeps them a day. Save
+                        or share each one as soon as it’s ready.
+                        <br />
+                        Off: this device develops the photos, while this page stays open.
+                      </InfoTip>
+                    </HStack>
+                  )}
+                </HStack>
+                {tooMany && (
+                  <Text textStyle="xs" color="fg.error">
+                    At most {MAX_SERVER_EXPORT} photos at once on the server.
+                  </Text>
+                )}
               </Dialog.Header>
               <Dialog.Body>
                 {/* Phones: the preview above the settings. */}
@@ -661,27 +690,6 @@ export const ExportDialog = memo(function ExportDialog({
                         />
                         <Text textStyle="xs" color="fg.muted">
                           Sizes are relative to the photo's shorter side. The framed image fits the export size.
-                        </Text>
-                      </Stack>
-                    )}
-                    {server && (
-                      <Stack gap="1">
-                        <Switch.Root
-                          size="sm"
-                          colorPalette="orange"
-                          checked={onServer}
-                          onCheckedChange={(e) => setOnServer(e.checked)}
-                        >
-                          <Switch.HiddenInput />
-                          <Switch.Control />
-                          <Switch.Label>Render on the server</Switch.Label>
-                        </Switch.Root>
-                        <Text textStyle="xs" color={tooMany ? 'fg.error' : 'fg.muted'}>
-                          {tooMany
-                            ? `At most ${MAX_SERVER_EXPORT} photos at once on the server.`
-                            : onServer
-                              ? 'The server makes the files, whether this page stays open or not, and keeps them a day: save or share them when they’re ready.'
-                              : 'This device develops the photos.'}
                         </Text>
                       </Stack>
                     )}

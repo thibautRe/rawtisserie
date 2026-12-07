@@ -350,15 +350,17 @@ auto_apply jsonb, position)`.
 **Exports on the server, for admins — done** 2026-12-07 (a part of step 1, before the
 native renderer). For exporting from a phone (to post on social networks) without
 developing RAW files there. The export dialog (library and developer, one's own library)
-has "Render on the server", on by default on phones. An export is a job (`exports`,
+has "Render on the server" in its header (an "i" tells what it changes), on by default on phones. An export is a job (`exports`,
 `export_items`, `apps/server/src/exports/server.ts`) run one photo at a time on an export
 worker thread with the wasm pipeline's `renderExport`, raw denoise included (single
 threaded: minutes). Files are kept in the object store under `exports/` for 24 hours
 (`SERVER_EXPORT_HOURS`), outside the quota; at most 50 photos an export
 (`MAX_SERVER_EXPORT`) and 50 exports kept. The browser that started one follows it on every
 page, across reloads (`ServerExportProgress`; other browsers and agents' exports aren't
-shown), and, once done, fetches the files so that Save, or Share where
-the browser can share files (a phone's share sheet), works right on the tap. Agents
+shown), listing each photo: the one rendering has a bar, and each one made is fetched
+at once and gets its own Save, or Share where the browser can share files (a phone's share
+sheet; not Firefox on Android, which shares no files), working right on the tap while the
+others still render. Share all / Save all once it's over. Agents
 (admin tokens) get `export_photos` and `get_export`, which answer an address per file
 that authorises by itself. Open: who else gets it (a plan's entitlement, 7.9) once the
 native renderer makes it cheap; exports from a share; a ZIP for many files on a desktop.

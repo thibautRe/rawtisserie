@@ -244,8 +244,8 @@ documentation site) are in docs/guide/.
   `exports/<id>/<position>` in the object store, swept after `SERVER_EXPORT_HOURS`, outside
   the quota. What an export writes and names files by (`photoExportInfo`,
   `photoFilenameFields`, `uniqueName`) is in `@rawtisserie/api`, shared by both sides. The
-  app follows them (`export/serverExports.ts`) and fetches the files before Save or Share,
-  since a share sheet opens only right on a tap. Agents get `export_photos`/`get_export`
+  app follows them (`export/serverExports.ts`) and fetches each file as soon as it's made,
+  before its Save or Share, since a share sheet opens only right on a tap. Agents get `export_photos`/`get_export`
   (admin tokens), with an address per export that authorises by itself (`link_hash`).
 - Storage quotas count original files only (`accounts/quota.ts`); anything new that
   stores user files must decide whether it counts, and check `fits` before storing.

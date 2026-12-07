@@ -45,13 +45,23 @@ import { ManagerDialog } from '../develop/ManagerDialog.tsx';
 import { ImportReportNotice } from '../develop/ImportNotice.tsx';
 import { MaskFold } from '../develop/MaskFold.tsx';
 import { ModeBar, ModeBarDone } from '../develop/ModeBar.tsx';
-import type { ImportReport } from '@rawtisserie/pipeline';
+import { DEFAULT_EXPORT_SETTINGS, type ImportReport } from '@rawtisserie/pipeline';
 import { StorageBreakdown, StorageMeter } from '../components/StorageMeter.tsx';
 import { TransferSummary } from '../components/transfer.tsx';
 import { ImportSummary, InterruptedImport } from '../library/ImportToast.tsx';
 import { type Review, ReviewBody, sampleReview } from '../library/ImportReview.tsx';
 import { type ImportItem, type ImportRun, sampleRun } from '../library/imports.ts';
-import type { ColorLabel, Flag, Photo, Transfer, VersionSummary } from '@rawtisserie/api';
+import type {
+  ColorLabel,
+  Flag,
+  Photo,
+  ServerExport,
+  ServerExportFile,
+  Transfer,
+  VersionSummary,
+} from '@rawtisserie/api';
+import { ServerExportCard } from '../export/ServerExportProgress.tsx';
+import type { ShownExport } from '../export/serverExports.ts';
 import { PhotoCard } from '../library/PhotoCard.tsx';
 import { VersionList } from '../library/VersionList.tsx';
 import { FilmRoll } from '../library/FilmRoll.tsx';
@@ -1117,10 +1127,85 @@ export function UiPage() {
             ))}
           </HStack>
         </Block>
+        <Block
+          title="Exports on the server"
+          guide="Admins (roadmap M6). Each photo is listed: the one rendering has a bar, those after it wait. A photo made is fetched at once and gets its own Share (where the browser has a share sheet for files) or Save, while the others still render; Share all / Save all once it's over. Over the browser's export panel, bottom left, on every page."
+        >
+          <HStack gap="4" align="start" wrap="wrap">
+            {SERVER_EXPORTS.map(([label, shown, share]) => (
+              <Example key={label} label={label} w="sm">
+                <ServerExportCard
+                  shown={shown}
+                  canShare={() => share}
+                  onCancel={() => {}}
+                  onDismiss={() => {}}
+                  onDeliver={() => {}}
+                  onDeliverAll={() => {}}
+                />
+              </Example>
+            ))}
+          </HStack>
+        </Block>
       </Container>
     </Box>
   );
 }
+
+/** A server export's file, by position, and an export of them (`/ui`'s samples). */
+const exportFile = (position: number, status: ServerExportFile['status'], error: string | null = null) => ({
+  position,
+  versionId: `v${position}`,
+  name: `DSC0${4410 + position}.jpg`,
+  status,
+  error,
+  size: status === 'done' ? 3_400_000 + position * 210_000 : null,
+});
+const serverExport = (status: ServerExport['status'], files: ServerExportFile[]): ShownExport => ({
+  export: {
+    id: `e-${status}-${files.length}`,
+    status,
+    settings: DEFAULT_EXPORT_SETTINGS,
+    files,
+    agentName: null,
+    createdAt: '2026-12-07T09:00:00.000Z',
+    finishedAt: status === 'running' ? null : '2026-12-07T09:02:00.000Z',
+    expiresAt: '2026-12-08T09:00:00.000Z',
+  },
+  files: Object.fromEntries(
+    files
+      .filter((f) => f.status === 'done')
+      .map((f) => [
+        f.position,
+        {
+          file: new File([], f.name, { type: 'image/jpeg' }),
+          url: SAMPLE_PHOTOS[f.position % SAMPLE_PHOTOS.length]![1].thumbUrl!,
+        },
+      ]),
+  ),
+  unfetched: [],
+});
+const SERVER_EXPORTS: [string, ShownExport, boolean][] = [
+  [
+    'rendering, two to share',
+    serverExport('running', [
+      exportFile(0, 'done'),
+      exportFile(1, 'done'),
+      exportFile(2, 'waiting'),
+      exportFile(3, 'waiting'),
+    ]),
+    true,
+  ],
+  [
+    'done, one failed (no share sheet)',
+    serverExport('done', [
+      exportFile(0, 'done'),
+      exportFile(1, 'failed', 'The original is missing'),
+      exportFile(2, 'done'),
+    ]),
+    false,
+  ],
+  ['one photo, ready', serverExport('done', [exportFile(0, 'done')]), true],
+];
 
 const TRANSFER: Transfer = {
   id: 'sample',
