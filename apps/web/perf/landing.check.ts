@@ -1,7 +1,7 @@
 /**
  * The landing page (roadmap M9): signed out, `/` shows it where the instance has it on
  * (`LANDING_PAGE`), the sign-in page otherwise; its demo develops a sample RAW file and
- * follows the sliders; it fits a phone. API mocked. With `LANDING_SHOTS=dir`, saves
+ * follows the sliders; it fits a phone and follows the system's light mode. API mocked. With `LANDING_SHOTS=dir`, saves
  * screenshots.
  *
  *   npm run test:landing -w @rawtisserie/web
@@ -170,6 +170,32 @@ test('the landing page on a phone: nothing overflows, and the demo develops', as
   );
   if (shots) await page.screenshot({ path: `${shots}/landing-phone-mixer.png` });
   await fullShot(page, 'landing-phone');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the landing page follows the system to light mode, and the app stays dark', async () => {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, colorScheme: 'light' });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await signedOut(page, true);
+  await page.goto(`http://localhost:${PORT}/`);
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  const look = () => page.evaluate(() => document.documentElement.className);
+  assert.match(await look(), /\blight\b/);
+  await page.getByRole('button', { name: 'See it on a sample RAW' }).click();
+  await page.getByRole('img', { name: /as developed/ }).waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(500);
+  if (shots) await page.screenshot({ path: `${shots}/landing-light-demo.png` });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
+  await page.emulateMedia({ colorScheme: 'light' });
+  await fullShot(page, 'landing-light');
+  await page.getByRole('link', { name: 'Log in' }).first().click();
+  await page.waitForURL(/\/login$/);
+  // Once the sign-in page is in (it loads lazily, the landing page still shown meanwhile).
+  await page.getByRole('button', { name: 'Log in' }).waitFor();
+  assert.equal(await look(), 'dark');
   assert.deepEqual(errors, []);
   await page.close();
 });

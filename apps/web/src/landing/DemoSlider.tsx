@@ -94,7 +94,7 @@ export const DemoSlider = memo(
           <Slider.Track h="1.5" style={track ? { background: track } : undefined} bg="bg.emphasized">
             {!track && <Slider.Range />}
           </Slider.Track>
-          <Slider.Thumb index={0} boxSize="5" borderWidth="2px" borderColor="orange.solid" bg="fg" boxShadow="md">
+          <Slider.Thumb index={0} boxSize="5" borderWidth="2px" borderColor="orange.solid" bg="white" boxShadow="md">
             <Slider.HiddenInput />
           </Slider.Thumb>
         </Slider.Control>

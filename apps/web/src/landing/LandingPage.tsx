@@ -32,6 +32,7 @@ import {
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { LogoMark, Tagline, Wordmark } from '../components/Logo.tsx';
+import { useDocumentLook, useSystemLook } from '../lib/documentLook.ts';
 import { GALLERY_ROWS, GALLERY_ROWS_NARROW, type Photo, SAMPLES } from './samples.ts';
 
 const Demo = lazy(async () => ({ default: (await import('./Demo.tsx')).Demo }));
@@ -39,6 +40,8 @@ const Demo = lazy(async () => ({ default: (await import('./Demo.tsx')).Demo }));
 const REPOSITORY = 'https://github.com/thibautRe/rawtisserie';
 
 export function LandingPage() {
+  // The app is dark; the landing page follows the system, as visitors' sites do.
+  useDocumentLook(useSystemLook());
   const scroller = useRef<HTMLDivElement>(null);
   const demo = useRef<HTMLDivElement>(null);
 

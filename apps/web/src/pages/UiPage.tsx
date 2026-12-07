@@ -28,9 +28,10 @@ import {
   Textarea,
 } from '@chakra-ui/react';
 import { Check, Circle, Download, Hexagon, MoreHorizontal, Pencil, RotateCcw, Square, Trash2, X } from 'lucide-react';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { CompactTab, CompactTabs } from '../components/CompactTabs.tsx';
+import { useDocumentLook } from '../lib/documentLook.ts';
 import { InfoTip } from '../components/InfoTip.tsx';
 import { TagSearch } from '../components/TagSearch.tsx';
 import { WaitSpinner } from '../components/WaitSpinner.tsx';
@@ -67,24 +68,6 @@ import { VersionList } from '../library/VersionList.tsx';
 import { FilmRoll } from '../library/FilmRoll.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { Logo, LogoMark } from '../components/Logo.tsx';
-
-/**
- * Sets the colour mode on the whole document (menus and popovers are portalled out of
- * the page), and puts back the app's on leaving.
- */
-function useDocumentLook(mode: 'dark' | 'light') {
-  useEffect(() => {
-    const html = document.documentElement;
-    html.classList.toggle('dark', mode === 'dark');
-    html.classList.toggle('light', mode === 'light');
-    html.style.colorScheme = mode;
-    return () => {
-      html.classList.add('dark');
-      html.classList.remove('light');
-      html.style.colorScheme = 'dark';
-    };
-  }, [mode]);
-}
 
 /** The font tokens (`theme.ts`): which family, what for, and how to apply. */
 const FONT_ROLES = [
