@@ -1,7 +1,7 @@
 import type { PhotoMetadata } from '@rawtisserie/pipeline';
 import type { ExportInfo } from '@rawtisserie/api';
 
-// A library version's: shared with the server's exports (roadmap 6.7).
+// A library version's: shared with the server's exports (roadmap M6).
 export { photoExportInfo, photoFilenameFields, type ExportInfo } from '@rawtisserie/api';
 
 /** A file opened from disk: its own metadata, no curation. */

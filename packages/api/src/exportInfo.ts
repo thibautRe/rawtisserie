@@ -1,6 +1,6 @@
 /**
  * What an export of a library version writes into its file and names it by: shared by the
- * browser's exports and the server's (roadmap 6.7).
+ * browser's exports and the server's (roadmap M6).
  */
 import type { ExportMetadata, FilenameFields, PhotoMetadata } from '@rawtisserie/pipeline';
 import type { Photo } from './index.ts';

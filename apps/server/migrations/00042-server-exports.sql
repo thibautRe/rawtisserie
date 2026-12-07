@@ -1,4 +1,4 @@
--- Exports rendered on the server (roadmap 6.7, admins only for now): a job per export,
+-- Exports rendered on the server (roadmap M6, admins only for now): a job per export,
 -- run one at a time by the export worker, its files kept in the object store
 -- (`exports/<export id>/<position>`) until `expires_at`, then swept with the rows.
 -- They don't count in the storage quota (temporary, and admins only).

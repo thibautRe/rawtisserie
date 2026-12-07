@@ -868,7 +868,7 @@ export interface SharedWithMe {
   createdAt: string;
 }
 
-// ── Exports rendered on the server (roadmap 6.7) ────────────────────────────
+// ── Exports rendered on the server (roadmap M6) ────────────────────────────
 
 /** Photos one server export takes at most. */
 export const MAX_SERVER_EXPORT = 50;
