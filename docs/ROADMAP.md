@@ -1068,6 +1068,13 @@ Ideas, roughly by value for effort:
   - **Several server processes** would need a shared store for the rate limits
     (`@fastify/rate-limit` takes Redis): only with M6's scaling.
 
+- **A developer that survives a trap (S–M, from NOTES.md, 2026-12-07):** when a wasm call
+  traps (out of memory, a panic), the `Developer` stays borrowed and every later call fails
+  with "recursive use of an object detected": the page is stuck until reloaded. Found
+  through a wide glow's regions holding three full-size copies (fixed the same day, one
+  copy now). The pipeline worker could catch a `WebAssembly.RuntimeError`, start a fresh
+  worker and load the photo again, saying so; the render and zoom workers on the server
+  likewise.
 - **rawler from a release** (from NOTES.md, 2026-11-18): our patch (`[patch.crates-io]`,
   the fork's tag `rawtisserie/rawler-0.8.0-wasm`) is merged upstream
   (dnglab/dnglab#960, `0bf0fd9`, 2026-11-13), but not released: the latest release is
