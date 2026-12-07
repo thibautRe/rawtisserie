@@ -643,6 +643,39 @@ test('the loupe opened on several photos goes through them only; on one, through
   assert.equal((await rollIds()).length, 6);
 });
 
+test('Shift+click after Ctrl+click adds the range to what was selected; after a plain click, replaces it', async () => {
+  await open('/');
+  await cards().first().waitFor();
+  const ids = await cards().evaluateAll((els) => els.map((e) => e.getAttribute('data-photo-id')!));
+  const selected = () =>
+    page
+      .locator('[data-photo-id][data-selected]')
+      .evaluateAll((els) => els.map((e) => e.getAttribute('data-photo-id')));
+  await cards().nth(0).click();
+  await cards()
+    .nth(1)
+    .click({ modifiers: ['Shift'] });
+  await cards()
+    .nth(3)
+    .click({ modifiers: ['ControlOrMeta'] });
+  await cards()
+    .nth(5)
+    .click({ modifiers: ['Shift'] });
+  assert.deepEqual(await selected(), [ids[0], ids[1], ids[3], ids[4], ids[5]]);
+  // Shift+click again redoes the range from the same anchor: it shrinks too.
+  await cards()
+    .nth(4)
+    .click({ modifiers: ['Shift'] });
+  assert.deepEqual(await selected(), [ids[0], ids[1], ids[3], ids[4]]);
+  // A plain click starts afresh.
+  await cards().nth(2).click();
+  await cards()
+    .nth(3)
+    .click({ modifiers: ['Shift'] });
+  assert.deepEqual(await selected(), [ids[2], ids[3]]);
+  await page.keyboard.press('Escape');
+});
+
 test("a photo's other versions are in its info panel: a click selects one, listed or not, the list as it is", async () => {
   await open('/?q=beach');
   const trio = ['v1', 'v2', 'v3'].map((id, i) => ({

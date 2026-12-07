@@ -12,8 +12,9 @@ interface AllMatching {
 
 /**
  * Selecting in a photo grid (the library, the trash): a click selects one, Ctrl/Cmd+click
- * adds or removes one, Shift+click selects the range from the last one clicked. The
- * focused photo is the one the keyboard moves from.
+ * adds or removes one, Shift+click selects the range from the last one clicked, keeping
+ * what was selected before that click (after Ctrl+clicks, ranges add up). The focused
+ * photo is the one the keyboard moves from.
  *
  * With `scope` (the library's query string) and `total`, Select all (Ctrl+A) selects
  * every photo the filters match, loaded or not (roadmap 8.13): a selection by filter,
@@ -42,6 +43,8 @@ export function useGridSelection<T extends Photo>(
   const [allMatching, setAllMatching] = useState<AllMatching | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(initial.focusedId);
   const anchorRef = useRef<string | null>(initial.focusedId);
+  /** What a range from the anchor adds to: the selection before the anchor was clicked. */
+  const baseRef = useRef<ReadonlySet<string>>(new Set());
   const all = allMatching && scope !== undefined && allMatching.scope === scope ? allMatching : null;
   // Another filter drops it for good: coming back to this one doesn't select them all again.
   useEffect(() => {
@@ -80,6 +83,7 @@ export function useGridSelection<T extends Photo>(
     setPicked(new Set([id]));
     setFocusedId(id);
     anchorRef.current = id;
+    baseRef.current = new Set();
   }, []);
 
   /** Select these, the last one focused (e.g. new duplicates). */
@@ -89,6 +93,7 @@ export function useGridSelection<T extends Photo>(
     const last = ids.at(-1) ?? null;
     setFocusedId(last);
     anchorRef.current = last;
+    baseRef.current = new Set();
   }, []);
 
   /** Add the photo to the selection, or take it out (Ctrl+click, a long press on phones). */
@@ -97,24 +102,40 @@ export function useGridSelection<T extends Photo>(
       const except = new Set(all.except);
       if (!except.delete(id)) except.add(id);
       setAllMatching({ ...all, except });
+      baseRef.current = new Set();
     } else
       setPicked((sel) => {
         const next = new Set(sel);
         if (next.has(id)) next.delete(id);
         else next.add(id);
+        // A range from this photo adds to the others (idempotent: React may call this twice).
+        const base = new Set(next);
+        base.delete(id);
+        baseRef.current = base;
         return next;
       });
     setFocusedId(id);
     anchorRef.current = id;
   });
 
+  /** The range between two positions of `list`, added to what was selected before the anchor. */
+  const pickRange = (list: (Photo | undefined)[], a: number, b: number) =>
+    setPicked(
+      new Set([
+        ...baseRef.current,
+        ...list.slice(Math.min(a, b), Math.max(a, b) + 1).flatMap((p) => (p ? [p.id] : [])),
+      ]),
+    );
+
   // Stable: the grid's cards are memoised, and would all render again when a page comes in.
   const onClick = useStableCallback((e: React.MouseEvent, photo: Photo) => {
     if (e.shiftKey && anchorRef.current) {
       const ids = photos.map((p) => p.id);
-      const [a, b] = [ids.indexOf(anchorRef.current), ids.indexOf(photo.id)].sort((x, y) => x - y);
+      const anchor = ids.indexOf(anchorRef.current);
+      const at = ids.indexOf(photo.id);
+      if (all) baseRef.current = new Set();
       setAllMatching(null);
-      setPicked(new Set(ids.slice(a, b! + 1)));
+      pickRange(photos, anchor < 0 ? at : anchor, at);
       setFocusedId(photo.id);
     } else if (e.metaKey || e.ctrlKey) {
       toggle(photo.id);
@@ -145,8 +166,7 @@ export function useGridSelection<T extends Photo>(
       } else {
         if (!anchorRef.current && focusedId) anchorRef.current = focusedId;
         const anchor = items.findIndex((p) => p?.id === anchorRef.current);
-        const [a, b] = anchor < 0 ? [at, at] : [Math.min(anchor, at), Math.max(anchor, at)];
-        setPicked(new Set(items.slice(a, b + 1).flatMap((p) => (p ? [p.id] : []))));
+        pickRange(items, anchor < 0 ? at : anchor, at);
         if (anchor < 0) anchorRef.current = next.id;
       }
       setFocusedId(next.id);
@@ -156,11 +176,13 @@ export function useGridSelection<T extends Photo>(
   );
 
   const selectAll = useCallback(() => {
+    baseRef.current = new Set();
     if (scope === undefined) return setPicked(new Set(photos.map((p) => p.id)));
     setPicked(new Set());
     setAllMatching({ scope, except: new Set() });
   }, [photos, scope]);
   const clear = useCallback(() => {
+    baseRef.current = new Set();
     setAllMatching(null);
     setPicked(new Set());
   }, []);
