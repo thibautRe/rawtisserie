@@ -91,8 +91,9 @@ so 60 covers it with room to spare.
 ## Setting it up (OVH control panel or API)
 
 Try it on a pair of test buckets first (steps 1 to 5 with a few files), to check what
-the documentation leaves open: replication from GRA 1-AZ to `eu-west-par`, the
-lifecycle transition on replicas, replicated delete markers, and a restore. **S**
+the documentation leaves open: replication from GRA 1-AZ to `eu-west-par`, replicas
+landing in Cold Archive (or moved there by the lifecycle), replicated delete markers,
+and a restore. **S** The OVHcloud API does all of it (the `ovh-api` project skill).
 
 1. **Archive bucket** `rawtisserie-originals-archive` in `eu-west-par` (Standard 3-AZ),
    in the same Public Cloud project (replication stays within one project), with
@@ -105,8 +106,10 @@ lifecycle transition on replicas, replicated delete markers, and a restore. **S*
    and `ExpiredObjectDeleteMarker`.
 3. **Replication** on `rawtisserie-photos`: two rules, prefixes `originals/` and
    `luts/`, destination the archive bucket, `DeleteMarkerReplication: Enabled`.
-   Replicas are created as Standard (the destination class can't be `DEEP_ARCHIVE`), and
-   step 1's lifecycle moves them.
+   Set the destination's `storageClass` to `DEEP_ARCHIVE`: the v2 API
+   (`PUT /v2/publicCloud/project/{projectId}/storage/object/bucket/rawtisserie-photos/replication`)
+   accepts it, though the replication guide lists only Standard classes. If it's refused,
+   replicas arrive as Standard and step 1's lifecycle moves them.
 4. **Existing objects:** replication only covers what's written afterwards. Start a
    batch replication job for the bucket (console "Replicate existing objects", or `POST
 /cloud/project/{serviceName}/region/GRA/storage/rawtisserie-photos/job/replication`):
