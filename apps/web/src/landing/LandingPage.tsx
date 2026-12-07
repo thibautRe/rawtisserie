@@ -134,7 +134,7 @@ export function LandingPage() {
           <Feature
             icon={<Bot />}
             title="Agents welcome"
-            text="A built-in MCP server lets assistants such as Claude search, curate and edit your library — and every change they make lands in the history, where you can undo it."
+            text="A built-in MCP server lets AI assistants help you search, curate and edit your library — and every change they make lands in the history, where you can undo it."
           />
         </SimpleGrid>
       </Container>
