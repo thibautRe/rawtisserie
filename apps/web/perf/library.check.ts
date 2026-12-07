@@ -2620,6 +2620,24 @@ test('on a phone: filters in a drawer, a tap opens the loupe and a swipe moves o
     () => document.querySelector('[data-loupe-details]')!.getBoundingClientRect().top < window.innerHeight / 2,
   );
   assert.equal(await overflow(), 0, 'the details are wider than the phone');
+  // Its export dialog fills the phone, the preview above the settings.
+  await details.getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: /Export…/ }).click();
+  const exportDialog = page.getByRole('dialog', { name: 'Export' });
+  await exportDialog.getByRole('button', { name: 'Export JPEG' }).waitFor();
+  const noSideways = await exportDialog.evaluate((el) =>
+    [...el.querySelectorAll('*')].every((e) => e.getBoundingClientRect().right <= window.innerWidth + 0.5),
+  );
+  assert.ok(noSideways, 'the export dialog is wider than the phone');
+  const previewTop = (await exportDialog.locator('[data-export-preview]').boundingBox())!.y;
+  const formatTop = (await exportDialog.getByText('Format', { exact: true }).boundingBox())!.y;
+  assert.ok(previewTop < formatTop, 'the preview is below the settings');
+  if (process.env.EXPORT_SHOT) {
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: process.env.EXPORT_SHOT });
+  }
+  await exportDialog.getByRole('button', { name: 'Cancel' }).click();
+  await exportDialog.waitFor({ state: 'hidden' });
   // The rating, flag and label are the loupe's own, not repeated there.
   assert.equal(await details.getByRole('radio', { name: '4 stars (4)' }).count(), 0);
   // Typing there isn't taken for the loupe's keys; Enter picks the completion.

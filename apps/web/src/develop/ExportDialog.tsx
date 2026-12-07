@@ -40,6 +40,7 @@ import {
 import { BookmarkPlus, Trash2 } from 'lucide-react';
 import { ParamSlider } from './ParamSlider.tsx';
 import { ASPECTS, aspectText, parseAspect } from './aspect.ts';
+import { NARROW_QUERY } from '../lib/useNarrow.ts';
 
 /** The crop tool's ratios, except free-form; "original" is the photo's. */
 const FRAME_ASPECTS = ASPECTS.filter((a) => a.value !== 'free').map((a) =>
@@ -121,6 +122,11 @@ export function estimateExportSize(
   }
   return framed(lo);
 }
+
+/** Phones (`useNarrow`). */
+const PHONE = `@media screen and ${NARROW_QUERY}`;
+/** On phones, fields side by side wrap rather than shrink past this. */
+const FIELD_MIN_W = { base: '8rem', md: '0' };
 
 const percent = (digits: number) => (v: number) => `${(v * 100).toFixed(digits)} %`;
 /** A position from the centre: −50 % is against the left or top edge. */
@@ -256,11 +262,17 @@ export const ExportDialog = memo(function ExportDialog({
     settings.format === 'jpeg' && estimate && Math.max(estimate.width, estimate.height) > MAX_EXPORT_SIZE;
 
   return (
-    <Dialog.Root open={open} onOpenChange={(e) => !e.open && onClose()} size="xl" scrollBehavior="inside">
+    <Dialog.Root
+      open={open}
+      onOpenChange={(e) => !e.open && onClose()}
+      size={{ base: 'full', md: 'xl' }}
+      scrollBehavior="inside"
+    >
       <Portal>
         <Dialog.Backdrop />
         <Dialog.Positioner>
-          <Dialog.Content asChild>
+          {/* Phones: 16 px fields, or iOS zooms in on the one focused. */}
+          <Dialog.Content asChild css={{ [PHONE]: { '& input:not([type=color]), & select': { fontSize: '16px' } } }}>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -273,7 +285,12 @@ export const ExportDialog = memo(function ExportDialog({
                 <Dialog.Title>{count > 1 ? `Export ${count.toLocaleString('en')} photos` : 'Export'}</Dialog.Title>
               </Dialog.Header>
               <Dialog.Body>
-                <HStack align="start" gap="5">
+                {/* Phones: the preview above the settings. */}
+                <Stack
+                  direction={{ base: 'column-reverse', md: 'row' }}
+                  align={{ base: 'stretch', md: 'start' }}
+                  gap="5"
+                >
                   <Stack gap="3" flex="1" minW="0">
                     <Stack gap="1">
                       <HStack gap="2" align="end">
@@ -373,7 +390,7 @@ export const ExportDialog = memo(function ExportDialog({
                       )}
                       <Separator mt="2" />
                     </Stack>
-                    <HStack gap="2" align="start">
+                    <HStack gap="2" align="start" wrap={{ base: 'wrap', md: 'nowrap' }}>
                       <Select
                         label="Format"
                         value={settings.format}
@@ -412,7 +429,7 @@ export const ExportDialog = memo(function ExportDialog({
                         onCommit={(quality) => setSettings((s) => ({ ...s, quality }))}
                       />
                     )}
-                    <HStack gap="2" align="start">
+                    <HStack gap="2" align="start" wrap={{ base: 'wrap', md: 'nowrap' }}>
                       <Select
                         label="Size"
                         value={sizeMode}
@@ -516,8 +533,8 @@ export const ExportDialog = memo(function ExportDialog({
                           onChange={(size) => setFrame({ size })}
                           onCommit={(size) => setFrame({ size })}
                         />
-                        <HStack gap="2">
-                          <Field.Root flex="1">
+                        <HStack gap="2" wrap={{ base: 'wrap', md: 'nowrap' }}>
+                          <Field.Root flex="1" minW={FIELD_MIN_W}>
                             <Field.Label textStyle="xs">Aspect ratio</Field.Label>
                             <NativeSelect.Root size="xs">
                               <NativeSelect.Field
@@ -533,7 +550,7 @@ export const ExportDialog = memo(function ExportDialog({
                               <NativeSelect.Indicator />
                             </NativeSelect.Root>
                           </Field.Root>
-                          <Field.Root flex="1" disabled={noAspect}>
+                          <Field.Root flex="1" minW={FIELD_MIN_W} disabled={noAspect}>
                             <Field.Label textStyle="xs">Orientation</Field.Label>
                             <NativeSelect.Root size="xs" disabled={noAspect}>
                               <NativeSelect.Field
@@ -656,7 +673,7 @@ export const ExportDialog = memo(function ExportDialog({
                         {FILENAME_TOKENS.map((t) => (
                           <Button
                             key={t.token}
-                            size="2xs"
+                            size={{ base: 'sm', md: '2xs' }}
                             variant="subtle"
                             title={t.description}
                             onClick={() => {
@@ -681,10 +698,17 @@ export const ExportDialog = memo(function ExportDialog({
                       <Field.ErrorText>A file name pattern, e.g. {'{name}'}</Field.ErrorText>
                     </Field.Root>
                   </Stack>
-                  <Center w="280px" h="280px" flexShrink="0" bg="bg.muted" borderRadius="l2">
+                  <Center
+                    data-export-preview
+                    w={{ base: 'full', md: '280px' }}
+                    h={{ base: '200px', md: '280px' }}
+                    flexShrink="0"
+                    bg="bg.muted"
+                    borderRadius="l2"
+                  >
                     {open && image && <FramePreview source={source} image={image} frame={framed ? frame : null} />}
                   </Center>
-                </HStack>
+                </Stack>
               </Dialog.Body>
               <Dialog.Footer>
                 <Dialog.ActionTrigger asChild>
@@ -717,7 +741,7 @@ function Select<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <Field.Root flex="1">
+    <Field.Root flex="1" minW={FIELD_MIN_W}>
       <Field.Label textStyle="xs">{label}</Field.Label>
       <NativeSelect.Root size="sm">
         <NativeSelect.Field value={value} onChange={(e) => onChange(e.target.value as T)}>
@@ -775,7 +799,7 @@ function NumberField({
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   const valid = parse(text) !== null;
   return (
-    <Field.Root flex="1" invalid={!valid}>
+    <Field.Root flex="1" minW={FIELD_MIN_W} invalid={!valid}>
       <Field.Label textStyle="xs">{label}</Field.Label>
       <HStack gap="2" w="full">
         <Input
