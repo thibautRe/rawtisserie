@@ -99,24 +99,21 @@ export function ServerExportCard({
     >
       <Stack gap="2">
         <HStack justify="space-between" gap="2">
-          <HStack gap="2" minW="0">
-            {running && <Spinner size="sm" color="orange.solid" flexShrink="0" />}
-            <Text textStyle="sm" fontWeight="medium" fontVariantNumeric="tabular-nums" truncate>
-              {running
-                ? total === 1
-                  ? 'Exporting…'
-                  : `Exporting… ${finished} of ${total}`
-                : e.status === 'cancelled'
-                  ? 'Export cancelled'
-                  : made === total
-                    ? total === 1
-                      ? 'Ready'
-                      : `${total} photos ready`
-                    : made
-                      ? `${made} of ${total} ready`
-                      : `Could not export ${total === 1 ? 'the photo' : 'the photos'}`}
-            </Text>
-          </HStack>
+          <Text textStyle="sm" fontWeight="medium" fontVariantNumeric="tabular-nums" truncate>
+            {running
+              ? total === 1
+                ? 'Exporting…'
+                : `Exporting… ${finished} of ${total}`
+              : e.status === 'cancelled'
+                ? 'Export cancelled'
+                : made === total
+                  ? total === 1
+                    ? 'Exported'
+                    : `Exported ${total} photos`
+                  : made
+                    ? `Exported ${made} of ${total}`
+                    : `Could not export ${total === 1 ? 'the photo' : 'the photos'}`}
+          </Text>
           {running ? (
             <Button size={{ base: 'sm', md: '2xs' }} variant="ghost" onClick={onCancel}>
               Cancel
@@ -139,9 +136,9 @@ export function ServerExportCard({
         </Stack>
         {!running && made > 1 && (
           <Button
-            size={{ base: 'md', md: 'xs' }}
+            size={{ base: 'sm', md: 'xs' }}
             colorPalette="orange"
-            variant="outline"
+            variant="solid"
             disabled={ready.length === 0}
             onClick={onDeliverAll}
           >
@@ -219,9 +216,8 @@ function FileRow({
       {f.status === 'done' && (
         // Enabled once the file is here: a share sheet opens only right on the tap.
         <IconButton
-          size={{ base: 'sm', md: 'xs' }}
+          size={{ base: 'sm', md: '2xs' }}
           variant="ghost"
-          colorPalette="orange"
           loading={fetching(shown, f)}
           aria-label={`${share ? 'Share' : 'Save'} ${f.name}`}
           title={share ? 'Share or save' : 'Save'}
