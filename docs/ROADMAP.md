@@ -470,10 +470,22 @@ originals (604 GB) and the database dumps are in one 1-AZ region (GRA), and the 
 holds keys that can delete both. This is what's left of 7.3.
 
 1. On OVH: try replication and the lifecycle rules on test buckets, then replicate
-   `originals/` and `luts/` to a versioned archive bucket in `eu-west-par` that moves
-   them to Cold Archive. Replicate deletions as delete markers, and expire them after
-   60 days. Do the same for the dumps (Standard), and replicate existing objects with
-   a batch job. Done in the control panel, nothing in the repo. **S**
+   `originals/` and `luts/` to a versioned archive bucket in `eu-west-par`, as Cold
+   Archive. Replicate deletions as delete markers, and expire them after 60 days. Do
+   the same for the dumps (Standard), and replicate existing objects with a batch job.
+   Done through the OVHcloud API (`ovh-api` skill), nothing in the repo. **S**
+   - Done 2026-12-07: the dumps bucket's lifecycle rule, and the test buckets
+     (`rawtisserie-drtest-gra`, `rawtisserie-drtest-par`): everything works except
+     restores, not yet checked ([Tested 2026-12-07](DISASTER-RECOVERY.md#tested-2026-12-07)).
+   - **Due 2026-12-09:** check the two restores requested 2026-12-07 in
+     `rawtisserie-drtest-par` (`originals/kept.bin`, and `originals/to-delete.bin`
+     version `1796639864.278700`, hidden by a delete marker): `restoreStatus.inProgress`
+     false, then download each (a presigned GET) and compare its MD5 with the source's
+     ETag in `rawtisserie-drtest-gra`. Record the result in DISASTER-RECOVERY.md, then
+     delete both test buckets.
+   - Then production, each change agreed with the user first: the archive bucket, versioning
+     and its lifecycle on `rawtisserie-photos`, the replication rules, the batch job,
+     the dumps' replica.
 2. The archive check (backup service and monitor: originals in the database missing
    from the archive), and a read-only S3 user for it. **S**
 3. Restore scripts in `deploy/backup/` (originals from the archive, versions hidden
