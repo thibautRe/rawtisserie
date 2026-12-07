@@ -1573,6 +1573,7 @@ export function DeveloperView({
                 server={!!serverExport}
                 onSavePreset={exportSetup.savePreset}
                 onDeletePreset={exportSetup.deletePreset}
+                onRemember={exportSetup.remember}
               />
             )}
 

@@ -164,7 +164,12 @@ export interface ExportDialogProps {
   server?: boolean;
   onSavePreset: (name: string, settings: ExportSettings) => void;
   onDeletePreset: (preset: ExportPreset) => void;
+  /** Remember settings for the next export: called as they change, exported or not. */
+  onRemember: (settings: ExportSettings) => void;
 }
+
+/** How long settings stay unchanged before they're remembered. */
+const REMEMBER_AFTER_MS = 800;
 
 /**
  * Export options (roadmap 8.5): format, colour space, size, output sharpening, an
@@ -185,6 +190,7 @@ export const ExportDialog = memo(function ExportDialog({
   server = false,
   onSavePreset,
   onDeletePreset,
+  onRemember,
 }: ExportDialogProps) {
   const [settings, setSettings] = useState(initial);
   const narrow = useNarrow();
@@ -215,6 +221,24 @@ export const ExportDialog = memo(function ExportDialog({
     setInvalid({});
     setOnServer(server && narrow);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Changes are remembered as they're made, not only on export (once they settle, and
+  // when the dialog goes away before that). Not while a field holds an invalid value.
+  const unsaved = useRef<ExportSettings | null>(null);
+  const remember = useRef(onRemember);
+  remember.current = onRemember;
+  const flush = useRef(() => {
+    if (unsaved.current) remember.current(unsaved.current);
+    unsaved.current = null;
+  }).current;
+  const anyInvalid = Object.values(invalid).some(Boolean);
+  useEffect(() => {
+    if (!open || settings === initial || anyInvalid) return;
+    unsaved.current = settings;
+    const timer = setTimeout(flush, REMEMBER_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [settings, anyInvalid]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => flush, [flush]);
 
   const { frame, framed } = settings;
   const set = (patch: Partial<ExportSettings>) => setSettings((s) => ({ ...s, ...patch }));
@@ -291,6 +315,8 @@ export const ExportDialog = memo(function ExportDialog({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!canExport) return;
+                // The export remembers them.
+                unsaved.current = null;
                 onClose();
                 onExport(settings, { server: server && onServer });
               }}

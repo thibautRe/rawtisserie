@@ -74,6 +74,7 @@ export function LibraryExportDialog({
       server={server}
       onSavePreset={setup.savePreset}
       onDeletePreset={setup.deletePreset}
+      onRemember={setup.remember}
     />
   );
 }

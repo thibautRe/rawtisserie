@@ -190,6 +190,8 @@ const COLLECTIONS: MockCollection[] = [
   },
 ];
 let collections: MockCollection[] = [];
+/** The last export settings (`/api/export-settings`), as the app last saved them. */
+let lastExport: unknown = null;
 /** The signed-in user is an admin (exports on the server, roadmap M6). */
 let admin = false;
 /** Exports on the server (`/api/exports`): done the second time they're asked about. */
@@ -241,6 +243,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'Linux x86_64' }));
   page.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
   sent = [];
+  lastExport = null;
   patched = new Map();
   originals = {};
   recipes = {};
@@ -535,8 +538,15 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
     }
     if (path === '/api/filter-presets') return json({ presets: filterPresets });
     if (path === '/api/luts') return json({ luts: [] });
+    if (path === '/api/export-settings' && method === 'PUT') {
+      lastExport = (route.request().postDataJSON() as { settings: unknown }).settings;
+      return json({ settings: lastExport });
+    }
     if (path === '/api/export-settings')
-      return json({ settings: { format: 'jpeg', size: { mode: 'longEdge', longEdge: 256 } }, presets: [] });
+      return json({
+        settings: lastExport ?? { format: 'jpeg', size: { mode: 'longEdge', longEdge: 256 } },
+        presets: [],
+      });
     if (path === '/api/versions/delete') {
       const body = route.request().postDataJSON() as { ids?: string[]; filter?: string; except?: string[] };
       const q = new URLSearchParams(body.filter ?? '').get('q') ?? '';
@@ -1213,6 +1223,26 @@ test(
     await page.getByText('Exported beach-1.jpg').waitFor();
   },
 );
+
+test('export settings are remembered as they change, without exporting', async () => {
+  await open('/?q=beach');
+  await cards().first().click();
+  await page.getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: /^Export/ }).click();
+  await page.getByRole('heading', { name: 'Export', exact: true }).waitFor();
+  await page.getByLabel('Format', { exact: true }).selectOption('png');
+  await page.keyboard.press('Escape');
+  await page.getByRole('heading', { name: 'Export', exact: true }).waitFor({ state: 'detached' });
+  // Saved once they settle, even though the dialog is closed by then.
+  for (const until = Date.now() + 5000; (lastExport as { format?: string } | null)?.format !== 'png';) {
+    assert.ok(Date.now() < until, 'the settings were not saved');
+    await page.waitForTimeout(50);
+  }
+  await page.getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: /^Export/ }).click();
+  assert.equal(await page.getByLabel('Format', { exact: true }).inputValue(), 'png');
+  await page.keyboard.press('Escape');
+});
 
 test(
   'a share exports its photos through its routes when it gives the originals, and offers no export otherwise',
