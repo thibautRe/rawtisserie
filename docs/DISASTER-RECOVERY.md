@@ -51,11 +51,10 @@ The cost: versioning must be turned on for the live bucket. Renders are overwrit
 place, so a lifecycle rule must expire old versions there after a day. Otherwise every
 re-render keeps the old file.
 
-**Fallback:** OVH might refuse to replicate from a 1-AZ region to a 3-AZ one, or a
-replica might fail to move to Cold Archive. In either case, the backup service copies
-originals each night instead: `rclone copy --immutable --s3-storage-class
-DEEP_ARCHIVE`, with an S3 user that may write but not delete. The archive bucket then
-uses object lock instead, and deletions aren't followed (see below). This is size S.
+Replication from GRA to `eu-west-par`, straight into Cold Archive, works: see
+[the test](#tested-2026-12-07). Had it not, the fallback was a nightly `rclone copy
+--immutable --s3-storage-class DEEP_ARCHIVE` from the backup service, with an S3 user
+that may write but not delete.
 
 ### Why Cold Archive
 
@@ -90,15 +89,46 @@ so 60 covers it with room to spare.
 
 ## Setting it up (OVH control panel or API)
 
-Try it on a pair of test buckets first (steps 1 to 5 with a few files), to check what
-the documentation leaves open: replication from GRA 1-AZ to `eu-west-par`, replicas
-landing in Cold Archive (or moved there by the lifecycle), replicated delete markers,
-and a restore. **S** The OVHcloud API does all of it (the `ovh-api` project skill).
+The OVHcloud API does all of it (the `ovh-api` project skill). In v2 a bucket's id is
+`<REGION>_<name>`, e.g. `GRA_rawtisserie-photos`.
 
-1. **Archive bucket** `rawtisserie-originals-archive` in `eu-west-par` (Standard 3-AZ),
+### Tested 2026-12-07
+
+On two test buckets, `rawtisserie-drtest-gra` (GRA) and `rawtisserie-drtest-par`
+(`EU-WEST-PAR`), both versioned, with steps 1 to 4 below:
+
+- **Replication GRA → `eu-west-par`:** offered as a destination
+  (`…/replication/destination`), and replicas arrive **in `DEEP_ARCHIVE` directly**
+  (the rule's `destination.storageClass`): no lifecycle transition needed. Seconds
+  behind, once the rule had taken effect (the first uploads took about 30 s).
+- **Filter:** only `originals/` was replicated, not `renders/`.
+- **Deletions:** a delete as the app makes it (no version) leaves a delete marker in
+  the source, which reaches the archive within seconds. The archived copy stays as a
+  noncurrent version.
+- **Existing objects:** the batch job (`POST /v2/…/bucket/{id}/replication/trigger`)
+  copied an object written before the rule, into `DEEP_ARCHIVE` too. Its status can be
+  read (`GET …/replication/trigger/{jobId}`: `CREATED`, `PREPARING`, `ACTIVE`, with
+  `total`, `completed`, `failed`). It took about 2 minutes to start.
+- **Restores:** requested through the API (v1 `POST …/storage/{name}/object/{key}/restore`
+  or `…/version/{versionId}/restore`, `{"days": 2}`), for a current version and for one
+  hidden by a delete marker; `restoreStatus.inProgress` says when it's done. **Still to
+  check (within 48 hours):** that they complete, and that the bytes match (the test
+  files' ETags, single-part MD5s, are in the source bucket).
+- **Uploads and downloads without an S3 user:** v1's `…/storage/{name}/presign` gives a
+  URL for a PUT, GET or DELETE, which `curl` uses.
+- **Creating a bucket** with `encryption`, `objectLock` and `tags` in one request was
+  refused (400, no detail); with only name, location and versioning it worked, and
+  `encryption: AES256` was then set by `PUT …/bucket/{id}` (production's buckets use
+  it).
+
+Delete the test buckets once the restores are checked.
+
+### Steps
+
+1. **Archive bucket** `rawtisserie-originals-archive` in `EU-WEST-PAR` (Standard 3-AZ),
    in the same Public Cloud project (replication stays within one project), with
-   versioning on. Give no S3 user write access to it. Lifecycle:
-   - transition current versions to `DEEP_ARCHIVE` after 0 days;
+   versioning on, then encryption (`AES256`, by an update). Give no S3 user write access
+   to it. Lifecycle:
    - `NoncurrentVersionExpiration` after 60 days;
    - `ExpiredObjectDeleteMarker`.
 2. **Live bucket** `rawtisserie-photos`: turn versioning on. Lifecycle:
@@ -106,19 +136,22 @@ and a restore. **S** The OVHcloud API does all of it (the `ovh-api` project skil
    and `ExpiredObjectDeleteMarker`.
 3. **Replication** on `rawtisserie-photos`: two rules, prefixes `originals/` and
    `luts/`, destination the archive bucket, `DeleteMarkerReplication: Enabled`.
-   Set the destination's `storageClass` to `DEEP_ARCHIVE`: the v2 API
-   (`PUT /v2/publicCloud/project/{projectId}/storage/object/bucket/rawtisserie-photos/replication`)
-   accepts it, though the replication guide lists only Standard classes. If it's refused,
-   replicas arrive as Standard and step 1's lifecycle moves them.
+   Set the destination's `storageClass` to `DEEP_ARCHIVE` (`PUT
+/v2/…/bucket/GRA_rawtisserie-photos/replication`; each rule needs an `id` and a
+   `priority`).
 4. **Existing objects:** replication only covers what's written afterwards. Start a
-   batch replication job for the bucket (console "Replicate existing objects", or `POST
-/cloud/project/{serviceName}/region/GRA/storage/rawtisserie-photos/job/replication`):
-   about 604 GB. Jobs report no status, so check its result with the archive check
-   below.
+   batch replication job for the bucket (`POST …/replication/trigger`): about 604 GB,
+   38.8k originals. Follow it with `GET …/replication/trigger/{jobId}`, then confirm with
+   the archive check below.
 5. **Dumps:** the same for `rawtisserie-backups` → `rawtisserie-backups-par`
-   (`eu-west-par`, Standard, versioned, `NoncurrentVersionExpiration` 30 days), with
-   versioning on the source and delete markers replicated. The backup script deletes
-   dumps after 30 days, so the replica keeps them for 60.
+   (`EU-WEST-PAR`, Standard, versioned, `NoncurrentVersionExpiration` 30 days), with
+   delete markers replicated. The source is already versioned, and since 2026-12-07
+   expires its noncurrent versions after 30 days and its expired delete markers (rule
+   `expire-old-versions`). Before that, three dumps from the 18 GB database
+   (2026-11-28/29), deleted on 2026-12-04, were kept as old versions: 29 GB, gone by
+   2027-01-03. The backup script deletes dumps after 30 days, so each is kept for 60.
+   Its S3 user can't delete versions (`s3:DeleteObject` only), so the VPS can hide
+   dumps but not destroy them.
 6. **A read-only S3 user** on both Paris buckets (list and read only), for the check
    and for restores. Its keys go into `deploy/.env`.
 7. **Should the live bucket move to `eu-west-par` itself?** Not now. 3-AZ costs about
