@@ -2947,12 +2947,16 @@ test('an admin exports on the server from a phone, then saves the file (roadmap 
   await dialog.getByRole('button', { name: 'Export JPEG' }).click();
   const made = sent.find((r) => r.path === '/api/exports')?.body as { target: { ids: string[] } };
   assert.deepEqual(made.target, { ids: ['v2'] });
-  // Followed until it's done, then its file is here to save.
+  // Reloaded while it runs: shown again (this browser started it), followed until it's
+  // done, then its file is here to save.
   const panel = page.getByRole('status', { name: 'Export on the server' });
+  await panel.getByText(/Exporting on the server|ready/).waitFor();
+  await page.reload();
   await panel.getByText('city-2.jpg ready').waitFor();
   const download = page.waitForEvent('download');
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
   assert.equal((await download).suggestedFilename(), 'city-2.jpg');
+  const kept = serverExports;
   // Dismissed, it stays so on the next visit.
   await panel.getByRole('button', { name: 'Dismiss' }).click();
   await panel.waitFor({ state: 'detached' });
@@ -2961,10 +2965,16 @@ test('an admin exports on the server from a phone, then saves the file (roadmap 
   await page.waitForTimeout(500);
   assert.equal(await panel.count(), 0);
 
-  // On a desktop, the device develops them unless asked.
+  // Another browser (a page of its own) doesn't show exports it didn't start. On a
+  // desktop, the device develops them unless asked.
   await open('/');
   admin = true;
+  serverExports = kept;
   await page.reload();
+  await page.locator('[data-photo-id="v2"]').waitFor();
+  await page.waitForTimeout(500);
+  const elsewhere = page.getByRole('status', { name: 'Export on the server' });
+  assert.equal(await elsewhere.count(), 0, 'another browser shows the export');
   await page.locator('[data-photo-id="v2"]').click();
   await page.keyboard.press('Control+e');
   const desk = page.getByRole('dialog', { name: 'Export' });

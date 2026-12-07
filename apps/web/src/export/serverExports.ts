@@ -3,7 +3,8 @@
  * the export dialog, run by the server whatever the page does, and followed here until
  * their files are ready. Those are then fetched, so that Save or Share hands them over at
  * once: a phone's share sheet (Save to Photos, a social network) only opens right on a tap.
- * The server keeps them a day; on another visit the exports not dismissed are shown again.
+ * The server keeps them a day; on another visit, the exports started in this browser and
+ * not dismissed are shown again (not those of other browsers, nor agents').
  */
 import { type ServerExport, type ServerExportCreated, type ServerExportRequest, type Target } from '@rawtisserie/api';
 import type { ExportSettings } from '@rawtisserie/pipeline';
@@ -12,8 +13,11 @@ import { api } from '../api/client.ts';
 import { toaster } from '../components/toaster.tsx';
 import { saveBlob } from '../lib/download.ts';
 
-/** Exports dismissed here, by id (they stay on the server until they expire). */
-const DISMISSED_KEY = 'serverExports.dismissed';
+/**
+ * Exports started in this browser and not dismissed, by id. Dismissed ones stay on the
+ * server until they expire.
+ */
+const MINE_KEY = 'serverExports.mine';
 const POLL_MS = 2000;
 
 export interface ShownExport {
@@ -42,14 +46,16 @@ export function useServerExports(): ShownExport[] {
   return useSyncExternalStore(subscribe, () => shown);
 }
 
-function dismissed(): string[] {
+function mine(): string[] {
   try {
-    const ids: unknown = JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? '[]');
+    const ids: unknown = JSON.parse(localStorage.getItem(MINE_KEY) ?? '[]');
     return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
   } catch {
     return [];
   }
 }
+
+const keepMine = (ids: string[]) => localStorage.setItem(MINE_KEY, JSON.stringify(ids.slice(-100)));
 
 const fileUrl = (id: string, position: number) => `/api/exports/${id}/files/${position}`;
 
@@ -99,13 +105,18 @@ function poll() {
   }, POLL_MS);
 }
 
-/** The exports kept on the server and not dismissed here: once, for an admin. */
+/** The exports started here, not dismissed and still on the server: once, for an admin. */
 export async function loadServerExports() {
   if (loaded) return;
   loaded = true;
-  const hidden = new Set(dismissed());
-  const all = await api.get<ServerExport[]>('/api/exports').catch(() => []);
-  for (const e of all.toReversed()) if (!hidden.has(e.id)) take(e);
+  const ids = mine();
+  if (!ids.length) return;
+  const all = await api.get<ServerExport[]>('/api/exports').catch(() => null);
+  if (!all) return;
+  const kept = all.filter((e) => ids.includes(e.id));
+  // Those expired (or deleted) are forgotten.
+  keepMine(ids.filter((id) => kept.some((e) => e.id === id)));
+  for (const e of kept.toReversed()) take(e);
   poll();
 }
 
@@ -116,6 +127,7 @@ export async function startServerExport(target: Target, settings: ExportSettings
       target,
       settings,
     } satisfies ServerExportRequest);
+    keepMine([...mine(), made.export.id]);
     take(made.export);
     poll();
   } catch (err) {
@@ -133,8 +145,7 @@ export async function cancelServerExport(id: string) {
 
 /** Hide an export here (its files stay on the server until it expires). */
 export function dismissServerExport(id: string) {
-  const ids = [...dismissed(), id].slice(-100);
-  localStorage.setItem(DISMISSED_KEY, JSON.stringify(ids));
+  keepMine(mine().filter((x) => x !== id));
   update(shown.filter((s) => s.export.id !== id));
 }
 

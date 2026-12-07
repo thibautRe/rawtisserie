@@ -355,8 +355,9 @@ has "Render on the server", on by default on phones. An export is a job (`export
 worker thread with the wasm pipeline's `renderExport`, raw denoise included (single
 threaded: minutes). Files are kept in the object store under `exports/` for 24 hours
 (`SERVER_EXPORT_HOURS`), outside the quota; at most 50 photos an export
-(`MAX_SERVER_EXPORT`) and 50 exports kept. The app follows them on every page
-(`ServerExportProgress`) and, once done, fetches the files so that Save, or Share where
+(`MAX_SERVER_EXPORT`) and 50 exports kept. The browser that started one follows it on every
+page, across reloads (`ServerExportProgress`; other browsers and agents' exports aren't
+shown), and, once done, fetches the files so that Save, or Share where
 the browser can share files (a phone's share sheet), works right on the tap. Agents
 (admin tokens) get `export_photos` and `get_export`, which answer an address per file
 that authorises by itself. Open: who else gets it (a plan's entitlement, 7.9) once the
