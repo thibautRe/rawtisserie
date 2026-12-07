@@ -2,8 +2,8 @@
  * The library's collections filter (roadmap 8.14): the tree of collections, each with its
  * photos and those under it (under the other filters), picked like tags (any of the
  * picked ones; one picks those under it too; Shift-click picks a range on a level). It doesn't scroll on its own in the
- * sidebar: each level shows its most recent collections and those holding a picked one,
- * the rest behind "Show more", and a search finds any. Each row's menu makes, renames,
+ * sidebar: each level shows its most recent collections and those holding a picked one
+ * (or, picked further down, those around it), the rest behind "Show more", and a search finds any. Each row's menu makes, renames,
  * moves, merges and deletes collections.
  */
 import { Box, Button, Checkbox, HStack, IconButton, Menu, Portal, Stack, Text } from '@chakra-ui/react';
@@ -35,6 +35,7 @@ import {
   isWithin,
   collectionNameProblem,
   normalizeCollectionName,
+  shownCollections,
 } from '../lib/collections.ts';
 import { CollectionPicker, type PickerRequest } from './CollectionPicker.tsx';
 import type { LibrarySearch } from './useLibrarySearch.ts';
@@ -265,9 +266,8 @@ export function CollectionFilter({
 
   const level = (nodes: CollectionNode[], depth: number, parent: string): React.ReactNode[] => {
     const all = searching || more.has(parent);
-    const shown = all
-      ? nodes
-      : nodes.filter((n, i) => i < COLLECTIONS_SHOWN || picked.includes(n.id) || holdsPicked(n));
+    const kept = nodes.flatMap((n, i) => (picked.includes(n.id) || holdsPicked(n) ? [i] : []));
+    const shown = all ? nodes : shownCollections(nodes.length, kept, COLLECTIONS_SHOWN).map((i) => nodes[i]!);
     const hidden = nodes.length - shown.length;
     return [
       ...shown.flatMap((n) => {

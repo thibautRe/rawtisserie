@@ -115,6 +115,21 @@ export function filterCollectionTree(nodes: readonly CollectionNode[], query: st
 }
 
 /** A name as the server keeps it: one line, trimmed. */
+/**
+ * Which of a level's `count` collections are shown before "Show more": `size` of them
+ * and those `kept` (picked, or holding one). They're the first ones, unless one kept is
+ * past them: then those around the first such, so the picked one is seen among its
+ * neighbours. Positions, in order.
+ */
+export function shownCollections(count: number, kept: readonly number[], size: number): number[] {
+  const past = kept.filter((i) => i >= size).sort((a, b) => a - b)[0];
+  const start =
+    past === undefined || kept.some((i) => i < size) ? 0 : Math.max(0, Math.min(past - (size >> 1), count - size));
+  const shown = new Set(kept);
+  for (let i = start; i < Math.min(count, start + size); i++) shown.add(i);
+  return [...shown].sort((a, b) => a - b);
+}
+
 export const normalizeCollectionName = (name: string) => name.replace(/\s+/g, ' ').trim();
 
 /**

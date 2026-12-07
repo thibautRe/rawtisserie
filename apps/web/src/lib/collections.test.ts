@@ -8,6 +8,7 @@ import {
   filterCollectionTree,
   isWithin,
   normalizeCollectionName,
+  shownCollections,
 } from './collections.ts';
 
 const c = (id: string, parentId: string | null, name: string, photos: number, latest: string | null): Collection => ({
@@ -94,4 +95,18 @@ test('paths, ancestry and search', () => {
     ['2026-11-10'],
   );
   assert.equal(normalizeCollectionName('  Wedding \n day '), 'Wedding day');
+});
+
+test('a level shows its first collections, or those around a picked one past them', () => {
+  assert.deepEqual(shownCollections(20, [], 6), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(shownCollections(4, [], 6), [0, 1, 2, 3]);
+  assert.deepEqual(shownCollections(20, [2], 6), [0, 1, 2, 3, 4, 5]);
+  // Past the first ones: centred on it.
+  assert.deepEqual(shownCollections(20, [10], 6), [7, 8, 9, 10, 11, 12]);
+  // Near the end: the last ones.
+  assert.deepEqual(shownCollections(20, [18], 6), [14, 15, 16, 17, 18, 19]);
+  // Another picked among the first ones keeps them, with the far one too.
+  assert.deepEqual(shownCollections(20, [1, 15], 6), [0, 1, 2, 3, 4, 5, 15]);
+  // Several past them: around the first, the others too.
+  assert.deepEqual(shownCollections(20, [10, 17], 6), [7, 8, 9, 10, 11, 12, 17]);
 });
