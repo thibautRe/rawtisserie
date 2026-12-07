@@ -2277,6 +2277,13 @@ test('collections: a tree in the filters, newest first, picked with those under 
   await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'c1109');
   await row('cjapan').locator('[data-part=control]').click();
   await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'c1109,cjapan');
+  // Anywhere in the box's column too, down to the row's last pixel (it replaced them in Firefox).
+  const box = (await row('cjapan').locator('[data-part=control]').boundingBox())!;
+  const line = (await row('cjapan').locator('[data-part=root]').boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, line.y + line.height - 1);
+  await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'c1109');
+  await row('cjapan').locator('[data-part=control]').click();
+  await page.waitForURL((u) => u.searchParams.getAll('collection').join() === 'c1109,cjapan');
   await page.getByText('No collection', { exact: true }).click({ modifiers: ['ControlOrMeta'] });
   await page.waitForURL((u) => u.searchParams.getAll('collection').includes('none'));
   // A search finds one under a folded parent.

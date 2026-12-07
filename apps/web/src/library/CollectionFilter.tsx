@@ -231,12 +231,24 @@ export function CollectionFilter({
     if (add) search.toggle('collection', id);
     else search.setAll('collection', picked.length === 1 && picked[0] === id ? [] : [id]);
   };
+  /**
+   * The pointer is on the row's box: by its column, whatever the height, since a press on
+   * the box's edge could otherwise land on the row (Firefox) and replace the collections
+   * picked rather than add to them.
+   */
+  const onBox = (e: React.PointerEvent) => {
+    const box = e.currentTarget.querySelector('[data-part=control]');
+    if (!box) return false;
+    const { left, right } = box.getBoundingClientRect();
+    // Half the gap after the box counts as the box.
+    return e.clientX >= left - 4 && e.clientX <= right + 4;
+  };
   /** A collection's row (`siblings`: its level, as shown). */
   const clicking = (id: string, siblings: { id: string }[]) => ({
     onPointerDown: (e: React.PointerEvent) => {
       click.current = {
         shift: e.shiftKey,
-        add: e.ctrlKey || e.metaKey || !!(e.target as Element).closest('[data-part=control]'),
+        add: e.ctrlKey || e.metaKey || onBox(e),
       };
       // Shift-click: a range, not the text selected.
       if (e.shiftKey) e.preventDefault();
