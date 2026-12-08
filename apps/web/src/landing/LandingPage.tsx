@@ -341,10 +341,10 @@ function Header({ scroller }: { scroller: React.RefObject<HTMLDivElement | null>
 function Gallery() {
   const rows = (set: readonly (readonly Photo[])[], display: { base: string; md: string }) => (
     <Stack gap={{ base: '2', md: '3' }} display={display}>
-      {set.map((row) => (
+      {set.map((row, r) => (
         <Flex key={row.map((p) => p.id).join()} gap={{ base: '2', md: '3' }} role="list">
-          {row.map((p) => (
-            <ShowcaseTile key={p.id} photo={p} />
+          {row.map((p, i) => (
+            <ShowcaseTile key={p.id} photo={p} first={r === 0 && i === 0} />
           ))}
         </Flex>
       ))}
@@ -372,7 +372,11 @@ const SPRING = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
  * share, with its whole history). Hovered, a solid call to action pops up: nothing dims
  * or tints the photo itself.
  */
-function ShowcaseTile({ photo: p }: { photo: Photo }) {
+/**
+ * A photo of the gallery, opening it in the developer. Its "Edit" pops up on hover; on
+ * touch screens (no hover), the first photo's is always shown, enough to say they all open.
+ */
+function ShowcaseTile({ photo: p, first }: { photo: Photo; first: boolean }) {
   return (
     <Box role="listitem" flex={`${p.aspect} 1 0`} minW="0" style={{ aspectRatio: p.aspect }}>
       <Box
@@ -422,7 +426,7 @@ function ShowcaseTile({ photo: p }: { photo: Photo }) {
             transition={`opacity 0.2s, transform 0.4s ${SPRING}`}
             css={{
               [SHOWN]: { opacity: 1, transform: 'none' },
-              [NO_HOVER]: { opacity: 1, transform: 'none' },
+              ...(first && { [NO_HOVER]: { opacity: 1, transform: 'none' } }),
               '& .arrow': { transition: `transform 0.3s ${SPRING}` },
               [`.group:hover & .arrow`]: { transform: 'translateX(3px)' },
               [NARROW_TILE]: { '& .icon': { display: 'none' } },

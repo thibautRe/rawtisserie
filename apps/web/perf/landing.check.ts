@@ -304,6 +304,16 @@ test('the landing page on a phone: nothing overflows, and the demo develops', as
   await signedOut(page, true);
   await page.goto(`http://localhost:${PORT}/`);
   await page.getByRole('heading', { level: 1 }).waitFor();
+  // Without hover, only the gallery's first photo shows its "Edit".
+  assert.equal(await page.evaluate(() => matchMedia('(hover: none)').matches), true, 'the phone has hover');
+  const shown = await page.locator('[role="listitem"]:visible').evaluateAll((tiles) =>
+    tiles.map((t) => {
+      const pill = [...t.querySelectorAll('*')].findLast((e) => e.textContent === 'Edit' && e.children.length > 0);
+      return pill ? getComputedStyle(pill).opacity : 'none';
+    }),
+  );
+  assert.ok(shown.length > 3, `${shown.length} tiles`);
+  assert.deepEqual(shown, ['1', ...shown.slice(1).map(() => '0')]);
   await page.getByRole('heading', { name: 'Develop a RAW file, right here' }).scrollIntoViewIfNeeded();
   await page.getByRole('img', { name: /as developed/ }).waitFor({ timeout: 60_000 });
   const overflow = await page.evaluate(() => {
