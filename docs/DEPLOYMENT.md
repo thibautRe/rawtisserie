@@ -235,6 +235,17 @@ echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/90-rawtisserie-swap.conf && sudo sysctl --system
 ```
 
+**Logs** go to the host's journal (`logging: journald` in the compose file), kept 14
+days, as the privacy policy says: they hold requests' IP addresses. Set it once:
+
+```sh
+sudo mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nMaxRetentionSec=14day\n' | sudo tee /etc/systemd/journald.conf.d/90-rawtisserie.conf
+sudo systemctl restart systemd-journald
+```
+
+`docker compose logs app` reads them as before, `journalctl -t rawtisserie-<container>` too.
+
 Then make yourself an admin (see [Accounts](#accounts)).
 
 **Updating:** automatic: every commit on `main` that passes CI is deployed (see
