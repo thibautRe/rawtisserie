@@ -4,7 +4,16 @@ import { Navigate, useLocation } from 'react-router';
 import { useAuthConfig, useMe } from '../api/hooks.ts';
 import { LibraryPage } from '../library/LibraryPage.tsx';
 
-const LandingPage = lazy(async () => ({ default: (await import('../landing/LandingPage.tsx')).LandingPage }));
+const loadLanding = () => import('../landing/LandingPage.tsx');
+const LandingPage = lazy(async () => ({ default: (await loadLanding()).LandingPage }));
+
+/**
+ * The server sent the landing page's start (`data-landing`, server `landingPage.ts`): a
+ * signed-out visit to `/` on an instance that shows it. No need to ask the API first,
+ * and its code loads right away.
+ */
+const servedLanding = document.documentElement.hasAttribute('data-landing');
+if (servedLanding) void loadLanding();
 
 const waiting = (
   <Center h="full">
@@ -22,15 +31,21 @@ export function HomePage() {
   const { data: me, isPending } = useMe();
   const { data: authConfig, isPending: configPending } = useAuthConfig();
   const location = useLocation();
-  if (isPending) return waiting;
   if (me) return <LibraryPage />;
+  // Served as the landing page: no need to wait for the API (should it say the visitor is
+  // signed in after all, the library then).
+  if (servedLanding && !location.search) return <Landing />;
+  if (isPending) return waiting;
   if (!location.search && configPending) return waiting;
-  if (!location.search && authConfig?.landingPage) {
-    return (
-      <Suspense fallback={waiting}>
-        <LandingPage />
-      </Suspense>
-    );
-  }
+  if (!location.search && authConfig?.landingPage) return <Landing />;
   return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
+}
+
+/** The landing page; nothing while its code loads (the page's background, no spinner). */
+function Landing() {
+  return (
+    <Suspense fallback={null}>
+      <LandingPage />
+    </Suspense>
+  );
 }

@@ -435,7 +435,10 @@ documentation site) are in docs/guide/.
   developer, and the demo continues there with its settings in the address (`?demo=`, the
   `DEMO_KINDS` modules, applied to the version's first entry by `withDemo`). A sample
   added there needs its version in that share. Unlike the app (dark), it follows the
-  system's light or dark mode (`lib/documentLook.ts`), so use semantic tokens there. In a browser: `npm run test:landing -w @rawtisserie/web`.
+  system's light or dark mode (`lib/documentLook.ts`), so use semantic tokens there. The
+  server sends a signed-out visit to `/` the page marked `data-landing`, in the system's
+  mode (`apps/server/src/landingPage.ts`), and `HomePage` then shows it without asking
+  the API: keep `index.html`'s `<html>` element as `landingHtml` expects it. In a browser: `npm run test:landing -w @rawtisserie/web`.
 - `/ui` (`pages/UiPage.tsx`) shows the UI's building blocks on one page, with static data
   and a dark/light toggle: add new shared components and patterns there. Fonts are tokens (`theme.ts`): `heading`, `body`, `label` (small uppercase
   labels) and `numeric` (values that change as you edit, with `tabular-nums`). `npm run test:ui -w @rawtisserie/web` renders it in every mode

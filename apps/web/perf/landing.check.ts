@@ -7,12 +7,14 @@
  *   npm run test:landing -w @rawtisserie/web
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type Page, chromium } from 'playwright';
 import { type PreviewServer, build, preview } from 'vite';
 import { APP_TITLE, LANDING_TITLE } from '../src/landing/copy.ts';
 import { SHOWCASE } from '../src/landing/handoff.ts';
+import { landingHtml } from '../../server/src/landingPage.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const PORT = 4184;
@@ -60,6 +62,27 @@ test('signed out, without the landing page: / is the sign-in page, which says it
     .getByText(/Full access to the library is by invitation only/)
     .first()
     .waitFor();
+  await page.close();
+});
+
+test('served as the landing page, it shows without waiting for the API, in the system’s mode', async () => {
+  const page = await browser.newPage({ colorScheme: 'light' });
+  // The page as the server sends it to a signed-out visit, and an API that hasn't answered.
+  const html = landingHtml(readFileSync(`${root}/dist/index.html`, 'utf8'));
+  await page.route(`http://localhost:${PORT}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
+  // (Waiting for it, as the app did, it would show a spinner for ever.)
+  await page.route('**/api/**', () => {});
+  const looks: string[] = [];
+  await page.exposeFunction('look', (l: string) => looks.push(l));
+  // The colour mode the page has when it's first drawn, before the app runs.
+  await page.addInitScript(() =>
+    document.addEventListener('DOMContentLoaded', () =>
+      (window as unknown as { look: (l: string) => void }).look(document.documentElement.className),
+    ),
+  );
+  await page.goto(`http://localhost:${PORT}/`);
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  assert.deepEqual(looks, ['light']);
   await page.close();
 });
 

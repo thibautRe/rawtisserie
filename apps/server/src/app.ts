@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import fastifyCookie from '@fastify/cookie';
 import fastifyMultipart from '@fastify/multipart';
@@ -8,6 +8,8 @@ import { ZodError } from 'zod';
 import { accountRoutes } from './accounts/routes.ts';
 import { authPlugin, authRoutes } from './auth/routes.ts';
 import { config } from './config.ts';
+import { isLandingVisit, landingHtml } from './landingPage.ts';
+import { SESSION_COOKIE } from './auth/sessions.ts';
 import { exportRoutes } from './exports/routes.ts';
 import { ExportRunner, exportLinkRoutes, serverExportRoutes } from './exports/server.ts';
 import { isolationReports } from './isolation.ts';
@@ -124,12 +126,20 @@ export async function buildApp() {
           path.dirname(file) === assetsDir ? 'public, max-age=31536000, immutable' : 'no-cache',
         ),
     });
+    // The landing page's start (`landingPage.ts`): the build's page doesn't change while running.
+    const landing = config.landingPage
+      ? landingHtml(readFileSync(path.join(config.webDistDir, 'index.html'), 'utf8'))
+      : null;
     app.setNotFoundHandler((request, reply) => {
       // Not index.html for a file that isn't there (asked for by a page from a build gone
       // for KEEP_DAYS): a 404 fails clearly.
       if (request.method === 'GET' && !request.url.startsWith('/api/') && !request.url.startsWith('/assets/')) {
         // Never in a frame: a page could hide its buttons under its own (the OAuth consent page's).
         reply.header('x-frame-options', 'DENY').header('content-security-policy', "frame-ancestors 'none'");
+        // `/` is the landing page or the app's page by the session cookie.
+        if (landing && request.url === '/') reply.header('vary', 'cookie');
+        if (landing && isLandingVisit(request.url, !!request.cookies[SESSION_COOKIE], config.landingPage))
+          return reply.header('cache-control', 'no-cache').type('text/html; charset=utf-8').send(landing);
         return reply.sendFile('index.html', config.webDistDir);
       }
       return reply.code(404).send({ error: 'Not found' });

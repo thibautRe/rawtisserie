@@ -853,8 +853,10 @@ results, `search_photos`' `compact` and `curate_photos`' unchanged count are don
   (`examples/demo_raw.rs`), each starting from scratch (the default recipe, auto-tuned)
   in its version's geometry, developed by the real pipeline with exposure, white balance, filmic auto-tune,
   contrast, toe and shoulder, vibrance, saturation and the white-preserving mixer (hues
-  capped at ±55°), hold-to-compare and reset. `npm run test:landing`. Still to do:
-  screenshots of the library and the developer, hosted plans or sign-up when they exist,
+  capped at ±55°), hold-to-compare and reset. `npm run test:landing`. Screenshots of the
+  library and the developer 2026-12-08; since then too, the server marks a signed-out
+  visit to `/` (`landingPage.ts`), so the page shows without a spinner while the API
+  answers. Still to do: hosted plans or sign-up when they exist,
   a link to the docs once they're a site (`docs.rawtisserie.com`), SEO (the page is
   rendered in the browser: a prebuilt static page later if it matters), the OpenGraph
   image.
