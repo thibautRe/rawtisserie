@@ -53,7 +53,10 @@ export function TabbedPage({
               mb="-1px"
               _hover={{ color: 'fg' }}
               _currentPage={{ color: 'fg', borderColor: 'fg' }}
-              focusRing="inside"
+              // No outline: the nav scrolls sideways, which crops a ring at its ends (Firefox).
+              // Keyboard focus fills the tab instead.
+              outline="none"
+              _focusVisible={{ outline: 'none', bg: 'bg.emphasized', color: 'fg' }}
             >
               <NavLink to={t.to} end>
                 {t.label}
