@@ -380,5 +380,11 @@ again from the cache and pushes it to GHCR (`latest` and `sha-<commit>`, see
 [On a VPS](#on-a-vps-deploy)), with the workflow's `GITHUB_TOKEN`, and **Deploy** puts
 it on the VPS ("Deploying from CI" in [On a VPS](#on-a-vps-deploy)).
 
+Pull requests, from forks too, run the five checks and nothing else: the workflow's
+token is read-only (`permissions: contents: read`, `publish` alone asks for more), no
+secret is used outside `deploy`, and the golden RAWs and fixtures come from public
+addresses. A first-time contributor's runs wait for approval in the pull request (the
+repository's Actions setting).
+
 Not in CI: `test:perf`, the slider drags' main-thread budgets, which depend on the
 machine (see the roadmap's Cross-cutting).
