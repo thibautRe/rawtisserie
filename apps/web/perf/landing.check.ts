@@ -173,7 +173,7 @@ test('the landing page, and its demo developing a sample and following a slider'
     );
     if (shots) await page.screenshot({ path: `${shots}/landing-${name.source.slice(5, -1).toLowerCase()}.png` });
   }
-  await page.getByRole('heading', { name: 'Made in the EU, stored in the EU' }).scrollIntoViewIfNeeded();
+  await page.getByRole('heading', { name: 'Made and stored in Europe' }).scrollIntoViewIfNeeded();
   if (shots) await page.screenshot({ path: `${shots}/landing-bottom.png` });
 
   // The gallery's photos open in the developer, through the showcase's share on

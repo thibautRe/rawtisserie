@@ -216,7 +216,7 @@ export function LandingPage() {
               <MapPinCheck />
             </Icon>
             <Heading as="h2" fontSize={{ base: 'xl', md: '2xl' }} letterSpacing="-0.01em">
-              Made in the EU, stored in the EU
+              Made and stored in Europe
             </Heading>
             <Text color="fg.muted" lineHeight="1.6">
               RAWtisserie is built in Europe, and the library keeps your photos with OVHcloud, in France: your originals
