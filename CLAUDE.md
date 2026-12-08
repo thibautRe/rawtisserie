@@ -404,8 +404,13 @@ documentation site) are in docs/guide/.
   under 30em high) is one grid whose areas move (`LAYOUTS` in `DeveloperView`): the image
   above the controls, or beside them, up to half the screen and as much as its shape
   needs (`phoneImageTracks`); never mount the canvases again by layout. The
-  header shows the scopes or the history in the controls' place (`PhonePanel`), its
-  buttons' text in `HeaderLabel`s; the status bar is `compact`. In a browser:
+  header has Back and one menu: the scopes or the history in the controls' place
+  (`PhonePanel`), and Styles and Compare as menus of their own opened under the header
+  (`DetachedMenu`: submenus open beside their menu, off a phone's screen). Mode bars sit
+  above the controls (the `mode` area, `ModeBarCompact`): a new mode's bar must fit 390 px
+  there. What Shift does in a menu also needs a way without a keyboard (the presets' and
+  styles' +, `AppendButton`), and what shows on hover must show without it
+  (`@media (hover: none)`). The status bar is `compact`. In a browser:
   `npm run test:phone -w @rawtisserie/web`. A finger on a slider scrolls the panel unless
   it goes sideways first (`ParamSlider`'s `followTouch`): a new control in the panel that
   takes drags must leave vertical scrolls to the panel too. The app installs on a home screen (10.3,

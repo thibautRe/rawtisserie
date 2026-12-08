@@ -157,6 +157,8 @@ function Row({
         opacity={compared ? 1 : 0}
         _groupHover={{ opacity: 1 }}
         _focusVisible={{ opacity: 1 }}
+        // Without hover (touch screens), always there.
+        css={{ '@media (hover: none)': { opacity: 1 } }}
         onClick={onCompare}
       >
         <SplitSquareHorizontal />

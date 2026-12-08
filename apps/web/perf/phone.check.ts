@@ -56,6 +56,14 @@ const shot = async (name: string) => {
 };
 const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
 const header = () => page.locator('[data-developer-header]');
+/** An item of the header's menu, on a phone the only place of what it does but Back. */
+async function fromMenu(name: string) {
+  await header().getByRole('button', { name: 'Developer menu' }).tap();
+  const item = page.getByRole('menuitemcheckbox', { name, exact: true });
+  await item.waitFor();
+  await item.tap();
+  await item.waitFor({ state: 'hidden' });
+}
 const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 const modules = () => page.locator('aside').filter({ hasText: 'Exposure' });
 
@@ -76,13 +84,14 @@ test('portrait: the image above the controls, the status bar at the bottom', asy
   const status = await box('[data-status-bar]');
   assert.ok(Math.abs(status.y + status.height - PORTRAIT.height) <= 1, 'the status bar is not at the bottom');
   assert.ok(status.y >= panel.y + panel.height - 1, 'the status bar is not below the controls');
-  // No film roll, no zen, no app menu's place taken by labels: the header fits.
+  // No zen. The header has the app's menu (here, no library to go back to) and its own.
   assert.equal(await page.getByRole('button', { name: /distraction-free/i }).count(), 0);
+  assert.equal(await header().getByRole('button').count(), 2);
   await shot('portrait');
 });
 
 test('portrait: the scopes and the history in the controls’ place, from the header', async () => {
-  await header().getByRole('button', { name: 'Scopes' }).tap();
+  await fromMenu('Scopes');
   const scope = page.locator('[data-scope-view]');
   await scope.waitFor();
   assert.ok(!(await modules().isVisible()), 'the controls are still shown with the scopes');
@@ -97,10 +106,10 @@ test('portrait: the scopes and the history in the controls’ place, from the he
   }
   await shot('scopes');
   // Again: the controls back.
-  await header().getByRole('button', { name: 'Scopes' }).tap();
+  await fromMenu('Scopes');
   await modules().waitFor();
 
-  await header().getByRole('button', { name: 'History' }).tap();
+  await fromMenu('History');
   await page.locator('button[title="Hide history"]').waitFor();
   assert.ok(!(await modules().isVisible()), 'the controls are still shown with the history');
   await shot('history');
@@ -199,11 +208,90 @@ test('a finger dragging sideways moves the slider by as much, from where it was,
   const back = await exposureValue();
   assert.ok(Math.abs(back - before) < 0.3, `${after} → ${back}, from ${before}`);
   // Committed: an entry in the history.
-  await header().getByRole('button', { name: 'History' }).tap();
+  await fromMenu('History');
   const history = page.locator('aside', { has: page.locator('button[title="Hide history"]') });
   await history.getByText('Edit', { exact: true }).waitFor();
-  await header().getByRole('button', { name: 'History' }).tap();
+  await fromMenu('History');
   await modules().waitFor();
+});
+
+test('history: the compare buttons show without hover', async () => {
+  await fromMenu('History');
+  const compare = page.getByRole('button', { name: 'Compare with this entry' }).first();
+  await compare.waitFor();
+  assert.equal(await compare.evaluate((el) => getComputedStyle(el).opacity), '1');
+  await fromMenu('History');
+  await modules().waitFor();
+});
+
+test('a preset is applied as a new instance from its + (no Shift on a phone)', async () => {
+  // Every instance has its presets' button.
+  const instances = page.getByRole('button', { name: / presets$/ });
+  const before = await instances.count();
+  await page.getByRole('button', { name: 'Exposure presets' }).first().tap();
+  const vignette = page.getByRole('menuitem', { name: /Vignette/ });
+  await vignette.getByRole('button', { name: /as a new instance/ }).tap();
+  await vignette.waitFor({ state: 'hidden' });
+  await page.waitForFunction(
+    (n) => document.querySelectorAll('button[aria-label$=" presets"]').length === n + 1,
+    before,
+  );
+});
+
+test('the crop bar is above the controls, the image left whole', async () => {
+  await page.getByRole('button', { name: 'Crop', exact: true }).tap();
+  const bar = page.locator('[data-mode-bar="crop"]');
+  await bar.waitFor();
+  const b = (await bar.boundingBox())!;
+  const area = await box('[data-image-area]');
+  assert.ok(b.y >= area.y + area.height - 1, 'the crop bar is over the image');
+  assert.ok(b.x <= 1 && b.width >= PORTRAIT.width - 2, 'the crop bar is not as wide as the phone');
+  // Finger-sized buttons.
+  const cancel = (await bar.getByRole('button', { name: 'Cancel' }).boundingBox())!;
+  assert.ok(cancel.height >= 35, `Cancel is ${cancel.height} px high`);
+  await shot('crop');
+  await bar.getByRole('button', { name: 'Cancel' }).tap();
+  await bar.waitFor({ state: 'detached' });
+
+  // The guides' bar, its six buttons: wrapped to the phone's width, none off it.
+  await page.getByRole('button', { name: 'Guides', exact: true }).tap();
+  const guides = page.locator('[data-mode-bar="guides"]');
+  await guides.waitFor();
+  const g = (await guides.boundingBox())!;
+  assert.ok(g.y >= area.y + area.height - 1, 'the guides bar is over the image');
+  for (const button of await guides.getByRole('button').all()) {
+    const r = (await button.boundingBox())!;
+    assert.ok(
+      r.x >= 0 && r.x + r.width <= PORTRAIT.width && r.height >= 35,
+      `${await button.textContent()}: ${JSON.stringify(r)}`,
+    );
+  }
+  await shot('guides');
+  await guides.getByRole('button', { name: 'Cancel' }).tap();
+  await guides.waitFor({ state: 'detached' });
+});
+
+test('Compare from the header’s menu, its own menu opening under the header, on the screen', async () => {
+  const openCompare = async () => {
+    await header().getByRole('button', { name: 'Developer menu' }).tap();
+    await page.getByRole('menuitem', { name: 'Compare…' }).tap();
+  };
+  await openCompare();
+  const on = page.getByRole('menuitemcheckbox', { name: 'Compare', exact: true });
+  await on.waitFor();
+  const menu = (await page.locator('[role="menu"]', { has: on }).boundingBox())!;
+  const top = await box('[data-developer-header]');
+  assert.ok(
+    menu.x >= 0 && menu.x + menu.width <= PORTRAIT.width,
+    `the menu is off the screen: ${JSON.stringify(menu)}`,
+  );
+  assert.ok(menu.y >= top.y + top.height - 1, 'the menu is not under the header');
+  await shot('compare-menu');
+  await on.tap();
+  await page.locator('canvas[data-image="compared"]').waitFor();
+  await openCompare();
+  await on.tap();
+  await page.locator('canvas[data-image="compared"]').waitFor({ state: 'hidden' });
 });
 
 test('installable on a home screen, opening without the browser’s bars (roadmap 10.3)', async () => {

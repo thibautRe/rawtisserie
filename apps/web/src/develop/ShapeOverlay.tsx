@@ -25,10 +25,10 @@ import {
 } from '@rawtisserie/pipeline';
 import { Button } from '@chakra-ui/react';
 import { Check, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MODULE_TITLES, instanceTitle } from './changes.ts';
-import { ModeBar } from './ModeBar.tsx';
+import { ModeBar, ModeBarCompact } from './ModeBar.tsx';
 import { CLICK_RADIUS_PX, type ShapeUi, defaultSource, displayScale, round } from './retouch.ts';
 
 /** One of the edited shapes: a retouch spot (with its source, for heal and clone) or a mask's drawn part. */
@@ -890,12 +890,13 @@ const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
  * path (three nodes at least), Cancel drops it; both leave the tool.
  */
 function PathBar({ nodes, onCancel, onApply }: { nodes: number; onCancel: () => void; onApply: () => void }) {
+  const tap = useContext(ModeBarCompact) ? 'Tap' : 'Click';
   const hint =
     nodes === 0
-      ? 'Click to place the first node, drag for a curve'
+      ? `${tap} to place the first node, drag for a curve`
       : nodes < 3
-        ? 'Click to add nodes, drag for curves'
-        : 'Click the first node, Enter or Apply to close';
+        ? `${tap} to add nodes, drag for curves`
+        : `${tap} the first node${tap === 'Tap' ? ' or Apply' : ', Enter or Apply'} to close`;
   return (
     <ModeBar
       hint={hint}

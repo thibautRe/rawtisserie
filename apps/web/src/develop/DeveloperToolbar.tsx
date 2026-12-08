@@ -1,13 +1,13 @@
-import { Button, HStack, IconButton, Stack, Text } from '@chakra-ui/react';
+import { Button, HStack, IconButton, Menu, Portal, Spinner, Stack, Text } from '@chakra-ui/react';
 import { type PhotoMetadata } from '@rawtisserie/pipeline';
-import { Activity, ChevronLeft, Download, History } from 'lucide-react';
+import { Activity, ChevronLeft, Download, Ellipsis, History, Palette, SplitSquareHorizontal } from 'lucide-react';
 import { memo } from 'react';
 import { AppMenu } from '../components/AppMenu.tsx';
 import { captureLine } from '../lib/format.ts';
 import { ZEN_HIDE } from './zen.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { HEADER_SIZE, HIDE_HEADER_LABELS, HeaderLabel } from '../lib/headerSize.tsx';
-import type { PhonePanel } from './DeveloperView.tsx';
+import type { PhoneMenu, PhonePanel } from './DeveloperView.tsx';
 
 /** Memoised, like the panels: a slider drag or a new frame leaves it alone. */
 export const Toolbar = memo(function Toolbar({
@@ -24,6 +24,7 @@ export const Toolbar = memo(function Toolbar({
   onBack,
   panel = null,
   onPanel,
+  onMenu,
 }: {
   filename: string;
   metadata: PhotoMetadata | null;
@@ -45,6 +46,8 @@ export const Toolbar = memo(function Toolbar({
   /** On a phone: what the controls' place shows, and the buttons that show the scopes or the history there. */
   panel?: PhonePanel | null;
   onPanel?: (panel: PhonePanel) => void;
+  /** On a phone: opens the styles' or Compare's menu (`styles` and `compare`, detached). */
+  onMenu?: (menu: PhoneMenu) => void;
 }) {
   const exif = captureLine({
     focalLength: metadata?.focalLength ?? null,
@@ -86,46 +89,120 @@ export const Toolbar = memo(function Toolbar({
           {exif.join(' · ')}
         </Text>
       </Stack>
-      <HStack gap={phone ? '0' : '2'} inert={loading || undefined}>
-        {panel !== null && onPanel && (
-          <>
-            <IconButton
-              size={HEADER_SIZE}
-              variant={panel === 'scopes' ? 'subtle' : 'ghost'}
-              aria-label="Scopes"
-              aria-pressed={panel === 'scopes'}
-              title={panel === 'scopes' ? 'Back to the modules' : 'Scopes'}
-              onClick={() => onPanel('scopes')}
-            >
-              <Activity />
-            </IconButton>
-            <IconButton
-              size={HEADER_SIZE}
-              variant={panel === 'history' ? 'subtle' : 'ghost'}
-              aria-label="History"
-              aria-pressed={panel === 'history'}
-              title={panel === 'history' ? 'Back to the modules' : 'History'}
-              onClick={() => onPanel('history')}
-            >
-              <History />
-            </IconButton>
-          </>
-        )}
-        {styles}
-        {compare}
-        <Button
-          size={HEADER_SIZE}
-          variant={phone ? 'ghost' : 'outline'}
-          loading={exporting}
-          loadingText={phone ? undefined : 'Exporting…'}
-          onClick={onExport}
-          aria-label="Export"
-          title={`Export (${commandLabel('Ctrl+E')})`}
-        >
-          <Download /> <HeaderLabel>Export</HeaderLabel>
-        </Button>
-        {actions}
-      </HStack>
+      {phone ? (
+        <HStack gap="0" inert={loading || undefined}>
+          {actions}
+          <PhoneMenu
+            panel={panel}
+            onPanel={onPanel}
+            hasStyles={!!styles}
+            onMenu={onMenu}
+            exporting={exporting}
+            onExport={onExport}
+          />
+          {/* Their menus, opened from it: no buttons of their own. */}
+          {styles}
+          {compare}
+        </HStack>
+      ) : (
+        <HStack gap="2" inert={loading || undefined}>
+          {styles}
+          {compare}
+          <Button
+            size={HEADER_SIZE}
+            variant="outline"
+            loading={exporting}
+            loadingText="Exporting…"
+            onClick={onExport}
+            aria-label="Export"
+            title={`Export (${commandLabel('Ctrl+E')})`}
+          >
+            <Download /> <HeaderLabel>Export</HeaderLabel>
+          </Button>
+          {actions}
+        </HStack>
+      )}
     </HStack>
   );
 });
+
+/**
+ * On a phone, everything the header does but going back, in one menu (roadmap 10.2): what
+ * the controls' place shows, the styles' and Compare's menus (opened in its place, under
+ * the header: a submenu wouldn't fit beside it) and Export.
+ */
+function PhoneMenu({
+  panel,
+  onPanel,
+  hasStyles,
+  onMenu,
+  exporting,
+  onExport,
+}: {
+  panel: PhonePanel | null;
+  onPanel?: (panel: PhonePanel) => void;
+  hasStyles: boolean;
+  onMenu?: (menu: PhoneMenu) => void;
+  exporting: boolean;
+  onExport: () => void;
+}) {
+  return (
+    <Menu.Root
+      positioning={{ placement: 'bottom-end' }}
+      onSelect={({ value }) => {
+        if (value === 'export') onExport();
+        // Once this one has closed, or its closing takes the other's opening for a click outside.
+        else if (value === 'styles' || value === 'compare') setTimeout(() => onMenu?.(value));
+      }}
+    >
+      <Menu.Trigger asChild>
+        <IconButton size={HEADER_SIZE} variant="ghost" aria-label="Developer menu">
+          {exporting ? <Spinner size="sm" /> : <Ellipsis />}
+        </IconButton>
+      </Menu.Trigger>
+      <Portal>
+        <Menu.Positioner>
+          <Menu.Content minW="52">
+            {panel !== null && onPanel && (
+              <>
+                <Menu.CheckboxItem
+                  value="scopes"
+                  checked={panel === 'scopes'}
+                  onCheckedChange={() => onPanel('scopes')}
+                >
+                  <Activity />
+                  <Text flex="1">Scopes</Text>
+                  <Menu.ItemIndicator />
+                </Menu.CheckboxItem>
+                <Menu.CheckboxItem
+                  value="history"
+                  checked={panel === 'history'}
+                  onCheckedChange={() => onPanel('history')}
+                >
+                  <History />
+                  <Text flex="1">History</Text>
+                  <Menu.ItemIndicator />
+                </Menu.CheckboxItem>
+                <Menu.Separator />
+              </>
+            )}
+            {hasStyles && (
+              <Menu.Item value="styles">
+                <Palette />
+                Styles…
+              </Menu.Item>
+            )}
+            <Menu.Item value="compare">
+              <SplitSquareHorizontal />
+              Compare…
+            </Menu.Item>
+            <Menu.Item value="export" disabled={exporting}>
+              <Download />
+              {exporting ? 'Exporting…' : 'Export…'}
+            </Menu.Item>
+          </Menu.Content>
+        </Menu.Positioner>
+      </Portal>
+    </Menu.Root>
+  );
+}

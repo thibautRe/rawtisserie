@@ -47,10 +47,12 @@ import {
   Palette,
   Pencil,
   Plus,
+  SquarePlus,
   WandSparkles,
 } from 'lucide-react';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useShiftKey } from '../lib/useShiftKey.ts';
+import { type DetachedMenu, detachedPositioning } from './detachedMenu.ts';
 import {
   type PresetInput,
   useDeletePreset,
@@ -206,10 +208,11 @@ export const PresetMenu = memo(
     const [open, setOpen] = useState(false);
     const [highlighted, setHighlighted] = useState<ModulePreset | null>(null);
     const shift = useShiftKey(open);
+    const append = useAppend(open);
     const asNew = (held: boolean) => canAppend && held;
     useEffect(() => {
-      if (open) onPreview(highlighted, asNew(shift.held));
-    }, [open, highlighted, shift.held]); // eslint-disable-line react-hooks/exhaustive-deps
+      if (open) onPreview(highlighted, asNew(shift.held || append.hovered));
+    }, [open, highlighted, shift.held, append.hovered]); // eslint-disable-line react-hooks/exhaustive-deps
     const builtIn = presets.filter((p) => p.builtIn);
     const own = presets.filter((p) => !p.builtIn);
     const find = (id: string) => presets.find((p) => p.id === id);
@@ -226,6 +229,7 @@ export const PresetMenu = memo(
               {hint}
             </Text>
           )}
+          {canAppend && <AppendButton append={append} title="Apply as a new instance (or Shift+click)" />}
         </Menu.Item>
       );
     };
@@ -248,7 +252,7 @@ export const PresetMenu = memo(
             if (value === 'save') return onSave();
             if (value === 'manage') return setManaging(true);
             const preset = value.startsWith('apply:') && find(value.slice(6));
-            if (preset) onApply(preset, asNew(shift.ref.current));
+            if (preset) onApply(preset, asNew(shift.ref.current || append.take()));
           }}
         >
           <Menu.Trigger asChild>
@@ -278,7 +282,7 @@ export const PresetMenu = memo(
                 )}
                 {canAppend && presets.length > 0 && (
                   <Text px="2" pb="1" textStyle="2xs" color="fg.subtle">
-                    Shift: as a new instance
+                    + or Shift: as a new instance
                   </Text>
                 )}
                 {canSave && (
@@ -720,6 +724,45 @@ export function CopyEditsDialog({
 }
 
 /**
+ * Shift+click's other way, for touch screens (no Shift) and to be seen: a + at the end of
+ * a menu's item, which selects it as Shift would. Pressing it arms `take` for the item's
+ * selection that follows; hovering it previews as Shift would.
+ */
+function useAppend(open: boolean) {
+  const armed = useRef(false);
+  const [hovered, setHovered] = useState(false);
+  useEffect(() => {
+    armed.current = false;
+    setHovered(false);
+  }, [open]);
+  const take = () => {
+    const was = armed.current;
+    armed.current = false;
+    return was;
+  };
+  return { armed, hovered, setHovered, take };
+}
+
+function AppendButton({ append, title }: { append: ReturnType<typeof useAppend>; title: string }) {
+  return (
+    <IconButton
+      size={{ base: 'sm', md: '2xs' }}
+      variant="ghost"
+      color="fg.muted"
+      tabIndex={-1}
+      aria-label={title}
+      title={title}
+      // The item's own selection follows (its click), with this armed.
+      onPointerDown={() => (append.armed.current = true)}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && append.setHovered(true)}
+      onPointerLeave={() => append.setHovered(false)}
+    >
+      <SquarePlus />
+    </IconButton>
+  );
+}
+
+/**
  * The toolbar's styles menu: apply one, create, delete, and copy and paste settings
  * (roadmap 8.6). A style applies each module as it was saved (replacing or appending);
  * with Shift, all of them are appended. The highlighted style (or paste) is previewed
@@ -737,6 +780,7 @@ export const StyleMenu = memo(function StyleMenu({
   onDelete,
   onCopy,
   onPaste,
+  detached,
 }: {
   styles: readonly Style[];
   /** What the clipboard holds (its source's name), or null. */
@@ -755,14 +799,18 @@ export const StyleMenu = memo(function StyleMenu({
   /** Open the copy dialog. */
   onCopy: () => void;
   onPaste: (appendAll: boolean) => void;
+  /** Without its button, opened from another menu. */
+  detached?: DetachedMenu;
 }) {
-  const [open, setOpen] = useState(false);
+  const [openHere, setOpen] = useState(false);
+  const open = detached?.open ?? openHere;
   const [managing, setManaging] = useState(false);
   const [highlighted, setHighlighted] = useState<Style | 'paste' | null>(null);
   const shift = useShiftKey(open);
+  const append = useAppend(open);
   useEffect(() => {
-    if (open) onPreview(highlighted, shift.held);
-  }, [open, highlighted, shift.held]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (open) onPreview(highlighted, shift.held || append.hovered);
+  }, [open, highlighted, shift.held, append.hovered]); // eslint-disable-line react-hooks/exhaustive-deps
   const find = (value: string | null) =>
     value === 'paste' ? 'paste' : (styles.find((s) => value === `apply:${s.id}`) ?? null);
   const own = styles.filter((s) => !s.builtIn);
@@ -771,12 +819,15 @@ export const StyleMenu = memo(function StyleMenu({
       <Menu.Root
         lazyMount
         unmountOnExit
+        open={detached?.open}
+        positioning={detached && detachedPositioning(detached)}
         onHighlightChange={({ highlightedValue: value }) => setHighlighted(find(value))}
         onOpenChange={({ open }) => {
           setOpen(open);
           if (!open) {
             setHighlighted(null);
             onEndPreview();
+            detached?.onClose();
           }
         }}
         onSelect={({ value }) => {
@@ -784,23 +835,26 @@ export const StyleMenu = memo(function StyleMenu({
           if (value === 'copy') return onCopy();
           if (value === 'manage') return setManaging(true);
           const found = find(value);
-          if (found === 'paste') onPaste(shift.ref.current);
-          else if (found) onApply(found, shift.ref.current);
+          const appendAll = shift.ref.current || append.take();
+          if (found === 'paste') onPaste(appendAll);
+          else if (found) onApply(found, appendAll);
         }}
       >
-        <Menu.Trigger asChild>
-          <Button
-            size={HEADER_SIZE}
-            variant="ghost"
-            aria-label="Styles"
-            title="Styles: sets of modules to apply to other photos"
-          >
-            <Palette /> <HeaderLabel>Styles</HeaderLabel> <ChevronDown />
-          </Button>
-        </Menu.Trigger>
+        {!detached && (
+          <Menu.Trigger asChild>
+            <Button
+              size={HEADER_SIZE}
+              variant="ghost"
+              aria-label="Styles"
+              title="Styles: sets of modules to apply to other photos"
+            >
+              <Palette /> <HeaderLabel>Styles</HeaderLabel> <ChevronDown />
+            </Button>
+          </Menu.Trigger>
+        )}
         <Portal>
           <Menu.Positioner>
-            <Menu.Content minW="56">
+            <Menu.Content minW="56" maxW="calc(100vw - 1rem)">
               {styles.map((s) => (
                 <Menu.Item key={s.id} value={`apply:${s.id}`} py="1">
                   <MenuThumbnail recipe={() => recipeFor(s)} />
@@ -810,11 +864,12 @@ export const StyleMenu = memo(function StyleMenu({
                   <Text textStyle="2xs" color="fg.subtle">
                     {s.payload.modules.length}
                   </Text>
+                  <AppendButton append={append} title="Append all of its modules (or Shift+click)" />
                 </Menu.Item>
               ))}
               {styles.length > 0 && (
                 <Text px="2" pb="1" textStyle="2xs" color="fg.subtle">
-                  Shift: append all of its modules (also when pasting)
+                  + or Shift: append all of its modules (also when pasting)
                 </Text>
               )}
               {styles.length > 0 && <Menu.Separator />}
@@ -827,6 +882,7 @@ export const StyleMenu = memo(function StyleMenu({
                   {paste ? `Paste from ${paste}` : 'Paste'}
                 </Text>
                 <Menu.ItemCommand>{commandLabel('Ctrl+V')}</Menu.ItemCommand>
+                {paste && <AppendButton append={append} title="Paste, appending all of its modules (or Shift+click)" />}
               </Menu.Item>
               <Menu.Separator />
               <Menu.Item value="create">

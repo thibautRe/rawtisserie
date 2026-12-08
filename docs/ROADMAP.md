@@ -923,8 +923,14 @@ developer's panels, assume a wide window.
   high), beside them. The image takes up to half the screen, less when its shape leaves
   room (a landscape photo held upright), which the controls get (`phoneImageTracks`). Both are areas of one grid (`LAYOUTS` in
   `DeveloperView`), so turning the phone mounts nothing again. The header has Back to the
-  library, and the scopes and the history, which take the controls' place until tapped
-  again. Its buttons drop their labels (`HeaderLabel`). The status bar is at the bottom:
+  library and one menu: the scopes and the history (they take the controls' place until
+  picked again), Styles and Compare (their own menus, opened under the header: zag opens
+  submenus beside their menu, which a phone has no room for, `DetachedMenu`) and Export.
+  Shift+click on presets and styles has a + at the end of each row (everywhere, as a
+  visible way). History's compare buttons show without hover. The bars of the modes that
+  take the image's clicks (crop, guides, drawing, picking) are above the controls, not
+  over the image (`mode`, `ModeBarCompact`), with finger-sized buttons and hints for taps;
+  the guides' selection buttons are a menu there. The status bar is at the bottom:
   save state, render time and zoom, with the view toggles in one menu, and no readout or
   zen. The loupe's menu has Develop. No film roll there. In a browser: `test:phone`.
   Speed on a phone was found acceptable (2026-12-08); the network is the slow part.
@@ -933,9 +939,8 @@ developer's panels, assume a wide window.
   the value, relatively, from anywhere on the slider, its label too.
   Open: the curve editors take every touch (`touch-action: none`: their drags go both
   ways), and a mask's range bars a touch on their shape, so a scroll starting on one
-  edits it (only a node or a handle, under a finger?); the mode bars' hints speak of
-  mice (middle-drag, Esc); drawing shapes and cropping by touch; swiping to the next
-  photo, as the loupe does.
+  edits it (only a node or a handle, under a finger?); drawing shapes, guides and
+  cropping by touch (handles are small); swiping to the next photo, as the loupe does.
 - **10.3 On the home screen (S) — done** 2026-12-08. A web app manifest
   (`apps/web/appManifest.ts`, a Vite plugin) opens the app on its own, without the
   browser's bars (`display: standalone`), with icons made from the logo's mark
