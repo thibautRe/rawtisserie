@@ -8,6 +8,7 @@ import { RouterProvider } from 'react-router';
 import { setOriginalsUser } from './api/originals.ts';
 import type { User } from '@rawtisserie/api';
 import { Toaster } from './components/toaster.tsx';
+import { APP_TITLE } from './landing/copy.ts';
 import { router } from './router.tsx';
 import { system } from './theme.ts';
 
@@ -21,6 +22,9 @@ queryClient.getQueryCache().subscribe(({ query }) => {
   if (query.queryKey[0] === 'me' && query.state.status === 'success')
     setOriginalsUser((query.state.data as User | null)?.id ?? null);
 });
+
+// `index.html` has the landing page's title, for link previews; the landing page sets it again.
+document.title = APP_TITLE;
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

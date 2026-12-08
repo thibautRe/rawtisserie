@@ -11,6 +11,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type Page, chromium } from 'playwright';
 import { type PreviewServer, build, preview } from 'vite';
+import { APP_TITLE, LANDING_TITLE } from '../src/landing/copy.ts';
 import { SHOWCASE } from '../src/landing/handoff.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -77,6 +78,12 @@ test('the landing page, and its demo developing a sample and following a slider'
   await signedOut(page, true);
   await page.goto(`http://localhost:${PORT}/`);
   await page.getByRole('heading', { level: 1 }).waitFor();
+  // Its title is its headline, in the page as served too (link previews read that).
+  assert.equal(await page.title(), LANDING_TITLE);
+  assert.match(
+    await (await page.request.get(`http://localhost:${PORT}/`)).text(),
+    new RegExp(`<title>${LANDING_TITLE}</title>`),
+  );
   assert.equal(await page.getByRole('link', { name: /Try the developer/ }).getAttribute('href'), '/develop');
   assert.equal(await page.getByRole('link', { name: 'Log in' }).first().getAttribute('href'), '/login');
   await page
@@ -180,6 +187,8 @@ test('the landing page, and its demo developing a sample and following a slider'
   await page.getByRole('button', { name: 'Open your own RAW file' }).click();
   await (await chooser).setFiles(fileURLToPath(new URL('../src/landing/samples/beach.dng', import.meta.url)));
   await page.waitForURL(/\/develop$/);
+  // The app's own title, once off the landing page.
+  assert.equal(await page.title(), APP_TITLE);
   await page.getByText('beach.dng').first().waitFor({ timeout: 60_000 });
   assert.deepEqual(errors, []);
   await page.close();

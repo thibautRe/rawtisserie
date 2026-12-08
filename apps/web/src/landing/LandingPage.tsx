@@ -34,6 +34,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { LogoMark, Tagline, Wordmark } from '../components/Logo.tsx';
 import { useDocumentLook, useSystemLook } from '../lib/documentLook.ts';
+import { APP_TITLE, HEADLINE, LANDING_TITLE } from './copy.ts';
 import { showcasePath } from './handoff.ts';
 import { GALLERY_ROWS, GALLERY_ROWS_NARROW, type Photo, SAMPLES } from './samples.ts';
 import { ShowcaseLink } from './ShowcaseLink.tsx';
@@ -45,6 +46,10 @@ const REPOSITORY = 'https://github.com/thibautRe/rawtisserie';
 export function LandingPage() {
   // The app is dark; the landing page follows the system, as visitors' sites do.
   useDocumentLook(useSystemLook());
+  useEffect(() => {
+    document.title = LANDING_TITLE;
+    return () => void (document.title = APP_TITLE);
+  }, []);
   const scroller = useRef<HTMLDivElement>(null);
   const demo = useRef<HTMLDivElement>(null);
 
@@ -73,15 +78,14 @@ export function LandingPage() {
             letterSpacing="-0.03em"
             fontWeight="700"
           >
-            A fast photo library and a real RAW developer,{' '}
+            {HEADLINE.lead}{' '}
             <Box as="span" color="orange.fg">
-              made for the cloud.
+              {HEADLINE.accent}
             </Box>
           </Heading>
           <Text textStyle={{ base: 'md', md: 'lg' }} color="fg.muted" maxW="2xl" lineHeight="1.6">
-            Your RAW files live in one place and open everywhere. Scroll through thousands of photos in an instant, cull
-            them at 100 %, and develop them with a scene-referred pipeline that runs right in your browser — no app to
-            install, nothing to sync.
+            Wherever you go, your photos are already there: the library on your phone, the developer on your laptop, the
+            RAW files safe in one place.
           </Text>
           <Stack direction={{ base: 'column', sm: 'row' }} gap="3" pt="2">
             <Button size="lg" colorPalette="orange" borderRadius="full" px="7" asChild>
