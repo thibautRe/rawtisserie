@@ -140,7 +140,7 @@ export function LandingPage() {
           <Screen
             icon={<Aperture />}
             title="A developer that respects the light"
-            text="Scene-referred from the sensor to the screen: filmic tone mapping, color calibration, color balance, a contrast equalizer, glow and masks that follow edges. Algorithms from Ansel and darktable, rewritten in Rust and compiled to WebAssembly."
+            text="Scene-referred from the sensor to the screen: filmic tone mapping, color calibration, color balance, a contrast equalizer, glow and masks that follow edges. All of it runs right in your browser, with nothing to install."
             src={developerScreen}
             alt="The developer: the scopes and the history on the left, the photo in the middle, color balance’s controls on the right"
             flip
@@ -150,12 +150,12 @@ export function LandingPage() {
           <Feature
             icon={<Cloud />}
             title="Made for the cloud"
-            text="Originals in object storage, previews rendered on the server, every edit saved as you make it, with its whole history. Open a photo from any device, share a selection with a link, or send photos to another instance."
+            text="Originals in the cloud, previews rendered on the server, every edit saved as you make it, with its whole history. Open a photo from any device, share a selection with a link, or send photos to another instance."
           />
           <Feature
             icon={<Bot />}
-            title="Agents welcome"
-            text="A built-in MCP server lets AI assistants help you search, curate and edit your library — and every change they make lands in the history, where you can undo it."
+            title="Unleash agents, the safe way"
+            text="Connect an AI assistant to search, curate and edit your library. Every edit it makes lands in the history, where you can undo it; photos it deletes go to the trash, labelled with its name, and only you can empty it."
           />
         </SimpleGrid>
       </Container>
@@ -212,7 +212,7 @@ export function LandingPage() {
           <Step
             when="Next · paid"
             title="The library, for everyone"
-            text="It opens as a paid service: you pay for what you store, not for the software you use."
+            text="Open to all as a paid service: you pay for what you store, not for the software you use."
           />
         </SimpleGrid>
       </Container>
