@@ -66,6 +66,12 @@ const config = defineConfig({
         base: {
           // Opens at once (entry animations feel slow); closing keeps its animation.
           content: { _open: { animationDuration: '0s' } },
+          // Above every dialog and drawer. zag gives the positioner the content's z-index
+          // (inline) when it first places it, before the content has its layer's index:
+          // one opened from a drawer over a dialog (the photo picker's filters, on a phone)
+          // went under that drawer. A menu closes when what it opens takes over.
+          // (Dialogs and drawers are at `zIndex.popover`, 1500, plus their layer's index.)
+          positioner: { zIndex: '1600 !important' },
           item: { _disabled: { cursor: 'default' } },
         },
         variants: {

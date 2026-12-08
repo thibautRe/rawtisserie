@@ -1490,6 +1490,34 @@ test('a multiple exposure blends in a photo picked from the library (4.16)', { s
   await dialog.waitFor({ state: 'detached' });
 });
 
+test("on a phone, the photo picker's filters open their presets", { skip: !existsSync(RAW) }, async () => {
+  await open('/', PHONE);
+  await cards().first().waitFor();
+  originals = { p1: RAW, p3: RAW };
+  await page.goto(`${URL_}/versions/v1/develop`);
+  await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+  const choose = page.locator('[data-exposure-photo]');
+  await choose.scrollIntoViewIfNeeded();
+  await choose.tap();
+  const dialog = page.getByRole('dialog', { name: 'Blend in another photo' });
+  await dialog.getByRole('button', { name: 'Sort and filter' }).tap();
+  const drawer = page.getByRole('dialog', { name: 'Sort and filter' });
+  await drawer.getByRole('button', { name: 'Filter presets' }).tap();
+  const save = page.getByRole('menuitem', { name: /Save filters as preset/ });
+  await save.waitFor();
+  await page.waitForTimeout(300);
+  // Over the drawer and the picker, not under them: what's at its place is it.
+  const r = (await save.boundingBox())!;
+  const onTop = await page.evaluate(
+    ([x, y]) => {
+      const e = document.elementFromPoint(x!, y!);
+      return e?.closest('[role="menuitem"]')?.textContent ?? e?.outerHTML.slice(0, 200);
+    },
+    [r.x + r.width / 2, r.y + r.height / 2],
+  );
+  assert.match(String(onTop), /Save filters as preset/);
+});
+
 test(
   "the developer follows an agent's edits while it has nothing to save (8.17)",
   { skip: !existsSync(RAW) },
