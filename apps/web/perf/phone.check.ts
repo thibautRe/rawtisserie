@@ -215,12 +215,14 @@ test('a finger dragging sideways moves the slider by as much, from where it was,
   assert.ok(after > before, `${before} → ${after}`);
   // About a fifth of the track's range (±4 EV here, so 1.6 EV): not to where the finger started.
   assert.ok(after - before > 1 && after - before < 2.2, `${before} → ${after}`);
-  // From the label, above the track: the same.
+  // From the label, above the track: the same, another fifth. To the right: the label is
+  // at the screen's left edge, and a finger past it (points off the page) is delivered or
+  // not depending on timing.
   const label = (await exposure().locator('[data-part="label"]').boundingBox())!;
   const ly = label.y + label.height / 2;
-  await swipe(line([label.x + 10, ly], [label.x + 10 - track.width * 0.2, ly]));
+  await swipe(line([label.x + 10, ly], [label.x + 10 + track.width * 0.2, ly]));
   const back = await exposureValue();
-  assert.ok(Math.abs(back - before) < 0.3, `${after} → ${back}, from ${before}`);
+  assert.ok(back - after > 1 && back - after < 2.2, `${after} → ${back}, from ${before}`);
   // Once moving, it keeps the finger, which drifts up and back down on the way: a tenth of
   // the track, a slow climb, another tenth.
   const x = (f: number) => track.x + track.width * f;
