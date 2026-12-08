@@ -25,6 +25,7 @@ import {
   ArrowRight,
   Bot,
   Cloud,
+  ExternalLink,
   GalleryHorizontalEnd,
   GitFork,
   LockKeyhole,
@@ -49,6 +50,8 @@ import { ShowcaseLink } from './ShowcaseLink.tsx';
 const Demo = lazy(async () => ({ default: (await import('./Demo.tsx')).Demo }));
 
 const REPOSITORY = 'https://github.com/thibautRe/rawtisserie';
+/** Where to ask for an account while the library is by invitation only (a Google form). */
+const INVITATION_FORM = 'https://forms.gle/9QYkryvZgP6NBGjW7';
 
 export function LandingPage() {
   // The app is dark; the landing page follows the system, as visitors' sites do.
@@ -58,7 +61,6 @@ export function LandingPage() {
     return () => void (document.title = APP_TITLE);
   }, []);
   const scroller = useRef<HTMLDivElement>(null);
-  const demo = useRef<HTMLDivElement>(null);
 
   return (
     // The app's main is the window's height: the page scrolls in it.
@@ -100,14 +102,10 @@ export function LandingPage() {
                 Try the developer <ArrowRight />
               </Link>
             </Button>
-            <Button
-              size="lg"
-              variant="outline"
-              borderRadius="full"
-              px="7"
-              onClick={() => demo.current?.scrollIntoView({ block: 'start' })}
-            >
-              See it on a sample RAW
+            <Button size="lg" variant="outline" borderRadius="full" px="7" asChild>
+              <a href={INVITATION_FORM} target="_blank" rel="noreferrer">
+                Request an invitation <ExternalLink />
+              </a>
             </Button>
           </Stack>
           <HStack gap="2" color="fg.muted" textStyle="sm">
@@ -123,7 +121,7 @@ export function LandingPage() {
       <Box px={{ base: '4', md: '8' }} maxW="1600px" mx="auto">
         <Gallery />
         <Text textAlign="center" textStyle="xs" color="fg.subtle" mt="3">
-          Developed in RAWtisserie. Open one to see how, step by step.
+          Developed in RAWtisserie.
         </Text>
       </Box>
 
@@ -155,20 +153,13 @@ export function LandingPage() {
           <Feature
             icon={<Bot />}
             title="Unleash agents, the safe way"
-            text="Connect an AI assistant to search, curate and edit your library. Every edit it makes lands in the history, where you can undo it; photos it deletes go to the trash, labelled with its name, and only you can empty it."
+            text="Connect an AI assistant through the built-in MCP server to search, curate and edit your library. Every edit it makes lands in the history, where you can undo it; photos it deletes go to the trash, labelled with its name, and only you can empty it."
           />
         </SimpleGrid>
       </Container>
 
       {/* ── The demo ──────────────────────────────────────────────────────── */}
-      <Box
-        ref={demo}
-        bg="bg.subtle"
-        borderTopWidth="1px"
-        borderBottomWidth="1px"
-        borderColor="border.muted"
-        scrollMarginTop="16"
-      >
+      <Box bg="bg.subtle" borderTopWidth="1px" borderBottomWidth="1px" borderColor="border.muted" scrollMarginTop="16">
         <Container maxW="6xl" py={{ base: '12', md: '20' }}>
           <Stack gap="3" mb={{ base: '6', md: '8' }} maxW="2xl">
             <Heading as="h2" fontSize={{ base: '2xl', md: '4xl' }} letterSpacing="-0.02em" lineHeight="1.15">

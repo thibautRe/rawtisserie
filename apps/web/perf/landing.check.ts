@@ -108,6 +108,10 @@ test('the landing page, and its demo developing a sample and following a slider'
     new RegExp(`<title>${LANDING_TITLE}</title>`),
   );
   assert.equal(await page.getByRole('link', { name: /Try the developer/ }).getAttribute('href'), '/develop');
+  // The other way in: asking for an invitation, in another tab.
+  const invitation = page.getByRole('link', { name: 'Request an invitation' });
+  assert.equal(await invitation.getAttribute('href'), 'https://forms.gle/9QYkryvZgP6NBGjW7');
+  assert.equal(await invitation.getAttribute('target'), '_blank');
   assert.equal(await page.getByRole('link', { name: 'Log in' }).first().getAttribute('href'), '/login');
   await page
     .getByText(/Full access to the library is by invitation only/)
@@ -145,7 +149,7 @@ test('the landing page, and its demo developing a sample and following a slider'
   if (shots) await stockholm.screenshot({ path: `${shots}/landing-gallery-hover.png` });
   await page.mouse.move(0, 0);
 
-  await page.getByRole('button', { name: 'See it on a sample RAW' }).click();
+  await page.getByRole('heading', { name: 'Develop a RAW file, right here' }).scrollIntoViewIfNeeded();
   const image = page.getByRole('img', { name: /as developed/ });
   await image.waitFor({ timeout: 60_000 });
   const exposure = page.getByRole('slider', { name: 'Exposure' });
@@ -258,7 +262,7 @@ test('the landing page on a phone: nothing overflows, and the demo develops', as
   await signedOut(page, true);
   await page.goto(`http://localhost:${PORT}/`);
   await page.getByRole('heading', { level: 1 }).waitFor();
-  await page.getByRole('button', { name: 'See it on a sample RAW' }).tap();
+  await page.getByRole('heading', { name: 'Develop a RAW file, right here' }).scrollIntoViewIfNeeded();
   await page.getByRole('img', { name: /as developed/ }).waitFor({ timeout: 60_000 });
   const overflow = await page.evaluate(() => {
     const scroller = document.querySelector('main > div')!;
@@ -290,7 +294,7 @@ test('the landing page follows the system to light mode, and the app stays dark'
   await page.getByRole('heading', { level: 1 }).waitFor();
   const look = () => page.evaluate(() => document.documentElement.className);
   assert.match(await look(), /\blight\b/);
-  await page.getByRole('button', { name: 'See it on a sample RAW' }).click();
+  await page.getByRole('heading', { name: 'Develop a RAW file, right here' }).scrollIntoViewIfNeeded();
   await page.getByRole('img', { name: /as developed/ }).waitFor({ timeout: 60_000 });
   await page.waitForTimeout(500);
   if (shots) await page.screenshot({ path: `${shots}/landing-light-demo.png` });
