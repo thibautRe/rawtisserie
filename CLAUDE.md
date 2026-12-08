@@ -406,7 +406,9 @@ documentation site) are in docs/guide/.
   needs (`phoneImageTracks`); never mount the canvases again by layout. The
   header shows the scopes or the history in the controls' place (`PhonePanel`), its
   buttons' text in `HeaderLabel`s; the status bar is `compact`. In a browser:
-  `npm run test:phone -w @rawtisserie/web`. The app installs on a home screen (10.3,
+  `npm run test:phone -w @rawtisserie/web`. A finger on a slider scrolls the panel unless
+  it goes sideways first (`ParamSlider`'s `followTouch`): a new control in the panel that
+  takes drags must leave vertical scrolls to the panel too. The app installs on a home screen (10.3,
   `apps/web/appManifest.ts`): its manifest and icons are emitted under `/assets/`, since
   the server answers any other path with the app's page; a file the site needs at a
   fixed address elsewhere needs a server route.

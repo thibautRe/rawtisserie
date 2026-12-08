@@ -927,8 +927,13 @@ developer's panels, assume a wide window.
   again. Its buttons drop their labels (`HeaderLabel`). The status bar is at the bottom:
   save state, render time and zoom, with the view toggles in one menu, and no readout or
   zen. The loupe's menu has Develop. No film roll there. In a browser: `test:phone`.
-  Open: how fast a full RAW decodes and renders on real phones (or the server renders);
-  a finger scrolling the controls vs dragging a slider; the mode bars' hints speak of
+  Speed on a phone was found acceptable (2026-12-08); the network is the slow part.
+  Sliders under a finger (`ParamSlider`'s `followTouch`): the panel scrolls
+  (`touch-action: pan-y`), a tap does nothing, and only a drag that starts sideways moves
+  the value, relatively, from anywhere on the slider, its label too.
+  Open: the curve editors take every touch (`touch-action: none`: their drags go both
+  ways), and a mask's range bars a touch on their shape, so a scroll starting on one
+  edits it (only a node or a handle, under a finger?); the mode bars' hints speak of
   mice (middle-drag, Esc); drawing shapes and cropping by touch; swiping to the next
   photo, as the loupe does.
 - **10.3 On the home screen (S) — done** 2026-12-08. A web app manifest

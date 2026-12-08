@@ -55,6 +55,11 @@ export const fmt = { ev: (v: number) => `${signed(2)(v)} EV`, signed2: signed(2)
 
 /** How far (px) a press may move and still count as a click (a double click resets). */
 const DRAG_SLOP = 3;
+/**
+ * A finger's move before it's a drag (CSS px): sideways past this (more than it went up or
+ * down), it moves the slider; up or down first, it's the panel's scroll.
+ */
+const TOUCH_SLOP = 8;
 
 const KEY_STEPS: Record<string, number> = {
   ArrowRight: 1,
@@ -83,6 +88,10 @@ const PAST_RANGE = 'var(--chakra-colors-yellow-solid)';
  * Plain drags use the slider's own pointer handling. It ignores presses on the track with
  * Ctrl held and only reports positions on the track, so modifier drags measure the pointer
  * themselves, which lets them start anywhere on the track without a jump.
+ *
+ * Fingers never reach the slider's own handling (roadmap 10.2): the panel scrolls under
+ * them (`touch-action: pan-y`), a tap does nothing, and only a drag that starts sideways
+ * moves the value, by as much as the finger moves (relative, as modifier drags).
  *
  * Memoised on its value and range, ignoring `format`, `onChange` and `onCommit`: callers
  * write those inline, so they must not depend on render state (read the latest recipe at
@@ -128,6 +137,15 @@ export const ParamSlider = memo(
     };
 
     const onPointerDownCapture = (e: React.PointerEvent) => {
+      // A finger anywhere on it, its label too: a track is a small target for one (and a
+      // label next to it is where the browser's touch adjustment sends one). Not typing.
+      if (e.pointerType === 'touch') {
+        const track = e.currentTarget.querySelector('[data-part="control"]');
+        if (disabled || !track || typing) return;
+        // Not to the slider, which would set the value where the finger landed.
+        e.stopPropagation();
+        return followTouch(e, track);
+      }
       const control = e.target instanceof Element ? e.target.closest('[data-part="control"]') : null;
       if (disabled || !control || e.button !== 0) return;
       drag.current = { anchor: null, value };
@@ -162,6 +180,53 @@ export const ParamSlider = memo(
       window.addEventListener('pointercancel', finish, true);
       stopTracking.current = stop;
       follow(e.nativeEvent);
+    };
+
+    /** A finger on the slider: a scroll, or once it goes sideways, a relative drag along `control`. */
+    const followTouch = (e: React.PointerEvent, control: Element) => {
+      drag.current = null;
+      pressMoved.current = false;
+      const { pointerId } = e;
+      const [x0, y0] = [e.clientX, e.clientY];
+      const unitsPerPixel = (curve.toPosition(hi) - curve.toPosition(lo)) / control.getBoundingClientRect().width;
+      /** Up or down first: the scroll's, whatever the finger does next. */
+      let scrolling = false;
+      const follow = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId || scrolling) return;
+        const [dx, dy] = [ev.clientX - x0, ev.clientY - y0];
+        if (Math.hypot(dx, dy) > DRAG_SLOP) pressMoved.current = true;
+        let current = drag.current;
+        if (!current) {
+          if (Math.hypot(dx, dy) < TOUCH_SLOP) return;
+          if (Math.abs(dx) <= Math.abs(dy)) {
+            scrolling = true;
+            return;
+          }
+          // From where the finger is now: the slop doesn't move the value.
+          current = drag.current = dragTo(null, ev.clientX * unitsPerPixel, 1, value, range, grown, curve);
+        }
+        const next = dragTo(current.anchor, ev.clientX * unitsPerPixel, 1, current.value, range, grown, curve);
+        drag.current = next;
+        if (next.value !== current.value) onChange(next.value);
+      };
+      const stop = () => {
+        window.removeEventListener('pointermove', follow, true);
+        window.removeEventListener('pointerup', finish, true);
+        window.removeEventListener('pointercancel', finish, true);
+        stopTracking.current = null;
+      };
+      // A scroll the browser took over ends with pointercancel, and no drag: nothing to commit.
+      const finish = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        stop();
+        if (drag.current) onCommit(drag.current.value);
+        drag.current = null;
+      };
+      stopTracking.current?.();
+      window.addEventListener('pointermove', follow, true);
+      window.addEventListener('pointerup', finish, true);
+      window.addEventListener('pointercancel', finish, true);
+      stopTracking.current = stop;
     };
 
     const onKeyDownCapture = (e: React.KeyboardEvent) => {
@@ -219,6 +284,8 @@ export const ParamSlider = memo(
         onDoubleClick={() => typing || pressMoved.current || onCommit(defaultValue)}
         title="Double-click to reset"
         gap="0"
+        // Fingers scroll the panel (`followTouch`): not Chakra's `none`.
+        touchAction="pan-y"
       >
         <HStack justify="space-between" lineHeight="1.2">
           <Slider.Label textStyle="xs" color="fg.muted" fontWeight="normal">
@@ -271,7 +338,8 @@ export const ParamSlider = memo(
             </Text>
           )}
         </HStack>
-        <Slider.Control minH="3.5">
+        {/* The slider's own `touch-action: none` is inline. */}
+        <Slider.Control minH="3.5" style={{ touchAction: 'pan-y' }}>
           <Slider.Track h="1px" bg="bg.emphasized" overflow="visible">
             {track ? (
               <div

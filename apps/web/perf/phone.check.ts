@@ -142,6 +142,70 @@ test('landscape: the image beside the controls, nothing mounted again', async ()
   await page.setViewportSize(PORTRAIT);
 });
 
+/** A finger's path, through the browser's input pipeline: scrolls happen as on a phone. */
+async function swipe(points: [number, number][]) {
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at: [number, number][]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y]) => ({ x, y })) });
+  await touch('touchStart', [points[0]!]);
+  for (const p of points.slice(1)) await touch('touchMove', [p]);
+  await touch('touchEnd', []);
+  await cdp.detach();
+  await page.waitForTimeout(300);
+}
+/** `n` points from `a` to `b`. */
+const line = (a: [number, number], b: [number, number], n = 12): [number, number][] =>
+  Array.from({ length: n + 1 }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n]);
+
+const exposure = () =>
+  page
+    .locator('[data-scope="slider"][data-part="root"]')
+    .filter({ hasText: /^Exposure/ })
+    .first();
+const exposureValue = async () => Number.parseFloat((await exposure().locator('button').textContent())!);
+const exposureTrack = async () => (await exposure().locator('[data-part="control"]').boundingBox())!;
+const panelScroll = () => modules().evaluate((el) => el.scrollTop);
+
+test('a finger scrolls the controls over a slider, and a tap leaves it', async () => {
+  const before = await exposureValue();
+  const track = await exposureTrack();
+  const y = track.y + track.height / 2;
+  // Up the panel from the track, a little sideways as fingers go.
+  await swipe(line([track.x + track.width * 0.2, y], [track.x + track.width * 0.2 + 12, y - 200]));
+  assert.ok((await panelScroll()) > 50, 'the controls did not scroll');
+  assert.equal(await exposureValue(), before, 'the scroll moved the slider');
+  await modules().evaluate((el) => el.scrollTo(0, 0));
+  await page.waitForTimeout(200);
+  // A tap far from the thumb: nothing (the slider alone would jump there).
+  const again = await exposureTrack();
+  await swipe([[again.x + again.width * 0.05, again.y + again.height / 2]]);
+  assert.equal(await exposureValue(), before, 'a tap moved the slider');
+});
+
+test('a finger dragging sideways moves the slider by as much, from where it was, even from its label', async () => {
+  const before = await exposureValue();
+  const track = await exposureTrack();
+  const y = track.y + track.height / 2;
+  // From near the left end, a fifth of the track to the right: up, not down to the left end.
+  await swipe(line([track.x + track.width * 0.05, y], [track.x + track.width * 0.25, y + 4]));
+  const after = await exposureValue();
+  assert.ok(after > before, `${before} → ${after}`);
+  // About a fifth of the track's range (±4 EV here, so 1.6 EV): not to where the finger started.
+  assert.ok(after - before > 1 && after - before < 2.2, `${before} → ${after}`);
+  // From the label, above the track: the same.
+  const label = (await exposure().locator('[data-part="label"]').boundingBox())!;
+  const ly = label.y + label.height / 2;
+  await swipe(line([label.x + 10, ly], [label.x + 10 - track.width * 0.2, ly]));
+  const back = await exposureValue();
+  assert.ok(Math.abs(back - before) < 0.3, `${after} → ${back}, from ${before}`);
+  // Committed: an entry in the history.
+  await header().getByRole('button', { name: 'History' }).tap();
+  const history = page.locator('aside', { has: page.locator('button[title="Hide history"]') });
+  await history.getByText('Edit', { exact: true }).waitFor();
+  await header().getByRole('button', { name: 'History' }).tap();
+  await modules().waitFor();
+});
+
 test('installable on a home screen, opening without the browser’s bars (roadmap 10.3)', async () => {
   const cdp = await page.context().newCDPSession(page);
   const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
