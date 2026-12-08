@@ -412,8 +412,10 @@ documentation site) are in docs/guide/.
   styles' +, `AppendButton`), and what shows on hover must show without it
   (`@media (hover: none)`). The status bar is `compact`. In a browser:
   `npm run test:phone -w @rawtisserie/web`. A finger on a slider scrolls the panel unless
-  it goes sideways first (`ParamSlider`'s `followTouch`): a new control in the panel that
-  takes drags must leave vertical scrolls to the panel too. The app installs on a home screen (10.3,
+  it goes sideways first (`ParamSlider`'s `followTouch`; then the drag is its until it
+  lifts, even if the browser cancels the pointer; a quick tap on the track sets the
+  value): a new control in the panel that takes drags must leave vertical scrolls to the
+  panel too. The app installs on a home screen (10.3,
   `apps/web/appManifest.ts`): its manifest and icons are emitted under `/assets/`, since
   the server answers any other path with the app's page; a file the site needs at a
   fixed address elsewhere needs a server route.

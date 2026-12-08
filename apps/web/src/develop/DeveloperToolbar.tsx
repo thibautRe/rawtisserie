@@ -151,6 +151,8 @@ function PhoneMenu({
       positioning={{ placement: 'bottom-end' }}
       onSelect={({ value }) => {
         if (value === 'export') onExport();
+        // Shown in the controls' place, until its own close button.
+        else if (value === 'scopes' || value === 'history') onPanel?.(value);
         // Once this one has closed, or its closing takes the other's opening for a click outside.
         else if (value === 'styles' || value === 'compare') setTimeout(() => onMenu?.(value));
       }}
@@ -165,24 +167,14 @@ function PhoneMenu({
           <Menu.Content minW="52">
             {panel !== null && onPanel && (
               <>
-                <Menu.CheckboxItem
-                  value="scopes"
-                  checked={panel === 'scopes'}
-                  onCheckedChange={() => onPanel('scopes')}
-                >
+                <Menu.Item value="scopes" disabled={panel === 'scopes'}>
                   <Activity />
-                  <Text flex="1">Scopes</Text>
-                  <Menu.ItemIndicator />
-                </Menu.CheckboxItem>
-                <Menu.CheckboxItem
-                  value="history"
-                  checked={panel === 'history'}
-                  onCheckedChange={() => onPanel('history')}
-                >
+                  Scopes
+                </Menu.Item>
+                <Menu.Item value="history" disabled={panel === 'history'}>
                   <History />
-                  <Text flex="1">History</Text>
-                  <Menu.ItemIndicator />
-                </Menu.CheckboxItem>
+                  History
+                </Menu.Item>
                 <Menu.Separator />
               </>
             )}

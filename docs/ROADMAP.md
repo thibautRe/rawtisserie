@@ -923,8 +923,8 @@ developer's panels, assume a wide window.
   high), beside them. The image takes up to half the screen, less when its shape leaves
   room (a landscape photo held upright), which the controls get (`phoneImageTracks`). Both are areas of one grid (`LAYOUTS` in
   `DeveloperView`), so turning the phone mounts nothing again. The header has Back to the
-  library and one menu: the scopes and the history (they take the controls' place until
-  picked again), Styles and Compare (their own menus, opened under the header: zag opens
+  library and one menu: the scopes and the history (they take the controls' place, with a
+  close button rather than folding), Styles and Compare (their own menus, opened under the header: zag opens
   submenus beside their menu, which a phone has no room for, `DetachedMenu`) and Export.
   Shift+click on presets and styles has a + at the end of each row (everywhere, as a
   visible way). History's compare buttons show without hover. The bars of the modes that
@@ -935,8 +935,11 @@ developer's panels, assume a wide window.
   zen. The loupe's menu has Develop. No film roll there. In a browser: `test:phone`.
   Speed on a phone was found acceptable (2026-12-08); the network is the slow part.
   Sliders under a finger (`ParamSlider`'s `followTouch`): the panel scrolls
-  (`touch-action: pan-y`), a tap does nothing, and only a drag that starts sideways moves
-  the value, relatively, from anywhere on the slider, its label too.
+  (`touch-action: pan-y`), and only a drag that starts sideways moves the value,
+  relatively, from anywhere on the slider, its label too; once started it keeps the finger
+  to its end (the touch's events lead if the browser cancels the pointer, as iOS does when
+  a finger slows down). A quick tap on the track sets the value there, as a click; two
+  reset it.
   Open: the curve editors take every touch (`touch-action: none`: their drags go both
   ways), and a mask's range bars a touch on their shape, so a scroll starting on one
   edits it (only a node or a handle, under a finger?); drawing shapes, guides and

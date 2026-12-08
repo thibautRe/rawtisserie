@@ -415,10 +415,7 @@ export function DeveloperView({
   // in the controls' place the scopes or the history when the header's buttons ask.
   const phone = usePhoneLayout();
   const [phonePanel, setPhonePanel] = useState<PhonePanel>('modules');
-  const showPhonePanel = useCallback(
-    (panel: PhonePanel) => setPhonePanel((shown) => (shown === panel ? 'modules' : panel)),
-    [],
-  );
+  const showPhonePanel = useCallback((panel: PhonePanel) => setPhonePanel(panel), []);
   const scopesShown = phone ? phonePanel === 'scopes' : scopes.open;
   // There, the scopes are open while shown, and folding them shows the controls again.
   const phoneScopes = useMemo(() => ({ ...scopes, open: scopesShown }), [scopes, scopesShown]);
@@ -1738,6 +1735,7 @@ export function DeveloperView({
                 <ScopePanel
                   settings={phone ? phoneScopes : scopes}
                   onChange={phone ? onPhoneScopes : setScopes}
+                  onClose={phone ? closePhonePanel : undefined}
                   width={scopeWidth}
                   height={scopeCssHeight}
                   canvasRef={scopeCanvas}
@@ -1750,6 +1748,7 @@ export function DeveloperView({
                   end={history.end}
                   open={phone ? true : historyOpen}
                   onToggle={phone ? closePhonePanel : toggleHistory}
+                  onClose={phone ? closePhonePanel : undefined}
                   onSelect={onSelectEntry}
                   onUndo={onUndo}
                   onRedo={onRedo}

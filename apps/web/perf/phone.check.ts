@@ -59,13 +59,19 @@ const header = () => page.locator('[data-developer-header]');
 /** An item of the header's menu, on a phone the only place of what it does but Back. */
 async function fromMenu(name: string) {
   await header().getByRole('button', { name: 'Developer menu' }).tap();
-  const item = page.getByRole('menuitemcheckbox', { name, exact: true });
+  const item = page.getByRole('menuitem', { name, exact: true });
   await item.waitFor();
   await item.tap();
   await item.waitFor({ state: 'hidden' });
 }
+/** Closes the scopes or the history, back to the controls. */
+async function closePanel(name: 'scopes' | 'history') {
+  await page.getByRole('button', { name: `Close ${name}` }).tap();
+  await modules().waitFor();
+}
 const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-const modules = () => page.locator('aside').filter({ hasText: 'Exposure' });
+// (The history's place has entries named after modules: the one with sliders.)
+const modules = () => page.locator('aside').filter({ has: page.locator('[data-scope="slider"]') });
 
 test('portrait: the image above the controls, the status bar at the bottom', async () => {
   assert.equal(await overflow(), 0, 'the developer is wider than the phone');
@@ -105,17 +111,15 @@ test('portrait: the scopes and the history in the controls’ place, from the he
     await page.waitForTimeout(200);
   }
   await shot('scopes');
-  // Again: the controls back.
-  await fromMenu('Scopes');
-  await modules().waitFor();
+  // Its close button: the controls back. Nothing folds there.
+  assert.equal(await page.locator('button[title="Hide scopes"]').count(), 0);
+  await closePanel('scopes');
 
   await fromMenu('History');
-  await page.locator('button[title="Hide history"]').waitFor();
+  await page.getByRole('button', { name: 'Close history' }).waitFor();
   assert.ok(!(await modules().isVisible()), 'the controls are still shown with the history');
   await shot('history');
-  // Folding it shows the controls again.
-  await page.locator('button[title="Hide history"]').tap();
-  await modules().waitFor();
+  await closePanel('history');
 });
 
 test('portrait: the view toggles are in a menu', async () => {
@@ -152,12 +156,15 @@ test('landscape: the image beside the controls, nothing mounted again', async ()
 });
 
 /** A finger's path, through the browser's input pipeline: scrolls happen as on a phone. */
-async function swipe(points: [number, number][]) {
+async function swipe(points: [number, number][], during?: { at: number; run: () => Promise<unknown> }) {
   const cdp = await page.context().newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at: [number, number][]) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y]) => ({ x, y })) });
   await touch('touchStart', [points[0]!]);
-  for (const p of points.slice(1)) await touch('touchMove', [p]);
+  for (const [i, p] of points.slice(1).entries()) {
+    if (during?.at === i + 1) await during.run();
+    await touch('touchMove', [p]);
+  }
   await touch('touchEnd', []);
   await cdp.detach();
   await page.waitForTimeout(300);
@@ -175,7 +182,7 @@ const exposureValue = async () => Number.parseFloat((await exposure().locator('b
 const exposureTrack = async () => (await exposure().locator('[data-part="control"]').boundingBox())!;
 const panelScroll = () => modules().evaluate((el) => el.scrollTop);
 
-test('a finger scrolls the controls over a slider, and a tap leaves it', async () => {
+test('a finger scrolls the controls over a slider; a tap on its track sets it there', async () => {
   const before = await exposureValue();
   const track = await exposureTrack();
   const y = track.y + track.height / 2;
@@ -185,10 +192,17 @@ test('a finger scrolls the controls over a slider, and a tap leaves it', async (
   assert.equal(await exposureValue(), before, 'the scroll moved the slider');
   await modules().evaluate((el) => el.scrollTo(0, 0));
   await page.waitForTimeout(200);
-  // A tap far from the thumb: nothing (the slider alone would jump there).
+  // A tap on its label: nothing.
+  const label = (await exposure().locator('[data-part="label"]').boundingBox())!;
+  await swipe([[label.x + 10, label.y + label.height / 2]]);
+  assert.equal(await exposureValue(), before, 'a tap on the label moved the slider');
+  // A tap on the track, near its left end: there, as a click (±4 EV: about −3.6). Not
+  // right after the last (two taps are a double click: the default).
+  await page.waitForTimeout(600);
   const again = await exposureTrack();
   await swipe([[again.x + again.width * 0.05, again.y + again.height / 2]]);
-  assert.equal(await exposureValue(), before, 'a tap moved the slider');
+  const tapped = await exposureValue();
+  assert.ok(tapped < -3 && tapped > -4, `tapped to ${tapped}`);
 });
 
 test('a finger dragging sideways moves the slider by as much, from where it was, even from its label', async () => {
@@ -207,12 +221,47 @@ test('a finger dragging sideways moves the slider by as much, from where it was,
   await swipe(line([label.x + 10, ly], [label.x + 10 - track.width * 0.2, ly]));
   const back = await exposureValue();
   assert.ok(Math.abs(back - before) < 0.3, `${after} → ${back}, from ${before}`);
+  // Once moving, it keeps the finger, which drifts up and back down on the way: a tenth of
+  // the track, a slow climb, another tenth.
+  const x = (f: number) => track.x + track.width * f;
+  const scrolled = await panelScroll();
+  await swipe([
+    ...line([x(0.1), y], [x(0.2), y]),
+    ...line([x(0.2), y - 2], [x(0.2), y - 90], 30),
+    ...line([x(0.2), y - 90], [x(0.3), y - 40]),
+  ]);
+  const kept = await exposureValue();
+  assert.ok(kept - back > 1.2 && kept - back < 2, `${back} → ${kept}: the drag was dropped`);
+  assert.equal(await panelScroll(), scrolled, 'the controls scrolled during a drag');
+  // The browser cancelling the pointer midway, as iOS does when a finger slows down for its
+  // long press: the touch goes on, and so does the drag.
+  await page.evaluate(() =>
+    window.addEventListener(
+      'pointerdown',
+      (e) => ((window as unknown as { lastPointer: number }).lastPointer = e.pointerId),
+      true,
+    ),
+  );
+  const cancel = () =>
+    page.evaluate(() =>
+      window.dispatchEvent(
+        new PointerEvent('pointercancel', {
+          pointerId: (window as unknown as { lastPointer: number }).lastPointer,
+          pointerType: 'touch',
+        }),
+      ),
+    );
+  await swipe(line([x(0.3), y], [x(0.1), y], 20), { at: 6, run: cancel });
+  const resumed = await exposureValue();
+  assert.ok(kept - resumed > 1.2 && kept - resumed < 2, `${kept} → ${resumed}: the drag ended with the pointer`);
   // Committed: an entry in the history.
   await fromMenu('History');
-  const history = page.locator('aside', { has: page.locator('button[title="Hide history"]') });
-  await history.getByText('Edit', { exact: true }).waitFor();
-  await fromMenu('History');
-  await modules().waitFor();
+  const history = page.locator('aside', { has: page.getByRole('button', { name: 'Close history' }) });
+  await history
+    .getByText(/^Exposure: ev/)
+    .first()
+    .waitFor();
+  await closePanel('history');
 });
 
 test('history: the compare buttons show without hover', async () => {
@@ -220,8 +269,7 @@ test('history: the compare buttons show without hover', async () => {
   const compare = page.getByRole('button', { name: 'Compare with this entry' }).first();
   await compare.waitFor();
   assert.equal(await compare.evaluate((el) => getComputedStyle(el).opacity), '1');
-  await fromMenu('History');
-  await modules().waitFor();
+  await closePanel('history');
 });
 
 test('a preset is applied as a new instance from its + (no Shift on a phone)', async () => {

@@ -1,5 +1,5 @@
 import { Box, Button, ButtonGroup, HStack, Heading, IconButton } from '@chakra-ui/react';
-import { Activity, ChevronDown, ChevronRight, Columns3, Crosshair, type LucideIcon } from 'lucide-react';
+import { Activity, ChevronDown, ChevronRight, Columns3, Crosshair, type LucideIcon, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { marked, useSamples } from './picker.ts';
 import { SCOPE_MODES, SKIN_TONE_ANGLE, type ScopeMode, VECTORSCOPE_ZOOMS, lumaOf, vectorscopePoint } from './scopes.ts';
@@ -127,39 +127,55 @@ interface Props {
   height: number;
   /** Where the developer puts the scope of each new frame. */
   canvasRef: React.Ref<HTMLCanvasElement>;
+  /** On a phone (roadmap 10.2): the panel has a close button instead of folding. */
+  onClose?: () => void;
 }
 
 /**
  * Waveform, RGB parade or vectorscope of the displayed image, above the history.
  * Memoised: new frames only reach its canvas, so a drag leaves it alone.
  */
-export const ScopePanel = memo(function ScopePanel({ settings, onChange, width, height, canvasRef }: Props) {
+export const ScopePanel = memo(function ScopePanel({ settings, onChange, width, height, canvasRef, onClose }: Props) {
   const { open, mode, zoom } = settings;
   return (
     <Box flexShrink={0} borderBottomWidth="1px">
       <HStack justify="space-between" px="3" h="10" gap="1">
-        <HStack
-          asChild
-          gap="1"
-          color="fg.muted"
-          cursor="pointer"
-          aria-expanded={open}
-          title={open ? 'Hide scopes' : 'Show scopes'}
-        >
-          <button type="button" onClick={() => onChange({ open: !open })}>
-            {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-            <Heading
-              size="xs"
-              fontSize="2xs"
-              fontFamily="label"
-              textTransform="uppercase"
-              letterSpacing="wider"
-              color="fg.muted"
-            >
-              Scopes
-            </Heading>
-          </button>
-        </HStack>
+        {onClose ? (
+          // On a phone, in the controls' place: closed, not folded.
+          <Heading
+            size="xs"
+            fontSize="2xs"
+            fontFamily="label"
+            textTransform="uppercase"
+            letterSpacing="wider"
+            color="fg.muted"
+          >
+            Scopes
+          </Heading>
+        ) : (
+          <HStack
+            asChild
+            gap="1"
+            color="fg.muted"
+            cursor="pointer"
+            aria-expanded={open}
+            title={open ? 'Hide scopes' : 'Show scopes'}
+          >
+            <button type="button" onClick={() => onChange({ open: !open })}>
+              {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+              <Heading
+                size="xs"
+                fontSize="2xs"
+                fontFamily="label"
+                textTransform="uppercase"
+                letterSpacing="wider"
+                color="fg.muted"
+              >
+                Scopes
+              </Heading>
+            </button>
+          </HStack>
+        )}
         <HStack gap="2">
           {/* Options of the scope shown, apart from the group choosing it. */}
           {open && mode === 'waveform' && (
@@ -209,6 +225,11 @@ export const ScopePanel = memo(function ScopePanel({ settings, onChange, width, 
               );
             })}
           </ButtonGroup>
+          {onClose && (
+            <IconButton size={{ base: 'sm', md: '2xs' }} variant="ghost" aria-label="Close scopes" onClick={onClose}>
+              <X />
+            </IconButton>
+          )}
         </HStack>
       </HStack>
       {open && width > 0 && (

@@ -60,6 +60,13 @@ const DRAG_SLOP = 3;
  * down), it moves the slider; up or down first, it's the panel's scroll.
  */
 const TOUCH_SLOP = 8;
+/** A tap sets the value where it lands, as a click does: a short one (ms) that didn't move. */
+const TAP_MS = 500;
+/**
+ * How far above or below the track's row (CSS px) a tap still lands on it. Little: the label
+ * is right above it, and a tap there does nothing (as a click).
+ */
+const TAP_REACH = 4;
 
 const KEY_STEPS: Record<string, number> = {
   ArrowRight: 1,
@@ -182,18 +189,23 @@ export const ParamSlider = memo(
       follow(e.nativeEvent);
     };
 
-    /** A finger on the slider: a scroll, or once it goes sideways, a relative drag along `control`. */
+    /**
+     * A finger on the slider: a scroll, or once it goes sideways, a relative drag along
+     * `control`, which then keeps the finger to its end, however it moves; or a tap on the
+     * track, which sets the value there as a click does.
+     */
     const followTouch = (e: React.PointerEvent, control: Element) => {
       drag.current = null;
       pressMoved.current = false;
       const { pointerId } = e;
       const [x0, y0] = [e.clientX, e.clientY];
+      const t0 = e.timeStamp;
       const unitsPerPixel = (curve.toPosition(hi) - curve.toPosition(lo)) / control.getBoundingClientRect().width;
       /** Up or down first: the scroll's, whatever the finger does next. */
       let scrolling = false;
-      const follow = (ev: PointerEvent) => {
-        if (ev.pointerId !== pointerId || scrolling) return;
-        const [dx, dy] = [ev.clientX - x0, ev.clientY - y0];
+      /** The finger at `x`, `y`: still deciding, or dragging. */
+      const moveTo = (x: number, y: number) => {
+        const [dx, dy] = [x - x0, y - y0];
         if (Math.hypot(dx, dy) > DRAG_SLOP) pressMoved.current = true;
         let current = drag.current;
         if (!current) {
@@ -203,29 +215,70 @@ export const ParamSlider = memo(
             return;
           }
           // From where the finger is now: the slop doesn't move the value.
-          current = drag.current = dragTo(null, ev.clientX * unitsPerPixel, 1, value, range, grown, curve);
+          current = drag.current = dragTo(null, x * unitsPerPixel, 1, value, range, grown, curve);
         }
-        const next = dragTo(current.anchor, ev.clientX * unitsPerPixel, 1, current.value, range, grown, curve);
+        const next = dragTo(current.anchor, x * unitsPerPixel, 1, current.value, range, grown, curve);
         drag.current = next;
         if (next.value !== current.value) onChange(next.value);
+      };
+      const follow = (ev: PointerEvent) => {
+        if (ev.pointerId === pointerId && !scrolling) moveTo(ev.clientX, ev.clientY);
+      };
+      // Once dragging, the drag is the finger's until it lifts, however it moves (drifting up
+      // or down, slowing, going back). The browser may still cancel the pointer (iOS when the
+      // finger slows, for its long press): the touch's own events go on, and lead from then.
+      // And it mustn't start scrolling.
+      let cancelled = false;
+      const touchMove = (ev: TouchEvent) => {
+        if (!drag.current) return;
+        if (ev.cancelable) ev.preventDefault();
+        const t = ev.touches[0];
+        if (cancelled && t) moveTo(t.clientX, t.clientY);
+      };
+      const touchEnd = (ev: TouchEvent) => {
+        if (drag.current && cancelled && ev.touches.length === 0) end();
       };
       const stop = () => {
         window.removeEventListener('pointermove', follow, true);
         window.removeEventListener('pointerup', finish, true);
         window.removeEventListener('pointercancel', finish, true);
+        window.removeEventListener('touchmove', touchMove, true);
+        window.removeEventListener('touchend', touchEnd, true);
+        window.removeEventListener('touchcancel', touchEnd, true);
         stopTracking.current = null;
+      };
+      const end = () => {
+        stop();
+        if (drag.current) onCommit(drag.current.value);
+        drag.current = null;
       };
       // A scroll the browser took over ends with pointercancel, and no drag: nothing to commit.
       const finish = (ev: PointerEvent) => {
         if (ev.pointerId !== pointerId) return;
-        stop();
-        if (drag.current) onCommit(drag.current.value);
-        drag.current = null;
+        if (ev.type === 'pointercancel' && drag.current) {
+          cancelled = true;
+          return;
+        }
+        const tapped = !drag.current && ev.type === 'pointerup' && !scrolling && !pressMoved.current;
+        end();
+        if (tapped && ev.timeStamp - t0 < TAP_MS) tap(ev);
+      };
+      /** Where a click there would put it, if the tap is on the track (not its label). */
+      const tap = (ev: PointerEvent) => {
+        const r = control.getBoundingClientRect();
+        if (ev.clientX < r.left || ev.clientX > r.right) return;
+        if (ev.clientY < r.top - TAP_REACH || ev.clientY > r.bottom + TAP_REACH) return;
+        const p = pos(lo) + ((ev.clientX - r.left) / r.width) * (pos(hi) - pos(lo));
+        const next = snapTo(p, grown, range, curve);
+        if (next !== value) onCommit(next);
       };
       stopTracking.current?.();
       window.addEventListener('pointermove', follow, true);
       window.addEventListener('pointerup', finish, true);
       window.addEventListener('pointercancel', finish, true);
+      window.addEventListener('touchmove', touchMove, { capture: true, passive: false });
+      window.addEventListener('touchend', touchEnd, true);
+      window.addEventListener('touchcancel', touchEnd, true);
       stopTracking.current = stop;
     };
 
@@ -286,6 +339,9 @@ export const ParamSlider = memo(
         gap="0"
         // Fingers scroll the panel (`followTouch`): not Chakra's `none`.
         touchAction="pan-y"
+        // Nor a long press's selection or callout (iOS), which would cancel a slow drag.
+        userSelect="none"
+        css={{ WebkitTouchCallout: 'none' }}
       >
         <HStack justify="space-between" lineHeight="1.2">
           <Slider.Label textStyle="xs" color="fg.muted" fontWeight="normal">

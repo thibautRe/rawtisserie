@@ -27,6 +27,7 @@ import {
   Undo2,
   Eraser,
   Waves,
+  X,
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { commandLabel } from '../lib/keys.ts';
@@ -89,6 +90,8 @@ interface Props {
   compared: number | null;
   /** Compare the image with an entry. */
   onCompare: (seq: number) => void;
+  /** On a phone (roadmap 10.2): the panel has a close button instead of folding. */
+  onClose?: () => void;
 }
 
 function Row({
@@ -181,6 +184,7 @@ export const HistoryPanel = memo(function HistoryPanel({
   onReset,
   compared,
   onCompare,
+  onClose,
 }: Props) {
   const icons = useMemo(
     () => entries.map((e, i) => entryIcon(entries[i - 1]?.recipe ?? original, e.recipe)),
@@ -199,28 +203,42 @@ export const HistoryPanel = memo(function HistoryPanel({
         borderBottomWidth="1px"
         borderColor={open ? undefined : 'transparent'}
       >
-        <HStack
-          asChild
-          gap="1"
-          color="fg.muted"
-          cursor="pointer"
-          aria-expanded={open}
-          title={open ? 'Hide history' : 'Show history'}
-        >
-          <button type="button" onClick={onToggle}>
-            {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-            <Heading
-              size="xs"
-              fontSize="2xs"
-              fontFamily="label"
-              textTransform="uppercase"
-              letterSpacing="wider"
-              color="fg.muted"
-            >
-              History
-            </Heading>
-          </button>
-        </HStack>
+        {onClose ? (
+          // On a phone, in the controls' place: closed, not folded.
+          <Heading
+            size="xs"
+            fontSize="2xs"
+            fontFamily="label"
+            textTransform="uppercase"
+            letterSpacing="wider"
+            color="fg.muted"
+          >
+            History
+          </Heading>
+        ) : (
+          <HStack
+            asChild
+            gap="1"
+            color="fg.muted"
+            cursor="pointer"
+            aria-expanded={open}
+            title={open ? 'Hide history' : 'Show history'}
+          >
+            <button type="button" onClick={onToggle}>
+              {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+              <Heading
+                size="xs"
+                fontSize="2xs"
+                fontFamily="label"
+                textTransform="uppercase"
+                letterSpacing="wider"
+                color="fg.muted"
+              >
+                History
+              </Heading>
+            </button>
+          </HStack>
+        )}
         <HStack gap="0">
           <IconButton
             aria-label={`Undo (${commandLabel('Ctrl+Z')})`}
@@ -269,6 +287,11 @@ export const HistoryPanel = memo(function HistoryPanel({
               </Menu.Positioner>
             </Portal>
           </Menu.Root>
+          {onClose && (
+            <IconButton size={{ base: 'sm', md: '2xs' }} variant="ghost" aria-label="Close history" onClick={onClose}>
+              <X />
+            </IconButton>
+          )}
         </HStack>
       </HStack>
       {open && (
