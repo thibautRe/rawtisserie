@@ -1418,13 +1418,14 @@ test(
     // The exposure of every render the page asks its worker for.
     await page.addInitScript(() => {
       const evs: (number | null)[] = ((window as unknown as { renderedEvs: (number | null)[] }).renderedEvs = []);
-      const post = Worker.prototype.postMessage;
+      const { postMessage } = Object.getOwnPropertyDescriptors(Worker.prototype);
+      const post = postMessage!.value as (this: Worker, ...args: unknown[]) => void;
       Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest: never[]) {
         const m = message as { type?: string; params?: { modules: { kind: string; params: { ev?: number } }[] } };
         if (m?.type === 'render' && m.params)
           evs.push(m.params.modules.find((x) => x.kind === 'exposure')?.params.ev ?? null);
-        return post.call(this, message, ...rest);
-      } as typeof post;
+        post.call(this, message, ...rest);
+      } as Worker['postMessage'];
     });
     await page.goto(`${URL_}/versions/v1/develop`);
     await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
