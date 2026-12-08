@@ -1403,6 +1403,43 @@ test(
   },
 );
 
+test(
+  'opened from its address, a version with a history renders its edit from the first frame, never the original',
+  { skip: !existsSync(RAW) },
+  async () => {
+    await open('/?q=beach');
+    await cards().first().waitFor();
+    originals = { p1: RAW };
+    // Its history: the original, much brighter (what a render of the original would lack).
+    const recipe = structuredClone(defaultEditParams);
+    for (const m of recipe.modules) if (m.kind === 'exposure') m.params = { ...m.params, ev: 2.5 };
+    const entry = { seq: 0, label: 'Exposure: ev 2.5', recipe, createdAt: new Date().toISOString() };
+    patched.set('v1', { historyEnd: 1, history: [entry], editParams: recipe } as never);
+    // The exposure of every render the page asks its worker for.
+    await page.addInitScript(() => {
+      const evs: (number | null)[] = ((window as unknown as { renderedEvs: (number | null)[] }).renderedEvs = []);
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest: never[]) {
+        const m = message as { type?: string; params?: { modules: { kind: string; params: { ev?: number } }[] } };
+        if (m?.type === 'render' && m.params)
+          evs.push(m.params.modules.find((x) => x.kind === 'exposure')?.params.ev ?? null);
+        return post.call(this, message, ...rest);
+      } as typeof post;
+    });
+    await page.goto(`${URL_}/versions/v1/develop`);
+    await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+    assert.match((await page.locator('[data-instance^="exposure"]').first().textContent()) ?? '', /2\.50/);
+    await page.waitForTimeout(1000);
+    const evs = await page.evaluate(() => (window as unknown as { renderedEvs: (number | null)[] }).renderedEvs);
+    assert.ok(evs.length > 0, 'nothing rendered');
+    assert.deepEqual(
+      evs.filter((ev) => ev !== 2.5),
+      [],
+      `renders of another recipe than the history's: ${evs.join(', ')}`,
+    );
+  },
+);
+
 /** How far two images are, on average per channel (0–255), compared at 32 × 32. */
 async function meanDifference(a: Buffer, b: Buffer): Promise<number> {
   const { default: sharp } = await import('sharp');

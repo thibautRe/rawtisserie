@@ -1,8 +1,9 @@
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 import { type Plugin, defineConfig } from 'vite';
-import { SESSION_COOKIE } from '../server/src/auth/sessionCookie.ts';
-import { isLandingVisit, landingHtml } from '../server/src/landingPage.ts';
+// Types only (erased): the modules themselves are loaded by `landingStart`'s dev server.
+import type * as SessionCookie from '../server/src/auth/sessionCookie.ts';
+import type * as LandingPage from '../server/src/landingPage.ts';
 import { appManifest } from './appManifest.ts';
 
 /**
@@ -24,7 +25,11 @@ const API = 'http://127.0.0.1:4000';
 function landingStart(): Plugin {
   return {
     name: 'landing-start',
-    configureServer(server) {
+    // The server's code, read by the dev server only: the image builds the web app without it.
+    async configureServer(server) {
+      const at = (file: string) => new URL(`../server/src/${file}`, import.meta.url).href;
+      const { SESSION_COOKIE } = (await import(at('auth/sessionCookie.ts'))) as typeof SessionCookie;
+      const { isLandingVisit, landingHtml } = (await import(at('landingPage.ts'))) as typeof LandingPage;
       server.middlewares.use(async (req, res, next) => {
         const url = req.originalUrl ?? req.url ?? '';
         const hasSession = new RegExp(`(^|;\\s*)${SESSION_COOKIE}=`).test(req.headers.cookie ?? '');
