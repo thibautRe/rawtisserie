@@ -9,13 +9,17 @@ import {
   HStack,
   IconButton,
   Input,
+  Popover,
+  Portal,
   SegmentGroup,
   Stack,
   Text,
 } from '@chakra-ui/react';
 import { Check, ChevronDown, ChevronRight, FolderPlus, Plus, Star, StarOff, X } from 'lucide-react';
-import { type MouseEvent, memo, useEffect, useRef, useState } from 'react';
-import { useFacets } from '../api/hooks.ts';
+import { type MouseEvent, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { useCollections, useFacets } from '../api/hooks.ts';
+import { collectionPath, displayCollection } from '../lib/collections.ts';
+import { SECTION_KEYS, activeFilters, hasAny, removeKeys } from './activeFilters.ts';
 import { COLOR_LABELS, FORMAT_GROUPS, type FacetValue, type ImportFacet } from '@rawtisserie/api';
 import { formatAgo, formatDateTime } from '../lib/format.ts';
 import { TagTree, useTagManagement } from './TagTree.tsx';
@@ -481,15 +485,90 @@ function SubTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** How many filters are set, next to a "Filters" title. */
+/**
+ * How many filters are set, next to a "Filters" title: a button that lists them, each
+ * with a button that turns it off, so one far down the sidebar comes off without
+ * scrolling to it.
+ */
 export function FilterCount({ search: committed }: { search: LibrarySearch }) {
   const search = usePendingSearch(committed);
+  const count = search.activeFilterCount;
+  if (!count) return null;
   return (
-    search.activeFilterCount > 0 && (
-      <Badge size="xs" {...NUMERIC}>
-        {search.activeFilterCount}
-      </Badge>
-    )
+    <Popover.Root lazyMount unmountOnExit positioning={{ placement: 'bottom-start' }}>
+      <Popover.Trigger asChild>
+        <Badge
+          as="button"
+          size="xs"
+          colorPalette="orange"
+          gap="0.5"
+          pe="0.5"
+          cursor="pointer"
+          focusRing="outside"
+          _hover={{ bg: 'orange.muted' }}
+          aria-label={`${count} ${count === 1 ? 'filter' : 'filters'}: show them`}
+          title="Show the filters set"
+          {...NUMERIC}
+        >
+          {count}
+          <ChevronDown size="0.9em" />
+        </Badge>
+      </Popover.Trigger>
+      <Portal>
+        <Popover.Positioner>
+          <Popover.Content w="64" borderWidth="1px">
+            <Popover.Body p="2">
+              <FilterList search={search} />
+            </Popover.Body>
+          </Popover.Content>
+        </Popover.Positioner>
+      </Portal>
+    </Popover.Root>
+  );
+}
+
+/** The filters set (`activeFilters`), each with its button to turn it off, and Clear all. */
+function FilterList({ search }: { search: LibrarySearch }) {
+  const { data: collections } = useCollections();
+  const byId = useMemo(() => new Map((collections ?? []).map((c) => [c.id, c])), [collections]);
+  const filters = activeFilters(search.params, (id) =>
+    byId.has(id) ? displayCollection(collectionPath(byId, id)) : 'A collection',
+  );
+  return (
+    <Stack gap="1">
+      <Stack as="ul" gap="0" aria-label="Filters set" maxH="72" overflowY="auto">
+        {filters.map((f) => (
+          <HStack as="li" key={f.id} gap="1" ps="2" borderRadius="l1" _hover={{ bg: 'bg.muted' }}>
+            <Text textStyle="xs" flex="1" truncate title={f.label}>
+              {f.label}
+            </Text>
+            <IconButton
+              size={{ base: 'sm', md: '2xs' }}
+              variant="ghost"
+              color="fg.muted"
+              aria-label={`Remove ${f.label}`}
+              title="Remove this filter"
+              onClick={() => search.edit(f.remove)}
+            >
+              <X />
+            </IconButton>
+          </HStack>
+        ))}
+      </Stack>
+      <Button size="2xs" variant="ghost" alignSelf="end" onClick={search.clear}>
+        Clear all
+      </Button>
+    </Stack>
+  );
+}
+
+/** A block's "Clear": its filters (`keys`) off, shown while one is set. */
+function ClearSection({ search, keys }: { search: LibrarySearch; keys: readonly string[] }) {
+  if (!hasAny(search.params, keys)) return null;
+  return (
+    <Button size="2xs" variant="ghost" color="fg.muted" onClick={() => search.edit(removeKeys(...keys))}>
+      Clear
+    </Button>
   );
 }
 
@@ -595,18 +674,21 @@ const FilterBlocks = memo(function FilterBlocks({ search, title }: { search: Lib
         <PanelBlock
           title="Collections"
           actions={
-            canEdit && (
-              <IconButton
-                size="2xs"
-                variant="ghost"
-                color="fg.muted"
-                aria-label="New collection"
-                title="New collection"
-                onClick={() => newCollection.open(null)}
-              >
-                <FolderPlus />
-              </IconButton>
-            )
+            <HStack gap="0.5">
+              <ClearSection search={search} keys={SECTION_KEYS.collections} />
+              {canEdit && (
+                <IconButton
+                  size="2xs"
+                  variant="ghost"
+                  color="fg.muted"
+                  aria-label="New collection"
+                  title="New collection"
+                  onClick={() => newCollection.open(null)}
+                >
+                  <FolderPlus />
+                </IconButton>
+              )}
+            </HStack>
           }
         >
           <CollectionFilter
@@ -619,7 +701,7 @@ const FilterBlocks = memo(function FilterBlocks({ search, title }: { search: Lib
       )}
 
       {metadata && (
-        <PanelBlock title="Label">
+        <PanelBlock title="Label" actions={<ClearSection search={search} keys={SECTION_KEYS.label} />}>
           <HStack gap="0" justify="space-between">
             <RatingStars ratings={ratings} />
             <IconButton
@@ -712,18 +794,21 @@ const FilterBlocks = memo(function FilterBlocks({ search, title }: { search: Lib
         <PanelBlock
           title="Tags"
           actions={
-            canEdit && (
-              <IconButton
-                size="2xs"
-                variant="ghost"
-                color="fg.muted"
-                aria-label="New tag"
-                title="New tag"
-                onClick={() => manageTags.edit({ parent: null })}
-              >
-                <Plus />
-              </IconButton>
-            )
+            <HStack gap="0.5">
+              <ClearSection search={search} keys={SECTION_KEYS.tags} />
+              {canEdit && (
+                <IconButton
+                  size="2xs"
+                  variant="ghost"
+                  color="fg.muted"
+                  aria-label="New tag"
+                  title="New tag"
+                  onClick={() => manageTags.edit({ parent: null })}
+                >
+                  <Plus />
+                </IconButton>
+              )}
+            </HStack>
           }
         >
           <TagTree

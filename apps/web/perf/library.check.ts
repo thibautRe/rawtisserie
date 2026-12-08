@@ -94,6 +94,8 @@ const TAGS = [
 ];
 /** The bodies of the edits sent, in order. */
 let sent: { path: string; body: unknown }[] = [];
+/** The library's lists read with versions kept (`POST /api/versions/list`): reads, not in `sent`. */
+let lists: { path: string; body: unknown }[] = [];
 /** Each version's edits so far. */
 let patched = new Map<string, Partial<PhotoDetail>>();
 /** Files served as originals, by photo id (the others aren't found). */
@@ -246,6 +248,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'Linux x86_64' }));
   page.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
   sent = [];
+  lists = [];
   lastExport = null;
   patched = new Map();
   originals = {};
@@ -293,7 +296,8 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
     const path = shared ? `/api${shared[1]}` : url.pathname;
     const method = route.request().method();
     // Chunks are bytes: recorded by their upload below.
-    if (method !== 'GET' && method !== 'PUT') sent.push({ path, body: route.request().postDataJSON() });
+    if (method !== 'GET' && method !== 'PUT')
+      (path === '/api/versions/list' ? lists : sent).push({ path, body: route.request().postDataJSON() });
     if (path === '/api/photos/check') {
       const { hashes = [], files = [] } = route.request().postDataJSON() as {
         hashes?: string[];
@@ -2260,7 +2264,7 @@ test('a photo flagged out of the filters stays until they are applied again, in 
   const apply = page.getByRole('button', { name: /Apply filters/ });
   await apply.waitFor();
   assert.equal(await cards().count(), 6);
-  const listed = sent.filter((s) => s.path === '/api/versions/list');
+  const listed = lists;
   assert.deepEqual((listed.at(-1)!.body as { keep: string[] }).keep, ['v1']);
   // The loupe: the photo kept there too.
   await page.keyboard.press('Space');
@@ -2288,8 +2292,32 @@ test('a photo changed from the info panel out of the filters stays too', async (
   await page.getByRole('complementary').getByRole('button', { name: 'Reject (X)' }).click();
   await page.getByRole('button', { name: /Apply filters/ }).waitFor();
   assert.equal(await cards().count(), 6);
-  const listed = sent.filter((s) => s.path === '/api/versions/list');
+  const listed = lists;
   assert.deepEqual((listed.at(-1)!.body as { keep: string[] }).keep, ['v1']);
+});
+
+test('the filters’ badge lists them, each to turn off, and a block’s Clear empties it', async () => {
+  await open('/?q=beach&flag=picked&tag=People%7CAlice&colorLabel=red&camera=ILCE-7M3');
+  await cards().first().waitFor();
+  await page.getByRole('button', { name: '5 filters: show them' }).click();
+  const list = page.getByRole('list', { name: 'Filters set' });
+  assert.deepEqual(await list.getByRole('listitem').allInnerTexts(), [
+    '“beach”',
+    'Red label',
+    'Picked',
+    'People › Alice',
+    'ILCE-7M3',
+  ]);
+  // The camera, far down the sidebar, off from here.
+  await list.getByRole('button', { name: 'Remove ILCE-7M3' }).click();
+  await page.waitForURL((u) => !u.searchParams.has('camera') && u.searchParams.get('q') === 'beach');
+  await page.keyboard.press('Escape');
+  // The Label block's Clear: its flag and label, nothing else.
+  const label = page.locator('aside').getByText('Label', { exact: true }).locator('xpath=../..');
+  await label.getByRole('button', { name: 'Clear', exact: true }).click();
+  await page.waitForURL((u) => !u.searchParams.has('flag') && !u.searchParams.has('colorLabel'));
+  assert.equal(new URL(page.url()).searchParams.get('tag'), 'People|Alice');
+  assert.equal(await label.getByRole('button', { name: 'Clear', exact: true }).count(), 0);
 });
 
 test('F shows where the photo is in focus', async () => {
