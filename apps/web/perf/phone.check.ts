@@ -337,6 +337,29 @@ test('Compare from the header’s menu, its own menu opening under the header, o
   await shot('compare-menu');
   await on.tap();
   await page.locator('canvas[data-image="compared"]').waitFor();
+  // Its bar above the controls: what's compared, Change… (its menu again) and Done.
+  const bar = page.locator('[data-mode-bar="compare"]');
+  await bar.getByText('Comparing with').waitFor();
+  const area = await box('[data-image-area]');
+  assert.ok((await bar.boundingBox())!.y >= area.y + area.height - 1, 'the compare bar is over the image');
+  await page.locator('[role="menu"]', { has: on }).waitFor({ state: 'hidden' });
+  await shot('compare');
+  await bar.getByRole('button', { name: 'Change…' }).tap();
+  await on.waitFor();
+  // Closed by a tap outside it (Esc would stop comparing too, and a phone has none).
+  const title = await box('[data-developer-header]');
+  // (Not at once: the menu listens for taps outside only once it has opened.)
+  await page.waitForTimeout(300);
+  await page.touchscreen.tap(title.x + 150, title.y + title.height / 2);
+  await on.waitFor({ state: 'hidden' });
+  assert.ok(await bar.isVisible(), 'closing the menu stopped comparing');
+  await bar.getByRole('button', { name: 'Done' }).tap();
+  await page.locator('canvas[data-image="compared"]').waitFor({ state: 'hidden' });
+  await bar.waitFor({ state: 'detached' });
+  // Or from its menu, as before.
+  await openCompare();
+  await on.tap();
+  await page.locator('canvas[data-image="compared"]').waitFor();
   await openCompare();
   await on.tap();
   await page.locator('canvas[data-image="compared"]').waitFor({ state: 'hidden' });

@@ -930,7 +930,8 @@ developer's panels, assume a wide window.
   visible way). History's compare buttons show without hover. The bars of the modes that
   take the image's clicks (crop, guides, drawing, picking) are above the controls, not
   over the image (`mode`, `ModeBarCompact`), with finger-sized buttons and hints for taps;
-  the guides' selection buttons are a menu there. The status bar is at the bottom:
+  the guides' selection buttons are a menu there. Comparing has a bar there too (what's
+  compared, Change…, Done), as a phone has no Esc and the header's menu hides the way out. The status bar is at the bottom:
   save state, render time and zoom, with the view toggles in one menu, and no readout or
   zen. The loupe's menu has Develop. No film roll there. In a browser: `test:phone`.
   Speed on a phone was found acceptable (2026-12-08); the network is the slow part.

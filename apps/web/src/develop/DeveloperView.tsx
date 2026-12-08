@@ -1703,6 +1703,21 @@ export function DeveloperView({
           </Button>
         </ModeBar>
       )}
+      {/* On a phone, what's compared and the way out, which a header's menu hides (and
+          there's no Esc). Under another mode's bar, that bar alone. */}
+      {phone &&
+        compareOn &&
+        !(showShapes && shapeUi.tool !== 'select') &&
+        !(pickOn && pickTool) &&
+        !guides &&
+        !cropDraft && (
+          <ModeBar data-mode-bar="compare" hint={`Comparing with ${compareLabel}`}>
+            <Button size="xs" variant="ghost" onClick={() => setPhoneMenu('compare')}>
+              Change…
+            </Button>
+            <ModeBarDone title="Stop comparing" onClick={() => setCompareOn(false)} />
+          </ModeBar>
+        )}
     </>
   );
 

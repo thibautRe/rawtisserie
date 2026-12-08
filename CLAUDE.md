@@ -408,7 +408,7 @@ documentation site) are in docs/guide/.
   (`PhonePanel`), and Styles and Compare as menus of their own opened under the header
   (`DetachedMenu`: submenus open beside their menu, off a phone's screen). Mode bars sit
   above the controls (the `mode` area, `ModeBarCompact`): a new mode's bar must fit 390 px
-  there. What Shift does in a menu also needs a way without a keyboard (the presets' and
+  there (comparing has one too on phones, below any other mode's). What Shift does in a menu also needs a way without a keyboard (the presets' and
   styles' +, `AppendButton`), and what shows on hover must show without it
   (`@media (hover: none)`). The status bar is `compact`. In a browser:
   `npm run test:phone -w @rawtisserie/web`. A finger on a slider scrolls the panel unless
