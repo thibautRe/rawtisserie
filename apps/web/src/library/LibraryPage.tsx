@@ -678,15 +678,22 @@ export function LibraryPage() {
         if (narrow) setInfoOpen(true);
       }
     },
-    // A history entry of its own: Back returns to the filters before.
-    onShowFilter: (key: 'tag' | 'collection', value: string) =>
+    // A history entry of its own: Back returns to the filters before. The loupe closes,
+    // as in the trash, to show the photos the link is for (on phones, leaving no selection,
+    // as closing it does).
+    onShowFilter: (key: 'tag' | 'collection', value: string) => {
+      if (loupe) {
+        setLoupe(null);
+        if (narrow) grid.clear();
+      }
       search.edit(
         (next) => {
           for (const k of [...new Set(next.keys())]) if (!isSortParam(k) && k !== EDIT_SHARE_PARAM) next.delete(k);
           next.set(key, value);
         },
         { push: true },
-      ),
+      );
+    },
   };
 
   const sortSelect = <SortSelect search={search} />;

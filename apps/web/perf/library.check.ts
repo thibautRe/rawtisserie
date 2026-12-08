@@ -2790,6 +2790,16 @@ test('on a phone: filters in a drawer, a tap opens the loupe and a swipe moves o
   await page.getByText('6 photos').waitFor();
   assert.equal(page.url(), library);
 
+  // Following a link in its details (the photo's collection) closes it, for the photos it shows.
+  await page.locator('[data-photo-id="v1"]').tap();
+  await page.getByRole('button', { name: 'Close (Esc)' }).waitFor();
+  await page.locator('[data-loupe-details] [data-photo-collection]').getByText('Japan').click();
+  await page.waitForURL((u) => u.searchParams.get('collection') === 'cjapan');
+  await page.getByRole('button', { name: 'Close (Esc)' }).waitFor({ state: 'detached' });
+  await page.goBack();
+  await page.waitForURL((u) => !u.searchParams.has('collection'));
+  await page.getByText('6 photos').waitFor();
+
   // A long press selects, then taps add to the selection rather than opening the loupe.
   const card = (await page.locator('[data-photo-id="v1"]').boundingBox())!;
   await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
