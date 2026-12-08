@@ -222,10 +222,8 @@ export function InfoPanel({
       <Stack {...PANEL_PROPS} bg="bg.panel" p="4" justify="center" align="center" color="fg.muted" textAlign="center">
         <Text>Select a photo to see and edit its metadata.</Text>
         <Text textStyle="xs">
-          Shortcuts: <b>0–5</b> rate · <b>P</b> pick · <b>X</b> reject · <b>U</b> unflag · <b>6–9</b> labels · <b>T</b>{' '}
-          tag · <b>D</b> develop · <b>{commandLabel('Ctrl+D')}</b> duplicate · <b>{commandLabel('Ctrl+C')}</b>/
-          <b>{commandLabel('Ctrl+V')}</b> copy and paste settings · <b>{commandLabel('Ctrl+E')}</b> export · <b>Del</b>{' '}
-          move to trash · arrows to move. Tags get shortcuts of their own: <b>Edit…</b> in a tag’s menu, in the filters.
+          Shortcuts: <b>0–5</b> rate · <b>P</b> pick · <b>X</b> reject · <b>T</b> tag · <b>D</b> develop ·{' '}
+          <b>{commandLabel('Ctrl+E')}</b> export
         </Text>
       </Stack>
     );
