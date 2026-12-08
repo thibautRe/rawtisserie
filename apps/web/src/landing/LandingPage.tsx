@@ -10,6 +10,7 @@ import {
   Button,
   Container,
   Flex,
+  Grid,
   Heading,
   HStack,
   Icon,
@@ -27,7 +28,7 @@ import {
   GalleryHorizontalEnd,
   GitFork,
   LockKeyhole,
-  ShieldCheck,
+  MapPinCheck,
   SlidersHorizontal,
 } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
@@ -36,6 +37,12 @@ import { LogoMark, Tagline, Wordmark } from '../components/Logo.tsx';
 import { useDocumentLook, useSystemLook } from '../lib/documentLook.ts';
 import { APP_TITLE, HEADLINE, LANDING_TITLE } from './copy.ts';
 import { showcasePath } from './handoff.ts';
+// Screenshots of rawtisserie.com, signed in: the library at
+// https://rawtisserie.com/?tag=Socials&selected=052225a6-9c60-41ce-b8ed-09a44b2c2e06 and the
+// developer at https://rawtisserie.com/versions/052225a6-9c60-41ce-b8ed-09a44b2c2e06/develop
+// (a Retina capture of the whole window, 3024 px wide, resized to 1600 and encoded as AVIF).
+import developerScreen from './screens/developer.avif';
+import libraryScreen from './screens/library.avif';
 import { GALLERY_ROWS, GALLERY_ROWS_NARROW, type Photo, SAMPLES } from './samples.ts';
 import { ShowcaseLink } from './ShowcaseLink.tsx';
 
@@ -122,17 +129,24 @@ export function LandingPage() {
 
       {/* ── What it is ────────────────────────────────────────────────────── */}
       <Container maxW="6xl" py={{ base: '16', md: '24' }}>
-        <SimpleGrid columns={{ base: 1, md: 2 }} gap={{ base: '4', md: '5' }}>
-          <Feature
+        <Stack gap={{ base: '12', md: '20' }} mb={{ base: '12', md: '20' }}>
+          <Screen
             icon={<GalleryHorizontalEnd />}
             title="A library that keeps up"
             text="One smooth grid for tens of thousands of photos. Cull in the loupe at 100 %, rate, flag and label, tag and file them into collections, and find any photo by camera, lens, date — or where it’s in focus."
+            src={libraryScreen}
+            alt="The library: filters on the left, the grid of photos, the selected photo’s details on the right"
           />
-          <Feature
+          <Screen
             icon={<Aperture />}
             title="A developer that respects the light"
             text="Scene-referred from the sensor to the screen: filmic tone mapping, color calibration, color balance, a contrast equalizer, glow and masks that follow edges. Algorithms from Ansel and darktable, rewritten in Rust and compiled to WebAssembly."
+            src={developerScreen}
+            alt="The developer: the scopes and the history on the left, the photo in the middle, color balance’s controls on the right"
+            flip
           />
+        </Stack>
+        <SimpleGrid columns={{ base: 1, md: 2 }} gap={{ base: '4', md: '5' }}>
           <Feature
             icon={<Cloud />}
             title="Made for the cloud"
@@ -203,36 +217,32 @@ export function LandingPage() {
         </SimpleGrid>
       </Container>
 
-      {/* ── Privacy and self-hosting ──────────────────────────────────────── */}
+      {/* ── Where photos are kept, and leaving with them ─────────────────── */}
       <Container maxW="6xl" py={{ base: '16', md: '24' }}>
         <SimpleGrid columns={{ base: 1, md: 2 }} gap={{ base: '10', md: '16' }}>
           <Stack gap="3">
             <Icon size="lg" color="orange.fg">
-              <ShieldCheck />
+              <MapPinCheck />
             </Icon>
             <Heading as="h2" fontSize={{ base: 'xl', md: '2xl' }} letterSpacing="-0.01em">
-              Your file never leaves your computer
+              Made in the EU, stored in the EU
             </Heading>
             <Text color="fg.muted" lineHeight="1.6">
-              The public developer needs no account: open a RAW file from your disk and it’s decoded, developed and
-              exported in the page. Nothing is uploaded unless you sign in and add it to your library.
+              RAWtisserie is built in Europe, and the library keeps your photos with OVHcloud, in France: your originals
+              stay under European law. The public developer stores nothing at all: your file is developed right in the
+              page.
             </Text>
-            <ChakraLink asChild color="orange.fg" fontWeight="medium">
-              <Link to="/develop">
-                Open the developer <ArrowRight size="1em" />
-              </Link>
-            </ChakraLink>
           </Stack>
           <Stack gap="3">
             <Icon size="lg" color="orange.fg">
               <GitFork />
             </Icon>
             <Heading as="h2" fontSize={{ base: 'xl', md: '2xl' }} letterSpacing="-0.01em">
-              Open source, yours to host
+              Open source, no lock-in
             </Heading>
             <Text color="fg.muted" lineHeight="1.6">
-              RAWtisserie is free software under the AGPL. Run your own instance with Docker Compose: PostgreSQL, and
-              your disk or any S3-compatible storage for the originals.
+              RAWtisserie is free software under the AGPL. Your originals are never modified, and your whole library,
+              edits and all, can move to another instance — including your own, run with Docker Compose.
             </Text>
             <ChakraLink href={REPOSITORY} target="_blank" rel="noreferrer" color="orange.fg" fontWeight="medium">
               The code on GitHub <ArrowRight size="1em" />
@@ -432,6 +442,59 @@ function Feature({ icon, title, text }: { icon: React.ReactNode; title: string; 
         {text}
       </Text>
     </Stack>
+  );
+}
+
+/** A feature beside a screenshot of it (on its left with `flip`), above it on phones. */
+function Screen({
+  icon,
+  title,
+  text,
+  src,
+  alt,
+  flip,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  text: string;
+  src: string;
+  alt: string;
+  flip?: boolean;
+}) {
+  return (
+    <Grid
+      templateColumns={{ base: '1fr', lg: flip ? '3fr 2fr' : '2fr 3fr' }}
+      gap={{ base: '6', lg: '12' }}
+      alignItems="center"
+    >
+      <Stack gap="3" order={{ lg: flip ? 2 : 1 }}>
+        <Flex boxSize="10" align="center" justify="center" borderRadius="lg" bg="orange.subtle" color="orange.fg">
+          <Icon size="md">{icon}</Icon>
+        </Flex>
+        <Heading as="h3" fontSize={{ base: 'xl', md: '2xl' }} letterSpacing="-0.01em">
+          {title}
+        </Heading>
+        <Text color="fg.muted" lineHeight="1.6">
+          {text}
+        </Text>
+      </Stack>
+      <Image
+        src={src}
+        alt={alt}
+        // The screenshots' size, so the page doesn't move as they load.
+        width={1600}
+        height={915}
+        loading="lazy"
+        decoding="async"
+        order={{ lg: flip ? 1 : 2 }}
+        w="full"
+        h="auto"
+        borderRadius="lg"
+        borderWidth="1px"
+        borderColor="border.muted"
+        boxShadow="lg"
+      />
+    </Grid>
   );
 }
 

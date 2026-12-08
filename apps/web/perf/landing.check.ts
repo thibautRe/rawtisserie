@@ -94,6 +94,19 @@ test('the landing page, and its demo developing a sample and following a slider'
   assert.equal(await page.locator('canvas').count(), 0);
   if (shots) await page.screenshot({ path: `${shots}/landing-top.png` });
 
+  // The library and the developer each have a screenshot, which loads once near.
+  for (const name of [/^The library:/, /^The developer:/]) {
+    const screen = page.getByRole('img', { name });
+    await screen.scrollIntoViewIfNeeded();
+    await page.waitForFunction(
+      (el) => el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0,
+      await screen.elementHandle(),
+    );
+    if (shots) await page.screenshot({ path: `${shots}/landing-${name.source.slice(5, -1).toLowerCase()}.png` });
+  }
+  await page.getByRole('heading', { name: 'Made in the EU, stored in the EU' }).scrollIntoViewIfNeeded();
+  if (shots) await page.screenshot({ path: `${shots}/landing-bottom.png` });
+
   // The gallery's photos open in the developer, through the showcase's share on
   // rawtisserie.com (this isn't it); hovered, a call to action pops up over them.
   const stockholm = page.getByRole('link', { name: /A blue car in Stockholm/ }).first();
