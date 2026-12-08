@@ -2281,6 +2281,17 @@ test('a photo flagged out of the filters stays until they are applied again, in 
   assert.equal(await apply.count(), 0);
 });
 
+test('a photo changed from the info panel out of the filters stays too', async () => {
+  await open('/?flag=unflagged');
+  await cards().first().waitFor();
+  await cards().first().click();
+  await page.getByRole('complementary').getByRole('button', { name: 'Reject (X)' }).click();
+  await page.getByRole('button', { name: /Apply filters/ }).waitFor();
+  assert.equal(await cards().count(), 6);
+  const listed = sent.filter((s) => s.path === '/api/versions/list');
+  assert.deepEqual((listed.at(-1)!.body as { keep: string[] }).keep, ['v1']);
+});
+
 test('F shows where the photo is in focus', async () => {
   await open('/');
   // A 600 × 300 preview whose edges are sharp on the right (a 4 × 2 focus map: σ 0 and

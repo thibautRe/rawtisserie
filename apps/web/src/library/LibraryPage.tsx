@@ -665,6 +665,7 @@ export function LibraryPage() {
     onSend: sendSelection,
     onMoveToCollection: moveSelectionToCollection,
     onShowOnly: showOnlySelection,
+    onKeep: keep,
     // Another version of the photo: selected, whether the grid lists it or not (then the
     // grid highlights nothing). The loupe shows it if it's listed; otherwise it closes, for
     // the info panel (a drawer on phones).

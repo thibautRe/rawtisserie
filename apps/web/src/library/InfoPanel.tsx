@@ -105,6 +105,11 @@ interface Actions {
   onShowOnly: () => void;
   /** Select another of the photo's versions, listed or not. */
   onShowVersion: (id: string) => void;
+  /**
+   * Keep these listed under the filters (`keepListed`), before a change to them made here:
+   * one that no longer matches stays until the filters are applied again.
+   */
+  onKeep: (ids: readonly string[]) => void;
 }
 
 /** A photo's collection, as a path (`2026 › 2026-11-09`). */
@@ -393,6 +398,7 @@ function SinglePanel({
   onMoveToCollection,
   onShowFilter,
   onShowVersion,
+  onKeep,
   inLoupe,
 }: { photo: Photo; inLoupe?: boolean } & Actions) {
   const access = useLibraryAccess();
@@ -412,7 +418,10 @@ function SinglePanel({
   const preview = useEditPreview(detail, PREVIEW_SIZE, PREVIEW_SIZE);
   const update = useUpdatePhoto();
   const navigate = useNavigate();
-  const save = (patch: PhotoPatch) => update.mutate({ id: photo.id, patch });
+  const save = (patch: PhotoPatch) => {
+    onKeep([photo.id]);
+    update.mutate({ id: photo.id, patch });
+  };
   // Capture details come from the file: locked against accidental edits, per photo.
   const [captureUnlocked, setCaptureUnlocked] = useState(false);
   useEffect(() => setCaptureUnlocked(false), [photo.id]);
