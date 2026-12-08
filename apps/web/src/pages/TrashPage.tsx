@@ -21,7 +21,7 @@ import { Loupe } from '../library/Loupe.tsx';
 import { PhotoGrid } from '../library/PhotoGrid.tsx';
 import { TrashPanel } from '../library/TrashPanel.tsx';
 import { useGridSelection } from '../library/useGridSelection.ts';
-import { HEADER_SIZE } from '../lib/headerSize.ts';
+import { HEADER_SIZE } from '../lib/headerSize.tsx';
 
 /** The trash's filters, in its address: a tag, a collection (with those under it). */
 const FILTER_KEYS = ['tag', 'collection'] as const;

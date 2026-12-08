@@ -908,7 +908,7 @@ developer's panels, assume a wide window.
   The trash works the same way; the settings and admin pages fit in one column (the admin
   tables scroll sideways in their card); tag shortcuts aren't shown on phones. Import
   goes through the phone's file picker (files only: folders and cards stay desktop).
-  The developer isn't offered (10.2). `test:library` and `test:ui` have phone cases.
+  The developer wasn't offered then (10.2). `test:library` and `test:ui` have phone cases.
   2026-11-19 (NOTES.md): the loupe scrolls down to the photo's info panel (without its
   preview, rating, flag and label: the loupe has them), the photo shown selected
   meanwhile. Capture lines (loupe, developer, info panel) put the settings first: focal
@@ -917,8 +917,19 @@ developer's panels, assume a wide window.
   `useBackCloses`), its bar's toggles are in a menu, and another version picked in its
   details is the one it shows. Not done: pinching the grid to change its
   columns, swiping a sheet closed.
-- **10.2 Developer (after M6):** phones can't develop full RAWs in wasm at an acceptable
-  speed, so wait for cloud processing; then the panels as a bottom sheet over the image.
+- **10.2 Developer (L) — started** 2026-12-08. The layout first, rendered on the phone
+  in wasm (rendering on the server waits for a measure on real phones): in portrait the
+  image above the controls, half and half (`usePhoneLayout`: below `md`); held sideways
+  (under 30em high), beside them. Both are areas of one grid (`LAYOUTS` in
+  `DeveloperView`), so turning the phone mounts nothing again. The header has Back to the
+  library, and the scopes and the history, which take the controls' place until tapped
+  again. Its buttons drop their labels (`HeaderLabel`). The status bar is at the bottom:
+  save state, render time and zoom, with the view toggles in one menu, and no readout or
+  zen. The loupe's menu has Develop. No film roll there. In a browser: `test:phone`.
+  Open: how fast a full RAW decodes and renders on real phones (or the server renders);
+  a finger scrolling the controls vs dragging a slider; the mode bars' hints speak of
+  mice (middle-drag, Esc); drawing shapes and cropping by touch; swiping to the next
+  photo, as the loupe does.
 
 ---
 

@@ -39,6 +39,7 @@ import type { CompareVersion } from './compare.ts';
 import type { PhotoLoading } from './stage.tsx';
 import { useLeaveWarning } from '../lib/useLeaveWarning.ts';
 import { DeveloperView } from './DeveloperView.tsx';
+import { usePhoneLayout } from '../lib/useNarrow.ts';
 import { startServerExport } from '../export/serverExports.ts';
 import { chooseLocalExposure, localExposure, useExposurePicker } from './ExposurePicker.tsx';
 import type { ExposureSource } from './renderBackend.ts';
@@ -52,7 +53,7 @@ import { fetchDenoiseModel } from './denoiseModels.ts';
 import { lutTable, lutTableAt } from './luts.ts';
 import { defaultRecipeFor, preloadLensfun } from './lensfun.ts';
 import { useUserLutNames } from './luts.ts';
-import { HEADER_SIZE } from '../lib/headerSize.ts';
+import { HEADER_SIZE, HeaderLabel } from '../lib/headerSize.tsx';
 
 /**
  * A backend for the page, with the other photos multiple exposures blend in from
@@ -183,10 +184,11 @@ export function LocalDevelopPage() {
               <Button
                 size={HEADER_SIZE}
                 colorPalette="orange"
+                aria-label="Add to library"
                 loading={savingToLibrary}
                 onClick={() => void saveToLibrary(history)}
               >
-                <LibraryBig /> Add to library
+                <LibraryBig /> <HeaderLabel>Add to library</HeaderLabel>
               </Button>
             )}
           </>
@@ -330,15 +332,19 @@ function useStartingHistory(
 
 export function LibraryDevelopPage() {
   const id = useParams().id!;
+  // Not on phones (roadmap 10.2): the image and the controls take the height.
+  const phone = usePhoneLayout();
   return (
     <Flex direction="column" h="full">
       <Box flex="1" minH="0">
         <LibraryDeveloper id={id} />
       </Box>
       {/* Outside the developer: it stays while the next photo loads. */}
-      <Box flexShrink={0} {...ZEN_HIDE}>
-        <FilmRoll currentId={id} />
-      </Box>
+      {!phone && (
+        <Box flexShrink={0} {...ZEN_HIDE}>
+          <FilmRoll currentId={id} />
+        </Box>
+      )}
     </Flex>
   );
 }

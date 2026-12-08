@@ -2,7 +2,7 @@ import { Box, Button, HStack, IconButton, Image, Menu, Portal, Text } from '@cha
 import { ChevronDown, SplitSquareHorizontal } from 'lucide-react';
 import { memo } from 'react';
 import type { CompareLayout, CompareTarget, CompareVersion } from './compare.ts';
-import { HEADER_SIZE } from '../lib/headerSize.ts';
+import { HEADER_SIZE, HeaderLabel } from '../lib/headerSize.tsx';
 
 const LAYOUTS: { value: CompareLayout; label: string }[] = [
   { value: 'split', label: 'Split' },
@@ -51,6 +51,7 @@ export const CompareMenu = memo(function CompareMenu({
         variant={on ? 'subtle' : 'ghost'}
         colorPalette={on ? 'orange' : undefined}
         aria-pressed={on}
+        aria-label="Compare"
         title={
           on
             ? 'Stop comparing (Y or Esc)'
@@ -58,7 +59,7 @@ export const CompareMenu = memo(function CompareMenu({
         }
         onClick={onToggle}
       >
-        <SplitSquareHorizontal /> Compare
+        <SplitSquareHorizontal /> <HeaderLabel>Compare</HeaderLabel>
       </Button>
       <Menu.Root positioning={{ placement: 'bottom-end' }}>
         <Menu.Trigger asChild>

@@ -32,7 +32,8 @@ import {
   defaultMask,
 } from '@rawtisserie/pipeline';
 import { Check, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { usePhoneLayout } from '../lib/useNarrow.ts';
 import { backendMeasures } from './autoTune.ts';
 import { toaster } from '../components/toaster.tsx';
 import {
@@ -99,7 +100,7 @@ import { saveBlob } from '../lib/download.ts';
 import { ExportDialog } from './ExportDialog.tsx';
 import type { ExportInfo } from './exportInfo.ts';
 import { useExportSetup } from './useExportSettings.ts';
-import { ScopePanel, scopeHeight, useScopeSettings } from './ScopePanel.tsx';
+import { ScopePanel, type ScopeSettings, scopeHeight, useScopeSettings } from './ScopePanel.tsx';
 import { StatusBar, useClippingSettings } from './StatusBar.tsx';
 import { FocusOverlay } from '../components/FocusOverlay.tsx';
 import { WaitSpinner } from '../components/WaitSpinner.tsx';
@@ -207,6 +208,33 @@ function useMissingExposures(backend: RenderBackend, params: EditParams): Readon
  * The side panels are mostly sliders: a drag that strays off one mustn't select their
  * text. What's typed into fields stays selectable.
  */
+/** What the controls' place shows on phones (roadmap 10.2), as the header's buttons ask. */
+export type PhonePanel = 'modules' | 'scopes' | 'history';
+
+/**
+ * The developer's grid, by layout (`usePhoneLayout`): wide, the scopes and history on the
+ * left and the controls on the right; on a phone, the image above the controls (half and
+ * half), or beside them held sideways, with the status bar below them. On phones the
+ * scopes, history and controls share the `panel` area, one at a time.
+ */
+const LAYOUTS = {
+  wide: {
+    templateColumns: 'auto minmax(0, 1fr) auto',
+    templateRows: 'auto minmax(0, 1fr) auto',
+    templateAreas: '"left header right" "left image right" "left status right"',
+  },
+  portrait: {
+    templateColumns: 'minmax(0, 1fr)',
+    templateRows: 'auto minmax(0, 1fr) minmax(0, 1fr) auto',
+    templateAreas: '"header" "image" "panel" "status"',
+  },
+  landscape: {
+    templateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+    templateRows: 'auto minmax(0, 1fr) auto',
+    templateAreas: '"header panel" "image panel" "image status"',
+  },
+} as const;
+
 const NO_SELECT = { userSelect: 'none', '& input, & textarea': { userSelect: 'text' } } as const;
 
 const MAX_PREVIEW = 3200;
@@ -352,6 +380,26 @@ export function DeveloperView({
     };
   }, [showFocus, focusMap, backend]);
   const [scopes, setScopes] = useScopeSettings();
+  // Phones (roadmap 10.2): the image above the controls (beside them, held sideways), and
+  // in the controls' place the scopes or the history when the header's buttons ask.
+  const phone = usePhoneLayout();
+  const [phonePanel, setPhonePanel] = useState<PhonePanel>('modules');
+  const showPhonePanel = useCallback(
+    (panel: PhonePanel) => setPhonePanel((shown) => (shown === panel ? 'modules' : panel)),
+    [],
+  );
+  const scopesShown = phone ? phonePanel === 'scopes' : scopes.open;
+  // There, the scopes are open while shown, and folding them shows the controls again.
+  const phoneScopes = useMemo(() => ({ ...scopes, open: scopesShown }), [scopes, scopesShown]);
+  const closePhonePanel = useCallback(() => setPhonePanel('modules'), []);
+  const onPhoneScopes = useCallback(
+    (patch: Partial<ScopeSettings>) => {
+      const { open, ...rest } = patch;
+      if (open === false) closePhonePanel();
+      else setScopes(rest);
+    },
+    [setScopes, closePhonePanel],
+  );
   const [cropDraft, setCropDraft] = useState<CropRect | null>(null);
   // Raw denoise runs beside renders: its progress for the panel, and a render once it's done.
   const [denoise, setDenoise] = useState<DenoiseStatus | null>(null);
@@ -501,16 +549,23 @@ export function DeveloperView({
   // caches for both sizes); the full-resolution render follows on release. Fitted
   // guides are a live change too, but not a drag.
   const draft = live && !framing && !zoom;
-  // Scopes of the fitted render, as wide as the sidebar allows (less its padding).
+  // Scopes of the fitted render, as wide as the sidebar allows (less its padding). On
+  // phones, as high as the controls' place allows too (less the scopes' header).
   const [sidebar, sidebarSize] = useElementSize<HTMLDivElement>();
-  const scopeWidth = Math.max(0, sidebarSize.width - 16);
+  const scopeWidth = Math.max(
+    0,
+    Math.min(
+      sidebarSize.width - 16,
+      phone ? Math.floor((sidebarSize.height - 48) / (scopeHeight(scopes.mode, 100) / 100)) : Infinity,
+    ),
+  );
   const scopeCssHeight = scopeHeight(scopes.mode, scopeWidth);
   // Waveforms are binned per CSS pixel: at device pixels, the bins would be too sparse
   // for the samples (a speckled trace).
   const scopeDpr = scopes.mode === 'vectorscope' ? dpr : 1;
   const scopeRequest = useMemo(
     () =>
-      scopes.open && scopeWidth > 0
+      scopesShown && scopeWidth > 0
         ? {
             mode: scopes.mode,
             width: Math.round(scopeWidth * scopeDpr),
@@ -519,7 +574,7 @@ export function DeveloperView({
             luma: scopes.mode === 'waveform' && scopes.luma,
           }
         : null,
-    [scopes.open, scopes.mode, scopes.zoom, scopes.luma, scopeWidth, scopeCssHeight, scopeDpr],
+    [scopesShown, scopes.mode, scopes.zoom, scopes.luma, scopeWidth, scopeCssHeight, scopeDpr],
   );
   // Not while cropping or placing guides, which show the whole uncropped image.
   const comparison = compareOn && !framing;
@@ -1491,34 +1546,42 @@ export function DeveloperView({
   return (
     <SampleContext.Provider value={samples}>
       <ThumbnailContext.Provider value={thumbnails}>
-        <Flex h="full" minH="0">
+        {/* One grid whatever the layout (`LAYOUTS`): turning a phone moves its areas, and
+            nothing is mounted again (the canvases, the zoom's listeners). */}
+        <Grid h="full" minH="0" {...LAYOUTS[phone ?? 'wide']}>
           <Flex
             ref={sidebar}
             {...ZEN_HIDE}
             as="aside"
+            gridArea={phone ? 'panel' : 'left'}
+            display={phone && phonePanel === 'modules' ? 'none' : 'flex'}
             direction="column"
-            w="56"
-            flexShrink={0}
-            borderRightWidth="1px"
+            w={phone ? undefined : '56'}
+            borderRightWidth={phone ? undefined : '1px'}
+            borderTopWidth={phone === 'portrait' ? '1px' : undefined}
+            borderLeftWidth={phone === 'landscape' ? '1px' : undefined}
             bg="bg.panel"
             minH="0"
+            minW="0"
             css={NO_SELECT}
             inert={!ready || undefined}
           >
-            <ScopePanel
-              settings={scopes}
-              onChange={setScopes}
-              width={scopeWidth}
-              height={scopeCssHeight}
-              canvasRef={scopeCanvas}
-            />
-            <Box flex="1" minH="0">
+            <Box display={phone && phonePanel !== 'scopes' ? 'none' : undefined}>
+              <ScopePanel
+                settings={phone ? phoneScopes : scopes}
+                onChange={phone ? onPhoneScopes : setScopes}
+                width={scopeWidth}
+                height={scopeCssHeight}
+                canvasRef={scopeCanvas}
+              />
+            </Box>
+            <Box flex="1" minH="0" display={phone && phonePanel !== 'history' ? 'none' : undefined}>
               <HistoryPanel
                 original={original}
                 entries={history.entries}
                 end={history.end}
-                open={historyOpen}
-                onToggle={toggleHistory}
+                open={phone ? true : historyOpen}
+                onToggle={phone ? closePhonePanel : toggleHistory}
                 onSelect={onSelectEntry}
                 onUndo={onUndo}
                 onRedo={onRedo}
@@ -1545,7 +1608,7 @@ export function DeveloperView({
               onClose={() => setConfirmReset(false)}
             />
           </Flex>
-          <Flex direction="column" flex="1" minW="0">
+          <Box gridArea="header" minW="0">
             <Toolbar
               filename={filename}
               metadata={metadata}
@@ -1556,121 +1619,200 @@ export function DeveloperView({
               exporting={exporting}
               actions={actionsNode}
               onExport={openExport}
+              phone={phone !== null}
+              onBack={onBack}
+              panel={phone ? phonePanel : null}
+              onPanel={showPhonePanel}
             />
             {metadata && (
               <ImportNotice edits={importedEdits} metadata={metadata} label={history.entries[history.end - 1]?.label} />
             )}
-            {exportInfo && (
-              <ExportDialog
-                open={exportOpen}
-                source={canvas}
-                imageSize={exportImageSize}
-                initial={exportSetup.initial}
-                presets={exportSetup.presets}
-                filenameFields={exportInfo.filename}
-                onClose={closeExport}
-                onExport={onExport}
-                server={!!serverExport}
-                onSavePreset={exportSetup.savePreset}
-                onDeletePreset={exportSetup.deletePreset}
-                onRemember={exportSetup.remember}
-              />
-            )}
+          </Box>
+          {exportInfo && (
+            <ExportDialog
+              open={exportOpen}
+              source={canvas}
+              imageSize={exportImageSize}
+              initial={exportSetup.initial}
+              presets={exportSetup.presets}
+              filenameFields={exportInfo.filename}
+              onClose={closeExport}
+              onExport={onExport}
+              server={!!serverExport}
+              onSavePreset={exportSetup.savePreset}
+              onDeletePreset={exportSetup.deletePreset}
+              onRemember={exportSetup.remember}
+            />
+          )}
 
-            <Center ref={viewport} flex="1" minH="0" bg="canvas" position="relative" overflow="hidden">
-              {/* The edited image's pane, and the compared image's (roadmap M5): over it in a split
+          <Center
+            ref={viewport}
+            gridArea="image"
+            data-image-area=""
+            minW="0"
+            minH="0"
+            bg="canvas"
+            position="relative"
+            overflow="hidden"
+          >
+            {/* The edited image's pane, and the compared image's (roadmap M5): over it in a split
                   view, beside it otherwise. */}
-              <Grid
-                position="absolute"
-                inset="0"
-                gap={`${COMPARE_GAP}px`}
-                templateColumns={sideBySide ? '1fr 1fr' : '1fr'}
-                templateRows="100%"
+            <Grid
+              position="absolute"
+              inset="0"
+              gap={`${COMPARE_GAP}px`}
+              templateColumns={sideBySide ? '1fr 1fr' : '1fr'}
+              templateRows="100%"
+            >
+              <Center
+                position="relative"
+                minW="0"
+                minH="0"
+                overflow="hidden"
+                gridRow="1"
+                gridColumn={sideBySide ? 2 : 1}
               >
-                <Center
-                  position="relative"
-                  minW="0"
-                  minH="0"
-                  overflow="hidden"
-                  gridRow="1"
-                  gridColumn={sideBySide ? 2 : 1}
+                {/* Always mounted: it holds the zoom's event listeners. */}
+                <Box
+                  ref={zoomWindow}
+                  position={assessment ? 'relative' : 'absolute'}
+                  inset={assessment ? undefined : '0'}
+                  boxSizing="content-box"
+                  // The image is clipped inside it (below); the shapes being edited may reach
+                  // past it, over assessment's frame and surround.
+                  overflow="visible"
+                  touchAction="none"
+                  borderWidth={`${frameWidth}px`}
+                  borderStyle="solid"
+                  borderColor={frameWidth ? 'white' : 'transparent'}
+                  visibility={frame ? 'visible' : 'hidden'}
+                  style={assessment ? { width: fitWidth, height: fitHeight } : undefined}
                 >
-                  {/* Always mounted: it holds the zoom's event listeners. */}
-                  <Box
-                    ref={zoomWindow}
-                    position={assessment ? 'relative' : 'absolute'}
-                    inset={assessment ? undefined : '0'}
-                    boxSizing="content-box"
-                    // The image is clipped inside it (below); the shapes being edited may reach
-                    // past it, over assessment's frame and surround.
-                    overflow="visible"
-                    touchAction="none"
-                    borderWidth={`${frameWidth}px`}
-                    borderStyle="solid"
-                    borderColor={frameWidth ? 'white' : 'transparent'}
-                    visibility={frame ? 'visible' : 'hidden'}
-                    style={assessment ? { width: fitWidth, height: fitHeight } : undefined}
-                  >
-                    <Box position="absolute" inset="0" overflow="hidden">
-                      {/* The fitted image, moved and scaled by the zoom (its transform is set by `useZoom`). */}
-                      <Box
-                        ref={stage}
-                        position="absolute"
-                        top="0"
-                        left="0"
-                        lineHeight="0"
-                        transformOrigin="0 0"
-                        cursor={pinning ? 'crosshair' : undefined}
-                        // The pipette's clicks pin samples: a double click isn't a zoom then.
-                        data-no-zoom={pinning || undefined}
-                        style={{ width: fitWidth, height: fitHeight }}
-                      >
-                        <canvas
-                          ref={canvas}
-                          data-image="edited"
-                          style={{ width: '100%', height: '100%', display: 'block' }}
-                        />
-                        <canvas ref={regionCanvas} style={regionStyle(region, regionFrame)} />
-                        {focus && !framing && !comparing && <FocusOverlay view={focus} />}
-                        {guides && !comparing && frame && layout && (
-                          <GuideOverlay
-                            lines={guides}
-                            mapping={frame.mapping}
-                            width={fitWidth}
-                            height={fitHeight}
-                            zoom={zoom ? Math.max(1, zoom.scale / layout.fitScale) : 1}
-                            onChange={onGuidesChange}
-                          />
-                        )}
-                        {!framing && !comparing && layout && (
-                          <PinMarkers places={pinPlaces} zoom={zoom ? Math.max(1, zoom.scale / layout.fitScale) : 1} />
-                        )}
-                        {pickOn && <PickOverlay onPick={onPickArea} />}
-                        {cropDraft && !comparing && (
-                          <CropOverlay
-                            rect={cropDraft}
-                            aspect={aspectRatio(aspect, originalAspect)}
-                            frameAspect={frameAspect}
-                            onChange={setCropDraft}
-                          />
-                        )}
-                      </Box>
-                    </Box>
-                    {/* The shapes: moved with the image, not clipped with it. Only the overlay's
-                        own parts take the pointer. */}
+                  <Box position="absolute" inset="0" overflow="hidden">
+                    {/* The fitted image, moved and scaled by the zoom (its transform is set by `useZoom`). */}
                     <Box
-                      ref={shapeStage}
+                      ref={stage}
                       position="absolute"
                       top="0"
                       left="0"
                       lineHeight="0"
                       transformOrigin="0 0"
-                      pointerEvents="none"
+                      cursor={pinning ? 'crosshair' : undefined}
+                      // The pipette's clicks pin samples: a double click isn't a zoom then.
+                      data-no-zoom={pinning || undefined}
                       style={{ width: fitWidth, height: fitHeight }}
                     >
-                      {shapeUi.editing && frame && layout && (
+                      <canvas
+                        ref={canvas}
+                        data-image="edited"
+                        style={{ width: '100%', height: '100%', display: 'block' }}
+                      />
+                      <canvas ref={regionCanvas} style={regionStyle(region, regionFrame)} />
+                      {focus && !framing && !comparing && <FocusOverlay view={focus} />}
+                      {guides && !comparing && frame && layout && (
+                        <GuideOverlay
+                          lines={guides}
+                          mapping={frame.mapping}
+                          width={fitWidth}
+                          height={fitHeight}
+                          zoom={zoom ? Math.max(1, zoom.scale / layout.fitScale) : 1}
+                          onChange={onGuidesChange}
+                        />
+                      )}
+                      {!framing && !comparing && layout && (
+                        <PinMarkers places={pinPlaces} zoom={zoom ? Math.max(1, zoom.scale / layout.fitScale) : 1} />
+                      )}
+                      {pickOn && <PickOverlay onPick={onPickArea} />}
+                      {cropDraft && !comparing && (
+                        <CropOverlay
+                          rect={cropDraft}
+                          aspect={aspectRatio(aspect, originalAspect)}
+                          frameAspect={frameAspect}
+                          onChange={setCropDraft}
+                        />
+                      )}
+                    </Box>
+                  </Box>
+                  {/* The shapes: moved with the image, not clipped with it. Only the overlay's
+                        own parts take the pointer. */}
+                  <Box
+                    ref={shapeStage}
+                    position="absolute"
+                    top="0"
+                    left="0"
+                    lineHeight="0"
+                    transformOrigin="0 0"
+                    pointerEvents="none"
+                    style={{ width: fitWidth, height: fitHeight }}
+                  >
+                    {shapeUi.editing && frame && layout && (
+                      <ShapeOverlay
+                        hidden={!showShapes}
+                        params={params}
+                        mapping={frame.mapping}
+                        width={fitWidth}
+                        height={fitHeight}
+                        zoom={zoom ? Math.max(1, zoom.scale / layout.fitScale) : 1}
+                        ui={shapeUi}
+                        onUi={onShapeUi}
+                        onChange={onLiveChange}
+                        onCommit={onShapeCommit}
+                        bar={pathBar}
+                      />
+                    )}
+                  </Box>
+                </Box>
+                {sideBySide && <PaneLabel>Current</PaneLabel>}
+              </Center>
+              {/* Always mounted, like the edited image's: side by side, it holds the zoom's
+                    listeners too. Split, the pointer goes through to the edited image. */}
+              <Center
+                position="relative"
+                minW="0"
+                minH="0"
+                overflow="hidden"
+                gridRow="1"
+                gridColumn="1"
+                display={comparison ? 'flex' : 'none'}
+                pointerEvents={sideBySide ? undefined : 'none'}
+              >
+                <Box
+                  ref={compareWindow}
+                  position={assessment ? 'relative' : 'absolute'}
+                  inset={assessment ? undefined : '0'}
+                  boxSizing="content-box"
+                  overflow="hidden"
+                  touchAction="none"
+                  borderWidth={`${frameWidth}px`}
+                  borderStyle="solid"
+                  borderColor={frameWidth ? 'white' : 'transparent'}
+                  visibility={compareShown ? 'visible' : 'hidden'}
+                  style={{
+                    ...(assessment ? { width: fitWidth, height: fitHeight } : undefined),
+                    // Split: only left of the divider (in the window's border box).
+                    clipPath: sideBySide ? undefined : splitClip(split, pane.width, compareWindowWidth),
+                  }}
+                >
+                  <Box
+                    ref={compareStage}
+                    position="absolute"
+                    top="0"
+                    left="0"
+                    lineHeight="0"
+                    transformOrigin="0 0"
+                    style={{ width: fitWidth, height: fitHeight }}
+                  >
+                    <canvas
+                      ref={compareCanvas}
+                      data-image="compared"
+                      style={{ width: '100%', height: '100%', display: 'block' }}
+                    />
+                    <canvas ref={compareRegionCanvas} style={regionStyle(compareRegion, compareRegionFrame)} />
+                    {/* The edited image's shapes, the same on both: the framing is the same. */}
+                    {comparison && showShapes && frame && layout && (
+                      <div inert style={{ position: 'absolute', inset: 0 }}>
                         <ShapeOverlay
-                          hidden={!showShapes}
+                          readOnly
                           params={params}
                           mapping={frame.mapping}
                           width={fitWidth}
@@ -1680,232 +1822,172 @@ export function DeveloperView({
                           onUi={onShapeUi}
                           onChange={onLiveChange}
                           onCommit={onShapeCommit}
-                          bar={pathBar}
                         />
-                      )}
-                    </Box>
+                      </div>
+                    )}
                   </Box>
-                  {sideBySide && <PaneLabel>Current</PaneLabel>}
+                </Box>
+                {sideBySide && <PaneLabel>{compareLabel}</PaneLabel>}
+              </Center>
+              {comparison && !sideBySide && frame && (
+                <Center position="relative" minW="0" minH="0" gridRow="1" gridColumn="1" pointerEvents="none">
+                  <SplitDivider split={split} onChange={setSplit} before={compareLabel} />
                 </Center>
-                {/* Always mounted, like the edited image's: side by side, it holds the zoom's
-                    listeners too. Split, the pointer goes through to the edited image. */}
-                <Center
-                  position="relative"
-                  minW="0"
-                  minH="0"
-                  overflow="hidden"
-                  gridRow="1"
-                  gridColumn="1"
-                  display={comparison ? 'flex' : 'none'}
-                  pointerEvents={sideBySide ? undefined : 'none'}
-                >
-                  <Box
-                    ref={compareWindow}
-                    position={assessment ? 'relative' : 'absolute'}
-                    inset={assessment ? undefined : '0'}
-                    boxSizing="content-box"
-                    overflow="hidden"
-                    touchAction="none"
-                    borderWidth={`${frameWidth}px`}
-                    borderStyle="solid"
-                    borderColor={frameWidth ? 'white' : 'transparent'}
-                    visibility={compareShown ? 'visible' : 'hidden'}
-                    style={{
-                      ...(assessment ? { width: fitWidth, height: fitHeight } : undefined),
-                      // Split: only left of the divider (in the window's border box).
-                      clipPath: sideBySide ? undefined : splitClip(split, pane.width, compareWindowWidth),
-                    }}
-                  >
-                    <Box
-                      ref={compareStage}
-                      position="absolute"
-                      top="0"
-                      left="0"
-                      lineHeight="0"
-                      transformOrigin="0 0"
-                      style={{ width: fitWidth, height: fitHeight }}
-                    >
-                      <canvas
-                        ref={compareCanvas}
-                        data-image="compared"
-                        style={{ width: '100%', height: '100%', display: 'block' }}
-                      />
-                      <canvas ref={compareRegionCanvas} style={regionStyle(compareRegion, compareRegionFrame)} />
-                      {/* The edited image's shapes, the same on both: the framing is the same. */}
-                      {comparison && showShapes && frame && layout && (
-                        <div inert style={{ position: 'absolute', inset: 0 }}>
-                          <ShapeOverlay
-                            readOnly
-                            params={params}
-                            mapping={frame.mapping}
-                            width={fitWidth}
-                            height={fitHeight}
-                            zoom={zoom ? Math.max(1, zoom.scale / layout.fitScale) : 1}
-                            ui={shapeUi}
-                            onUi={onShapeUi}
-                            onChange={onLiveChange}
-                            onCommit={onShapeCommit}
-                          />
-                        </div>
-                      )}
-                    </Box>
-                  </Box>
-                  {sideBySide && <PaneLabel>{compareLabel}</PaneLabel>}
-                </Center>
-                {comparison && !sideBySide && frame && (
-                  <Center position="relative" minW="0" minH="0" gridRow="1" gridColumn="1" pointerEvents="none">
-                    <SplitDivider split={split} onChange={setSplit} before={compareLabel} />
-                  </Center>
-                )}
-              </Grid>
-              {/* Over the image, not under it: pinning the first sample doesn't move the image. */}
-              {pins.length > 0 && !framing && (
-                <PinnedSamples
-                  count={pins.length}
-                  onRemove={(i) => setPins((ps) => ps.filter((_, j) => j !== i))}
-                  // Done sampling: the pipette goes off too.
-                  onClear={() => {
-                    setPins([]);
-                    setPipette(false);
-                  }}
-                />
               )}
-              {/* Until the first frame: the photo's download and decoding, then its first render. */}
-              {!frame && !error && (
-                <LoadingStatus
-                  state={loading?.state ?? 'decoding'}
-                  progress={loading?.state === 'downloading' ? loading.progress : null}
-                />
-              )}
-              {frame && (
-                // While a render is overdue: a slow zoomed-in view, or slow frames during a drag.
-                <WaitSpinner
-                  position="absolute"
-                  top="3"
-                  right="3"
-                  title="Rendering…"
-                  busy={zoom ? regionPending || compareRegionPending : pending || comparePending}
-                  progress={zoom ? regionFrame : frame}
-                />
-              )}
-              {error && (
-                <Text position="absolute" bottom="3" color="fg.error" textStyle="sm">
-                  {error}
-                </Text>
-              )}
-              {/* The path tool's bar, which its overlay puts here (`ShapeOverlay`'s `bar`). */}
-              {showShapes && shapeUi.tool === 'path' && (
-                <Box ref={setPathBar} {...ZEN_HIDE} position="absolute" bottom="4" />
-              )}
-              {showShapes && shapeUi.tool !== 'select' && shapeUi.tool !== 'path' && (
-                <ModeBar
-                  {...ZEN_HIDE}
-                  position="absolute"
-                  bottom="4"
-                  data-mode-bar="draw"
-                  hint={`${
-                    shapeUi.tool === 'brush'
-                      ? 'Paint a stroke'
-                      : shapeUi.tool === 'gradient'
-                        ? 'Drag from where it applies fully to where it stops'
-                        : `Click or drag to add a ${shapeUi.target === 'mask' ? 'shape' : 'spot'}`
-                  } · Middle-drag to pan · Esc to stop`}
-                >
-                  <ModeBarDone title="Stop drawing (Esc)" onClick={() => onShapeUi({ tool: 'select' })} />
-                </ModeBar>
-              )}
-              {pickOn && pickTool && (
-                <ModeBar
-                  {...ZEN_HIDE}
-                  position="absolute"
-                  bottom="4"
-                  data-mode-bar="pick"
-                  hint={`${
-                    pickTool.kind === 'neutral'
-                      ? 'Click or drag over something that should be neutral: gray, white or black'
-                      : `Click or drag to pick the ${RANGES[pickTool.key].label.toLowerCase()} · Shift to widen the range`
-                  } · Middle-drag to pan · Esc to stop`}
-                >
-                  <ModeBarDone title="Stop picking (Esc)" onClick={() => onShapeUi({ pick: null })} />
-                </ModeBar>
-              )}
-              {guides && (
-                <ModeBar
-                  {...ZEN_HIDE}
-                  position="absolute"
-                  bottom="4"
-                  data-mode-bar="guides"
-                  hint={
-                    detectingLines
-                      ? 'Looking for lines…'
-                      : `${guides.filter((l) => l.selected).length} of ${guides.length} selected · Click to select · Drag to draw · Right-click to remove`
-                  }
-                >
-                  <Button size="xs" variant="ghost" disabled={!guides.length} onClick={() => selectGuides(true)}>
-                    All
-                  </Button>
-                  <Button size="xs" variant="ghost" disabled={!guides.length} onClick={() => selectGuides(false)}>
-                    None
-                  </Button>
-                  <Button size="xs" variant="ghost" disabled={!guides.length} onClick={() => changeGuides([])}>
-                    Clear
-                  </Button>
-                  <Button size="xs" variant="ghost" loading={detectingLines} onClick={() => void detectGuides()}>
-                    Detect
-                  </Button>
-                  <Button size="xs" variant="ghost" onClick={cancelGuides}>
-                    <X /> Cancel
-                  </Button>
-                  <Button size="xs" colorPalette="orange" onClick={applyGuides}>
-                    <Check /> Apply
-                  </Button>
-                </ModeBar>
-              )}
-              {cropDraft && (
-                <ModeBar
-                  {...ZEN_HIDE}
-                  position="absolute"
-                  bottom="4"
-                  data-mode-bar="crop"
-                  hint="Drag to crop · Enter to apply · Esc to cancel"
-                >
-                  <Button size="xs" variant="ghost" onClick={() => setCropDraft(null)}>
-                    <X /> Cancel
-                  </Button>
-                  <Button size="xs" variant="ghost" onClick={() => setCropDraft(FULL_CROP)}>
-                    Reset
-                  </Button>
-                  <Button size="xs" colorPalette="orange" onClick={applyCrop}>
-                    <Check /> Apply
-                  </Button>
-                </ModeBar>
-              )}
-            </Center>
-            <StatusBar
-              pipette={pipette}
-              onPipette={() => setPipette((p) => !p)}
-              save={saveState}
-              ms={(region ? regionFrame?.ms : frame?.ms) ?? null}
-              zoom={zoom ? zoom.scale : null}
-              fitScale={layout?.fitScale ?? 1}
-              onZoom={cropDraft ? undefined : zoomTo}
-              clipping={clipping}
-              onClippingChange={setClipping}
-              assessment={assessment}
-              onAssessmentChange={setAssessment}
-              focus={showFocus}
-              onFocusChange={setShowFocus}
-              zen={<ZenButton state={zen.state} onStart={zen.start} onEnd={zen.end} />}
-            />
-          </Flex>
+            </Grid>
+            {/* Over the image, not under it: pinning the first sample doesn't move the image. */}
+            {pins.length > 0 && !framing && (
+              <PinnedSamples
+                count={pins.length}
+                onRemove={(i) => setPins((ps) => ps.filter((_, j) => j !== i))}
+                // Done sampling: the pipette goes off too.
+                onClear={() => {
+                  setPins([]);
+                  setPipette(false);
+                }}
+              />
+            )}
+            {/* Until the first frame: the photo's download and decoding, then its first render. */}
+            {!frame && !error && (
+              <LoadingStatus
+                state={loading?.state ?? 'decoding'}
+                progress={loading?.state === 'downloading' ? loading.progress : null}
+              />
+            )}
+            {frame && (
+              // While a render is overdue: a slow zoomed-in view, or slow frames during a drag.
+              <WaitSpinner
+                position="absolute"
+                top="3"
+                right="3"
+                title="Rendering…"
+                busy={zoom ? regionPending || compareRegionPending : pending || comparePending}
+                progress={zoom ? regionFrame : frame}
+              />
+            )}
+            {error && (
+              <Text position="absolute" bottom="3" color="fg.error" textStyle="sm">
+                {error}
+              </Text>
+            )}
+            {/* The path tool's bar, which its overlay puts here (`ShapeOverlay`'s `bar`). */}
+            {showShapes && shapeUi.tool === 'path' && (
+              <Box ref={setPathBar} {...ZEN_HIDE} position="absolute" bottom="4" />
+            )}
+            {showShapes && shapeUi.tool !== 'select' && shapeUi.tool !== 'path' && (
+              <ModeBar
+                {...ZEN_HIDE}
+                position="absolute"
+                bottom="4"
+                data-mode-bar="draw"
+                hint={`${
+                  shapeUi.tool === 'brush'
+                    ? 'Paint a stroke'
+                    : shapeUi.tool === 'gradient'
+                      ? 'Drag from where it applies fully to where it stops'
+                      : `Click or drag to add a ${shapeUi.target === 'mask' ? 'shape' : 'spot'}`
+                } · Middle-drag to pan · Esc to stop`}
+              >
+                <ModeBarDone title="Stop drawing (Esc)" onClick={() => onShapeUi({ tool: 'select' })} />
+              </ModeBar>
+            )}
+            {pickOn && pickTool && (
+              <ModeBar
+                {...ZEN_HIDE}
+                position="absolute"
+                bottom="4"
+                data-mode-bar="pick"
+                hint={`${
+                  pickTool.kind === 'neutral'
+                    ? 'Click or drag over something that should be neutral: gray, white or black'
+                    : `Click or drag to pick the ${RANGES[pickTool.key].label.toLowerCase()} · Shift to widen the range`
+                } · Middle-drag to pan · Esc to stop`}
+              >
+                <ModeBarDone title="Stop picking (Esc)" onClick={() => onShapeUi({ pick: null })} />
+              </ModeBar>
+            )}
+            {guides && (
+              <ModeBar
+                {...ZEN_HIDE}
+                position="absolute"
+                bottom="4"
+                data-mode-bar="guides"
+                hint={
+                  detectingLines
+                    ? 'Looking for lines…'
+                    : `${guides.filter((l) => l.selected).length} of ${guides.length} selected · Click to select · Drag to draw · Right-click to remove`
+                }
+              >
+                <Button size="xs" variant="ghost" disabled={!guides.length} onClick={() => selectGuides(true)}>
+                  All
+                </Button>
+                <Button size="xs" variant="ghost" disabled={!guides.length} onClick={() => selectGuides(false)}>
+                  None
+                </Button>
+                <Button size="xs" variant="ghost" disabled={!guides.length} onClick={() => changeGuides([])}>
+                  Clear
+                </Button>
+                <Button size="xs" variant="ghost" loading={detectingLines} onClick={() => void detectGuides()}>
+                  Detect
+                </Button>
+                <Button size="xs" variant="ghost" onClick={cancelGuides}>
+                  <X /> Cancel
+                </Button>
+                <Button size="xs" colorPalette="orange" onClick={applyGuides}>
+                  <Check /> Apply
+                </Button>
+              </ModeBar>
+            )}
+            {cropDraft && (
+              <ModeBar
+                {...ZEN_HIDE}
+                position="absolute"
+                bottom="4"
+                data-mode-bar="crop"
+                hint="Drag to crop · Enter to apply · Esc to cancel"
+              >
+                <Button size="xs" variant="ghost" onClick={() => setCropDraft(null)}>
+                  <X /> Cancel
+                </Button>
+                <Button size="xs" variant="ghost" onClick={() => setCropDraft(FULL_CROP)}>
+                  Reset
+                </Button>
+                <Button size="xs" colorPalette="orange" onClick={applyCrop}>
+                  <Check /> Apply
+                </Button>
+              </ModeBar>
+            )}
+          </Center>
+          <StatusBar
+            gridArea="status"
+            compact={phone !== null}
+            pipette={pipette}
+            onPipette={() => setPipette((p) => !p)}
+            save={saveState}
+            ms={(region ? regionFrame?.ms : frame?.ms) ?? null}
+            zoom={zoom ? zoom.scale : null}
+            fitScale={layout?.fitScale ?? 1}
+            onZoom={cropDraft ? undefined : zoomTo}
+            clipping={clipping}
+            onClippingChange={setClipping}
+            assessment={assessment}
+            onAssessmentChange={setAssessment}
+            focus={showFocus}
+            onFocusChange={setShowFocus}
+            zen={phone ? undefined : <ZenButton state={zen.state} onStart={zen.start} onEnd={zen.end} />}
+          />
 
           <Box
             ref={spotlight.aside}
             {...ZEN_HIDE}
             as="aside"
-            w="80"
-            flexShrink={0}
-            borderLeftWidth="1px"
+            gridArea={phone ? 'panel' : 'right'}
+            display={phone && phonePanel !== 'modules' ? 'none' : undefined}
+            w={phone ? undefined : '80'}
+            minW="0"
+            minH="0"
+            borderLeftWidth={phone === 'portrait' ? undefined : '1px'}
+            borderTopWidth={phone === 'portrait' ? '1px' : undefined}
             bg="bg"
             overflowY="auto"
             // Not anchored by the browser: the spotlight keeps the module in place itself.
@@ -1993,7 +2075,7 @@ export function DeveloperView({
               onSave={presets.save}
             />
           )}
-        </Flex>
+        </Grid>
       </ThumbnailContext.Provider>
     </SampleContext.Provider>
   );

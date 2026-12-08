@@ -1,5 +1,5 @@
 import { Box, Button, Center, HStack, IconButton, Menu, Portal, Separator, Spinner, Text } from '@chakra-ui/react';
-import { ChevronDown, CloudAlert, CloudCheck, Focus, Frame, Pipette, SunMoon, Zap, ZoomIn } from 'lucide-react';
+import { ChevronDown, CloudAlert, CloudCheck, Eye, Focus, Frame, Pipette, SunMoon, Zap, ZoomIn } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { FIGURE_SPACE, SampleValues } from './PinnedSamples.tsx';
 import { usePixelSample } from './picker.ts';
@@ -61,6 +61,13 @@ interface Props {
   onPipette?: () => void;
   /** The distraction-free view's button (`ZenButton`), after the view toggles. */
   zen?: React.ReactNode;
+  /**
+   * On a phone (roadmap 10.2): the save state, the render time and the zoom, and the view
+   * toggles in a menu. No readout: nothing points at the image there.
+   */
+  compact?: boolean;
+  /** Where it goes in the developer's grid. */
+  gridArea?: string;
 }
 
 /** A slim bar under the image: save state, render time and view toggles. */
@@ -79,7 +86,43 @@ export function StatusBar({
   pipette,
   onPipette,
   zen,
+  compact = false,
+  gridArea,
 }: Props) {
+  const time = (
+    <Text textStyle="2xs" color="fg.subtle" fontFamily="numeric" fontVariantNumeric="tabular-nums" px="1">
+      {/* Room for 5 digits, kept without a time: the readout after it doesn't move. */}
+      {ms === null ? FIGURE_SPACE.repeat(8) : `${String(Math.round(ms)).padStart(5, FIGURE_SPACE)} ms`}
+    </Text>
+  );
+  if (compact)
+    return (
+      <HStack
+        h="10"
+        px="2"
+        gap="1"
+        borderTopWidth="1px"
+        bg="bg.panel"
+        gridArea={gridArea}
+        data-status-bar=""
+        {...ZEN_HIDE}
+      >
+        {save && <SaveIndicator {...save} />}
+        {time}
+        <Box flex="1" />
+        <ZoomMenu zoom={zoom} fitScale={fitScale} onZoom={onZoom} size="sm" />
+        <ViewMenu
+          clipping={clipping}
+          onClippingChange={onClippingChange}
+          assessment={assessment}
+          onAssessmentChange={onAssessmentChange}
+          focus={focus}
+          onFocusChange={onFocusChange}
+          pipette={pipette}
+          onPipette={onPipette}
+        />
+      </HStack>
+    );
   return (
     <HStack
       h="7"
@@ -88,15 +131,14 @@ export function StatusBar({
       borderTopWidth="1px"
       bg="bg.panel"
       flexShrink={0}
+      gridArea={gridArea}
+      data-status-bar=""
       // The view toggles drop their labels when the bar is narrow (`ToggleLabel`).
       css={{ containerType: 'inline-size', containerName: 'status-bar' }}
       {...ZEN_HIDE}
     >
       {save && <SaveIndicator {...save} />}
-      <Text textStyle="2xs" color="fg.subtle" fontFamily="numeric" fontVariantNumeric="tabular-nums" px="1">
-        {/* Room for 5 digits, kept without a time: the readout after it doesn't move. */}
-        {ms === null ? FIGURE_SPACE.repeat(8) : `${String(Math.round(ms)).padStart(5, FIGURE_SPACE)} ms`}
-      </Text>
+      {time}
       {onPipette && (
         <IconButton
           size="2xs"
@@ -231,6 +273,90 @@ const ViewToggles = memo(function ViewToggles({
   );
 });
 
+/** The view toggles in one menu, on a phone (`compact`). Memoised like them. */
+const ViewMenu = memo(function ViewMenu({
+  clipping,
+  onClippingChange,
+  assessment,
+  onAssessmentChange,
+  focus,
+  onFocusChange,
+  pipette,
+  onPipette,
+}: Pick<
+  Props,
+  | 'clipping'
+  | 'onClippingChange'
+  | 'assessment'
+  | 'onAssessmentChange'
+  | 'focus'
+  | 'onFocusChange'
+  | 'pipette'
+  | 'onPipette'
+>) {
+  const on = clipping.display || clipping.sensor || focus || assessment || !!pipette;
+  return (
+    <Menu.Root positioning={{ placement: 'top-end' }} closeOnSelect={false}>
+      <Menu.Trigger asChild>
+        <Button size="sm" variant={on ? 'subtle' : 'ghost'} aria-label="View options">
+          <Eye /> <ChevronDown />
+        </Button>
+      </Menu.Trigger>
+      <Portal>
+        <Menu.Positioner>
+          <Menu.Content minW="56">
+            {onPipette && (
+              <Menu.CheckboxItem value="pipette" checked={!!pipette} onCheckedChange={onPipette}>
+                <Pipette /> Pin samples
+                <Menu.ItemIndicator />
+              </Menu.CheckboxItem>
+            )}
+            <Menu.CheckboxItem
+              value="clipping"
+              checked={clipping.display}
+              onCheckedChange={(checked) => onClippingChange({ display: checked })}
+            >
+              <SunMoon /> Clipping
+              <Menu.ItemIndicator />
+            </Menu.CheckboxItem>
+            <Menu.CheckboxItem
+              value="sensor"
+              checked={clipping.sensor}
+              onCheckedChange={(checked) => onClippingChange({ sensor: checked })}
+            >
+              <Zap /> Sensor clipping
+              <Menu.ItemIndicator />
+            </Menu.CheckboxItem>
+            <Menu.CheckboxItem value="focus" checked={focus} onCheckedChange={onFocusChange}>
+              <Focus /> Focus
+              <Menu.ItemIndicator />
+            </Menu.CheckboxItem>
+            <Menu.CheckboxItem value="assessment" checked={assessment} onCheckedChange={onAssessmentChange}>
+              <Frame /> Assessment
+              <Menu.ItemIndicator />
+            </Menu.CheckboxItem>
+            <Menu.Separator />
+            <Menu.ItemGroup>
+              <Menu.ItemGroupLabel>Display clipping</Menu.ItemGroupLabel>
+              <Menu.RadioItemGroup
+                value={clipping.mode}
+                onValueChange={(e) => onClippingChange({ mode: e.value as ClipMode, display: true })}
+              >
+                {MODES.map((m) => (
+                  <Menu.RadioItem key={m.value} value={m.value}>
+                    {m.label}
+                    <Menu.ItemIndicator />
+                  </Menu.RadioItem>
+                ))}
+              </Menu.RadioItemGroup>
+            </Menu.ItemGroup>
+          </Menu.Content>
+        </Menu.Positioner>
+      </Portal>
+    </Menu.Root>
+  );
+});
+
 /** A view toggle's label: only its icon (and title) when the bar is narrower than this. */
 const LABELS_FROM_PX = 920;
 
@@ -246,12 +372,17 @@ function ToggleLabel({ children }: { children: string }) {
 const ZOOM_LEVELS = [0.5, 1, 2, 4, 8];
 
 /** The zoom level, and a menu to set it. Memoised like the toggles. */
-const ZoomMenu = memo(function ZoomMenu({ zoom, fitScale, onZoom }: Pick<Props, 'zoom' | 'fitScale' | 'onZoom'>) {
+const ZoomMenu = memo(function ZoomMenu({
+  zoom,
+  fitScale,
+  onZoom,
+  size = '2xs',
+}: Pick<Props, 'zoom' | 'fitScale' | 'onZoom'> & { size?: '2xs' | 'sm' }) {
   return (
     <Menu.Root>
       <Menu.Trigger asChild>
         <Button
-          size="2xs"
+          size={size}
           variant={zoom === null ? 'ghost' : 'subtle'}
           disabled={!onZoom}
           title="Zoom: mouse wheel or pinch, double or middle click for 100 % on a point (again for fit), drag to pan"

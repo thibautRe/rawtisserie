@@ -1,7 +1,7 @@
 import { Input, InputGroup } from '@chakra-ui/react';
 import { Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { HEADER_SIZE } from '../lib/headerSize.ts';
+import { HEADER_SIZE } from '../lib/headerSize.tsx';
 import { EDIT_SHARE_PARAM, type LibrarySearch } from './useLibrarySearch.ts';
 import { isSortParam } from './sortParams.ts';
 

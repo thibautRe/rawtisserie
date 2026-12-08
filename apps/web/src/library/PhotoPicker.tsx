@@ -22,7 +22,7 @@ import { useNarrow } from '../lib/useNarrow.ts';
 import { FilterActions, FilterCount, FilterSidebar } from './FilterSidebar.tsx';
 import { PhotoGrid } from './PhotoGrid.tsx';
 import { SortSelect } from './SortSelect.tsx';
-import { HEADER_SIZE } from '../lib/headerSize.ts';
+import { HEADER_SIZE } from '../lib/headerSize.tsx';
 import { SearchBox } from './SearchBox.tsx';
 import { useStateSearch } from './useLibrarySearch.ts';
 

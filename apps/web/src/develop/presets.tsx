@@ -65,7 +65,7 @@ import { MenuThumbnail } from './thumbnails.tsx';
 import { instanceTitle } from './changes.ts';
 import { useStableCallback } from './useStableCallback.ts';
 import { commandLabel } from '../lib/keys.ts';
-import { HEADER_SIZE } from '../lib/headerSize.ts';
+import { HEADER_SIZE, HeaderLabel } from '../lib/headerSize.tsx';
 
 export const NO_PRESETS: readonly ModulePreset[] = [];
 const NO_STYLES: readonly Style[] = [];
@@ -789,8 +789,13 @@ export const StyleMenu = memo(function StyleMenu({
         }}
       >
         <Menu.Trigger asChild>
-          <Button size={HEADER_SIZE} variant="ghost" title="Styles: sets of modules to apply to other photos">
-            <Palette /> Styles <ChevronDown />
+          <Button
+            size={HEADER_SIZE}
+            variant="ghost"
+            aria-label="Styles"
+            title="Styles: sets of modules to apply to other photos"
+          >
+            <Palette /> <HeaderLabel>Styles</HeaderLabel> <ChevronDown />
           </Button>
         </Menu.Trigger>
         <Portal>

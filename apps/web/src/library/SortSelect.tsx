@@ -1,6 +1,6 @@
 import { HStack, IconButton, NativeSelect } from '@chakra-ui/react';
 import { Shuffle } from 'lucide-react';
-import { HEADER_SIZE } from '../lib/headerSize.ts';
+import { HEADER_SIZE } from '../lib/headerSize.tsx';
 import { LIBRARY_SORTS } from '@rawtisserie/api';
 import { newSortSeed } from './sortParams.ts';
 import type { LibrarySearch } from './useLibrarySearch.ts';

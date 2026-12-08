@@ -2706,10 +2706,9 @@ test('on a phone: filters in a drawer, a tap opens the loupe and a swipe moves o
   await drawer.getByRole('button', { name: 'Close' }).tap();
   await drawer.waitFor({ state: 'hidden' });
 
-  // A tap opens the loupe (no developer on phones); a swipe goes to the next photo.
+  // A tap opens the loupe; a swipe goes to the next photo.
   await page.locator('[data-photo-id="v2"]').tap();
   await page.getByText('2 / 6').waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Develop (D)' }).count(), 0);
   // Touch moves need Chromium's DevTools protocol.
   if (process.env.BROWSER !== 'firefox') {
     const cdp = await page.context().newCDPSession(page);
@@ -2768,6 +2767,8 @@ test('on a phone: filters in a drawer, a tap opens the loupe and a swipe moves o
   // A click: Chrome takes a tap right after a swipe's fling as stopping the fling (no click).
   await page.getByRole('button', { name: 'Loupe options' }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Show where it’s in focus' }).waitFor();
+  // The developer is there too (roadmap 10.2).
+  await page.getByRole('menuitem', { name: 'Develop' }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Show where the photo is in focus (F)' }).count(), 0);
   // Without its bars, the loupe still has a button to close it.
   await page.getByRole('menuitem', { name: 'Hide the bars' }).click();

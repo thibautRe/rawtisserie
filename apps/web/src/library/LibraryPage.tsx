@@ -65,7 +65,7 @@ import { useConfirmLarge } from './useConfirmLarge.tsx';
 import { FilterActions, FilterCount, FilterSidebar } from './FilterSidebar.tsx';
 import { SortSelect } from './SortSelect.tsx';
 import { isSortParam } from './sortParams.ts';
-import { HEADER_SIZE } from '../lib/headerSize.ts';
+import { HEADER_SIZE } from '../lib/headerSize.tsx';
 import { SearchBox } from './SearchBox.tsx';
 import { InfoPanel } from './InfoPanel.tsx';
 import { type LibraryReturnState, saveLibraryView, savedLibraryView } from './libraryView.ts';
@@ -89,7 +89,7 @@ export function LibraryPage() {
   const access = useLibraryAccess();
   const search = useLibrarySearch();
   // Phones (roadmap 10.1): the filters and the info panel in drawers, a tap opens the
-  // loupe (a long press selects), and no developer (10.2).
+  // loupe (a long press selects), whose menu has Develop (10.2).
   const narrow = useNarrow();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
@@ -248,8 +248,8 @@ export function LibraryPage() {
   const importIds = search.params.getAll('import');
   const batchEdit = useBatchEdit();
 
-  /** The developer needs the original (a share may not give it), and a larger screen than a phone's (10.2). */
-  const canDevelop = access.originals && !narrow;
+  /** The developer needs the original (a share may not give it). On phones it's the loupe's Develop (10.2). */
+  const canDevelop = access.originals;
   // A share exports when it gives the originals, through its routes.
   const canExport = access.edit || access.originals;
   const exportSource = useMemo(() => (scope.share ? sharedExportSource(scope.api) : undefined), [scope]);
