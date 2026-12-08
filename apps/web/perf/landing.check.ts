@@ -93,8 +93,8 @@ test('the landing page, and its demo developing a sample and following a slider'
   const developIn = `${SHOWCASE.origin}/shared/${SHOWCASE.share}/versions`;
   assert.equal(await stockholm.getAttribute('href'), `${developIn}/052225a6-9c60-41ce-b8ed-09a44b2c2e06/develop`);
   assert.equal(await page.getByRole('link', { name: /: edit it in RAWtisserie/ }).count(), 9);
-  const cta = stockholm.getByText('Edit in RAWtisserie');
-  const ctaOpacity = () => cta.evaluate((e) => getComputedStyle(e.parentElement!).opacity);
+  const cta = stockholm.getByText('Edit', { exact: true });
+  const ctaOpacity = () => cta.evaluate((e) => getComputedStyle(e).opacity);
   assert.equal(await ctaOpacity(), '0');
   await stockholm.hover();
   await page.waitForTimeout(500);
@@ -183,6 +183,27 @@ test('the landing page, and its demo developing a sample and following a slider'
   await page.getByText('beach.dng').first().waitFor({ timeout: 60_000 });
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('the gallery’s call to action fits every photo, portrait ones on a medium screen included', async () => {
+  for (const width of [800, 1100, 1600]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    await signedOut(page, true);
+    await page.goto(`http://localhost:${PORT}/`);
+    const tiles = page.getByRole('link', { name: /: edit it in RAWtisserie/ });
+    await tiles.first().waitFor();
+    for (const tile of await tiles.all()) {
+      if (!(await tile.isVisible())) continue;
+      await tile.hover();
+      await page.waitForTimeout(450);
+      const box = (await tile.boundingBox())!;
+      const cta = (await tile.getByText('Edit', { exact: true }).boundingBox())!;
+      const name = `${await tile.getAttribute('aria-label')} at ${width} px`;
+      assert.ok(cta.x >= box.x && cta.x + cta.width <= box.x + box.width, `${name}: ${cta.width} of ${box.width}`);
+      if (shots && width === 800) await tile.screenshot({ path: `${shots}/landing-tile-${width}-${box.x | 0}.png` });
+    }
+    await page.close();
+  }
 });
 
 test('the landing page on a phone: nothing overflows, and the demo develops', async () => {

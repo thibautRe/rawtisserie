@@ -326,23 +326,17 @@ function Gallery() {
 
 /** What the gallery's hover (or keyboard focus) brings in: on the tile's link, a `group`. */
 const SHOWN = '.group:is(:hover, :focus-visible) &';
-/** Without a pointer that hovers (phones), the call to action stays, compact. */
+/** Without a pointer that hovers (phones), the call to action stays. */
 const NO_HOVER = '@media (hover: none)';
+/** A tile too narrow for the call to action's icons (a portrait one, on a medium screen): its word alone. */
+const NARROW_TILE = '@container (max-width: 130px)';
 /** A little past where it lands, then back: things snap in. */
 const SPRING = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
 
-/** A crop mark in each corner, which closes in on the photo: the developer's frame. */
-const CORNERS = [
-  { top: '0', left: '0', borderTopWidth: '3px', borderLeftWidth: '3px', from: 'translate(-10px, -10px)' },
-  { top: '0', right: '0', borderTopWidth: '3px', borderRightWidth: '3px', from: 'translate(10px, -10px)' },
-  { bottom: '0', left: '0', borderBottomWidth: '3px', borderLeftWidth: '3px', from: 'translate(-10px, 10px)' },
-  { bottom: '0', right: '0', borderBottomWidth: '3px', borderRightWidth: '3px', from: 'translate(10px, 10px)' },
-] as const;
-
 /**
  * A photo of the gallery, which opens in the developer (its version in the showcase's
- * share, with its whole history). Hovered, crop marks snap onto it and a solid call to
- * action pops up: nothing dims or tints the photo itself.
+ * share, with its whole history). Hovered, a solid call to action pops up: nothing dims
+ * or tints the photo itself.
  */
 function ShowcaseTile({ photo: p }: { photo: Photo }) {
   return (
@@ -358,6 +352,7 @@ function ShowcaseTile({ photo: p }: { photo: Photo }) {
         overflow="hidden"
         bg="bg.muted"
         outline="none"
+        containerType="inline-size"
         _focusVisible={{ outline: '2px solid', outlineColor: 'orange.focusRing', outlineOffset: '2px' }}
       >
         <ShowcaseLink path={showcasePath(p.version)} aria-label={`${p.title}: edit it in RAWtisserie`}>
@@ -372,30 +367,13 @@ function ShowcaseTile({ photo: p }: { photo: Photo }) {
             transition="transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1)"
             css={{ [SHOWN]: { transform: 'scale(1.035)' }, _motionReduce: { transition: 'none' } }}
           />
-          <Box aria-hidden position="absolute" inset={{ base: '2', md: '3' }} pointerEvents="none">
-            {CORNERS.map(({ from, ...place }) => (
-              <Box
-                key={from}
-                position="absolute"
-                boxSize={{ base: '4', md: '6' }}
-                borderColor="white"
-                filter="drop-shadow(0 1px 2px rgb(0 0 0 / 0.45))"
-                opacity="0"
-                transform={from}
-                transition={`opacity 0.2s, transform 0.35s ${SPRING}`}
-                css={{ [SHOWN]: { opacity: 1, transform: 'none' }, [NO_HOVER]: { display: 'none' } }}
-                {...place}
-              />
-            ))}
-          </Box>
           <HStack
             aria-hidden
             position="absolute"
-            bottom={{ base: '2', md: '5' }}
-            left={{ base: 'auto', md: '5' }}
-            right={{ base: '2', md: 'auto' }}
+            bottom={{ base: '2', md: '3' }}
+            right={{ base: '2', md: '3' }}
             gap="1.5"
-            px={{ base: '2.5', md: '3.5' }}
+            px={{ base: '2.5', md: '3' }}
             py={{ base: '1', md: '1.5' }}
             borderRadius="full"
             bg="orange.solid"
@@ -406,25 +384,21 @@ function ShowcaseTile({ photo: p }: { photo: Photo }) {
             whiteSpace="nowrap"
             opacity="0"
             transform="translateY(12px) scale(0.9)"
-            transformOrigin="bottom left"
+            transformOrigin="bottom right"
             transition={`opacity 0.2s, transform 0.4s ${SPRING}`}
             css={{
               [SHOWN]: { opacity: 1, transform: 'none' },
               [NO_HOVER]: { opacity: 1, transform: 'none' },
               '& .arrow': { transition: `transform 0.3s ${SPRING}` },
               [`.group:hover & .arrow`]: { transform: 'translateX(3px)' },
+              [NARROW_TILE]: { '& .icon': { display: 'none' } },
             }}
           >
-            <Icon size={{ base: 'xs', md: 'sm' }}>
+            <Icon size={{ base: 'xs', md: 'sm' }} className="icon">
               <SlidersHorizontal />
             </Icon>
-            <Box as="span" css={{ [NO_HOVER]: { display: 'none' } }}>
-              Edit in RAWtisserie
-            </Box>
-            <Box as="span" display="none" css={{ [NO_HOVER]: { display: 'inline' } }}>
-              Edit
-            </Box>
-            <Icon size={{ base: 'xs', md: 'sm' }} className="arrow" css={{ [NO_HOVER]: { display: 'none' } }}>
+            Edit
+            <Icon size={{ base: 'xs', md: 'sm' }} className="arrow icon" css={{ [NO_HOVER]: { display: 'none' } }}>
               <ArrowRight />
             </Icon>
           </HStack>
