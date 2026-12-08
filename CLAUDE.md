@@ -402,7 +402,8 @@ documentation site) are in docs/guide/.
   side panel or toolbar must work at 390 px: `test:library` has a phone case.
   The developer on phones (roadmap 10.2, `usePhoneLayout`: portrait below `md`, landscape
   under 30em high) is one grid whose areas move (`LAYOUTS` in `DeveloperView`): the image
-  above the controls, or beside them; never mount the canvases again by layout. The
+  above the controls, or beside them, up to half the screen and as much as its shape
+  needs (`phoneImageTracks`); never mount the canvases again by layout. The
   header shows the scopes or the history in the controls' place (`PhonePanel`), its
   buttons' text in `HeaderLabel`s; the status bar is `compact`. In a browser:
   `npm run test:phone -w @rawtisserie/web`.

@@ -919,8 +919,9 @@ developer's panels, assume a wide window.
   columns, swiping a sheet closed.
 - **10.2 Developer (L) — started** 2026-12-08. The layout first, rendered on the phone
   in wasm (rendering on the server waits for a measure on real phones): in portrait the
-  image above the controls, half and half (`usePhoneLayout`: below `md`); held sideways
-  (under 30em high), beside them. Both are areas of one grid (`LAYOUTS` in
+  image above the controls (`usePhoneLayout`: below `md`); held sideways (under 30em
+  high), beside them. The image takes up to half the screen, less when its shape leaves
+  room (a landscape photo held upright), which the controls get (`phoneImageTracks`). Both are areas of one grid (`LAYOUTS` in
   `DeveloperView`), so turning the phone mounts nothing again. The header has Back to the
   library, and the scopes and the history, which take the controls' place until tapped
   again. Its buttons drop their labels (`HeaderLabel`). The status bar is at the bottom:

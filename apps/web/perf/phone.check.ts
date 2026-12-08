@@ -58,17 +58,20 @@ const header = () => page.locator('[data-developer-header]');
 const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 const modules = () => page.locator('aside').filter({ hasText: 'Exposure' });
 
-test('portrait: the image above the controls, half and half, the status bar at the bottom', async () => {
+test('portrait: the image above the controls, the status bar at the bottom', async () => {
   assert.equal(await overflow(), 0, 'the developer is wider than the phone');
   const image = await box('canvas[data-image="edited"]');
   const panel = (await modules().boundingBox())!;
   assert.ok(image.y + image.height <= panel.y + 1, 'the image is not above the controls');
-  // The image's place and the controls' share the height between the header and the status bar.
-  const viewport = await page.evaluate(() => {
-    const c = document.querySelector('canvas[data-image="edited"]')!.closest('[data-image-area]')!;
-    return c.getBoundingClientRect().height;
-  });
-  assert.ok(Math.abs(viewport - panel.height) <= 2, `image ${viewport} px high, controls ${panel.height} px`);
+  // The image's place is up to half the screen, as high as the image (a landscape photo):
+  // the controls get the rest.
+  const area = await box('[data-image-area]');
+  assert.ok(area.height <= PORTRAIT.height / 2 + 1, `the image's place is ${area.height} px high`);
+  // (With the margin the developer keeps around it, `assessmentLayout`'s.)
+  const MARGIN = 2 * 16;
+  assert.ok(Math.abs(area.height - image.height - MARGIN) <= 2, `image ${image.height} px high in ${area.height} px`);
+  assert.ok(Math.abs(area.width - image.width - MARGIN) <= 2, `image ${image.width} px wide in ${area.width} px`);
+  assert.ok(panel.height > area.height, 'the controls have less room than the image');
   const status = await box('[data-status-bar]');
   assert.ok(Math.abs(status.y + status.height - PORTRAIT.height) <= 1, 'the status bar is not at the bottom');
   assert.ok(status.y >= panel.y + panel.height - 1, 'the status bar is not below the controls');
@@ -131,6 +134,7 @@ test('landscape: the image beside the controls, nothing mounted again', async ()
   const image = await box('[data-image-area]');
   const panel = (await modules().boundingBox())!;
   assert.ok(image.x + image.width <= panel.x + 1, 'the image is not beside the controls');
+  assert.ok(image.width <= LANDSCAPE.width / 2 + 1, `the image's place is ${image.width} px wide`);
   const status = await box('[data-status-bar]');
   assert.ok(status.x >= panel.x - 1 && Math.abs(status.y + status.height - LANDSCAPE.height) <= 1);
   await shot('landscape');

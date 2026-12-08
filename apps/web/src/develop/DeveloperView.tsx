@@ -33,7 +33,7 @@ import {
 } from '@rawtisserie/pipeline';
 import { Check, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { usePhoneLayout } from '../lib/useNarrow.ts';
+import { type PhoneLayout, usePhoneLayout } from '../lib/useNarrow.ts';
 import { backendMeasures } from './autoTune.ts';
 import { toaster } from '../components/toaster.tsx';
 import {
@@ -234,6 +234,31 @@ const LAYOUTS = {
     templateAreas: '"header panel" "image panel" "image status"',
   },
 } as const;
+
+/**
+ * On phones, the image's track (`LAYOUTS`) sized to the image shown, `aspect` its width
+ * over its height: up to half the screen (half the width held sideways), less when it
+ * needs less, `inset` around it (assessment's frame). Side by side, two images (Compare).
+ * Nothing until there's an image and the grid is measured: half and half.
+ */
+function phoneImageTracks(
+  phone: PhoneLayout,
+  aspect: number | null,
+  grid: { width: number; height: number },
+  headerHeight: number,
+  sideBySide: boolean,
+  inset: number,
+) {
+  if (!phone || !aspect || !grid.width || !grid.height) return undefined;
+  const images = sideBySide ? 2 : 1;
+  const gaps = sideBySide ? COMPARE_GAP : 0;
+  if (phone === 'portrait') {
+    const height = ((grid.width - gaps) / images - inset) / aspect + inset;
+    return { templateRows: `auto ${Math.ceil(Math.min(grid.height / 2, height))}px minmax(0, 1fr) auto` };
+  }
+  const width = images * ((grid.height - headerHeight - inset) * aspect + inset) + gaps;
+  return { templateColumns: `${Math.ceil(Math.min(grid.width / 2, width))}px minmax(0, 1fr)` };
+}
 
 const NO_SELECT = { userSelect: 'none', '& input, & textarea': { userSelect: 'text' } } as const;
 
@@ -894,6 +919,18 @@ export function DeveloperView({
 
   // ── Crop ──
   const frameAspect = frame ? frame.fullWidth / frame.fullHeight : 1;
+  // Phones: the image's place up to half the screen, less when the image's shape leaves
+  // room (a landscape photo held upright): the controls get the rest.
+  const [grid, gridSize] = useElementSize<HTMLDivElement>();
+  const [header, headerSize] = useElementSize<HTMLDivElement>();
+  const phoneTracks = phoneImageTracks(
+    phone,
+    frame && frameAspect,
+    gridSize,
+    headerSize.height,
+    sideBySide,
+    2 * (margin + frameWidth),
+  );
   const geometry = findModule(params, 'geometry')?.params;
   // The photo's, before the correction and auto-crop: what "Original" crops to.
   const originalAspect =
@@ -1548,7 +1585,7 @@ export function DeveloperView({
       <ThumbnailContext.Provider value={thumbnails}>
         {/* One grid whatever the layout (`LAYOUTS`): turning a phone moves its areas, and
             nothing is mounted again (the canvases, the zoom's listeners). */}
-        <Grid h="full" minH="0" {...LAYOUTS[phone ?? 'wide']}>
+        <Grid ref={grid} h="full" minH="0" {...LAYOUTS[phone ?? 'wide']} {...phoneTracks}>
           <Flex
             ref={sidebar}
             {...ZEN_HIDE}
@@ -1608,7 +1645,7 @@ export function DeveloperView({
               onClose={() => setConfirmReset(false)}
             />
           </Flex>
-          <Box gridArea="header" minW="0">
+          <Box ref={header} gridArea="header" minW="0">
             <Toolbar
               filename={filename}
               metadata={metadata}
