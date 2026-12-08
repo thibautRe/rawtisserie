@@ -109,8 +109,7 @@ export function LoginPage() {
             Just want to develop a RAW file?{' '}
             <ChakraLink asChild color="orange.fg">
               <Link to="/develop">Open the developer</Link>
-            </ChakraLink>{' '}
-            — no account needed, your file never leaves your browser.
+            </ChakraLink>
           </Text>
         </Box>
       </Stack>
