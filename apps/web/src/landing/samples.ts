@@ -7,7 +7,7 @@
  * demo_raw.rs`, ~2000 photosites on the long side, a few MB), so the demo loads quickly
  * yet develops the sensor's data. The demo starts each from scratch, as a new import
  * (`defaultRecipe`, auto-tuned), framed by the geometry of its version in
- * rawtisserie.com's library (the version ids below). Each `.thumb.avif` is that start,
+ * rawtisserie.com's library (`version`, in the showcase's share). Each `.thumb.avif` is that start,
  * rendered from the DNG at 480 px as the server's render worker does. Bundled with
  * hashed names: cached for good.
  */
@@ -34,6 +34,8 @@ import stockholm from './samples/stockholm.avif';
 
 export interface Photo {
   id: string;
+  /** Its version in rawtisserie.com's library, in the showcase's share (`SHOWCASE`): where it opens. */
+  version: string;
   /** What it shows, as its alt text and the demo picker's label. */
   title: string;
   /** Its edit, as the library shows it. */
@@ -58,35 +60,36 @@ const PORTRAIT = 934 / 1400;
 
 /** The demo's photos, the first one shown first. Landscape: they fill its stage best. */
 const DEMO: (Omit<Sample, 'aspect' | 'rawAspect'> & { aspect?: number })[] = [
-  // Version 052225a6-9c60-41ce-b8ed-09a44b2c2e06.
   {
     id: 'stockholm',
+    version: '052225a6-9c60-41ce-b8ed-09a44b2c2e06',
     title: 'A blue car in Stockholm',
     edited: stockholm,
     raw: stockholmRaw,
     thumb: stockholmThumb,
     geometry: { angle: 0.67, vertical: 4.69, autoCrop: 'aspect' },
   },
-  // c9c8f896-a798-46cc-ab6f-fb0c3be819a4.
   {
     id: 'brooklyn',
+    version: 'c9c8f896-a798-46cc-ab6f-fb0c3be819a4',
     title: 'Sunset over Brooklyn',
     edited: brooklyn,
     raw: brooklynRaw,
     thumb: brooklynThumb,
     geometry: { flipHorizontal: true },
   },
-  // abba21c9-e08e-4664-b0d5-0429451609bb: no geometry.
+  // No geometry.
   {
     id: 'cappadocia',
+    version: 'abba21c9-e08e-4664-b0d5-0429451609bb',
     title: 'A balloon over Cappadocia',
     edited: cappadocia,
     raw: cappadociaRaw,
     thumb: cappadociaThumb,
   },
-  // 7c2d803f-4dc3-471a-b48d-0d48a0eecefe.
   {
     id: 'florence',
+    version: '7c2d803f-4dc3-471a-b48d-0d48a0eecefe',
     title: 'A street in Florence',
     edited: florence,
     raw: florenceRaw,
@@ -99,9 +102,9 @@ const DEMO: (Omit<Sample, 'aspect' | 'rawAspect'> & { aspect?: number })[] = [
       crop: { x: 0.041179, y: 0.029701, width: 0.944895, height: 0.942548 },
     },
   },
-  // cc81950e-0d69-427b-9ed7-003818a3c201.
   {
     id: 'beach',
+    version: 'cc81950e-0d69-427b-9ed7-003818a3c201',
     title: 'The beach at Camogli',
     edited: beach,
     raw: beachRaw,
@@ -120,10 +123,34 @@ export const SAMPLES: readonly Sample[] = DEMO.map((s) => ({ aspect: LANDSCAPE, 
 
 const byId = Object.fromEntries(SAMPLES.map((s) => [s.id, s as Photo]));
 const portraits: Record<string, Photo> = {
-  camogli: { id: 'camogli', title: 'Camogli at dusk', edited: camogli, aspect: PORTRAIT },
-  carousel: { id: 'carousel', title: 'A carousel in the rain, Zurich', edited: carousel, aspect: PORTRAIT },
-  bergamo: { id: 'bergamo', title: 'Hills below Bergamo', edited: bergamo, aspect: 991 / 1400 },
-  gate: { id: 'gate', title: 'A lit tree behind a gate, Zurich', edited: gate, aspect: PORTRAIT },
+  camogli: {
+    id: 'camogli',
+    version: '4cde99fc-bae8-4d31-b24d-707e674bbf13',
+    title: 'Camogli at dusk',
+    edited: camogli,
+    aspect: PORTRAIT,
+  },
+  carousel: {
+    id: 'carousel',
+    version: '41c7773a-2252-4187-97a2-5080c08e98f8',
+    title: 'A carousel in the rain, Zurich',
+    edited: carousel,
+    aspect: PORTRAIT,
+  },
+  bergamo: {
+    id: 'bergamo',
+    version: '2dec4055-2b91-4c08-bc46-256f5e8945b9',
+    title: 'Hills below Bergamo',
+    edited: bergamo,
+    aspect: 991 / 1400,
+  },
+  gate: {
+    id: 'gate',
+    version: '3f17f1bb-8815-4de1-aa19-190d76b45a1f',
+    title: 'A lit tree behind a gate, Zurich',
+    edited: gate,
+    aspect: PORTRAIT,
+  },
 };
 const photo = (id: string) => byId[id] ?? portraits[id]!;
 

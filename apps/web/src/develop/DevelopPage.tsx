@@ -54,6 +54,7 @@ import { lutTable, lutTableAt } from './luts.ts';
 import { defaultRecipeFor, preloadLensfun } from './lensfun.ts';
 import { useUserLutNames } from './luts.ts';
 import { HEADER_SIZE, HeaderLabel } from '../lib/headerSize.tsx';
+import { DEMO_LABEL, readDemo, takePickedFile, withDemo } from '../landing/handoff.ts';
 
 /**
  * A backend for the page, with the other photos multiple exposures blend in from
@@ -97,7 +98,8 @@ export function LocalDevelopPage() {
   const backend = useLocalBackend(localExposure);
   const { data: me } = useMe();
   const navigate = useNavigate();
-  const [file, setFile] = useState<File | null>(null);
+  // A file picked on the landing page opens at once.
+  const [file, setFile] = useState<File | null>(takePickedFile);
   const [loaded, setLoaded] = useState<{ file: File; metadata: PhotoMetadata } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -278,6 +280,21 @@ export function LocalDevelopPage() {
   );
 }
 
+/**
+ * A version's history as the developer opens it: as stored, and with the landing page's
+ * demo continued (`demo`), an entry after it with the demo's settings on its first one.
+ */
+function withDemoEntry(photo: PhotoDetail, demo: ReturnType<typeof readDemo>): HistorySnapshot {
+  const entries = photo.history.map((h) => ({ ...h, recipe: normalizeEditParams(h.recipe) }));
+  const start = entries[0];
+  if (!demo || !start) return { entries, end: photo.historyEnd };
+  const recipe = withDemo(start.recipe, demo);
+  return {
+    entries: [...entries, { label: DEMO_LABEL, recipe, createdAt: new Date().toISOString() }],
+    end: entries.length + 1,
+  };
+}
+
 function LeaveWarning({ active }: { active: boolean }) {
   useLeaveWarning(active);
   return null;
@@ -360,8 +377,11 @@ function LibraryDeveloper({ id }: { id: string }) {
   );
   const backend = useLocalBackend(sources?.exposures ?? originalByHash, sources?.luts);
   const { data: photo, error: photoError } = usePhoto(id);
+  const location = useLocation();
   // What the film roll knew of it, until its details are in.
-  const opened = (useLocation().state as DevelopState | null)?.photo;
+  const opened = (location.state as DevelopState | null)?.photo;
+  // The landing page's demo, continued here (`landing/handoff.ts`): its settings, for this version.
+  const demo = useMemo(() => (shared ? readDemo(location.search, id) : null), [shared, location.search, id]);
   const exposurePicker = useExposurePicker(photo?.collectionId ?? null);
   const save = useSaveHistory(id);
   const follow = useFollowVersion(id);
@@ -508,14 +528,7 @@ function LibraryDeveloper({ id }: { id: string }) {
         loading={loading}
         exportInfo={photo && known ? photoExportInfo(photo, known) : null}
         original={originalRecipe(known)}
-        initialHistory={
-          photo
-            ? {
-                entries: photo.history.map((h) => ({ ...h, recipe: normalizeEditParams(h.recipe) })),
-                end: photo.historyEnd,
-              }
-            : null
-        }
+        initialHistory={photo ? withDemoEntry(photo, demo) : null}
         // A share's audience (roadmap 8.18) starts from the owner's recipe and saves nothing.
         // Nothing to save to until the version's details are in.
         save={access.edit && photo ? save : undefined}

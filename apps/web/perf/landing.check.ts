@@ -11,6 +11,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type Page, chromium } from 'playwright';
 import { type PreviewServer, build, preview } from 'vite';
+import { SHOWCASE } from '../src/landing/handoff.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const PORT = 4184;
@@ -86,6 +87,21 @@ test('the landing page, and its demo developing a sample and following a slider'
   assert.equal(await page.locator('canvas').count(), 0);
   if (shots) await page.screenshot({ path: `${shots}/landing-top.png` });
 
+  // The gallery's photos open in the developer, through the showcase's share on
+  // rawtisserie.com (this isn't it); hovered, a call to action pops up over them.
+  const stockholm = page.getByRole('link', { name: /A blue car in Stockholm/ }).first();
+  const developIn = `${SHOWCASE.origin}/shared/${SHOWCASE.share}/versions`;
+  assert.equal(await stockholm.getAttribute('href'), `${developIn}/052225a6-9c60-41ce-b8ed-09a44b2c2e06/develop`);
+  assert.equal(await page.getByRole('link', { name: /: edit it in RAWtisserie/ }).count(), 9);
+  const cta = stockholm.getByText('Edit in RAWtisserie');
+  const ctaOpacity = () => cta.evaluate((e) => getComputedStyle(e.parentElement!).opacity);
+  assert.equal(await ctaOpacity(), '0');
+  await stockholm.hover();
+  await page.waitForTimeout(500);
+  assert.equal(await ctaOpacity(), '1');
+  if (shots) await stockholm.screenshot({ path: `${shots}/landing-gallery-hover.png` });
+  await page.mouse.move(0, 0);
+
   await page.getByRole('button', { name: 'See it on a sample RAW' }).click();
   const image = page.getByRole('img', { name: /as developed/ });
   await image.waitFor({ timeout: 60_000 });
@@ -100,6 +116,24 @@ test('the landing page, and its demo developing a sample and following a slider'
   const brighter = await image.screenshot();
   assert.notDeepEqual(brighter, before, 'the render follows the exposure slider');
   if (shots) await page.screenshot({ path: `${shots}/landing-demo.png` });
+
+  // Continued in the app: the sample's version, with the demo's settings in the address,
+  // its framing (a module the demo hides) with them.
+  const go = page.getByRole('link', { name: /Continue editing in RAWtisserie/ }).first();
+  const address = new URL((await go.getAttribute('href'))!);
+  assert.equal(address.pathname, new URL(`${developIn}/052225a6-9c60-41ce-b8ed-09a44b2c2e06/develop`).pathname);
+  const handed = JSON.parse(Buffer.from(address.searchParams.get('demo')!, 'base64url').toString()) as {
+    version: string;
+    modules: Record<string, Record<string, unknown>>;
+  };
+  assert.equal(handed.version, '052225a6-9c60-41ce-b8ed-09a44b2c2e06');
+  assert.ok(
+    typeof handed.modules.exposure?.ev === 'number' && handed.modules.exposure.ev > 0.7,
+    'the brighter exposure',
+  );
+  // (Its `autoCrop: 'aspect'` is the default: not sent.)
+  assert.deepEqual(handed.modules.geometry, { angle: 0.67, vertical: 4.69 });
+  assert.ok(handed.modules.filmic && handed.modules.colorCalibration, 'and the rest of what the demo set');
 
   // The mixer's hues are fine around 0, as in the developer: an arrow is a tenth of a
   // degree, and 60 % of the track is about 2°.
@@ -140,6 +174,13 @@ test('the landing page, and its demo developing a sample and following a slider'
   await page.waitForTimeout(500);
   assert.notDeepEqual(await image.screenshot(), red, 'another photo shows');
   await fullShot(page, 'landing-desktop');
+
+  // One's own file, after the samples: picked, it opens in the public developer.
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Open your own RAW file' }).click();
+  await (await chooser).setFiles(fileURLToPath(new URL('../src/landing/samples/beach.dng', import.meta.url)));
+  await page.waitForURL(/\/develop$/);
+  await page.getByText('beach.dng').first().waitFor({ timeout: 60_000 });
   assert.deepEqual(errors, []);
   await page.close();
 });

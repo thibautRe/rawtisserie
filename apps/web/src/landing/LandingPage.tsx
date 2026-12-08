@@ -28,12 +28,15 @@ import {
   GitFork,
   LockKeyhole,
   ShieldCheck,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { LogoMark, Tagline, Wordmark } from '../components/Logo.tsx';
 import { useDocumentLook, useSystemLook } from '../lib/documentLook.ts';
+import { showcasePath } from './handoff.ts';
 import { GALLERY_ROWS, GALLERY_ROWS_NARROW, type Photo, SAMPLES } from './samples.ts';
+import { ShowcaseLink } from './ShowcaseLink.tsx';
 
 const Demo = lazy(async () => ({ default: (await import('./Demo.tsx')).Demo }));
 
@@ -109,7 +112,7 @@ export function LandingPage() {
       <Box px={{ base: '4', md: '8' }} maxW="1600px" mx="auto">
         <Gallery />
         <Text textAlign="center" textStyle="xs" color="fg.subtle" mt="3">
-          Developed in RAWtisserie.
+          Developed in RAWtisserie. Open one to see how, step by step.
         </Text>
       </Box>
 
@@ -307,18 +310,7 @@ function Gallery() {
       {set.map((row) => (
         <Flex key={row.map((p) => p.id).join()} gap={{ base: '2', md: '3' }} role="list">
           {row.map((p) => (
-            <Box
-              key={p.id}
-              role="listitem"
-              flex={`${p.aspect} 1 0`}
-              minW="0"
-              borderRadius={{ base: 'md', md: 'lg' }}
-              overflow="hidden"
-              bg="bg.muted"
-              style={{ aspectRatio: p.aspect }}
-            >
-              <Image src={p.edited} alt={p.title} w="full" h="full" objectFit="cover" loading="lazy" decoding="async" />
-            </Box>
+            <ShowcaseTile key={p.id} photo={p} />
           ))}
         </Flex>
       ))}
@@ -328,6 +320,116 @@ function Gallery() {
     <Box role="group" aria-label="Photos developed in RAWtisserie">
       {rows(GALLERY_ROWS, { base: 'none', md: 'flex' })}
       {rows(GALLERY_ROWS_NARROW, { base: 'flex', md: 'none' })}
+    </Box>
+  );
+}
+
+/** What the gallery's hover (or keyboard focus) brings in: on the tile's link, a `group`. */
+const SHOWN = '.group:is(:hover, :focus-visible) &';
+/** Without a pointer that hovers (phones), the call to action stays, compact. */
+const NO_HOVER = '@media (hover: none)';
+/** A little past where it lands, then back: things snap in. */
+const SPRING = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
+
+/** A crop mark in each corner, which closes in on the photo: the developer's frame. */
+const CORNERS = [
+  { top: '0', left: '0', borderTopWidth: '3px', borderLeftWidth: '3px', from: 'translate(-10px, -10px)' },
+  { top: '0', right: '0', borderTopWidth: '3px', borderRightWidth: '3px', from: 'translate(10px, -10px)' },
+  { bottom: '0', left: '0', borderBottomWidth: '3px', borderLeftWidth: '3px', from: 'translate(-10px, 10px)' },
+  { bottom: '0', right: '0', borderBottomWidth: '3px', borderRightWidth: '3px', from: 'translate(10px, 10px)' },
+] as const;
+
+/**
+ * A photo of the gallery, which opens in the developer (its version in the showcase's
+ * share, with its whole history). Hovered, crop marks snap onto it and a solid call to
+ * action pops up: nothing dims or tints the photo itself.
+ */
+function ShowcaseTile({ photo: p }: { photo: Photo }) {
+  return (
+    <Box role="listitem" flex={`${p.aspect} 1 0`} minW="0" style={{ aspectRatio: p.aspect }}>
+      <Box
+        asChild
+        className="group"
+        position="relative"
+        display="block"
+        w="full"
+        h="full"
+        borderRadius={{ base: 'md', md: 'lg' }}
+        overflow="hidden"
+        bg="bg.muted"
+        outline="none"
+        _focusVisible={{ outline: '2px solid', outlineColor: 'orange.focusRing', outlineOffset: '2px' }}
+      >
+        <ShowcaseLink path={showcasePath(p.version)} aria-label={`${p.title}: edit it in RAWtisserie`}>
+          <Image
+            src={p.edited}
+            alt={p.title}
+            w="full"
+            h="full"
+            objectFit="cover"
+            loading="lazy"
+            decoding="async"
+            transition="transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1)"
+            css={{ [SHOWN]: { transform: 'scale(1.035)' }, _motionReduce: { transition: 'none' } }}
+          />
+          <Box aria-hidden position="absolute" inset={{ base: '2', md: '3' }} pointerEvents="none">
+            {CORNERS.map(({ from, ...place }) => (
+              <Box
+                key={from}
+                position="absolute"
+                boxSize={{ base: '4', md: '6' }}
+                borderColor="white"
+                filter="drop-shadow(0 1px 2px rgb(0 0 0 / 0.45))"
+                opacity="0"
+                transform={from}
+                transition={`opacity 0.2s, transform 0.35s ${SPRING}`}
+                css={{ [SHOWN]: { opacity: 1, transform: 'none' }, [NO_HOVER]: { display: 'none' } }}
+                {...place}
+              />
+            ))}
+          </Box>
+          <HStack
+            aria-hidden
+            position="absolute"
+            bottom={{ base: '2', md: '5' }}
+            left={{ base: 'auto', md: '5' }}
+            right={{ base: '2', md: 'auto' }}
+            gap="1.5"
+            px={{ base: '2.5', md: '3.5' }}
+            py={{ base: '1', md: '1.5' }}
+            borderRadius="full"
+            bg="orange.solid"
+            color="orange.contrast"
+            boxShadow="md"
+            fontWeight="semibold"
+            textStyle={{ base: 'xs', md: 'sm' }}
+            whiteSpace="nowrap"
+            opacity="0"
+            transform="translateY(12px) scale(0.9)"
+            transformOrigin="bottom left"
+            transition={`opacity 0.2s, transform 0.4s ${SPRING}`}
+            css={{
+              [SHOWN]: { opacity: 1, transform: 'none' },
+              [NO_HOVER]: { opacity: 1, transform: 'none' },
+              '& .arrow': { transition: `transform 0.3s ${SPRING}` },
+              [`.group:hover & .arrow`]: { transform: 'translateX(3px)' },
+            }}
+          >
+            <Icon size={{ base: 'xs', md: 'sm' }}>
+              <SlidersHorizontal />
+            </Icon>
+            <Box as="span" css={{ [NO_HOVER]: { display: 'none' } }}>
+              Edit in RAWtisserie
+            </Box>
+            <Box as="span" display="none" css={{ [NO_HOVER]: { display: 'inline' } }}>
+              Edit
+            </Box>
+            <Icon size={{ base: 'xs', md: 'sm' }} className="arrow" css={{ [NO_HOVER]: { display: 'none' } }}>
+              <ArrowRight />
+            </Icon>
+          </HStack>
+        </ShowcaseLink>
+      </Box>
     </Box>
   );
 }

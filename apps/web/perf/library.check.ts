@@ -15,7 +15,8 @@ import { type Browser, type Download, type Page, chromium, firefox } from 'playw
 import { type PreviewServer, build, preview } from 'vite';
 import { existsSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import { defaultEditParams } from '@rawtisserie/pipeline';
+import { defaultEditParams, updateInstance } from '@rawtisserie/pipeline';
+import { DEMO_LABEL, demoSearch } from '../src/landing/handoff.ts';
 import type { Photo, PhotoDetail, ServerExport, TrashItem, ZoomInfo } from '@rawtisserie/api';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -500,8 +501,12 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
       const given = { ...detail(p), ...patched.get(p.id) };
       return detailsHeld.then(() => json(given));
     }
-    // Through a share, a version's details carry its current recipe.
-    if (p && shared) return json({ ...detail(p), editParams: recipes[p.id] ?? null });
+    // Through a share, a version's details carry its history: here, its current recipe alone.
+    if (p && shared) {
+      const recipe = recipes[p.id];
+      const history = recipe ? [{ seq: 1, label: 'Defaults', createdAt: '2024-01-01T00:00:00.000Z', recipe }] : [];
+      return json({ ...detail(p), editParams: recipe ?? null, history, historyEnd: history.length });
+    }
     if (p) return json({ ...detail(p), ...patched.get(p.id) });
     if (path === '/api/presets') return json({ presets: [] });
     if (path === '/api/collections' && method === 'POST') {
@@ -1300,6 +1305,32 @@ test('a share that hides its metadata has no filters, panels or sort by it', asy
     shareMetadata = true;
   }
 });
+
+test(
+  'the landing page’s demo continues in the developer, through the showcase’s share',
+  { skip: !existsSync(RAW) },
+  async () => {
+    const fromDemo = updateInstance(defaultEditParams, 'exposure', 'exposure', { params: { ev: 2.25 } });
+    /** The developer of `v1` through the share, at `search`, once the photo is in, its history unfolded. */
+    const develop = async (search: string) => {
+      await open('/shared/s1');
+      originals = { p1: RAW };
+      recipes = { v1: defaultEditParams };
+      await page.goto(`${page.url().split('/shared/')[0]}/shared/s1/versions/v1/develop${search}`);
+      // Once the photo is in: until then, the panels are inert.
+      await page.waitForFunction(() => !document.querySelector('aside[inert]'), null, { timeout: 60_000 });
+      await page.getByRole('button', { name: 'History', exact: true }).click();
+      await page.getByText('Defaults', { exact: true }).waitFor();
+    };
+    // Settings for another version are left out.
+    await develop(demoSearch('v2', fromDemo));
+    assert.equal(await page.getByText(DEMO_LABEL).count(), 0);
+    // For this one, an entry after the version's own history, current.
+    await develop(demoSearch('v1', fromDemo));
+    await page.getByText(DEMO_LABEL, { exact: true }).waitFor();
+    await page.getByText('+2.25 EV').first().waitFor();
+  },
+);
 
 test(
   'a large export is saved in parts, each deleting the one before from storage',

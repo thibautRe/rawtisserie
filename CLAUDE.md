@@ -430,7 +430,11 @@ documentation site) are in docs/guide/.
   `cargo run --release --example demo_raw -- photo.ARW out.dng 1800`, listed in
   `samples.ts` with their edit (AVIF), their version's geometry and a thumbnail of the
   demo's start (the default recipe, auto-tuned, in that geometry: how it's made is said there). It loads
-  nothing of the pipeline until scrolled near. Unlike the app (dark), it follows the
+  nothing of the pipeline until scrolled near. Its photos are versions in a link share of
+  rawtisserie.com's library (`landing/handoff.ts`, `SHOWCASE`): the gallery opens them in the
+  developer, and the demo continues there with its settings in the address (`?demo=`, the
+  `DEMO_KINDS` modules, applied to the version's first entry by `withDemo`). A sample
+  added there needs its version in that share. Unlike the app (dark), it follows the
   system's light or dark mode (`lib/documentLook.ts`), so use semantic tokens there. In a browser: `npm run test:landing -w @rawtisserie/web`.
 - `/ui` (`pages/UiPage.tsx`) shows the UI's building blocks on one page, with static data
   and a dark/light toggle: add new shared components and patterns there. Fonts are tokens (`theme.ts`): `heading`, `body`, `label` (small uppercase

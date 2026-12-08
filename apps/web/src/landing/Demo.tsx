@@ -37,18 +37,21 @@ import {
   updateInstance,
   whitePreservingToMatrix,
 } from '@rawtisserie/pipeline';
-import { ArrowRight, RotateCcw, SquareSplitHorizontal, WandSparkles } from 'lucide-react';
+import { ArrowRight, Plus, RotateCcw, SquareSplitHorizontal, WandSparkles } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { useNavigate } from 'react-router';
 import { fetchBytes } from '../api/client.ts';
 import { backendMeasures } from '../develop/autoTune.ts';
 import { LocalRenderBackend } from '../develop/localRenderBackend.ts';
 import { TEMPERATURE_SOFT, TEMPERATURE_TRACK } from '../develop/modulePanel/calibration.ts';
 import { sinhCurve, tracks } from '../develop/slider.ts';
 import { useRenderLoop, type Job } from '../develop/useRenderLoop.ts';
+import { PHOTO_ACCEPT } from '../lib/format.ts';
 import { useElementSize } from '../lib/useElementSize.ts';
 import { DemoSlider } from './DemoSlider.tsx';
+import { demoSearch, pickFile, showcasePath } from './handoff.ts';
 import { SAMPLES, type Sample } from './samples.ts';
+import { ShowcaseLink } from './ShowcaseLink.tsx';
 
 /** Where a sample stands: what the overlay says until the first render. */
 type Stage =
@@ -269,6 +272,7 @@ export function Demo() {
             <Image src={s.thumb} alt="" w="full" h="full" objectFit="cover" />
           </Box>
         ))}
+        <OpenOwn />
       </HStack>
 
       <Flex direction={{ base: 'column', md: 'row' }} gap={{ base: '4', md: '6' }} align="stretch">
@@ -387,7 +391,12 @@ export function Demo() {
             <Button size="sm" variant="ghost" disabled={disabled || !edited} onClick={reset}>
               <RotateCcw /> Reset
             </Button>
-            <OpenOwn display={{ base: 'none', md: 'flex' }} ml="auto" />
+            <Continue
+              sample={sample}
+              settings={ready ? recipe : null}
+              display={{ base: 'none', md: 'flex' }}
+              ml="auto"
+            />
           </HStack>
         </Stack>
 
@@ -567,18 +576,78 @@ export function Demo() {
           </Tabs.Root>
         </Box>
       </Flex>
-      <OpenOwn display={{ base: 'flex', md: 'none' }} alignSelf="start" />
+      <Continue
+        sample={sample}
+        settings={ready ? recipe : null}
+        display={{ base: 'flex', md: 'none' }}
+        alignSelf="start"
+      />
     </Stack>
   );
 }
 
-/** The way to the developer: beside compare and reset on wide screens, below the controls on phones. */
-function OpenOwn(props: ButtonProps) {
+/**
+ * On to the app: the sample's version in the developer (through the showcase's share),
+ * with the demo's settings in a history entry of their own (`landing/handoff.ts`). Beside
+ * compare and reset on wide screens, below the controls on phones.
+ */
+function Continue({ sample, settings, ...props }: { sample: Sample; settings: EditParams | null } & ButtonProps) {
   return (
-    <Button size="sm" variant="ghost" colorPalette="orange" asChild {...props}>
-      <Link to="/develop">
-        Open your own RAW file <ArrowRight />
-      </Link>
+    <Button size="sm" colorPalette="orange" disabled={!settings} asChild={!!settings} {...props}>
+      {settings ? (
+        <ShowcaseLink path={showcasePath(sample.version, demoSearch(sample.version, settings))}>
+          Continue editing in RAWtisserie <ArrowRight />
+        </ShowcaseLink>
+      ) : (
+        <>
+          Continue editing in RAWtisserie <ArrowRight />
+        </>
+      )}
     </Button>
+  );
+}
+
+/**
+ * The samples' last tile: one's own RAW file (or image), picked here and opened in the
+ * public developer, which develops it in the browser too.
+ */
+function OpenOwn() {
+  const navigate = useNavigate();
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept={PHOTO_ACCEPT}
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          pickFile(file);
+          void navigate('/develop');
+        }}
+      />
+      <Center
+        as="button"
+        flexShrink={0}
+        w={{ base: '16', md: '20' }}
+        h={{ base: '12', md: '14' }}
+        borderRadius="md"
+        borderWidth="2px"
+        borderStyle="dashed"
+        borderColor="border.emphasized"
+        color="fg.muted"
+        transition="color 0.15s, border-color 0.15s"
+        _hover={{ color: 'orange.fg', borderColor: 'orange.solid' }}
+        _focusVisible={{ outline: '2px solid', outlineColor: 'orange.focusRing', outlineOffset: '2px' }}
+        aria-label="Open your own RAW file"
+        title="Open your own RAW file"
+        onClick={() => input.current?.click()}
+      >
+        <Plus />
+      </Center>
+    </>
   );
 }
