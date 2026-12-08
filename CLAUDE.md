@@ -406,7 +406,10 @@ documentation site) are in docs/guide/.
   needs (`phoneImageTracks`); never mount the canvases again by layout. The
   header shows the scopes or the history in the controls' place (`PhonePanel`), its
   buttons' text in `HeaderLabel`s; the status bar is `compact`. In a browser:
-  `npm run test:phone -w @rawtisserie/web`.
+  `npm run test:phone -w @rawtisserie/web`. The app installs on a home screen (10.3,
+  `apps/web/appManifest.ts`): its manifest and icons are emitted under `/assets/`, since
+  the server answers any other path with the app's page; a file the site needs at a
+  fixed address elsewhere needs a server route.
 - The landing page (roadmap M9, `landing/`): signed out, `/` (`pages/HomePage.tsx`) shows it
   when the server says so (`LANDING_PAGE`, in `GET /api/auth/config`), else the sign-in
   page; an address with a search (the library's filters, `selected`) always signs in first.

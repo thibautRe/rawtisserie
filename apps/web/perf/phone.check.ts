@@ -2,7 +2,8 @@
  * The developer on a phone (roadmap 10.2), in a real browser, on the production build of
  * the public `/develop` page: the image above the controls, the scopes and the history in
  * their place from the header, the status bar's toggles in a menu, and the image beside
- * the controls once the phone is turned, without anything mounted again.
+ * the controls once the phone is turned, without anything mounted again; and the app
+ * installable on a home screen.
  *
  *   npm run test:phone -w @rawtisserie/web
  *
@@ -139,4 +140,20 @@ test('landscape: the image beside the controls, nothing mounted again', async ()
   assert.ok(status.x >= panel.x - 1 && Math.abs(status.y + status.height - LANDSCAPE.height) <= 1);
   await shot('landscape');
   await page.setViewportSize(PORTRAIT);
+});
+
+test('installable on a home screen, opening without the browser’s bars (roadmap 10.3)', async () => {
+  const cdp = await page.context().newCDPSession(page);
+  const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
+  // Playwright's contexts are incognito, where nothing installs: everything else must pass.
+  assert.deepEqual(
+    installabilityErrors.map((e) => e.errorId).filter((id) => id !== 'in-incognito'),
+    [],
+  );
+  const { url } = await cdp.send('Page.getAppManifest');
+  const manifest = await (await page.request.get(url)).json();
+  assert.equal(manifest.display, 'standalone');
+  // Its files are under /assets/, the only folder the server serves as files.
+  for (const icon of manifest.icons as { src: string }[]) assert.match(icon.src, /^\/assets\//);
+  assert.match(new URL(url).pathname, /^\/assets\//);
 });

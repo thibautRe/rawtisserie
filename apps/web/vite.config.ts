@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { appManifest } from './appManifest.ts';
 
 /**
  * Cross-origin isolation, report-only, as the server sends it in production
@@ -12,7 +13,7 @@ const ISOLATION_REPORT_ONLY_HEADERS = {
 };
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), appManifest()],
   server: {
     port: 5173,
     headers: ISOLATION_REPORT_ONLY_HEADERS,
