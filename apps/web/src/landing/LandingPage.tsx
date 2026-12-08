@@ -573,6 +573,12 @@ function Footer() {
               <ChakraLink href={REPOSITORY} target="_blank" rel="noreferrer" color="fg.muted">
                 GitHub
               </ChakraLink>
+              <ChakraLink asChild color="fg.muted">
+                <Link to="/terms">Terms</Link>
+              </ChakraLink>
+              <ChakraLink asChild color="fg.muted">
+                <Link to="/privacy">Privacy</Link>
+              </ChakraLink>
             </HStack>
             <Text color="fg.subtle">The library is in a private beta, by invitation only.</Text>
           </Stack>

@@ -25,6 +25,9 @@ export const router = createBrowserRouter([
           { path: 'versions/:id/develop', element: <LibraryDevelopPage /> },
         ],
       },
+      // The terms of service and the privacy policy, for everyone.
+      { path: '/terms', lazy: async () => ({ Component: (await import('./legal/LegalPage.tsx')).TermsPage }) },
+      { path: '/privacy', lazy: async () => ({ Component: (await import('./legal/LegalPage.tsx')).PrivacyPage }) },
       // Logo ideas (M9), as SVG.
       { path: '/ui/logo', lazy: async () => ({ Component: (await import('./pages/LogoPage.tsx')).LogoPage }) },
       // The library, signed in; signed out, the landing page or the sign-in page (`LANDING_PAGE`).

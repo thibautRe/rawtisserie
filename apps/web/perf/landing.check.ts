@@ -86,6 +86,27 @@ test('served as the landing page, it shows without waiting for the API, in the s
   await page.close();
 });
 
+test('the terms and the privacy policy open from the landing page’s footer, and link to each other', async () => {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await signedOut(page, true);
+  await page.goto(`http://localhost:${PORT}/`);
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  await page.locator('footer').getByRole('link', { name: 'Terms' }).click();
+  await page.waitForURL(/\/terms$/);
+  await page.getByRole('heading', { level: 1, name: 'Terms of service' }).waitFor();
+  assert.equal(await page.title(), 'Terms of service · RAWtisserie');
+  if (shots) await fullShot(page, 'terms');
+  // The terms point to the privacy policy.
+  await page.getByRole('main').getByRole('link', { name: 'privacy policy' }).first().click();
+  await page.getByRole('heading', { level: 1, name: 'Privacy policy' }).waitFor();
+  assert.ok((await page.getByText('OVHcloud').count()) > 0);
+  if (shots) await fullShot(page, 'privacy');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('signed out, a library address signs in first, landing page or not', async () => {
   const page = await browser.newPage();
   await signedOut(page, true);

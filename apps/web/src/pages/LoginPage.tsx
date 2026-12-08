@@ -1,4 +1,16 @@
-import { Alert, Box, Button, Card, Center, Field, Input, Link as ChakraLink, Stack, Text } from '@chakra-ui/react';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  Center,
+  Field,
+  HStack,
+  Input,
+  Link as ChakraLink,
+  Stack,
+  Text,
+} from '@chakra-ui/react';
 import { useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router';
 import { useAuthConfig, useInvitationCheck, useLogin, useMe, useSignup } from '../api/hooks.ts';
@@ -88,6 +100,19 @@ export function LoginPage() {
               >
                 {mode === 'login' ? 'Log in' : 'Create account'}
               </Button>
+              {mode === 'signup' && (
+                <Text textStyle="xs" color="fg.muted">
+                  By creating an account, you agree to the{' '}
+                  <ChakraLink asChild color="orange.fg">
+                    <Link to="/terms">terms of service</Link>
+                  </ChakraLink>{' '}
+                  and the{' '}
+                  <ChakraLink asChild color="orange.fg">
+                    <Link to="/privacy">privacy policy</Link>
+                  </ChakraLink>
+                  .
+                </Text>
+              )}
             </Stack>
           </Card.Body>
         </Card.Root>
@@ -111,6 +136,14 @@ export function LoginPage() {
               <Link to="/develop">Open the developer</Link>
             </ChakraLink>
           </Text>
+          <HStack justify="center" gap="4" mt="3" textStyle="xs">
+            <ChakraLink asChild color="fg.subtle">
+              <Link to="/terms">Terms</Link>
+            </ChakraLink>
+            <ChakraLink asChild color="fg.subtle">
+              <Link to="/privacy">Privacy</Link>
+            </ChakraLink>
+          </HStack>
         </Box>
       </Stack>
     </Center>

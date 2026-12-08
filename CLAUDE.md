@@ -251,6 +251,10 @@ documentation site) are in docs/guide/.
   app follows them (`export/serverExports.ts`) and fetches each file as soon as it's made,
   before its Save or Share, since a share sheet opens only right on a tap. Agents get `export_photos`/`get_export`
   (admin tokens), with an address per export that authorises by itself (`link_hash`).
+- The terms of service and the privacy policy (`apps/web/src/legal/`, `/terms` and
+  `/privacy`) say what rawtisserie.com keeps, where, for how long and who receives it.
+  A change to any of that (a new kind of data, a third party, a retention, a cookie)
+  updates `privacy.md` and `LEGAL_UPDATED` in the same commit.
 - Users delete their account from Settings (`DELETE /api/account`, `accounts/deletion.ts`):
   rows go by the database's cascade from `users`, files by `deleteAccount`. Anything new
   a user owns must go with it: a table referencing `users` cascades, and a file in the
