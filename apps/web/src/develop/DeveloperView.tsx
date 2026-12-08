@@ -336,11 +336,18 @@ export function DeveloperView({
   });
   // After the autosave's effect, which listens to the store. Once, when the photo is in.
   const started = useRef(false);
+  /**
+   * Renders wait for this, not only for the photo: one asked for before (with the recipe
+   * known then, the original's until the version's history is in) would show first.
+   */
+  const [begun, setBegun] = useState(false);
   useEffect(() => {
     if (!ready || started.current) return;
     started.current = true;
     if (startWith && store.getState().entries.length === 0) store.restore(startWith);
+    setBegun(true);
   }, [ready, startWith, store]);
+  const renderer = begun ? backend : null;
 
   /** The original shows while \ is held. */
   const [comparing, setComparing] = useState(false);
@@ -652,7 +659,7 @@ export function DeveloperView({
     comparing,
     framing,
   ]);
-  const { frame, error, pending } = useRenderLoop(backend, job);
+  const { frame, error, pending } = useRenderLoop(renderer, job);
   // On the image's frame: again only when the geometry changes, not with every frame.
   const focus = useFocusView(
     showFocus ? focusMap : null,
@@ -694,7 +701,7 @@ export function DeveloperView({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`: render again once denoised.
     [compareParams, job.width, job.height, clipping, dpr, denoisedRenders, comparedOverlays],
   );
-  const { frame: compareFrame, pending: comparePending } = useRenderLoop(backend, compareJob);
+  const { frame: compareFrame, pending: comparePending } = useRenderLoop(renderer, compareJob);
   // The pins' places in the frame, where the worker reads them.
   // Every frame brings a new mapping object: the same one while it says the same, so
   // that a drag doesn't recompute and send them each frame.
@@ -754,7 +761,7 @@ export function DeveloperView({
     };
     return { params: effective, width, height, region, scale, overlays };
   }, [zoom, JSON.stringify(layout), effective, live, dpr, clipping, maskOverlay, toneOverlay, rangeOverlay]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { frame: regionFrame, pending: regionPending } = useRenderLoop(backend, regionJob);
+  const { frame: regionFrame, pending: regionPending } = useRenderLoop(renderer, regionJob);
   const compareRegionJob = useMemo(() => {
     const visible = layout && visibleRegion(layout, zoom);
     if (!compareParams || !zoom || !visible) return null;
@@ -768,7 +775,7 @@ export function DeveloperView({
     };
     return { params: compareParams, width, height, region, scale: 1, overlays, compare: true };
   }, [zoom, JSON.stringify(layout), compareParams, dpr, clipping, comparedOverlays]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { frame: compareRegionFrame, pending: compareRegionPending } = useRenderLoop(backend, compareRegionJob);
+  const { frame: compareRegionFrame, pending: compareRegionPending } = useRenderLoop(renderer, compareRegionJob);
   // A frame of the same image (not of another crop, or of the unedited image).
   const sameImage = (f: Frame | null) =>
     !!f && !!frame && f.sourceWidth === frame.sourceWidth && f.sourceHeight === frame.sourceHeight;
