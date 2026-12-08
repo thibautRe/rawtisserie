@@ -4,7 +4,7 @@ import { db, sessions, sql } from '../db.ts';
 import type Users from '../__generated__/users.ts';
 import type { User } from '@rawtisserie/api';
 
-export const SESSION_COOKIE = 'rawtisserie_session';
+export { SESSION_COOKIE } from './sessionCookie.ts';
 
 /** The signed-in user, as `/api/auth/me` sends it. */
 export type SessionUser = User;
