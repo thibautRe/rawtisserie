@@ -111,9 +111,12 @@ On two test buckets, `rawtisserie-drtest-gra` (GRA) and `rawtisserie-drtest-par`
   `total`, `completed`, `failed`). It took about 2 minutes to start.
 - **Restores:** requested through the API (v1 `POST …/storage/{name}/object/{key}/restore`
   or `…/version/{versionId}/restore`, `{"days": 2}`), for a current version and for one
-  hidden by a delete marker; `restoreStatus.inProgress` says when it's done. **Still to
-  check (within 48 hours):** that they complete, and that the bytes match (the test
-  files' ETags, single-part MD5s, are in the source bucket).
+  hidden by a delete marker; `restoreStatus.inProgress` says when it's done.
+  **Checked 2026-12-08:** the current version's restore (`originals/kept.bin`) was done
+  within 34 hours (`inProgress` false, readable until `expireDate`, 2 days later as
+  asked); downloaded through a presigned GET, its MD5 is the source's ETag. The hidden
+  version's (`originals/to-delete.bin`, `1796639864.278700`) was still in progress then:
+  **still to check** by 2026-12-09 11:00 UTC, OVH's 48 hours.
 - **Uploads and downloads without an S3 user:** v1's `…/storage/{name}/presign` gives a
   URL for a PUT, GET or DELETE, which `curl` uses.
 - **Creating a bucket** with `encryption`, `objectLock` and `tags` in one request was

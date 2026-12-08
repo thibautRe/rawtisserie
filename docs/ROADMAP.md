@@ -494,7 +494,8 @@ holds keys that can delete both. This is what's left of 7.3.
    - Done 2026-12-07: the dumps bucket's lifecycle rule, and the test buckets
      (`rawtisserie-drtest-gra`, `rawtisserie-drtest-par`): everything works except
      restores, not yet checked ([Tested 2026-12-07](DISASTER-RECOVERY.md#tested-2026-12-07)).
-   - **Due 2026-12-09:** check the two restores requested 2026-12-07 in
+   - 2026-12-08: `originals/kept.bin` restored, and its bytes match. **Due 2026-12-09
+     (after 11:00 UTC):** the hidden version's restore, as below. Check the two restores requested 2026-12-07 in
      `rawtisserie-drtest-par` (`originals/kept.bin`, and `originals/to-delete.bin`
      version `1796639864.278700`, hidden by a delete marker): `restoreStatus.inProgress`
      false, then download each (a presigned GET) and compare its MD5 with the source's
