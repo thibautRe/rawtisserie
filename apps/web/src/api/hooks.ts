@@ -37,6 +37,7 @@ import type {
   BulkPatch,
   FacetValue,
   Facets,
+  AccountDeletion,
   FilterPreset,
   Invitation,
   Photo,
@@ -603,6 +604,19 @@ export function useTrashSummary() {
 export function useChangePassword() {
   return useMutation({
     mutationFn: (body: { currentPassword: string; newPassword: string }) => api.post('/api/auth/password', body),
+  });
+}
+
+/** Delete the user's account and everything in it; signed out, as by `useLogout`. */
+export function useDeleteAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AccountDeletion) => api.delete('/api/account', body),
+    onSuccess: () => {
+      clearOriginals();
+      qc.clear();
+      qc.setQueryData(['me'], null);
+    },
   });
 }
 

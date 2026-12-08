@@ -135,7 +135,8 @@ async function sendFile(reply: FastifyReply, row: ExportRow, position: number) {
 }
 
 /** Delete exports (their files, then their rows). */
-async function deleteExports(rows: { id: string }[]) {
+/** Delete exports, their files first. */
+export async function deleteExports(rows: { id: string }[]) {
   for (const { id } of rows) {
     const items = (await db.query(sql`
       SELECT position FROM export_items WHERE export_id = ${id} AND status = 'done'`)) as { position: number }[];

@@ -2,7 +2,7 @@
  * A user's storage, and the admins' pages: users with their usage and quota, and
  * invitations. Quotas are in bytes here; the UI shows and takes GB.
  */
-import type { AdminStats, AdminUser, Invitation } from '@rawtisserie/api';
+import type { AccountDeletion, AdminStats, AdminUser, Invitation } from '@rawtisserie/api';
 import type { FastifyInstance } from 'fastify';
 import type { RenderQueue } from '../render/queue.ts';
 import { z } from 'zod';
@@ -13,6 +13,14 @@ import { badRequest, notFound } from '../errors.ts';
 import type Invitations from '../__generated__/invitations.ts';
 import { invitationStatus, newInvitationCode } from './invitations.ts';
 import { storageUsage } from './quota.ts';
+import { deleteAccount } from './deletion.ts';
+import { SESSION_COOKIE } from '../auth/sessions.ts';
+import { verifyPassword } from '../auth/password.ts';
+import { RATE_LIMITS } from '../limits.ts';
+import type { Fits } from '../photos/query.ts';
+
+const Deletion = z.object({ password: z.string().min(1).max(1024) });
+type _SentDeletion = Fits<AccountDeletion, z.input<typeof Deletion>>;
 import { notForAgents } from '../mcp/exposure.ts';
 
 const Id = z.object({ id: z.uuid() });
@@ -86,6 +94,41 @@ export async function accountRoutes(app: FastifyInstance, { renderQueue }: { ren
     '/api/account/storage',
     { config: { mcp: notForAgents("the user's account and storage, in the settings") }, preHandler: requireUser },
     async (request) => storageUsage(db, currentUser(request).id),
+  );
+
+  /**
+   * Delete the user's account and everything in it, once they've typed their password
+   * again. The instance's last admin can't: someone must be left to run it.
+   */
+  app.delete(
+    '/api/account',
+    {
+      config: {
+        mcp: notForAgents('deleting an account is the user’s, in the settings'),
+        rateLimit: RATE_LIMITS.passwordChange,
+      },
+      preHandler: requireUser,
+    },
+    async (request, reply) => {
+      const { password } = Deletion.parse(request.body);
+      const user = (
+        await db.query(sql`SELECT id, is_admin, password_hash FROM users WHERE id = ${currentUser(request).id}`)
+      )[0] as {
+        id: string;
+        is_admin: boolean;
+        password_hash: string;
+      };
+      if (!(await verifyPassword(password, user.password_hash))) throw badRequest('The password is wrong');
+      if (user.is_admin) {
+        const [{ others }] = await db.query(
+          sql`SELECT count(*)::int AS others FROM users WHERE is_admin AND id <> ${user.id}`,
+        );
+        if (!others) throw badRequest('You’re the only admin: make someone else one first, so the instance keeps one');
+      }
+      await deleteAccount(user.id, request.log);
+      reply.clearCookie(SESSION_COOKIE, { path: '/' });
+      return { ok: true };
+    },
   );
 
   // ── Admin ─────────────────────────────────────────────────────────────────

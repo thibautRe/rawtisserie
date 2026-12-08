@@ -20,10 +20,11 @@ import {
 } from '@chakra-ui/react';
 import { Ban, Bot, ChevronRight, Copy, Ellipsis, KeyRound, Pencil, Send, Server, Trash2, Unplug } from 'lucide-react';
 import { useState } from 'react';
-import { Link, Outlet } from 'react-router';
+import { Link, Outlet, useNavigate } from 'react-router';
 import {
   useAccessTokens,
   useChangePassword,
+  useDeleteAccount,
   useConnectInstance,
   useCreateAccessToken,
   useDisconnectInstance,
@@ -122,6 +123,93 @@ function StorageSection() {
   );
 }
 
+/**
+ * Deleting the account, at the bottom of its section: a dialog says what goes and asks
+ * for the password again. Then signed out, on the home page.
+ */
+function DeleteAccount() {
+  const remove = useDeleteAccount();
+  const navigate = useNavigate();
+  const { data: storage } = useStorage();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!password) return;
+    remove.mutate({ password }, { onSuccess: () => void navigate('/', { replace: true }) });
+  };
+  return (
+    <>
+      <HStack justify="space-between" gap="4" wrap="wrap" mt="5" pt="5" borderTopWidth="1px">
+        <Box>
+          <Text fontWeight="medium">Delete account</Text>
+          <Text textStyle="sm" color="fg.muted">
+            Your photos, edits and everything else in your library, for good.
+          </Text>
+        </Box>
+        <Button size="sm" variant="outline" colorPalette="red" onClick={() => setOpen(true)}>
+          Delete account…
+        </Button>
+      </HStack>
+      <Dialog.Root
+        open={open}
+        onOpenChange={(e) => !e.open && setOpen(false)}
+        onExitComplete={() => {
+          setPassword('');
+          remove.reset();
+        }}
+        size="sm"
+        role="alertdialog"
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content asChild>
+              <form onSubmit={submit}>
+                <Dialog.Header>
+                  <Dialog.Title>Delete your account?</Dialog.Title>
+                </Dialog.Header>
+                <Dialog.Body>
+                  <Stack gap="4">
+                    <Text>
+                      Your photos
+                      {storage ? ` (${formatBytes(storage.used)} of originals)` : ''}, their edits and versions, your
+                      tags, collections, presets, styles, LUTs, shares and connections are deleted, and you’re signed
+                      out. This can’t be undone: download what you want to keep first.
+                    </Text>
+                    <Field.Root invalid={remove.isError}>
+                      <Field.Label>Your password</Field.Label>
+                      <Input
+                        autoFocus
+                        type="password"
+                        autoComplete="current-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                      />
+                      <Field.ErrorText>{remove.error?.message}</Field.ErrorText>
+                    </Field.Root>
+                  </Stack>
+                </Dialog.Body>
+                <Dialog.Footer>
+                  <Dialog.ActionTrigger asChild>
+                    <Button variant="outline">Cancel</Button>
+                  </Dialog.ActionTrigger>
+                  <Button type="submit" colorPalette="red" loading={remove.isPending} disabled={!password}>
+                    Delete my account
+                  </Button>
+                </Dialog.Footer>
+                <Dialog.CloseTrigger asChild>
+                  <CloseButton size="sm" />
+                </Dialog.CloseTrigger>
+              </form>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
+    </>
+  );
+}
+
 /** A section's own action (Change password…, Connect an instance…): raised off the card. */
 const SECTION_BUTTON = {
   variant: 'outline',
@@ -183,6 +271,7 @@ function AccountSection() {
           Change password…
         </Button>
       </HStack>
+      <DeleteAccount />
 
       <Dialog.Root open={editing} onOpenChange={(e) => !e.open && close()} onExitComplete={reset} size="sm">
         <Portal>

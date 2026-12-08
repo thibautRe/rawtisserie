@@ -251,6 +251,10 @@ documentation site) are in docs/guide/.
   app follows them (`export/serverExports.ts`) and fetches each file as soon as it's made,
   before its Save or Share, since a share sheet opens only right on a tap. Agents get `export_photos`/`get_export`
   (admin tokens), with an address per export that authorises by itself (`link_hash`).
+- Users delete their account from Settings (`DELETE /api/account`, `accounts/deletion.ts`):
+  rows go by the database's cascade from `users`, files by `deleteAccount`. Anything new
+  a user owns must go with it: a table referencing `users` cascades, and a file in the
+  object store is deleted there (`deletion.test.ts`, on `TEST_DATABASE_URL`).
 - Storage quotas count original files only (`accounts/quota.ts`); anything new that
   stores user files must decide whether it counts, and check `fits` before storing.
   Admin-only routes use `requireAdmin` (and the page checks `isAdmin` too).

@@ -831,6 +831,11 @@ export interface NewShare {
   showMetadata?: boolean;
 }
 
+/** `DELETE /api/account`: the account and everything in it, confirmed by its password. */
+export interface AccountDeletion {
+  password: string;
+}
+
 export interface SharePatch {
   name?: string;
   allowOriginals?: boolean;

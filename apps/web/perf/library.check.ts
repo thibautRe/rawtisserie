@@ -112,6 +112,8 @@ let flaky = new Set<string>();
 let zoomInfos: Record<string, ZoomInfo> = {};
 /** Until it settles, a version's details (`/api/versions/:id`) aren't given. */
 let detailsHeld: Promise<void> | null = null;
+/** The account was deleted (`DELETE /api/account`): signed out from then on. */
+let accountDeleted = false;
 /** Until it settles, `/api/versions/:id/zoom` doesn't answer. */
 let zoomHeld: Promise<void> | null = null;
 /** Imports: what `/api/photos/check` knows, and the files whose upload fails next. */
@@ -257,6 +259,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   zoomInfos = {};
   zoomHeld = null;
   detailsHeld = null;
+  accountDeleted = false;
   siblings = {};
   knownHashes = {};
   knownNames = new Set();
@@ -387,6 +390,14 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
       }
       return json({ versions: [] });
     }
+    if (path === '/api/account' && method === 'DELETE') {
+      const { password } = route.request().postDataJSON() as { password: string };
+      if (password !== 'the password') return route.fulfill({ status: 400, json: { error: 'The password is wrong' } });
+      accountDeleted = true;
+      return json({ ok: true });
+    }
+    if (path === '/api/auth/me' && accountDeleted)
+      return route.fulfill({ status: 401, json: { error: 'Not logged in' } });
     if (path === '/api/auth/me') return json({ user: { id: 'u', email: 'a@b.c', displayName: 'A', isAdmin: admin } });
     if (path === '/api/exports' && method === 'POST') {
       const { target, settings } = route.request().postDataJSON() as ServerExport & { target: { ids: string[] } };
@@ -424,7 +435,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
       serverExports = serverExports.map((x) => (x === e ? done : x));
       return json(done);
     }
-    if (path === '/api/account/storage') return json({ used: 0, quota: null });
+    if (path === '/api/account/storage') return json({ used: 2_000_000_000, trash: 0, quota: null });
     if (path === '/api/versions/position') {
       const q = url.searchParams.get('q') ?? '';
       const listed = (q.startsWith('many') ? MANY : PHOTOS).filter((p) => p.filename.includes(q));
@@ -1440,6 +1451,28 @@ test(
     );
   },
 );
+
+test('an account is deleted from the settings once its password is typed again, then signed out', async () => {
+  await open('/settings');
+  await page.getByRole('button', { name: 'Delete account…' }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Delete your account?' });
+  const confirm = dialog.getByRole('button', { name: 'Delete my account' });
+  // It says how much goes.
+  await dialog.getByText(/1\.9 GB of originals/).waitFor();
+  assert.equal(await confirm.isDisabled(), true);
+  await dialog.getByLabel('Your password').fill('a wrong one');
+  await confirm.click();
+  await dialog.getByText('The password is wrong').waitFor();
+  assert.equal(accountDeleted, false);
+  await dialog.getByLabel('Your password').fill('the password');
+  await confirm.click();
+  // Signed out: away from the settings, on the sign-in page.
+  await page.waitForURL(/\/login/);
+  assert.deepEqual(
+    sent.filter((x) => x.path === '/api/account').map((x) => x.body),
+    [{ password: 'a wrong one' }, { password: 'the password' }],
+  );
+});
 
 /** How far two images are, on average per channel (0–255), compared at 32 × 32. */
 async function meanDifference(a: Buffer, b: Buffer): Promise<number> {
