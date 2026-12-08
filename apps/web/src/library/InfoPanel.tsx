@@ -556,7 +556,7 @@ function SinglePanel({
           )}
         </HStack>
 
-        {!inLoupe && (
+        {!inLoupe && access.metadata && (
           <Culling
             rating={photo.rating}
             flag={photo.flag}
@@ -567,27 +567,36 @@ function SinglePanel({
         )}
       </PanelBlock>
 
-      <PanelBlock
-        title="Collection"
-        actions={
-          access.edit && (
-            <Button size="2xs" variant="ghost" color="fg.muted" onClick={() => onMoveToCollection(photo.collectionId)}>
-              Move…
-            </Button>
-          )
-        }
-      >
-        <CollectionName id={photo.collectionId} onShow={(id) => onShowFilter('collection', id)} />
-      </PanelBlock>
+      {access.metadata && (
+        <>
+          <PanelBlock
+            title="Collection"
+            actions={
+              access.edit && (
+                <Button
+                  size="2xs"
+                  variant="ghost"
+                  color="fg.muted"
+                  onClick={() => onMoveToCollection(photo.collectionId)}
+                >
+                  Move…
+                </Button>
+              )
+            }
+          >
+            <CollectionName id={photo.collectionId} onShow={(id) => onShowFilter('collection', id)} />
+          </PanelBlock>
 
-      <PanelBlock title="Tags">
-        <PhotoTags
-          key={photo.id}
-          tags={photo.tags}
-          onChange={access.edit ? (tags) => save({ tags }) : undefined}
-          onShow={(tag) => onShowFilter('tag', tag)}
-        />
-      </PanelBlock>
+          <PanelBlock title="Tags">
+            <PhotoTags
+              key={photo.id}
+              tags={photo.tags}
+              onChange={access.edit ? (tags) => save({ tags }) : undefined}
+              onShow={(tag) => onShowFilter('tag', tag)}
+            />
+          </PanelBlock>
+        </>
+      )}
 
       <PanelBlock
         title="Capture"
@@ -913,32 +922,36 @@ function BulkPanel({
             {count > photos.length && ' (of those shown)'}
           </Text>
         </Box>
-        <Culling
-          rating={same((p) => p.rating) ?? null}
-          flag={same((p) => p.flag)}
-          colorLabel={same((p) => p.colorLabel)}
-          onChange={onPatch}
-          readOnly={!access.edit}
-        />
-      </PanelBlock>
-      <PanelBlock title={count > photos.length ? 'Tags in common (of those shown)' : 'Tags in common'}>
-        {access.edit ? (
-          <EditableTags
-            tags={commonTags}
-            placeholder="Add a tag to all…"
-            onShow={(tag) => onShowFilter('tag', tag)}
-            onEdit={(add, remove) =>
-              onPatch({ ...(add.length && { addTags: add }), ...(remove.length && { removeTags: remove }) })
-            }
-            where="on the selected photos"
-            empty={NONE_IN_COMMON}
+        {access.metadata && (
+          <Culling
+            rating={same((p) => p.rating) ?? null}
+            flag={same((p) => p.flag)}
+            colorLabel={same((p) => p.colorLabel)}
+            onChange={onPatch}
+            readOnly={!access.edit}
           />
-        ) : commonTags.length ? (
-          <TagList tags={commonTags} onShow={(tag) => onShowFilter('tag', tag)} />
-        ) : (
-          NONE_IN_COMMON
         )}
       </PanelBlock>
+      {access.metadata && (
+        <PanelBlock title={count > photos.length ? 'Tags in common (of those shown)' : 'Tags in common'}>
+          {access.edit ? (
+            <EditableTags
+              tags={commonTags}
+              placeholder="Add a tag to all…"
+              onShow={(tag) => onShowFilter('tag', tag)}
+              onEdit={(add, remove) =>
+                onPatch({ ...(add.length && { addTags: add }), ...(remove.length && { removeTags: remove }) })
+              }
+              where="on the selected photos"
+              empty={NONE_IN_COMMON}
+            />
+          ) : commonTags.length ? (
+            <TagList tags={commonTags} onShow={(tag) => onShowFilter('tag', tag)} />
+          ) : (
+            NONE_IN_COMMON
+          )}
+        </PanelBlock>
+      )}
       <PanelBlock title="Actions">
         {(access.edit || access.originals) && (
           <Button size="xs" variant="outline" onClick={onExport} title={`Export (${commandLabel('Ctrl+E')})`}>

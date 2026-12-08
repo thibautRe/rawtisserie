@@ -101,6 +101,8 @@ let originals: Record<string, string> = {};
 let recipes: Record<string, unknown> = {};
 /** Whether the share `s1` (`/shared/s1`, the library's photos) gives the original files. */
 let shareOriginals = true;
+/** Whether it shows its photos' tags, ratings and collections. */
+let shareMetadata = true;
 /** Originals whose next download fails with a server error. */
 let flaky = new Set<string>();
 /** What `/api/versions/:id/zoom` gives, by version (the others aren't found). */
@@ -284,6 +286,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
         ownerName: 'Bo',
         role: 'view',
         allowOriginals: shareOriginals,
+        showMetadata: shareMetadata,
         own: false,
       });
     const path = shared ? `/api${shared[1]}` : url.pathname;
@@ -1281,6 +1284,22 @@ test(
     await page.getByText('Exported beach-1.jpg').waitFor();
   },
 );
+
+test('a share that hides its metadata has no filters, panels or sort by it', async () => {
+  shareMetadata = false;
+  try {
+    await open('/shared/s1?q=beach');
+    await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
+    await cards().first().click();
+    await page.getByText('beach-1.ARW').first().waitFor();
+    for (const title of ['Collections', 'Collection', 'Tags', 'Label'])
+      assert.equal(await page.getByText(title, { exact: true }).count(), 0, title);
+    const sorts = await page.getByRole('combobox', { name: 'Sort' }).locator('option').allTextContents();
+    assert.ok(!sorts.includes('Highest rated'), sorts.join());
+  } finally {
+    shareMetadata = true;
+  }
+});
 
 test(
   'a large export is saved in parts, each deleting the one before from storage',

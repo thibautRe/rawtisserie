@@ -12,7 +12,15 @@ import { HttpError, notFound } from '../errors.ts';
 import type Photos from '../__generated__/photos.ts';
 import { ZoomError } from '../render/zoom.ts';
 import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow } from './dto.ts';
-import { FILE_FORMAT, type PhotoFilters, type PhotoListQuery, orderBy, type Scope, whereClause } from './query.ts';
+import {
+  FILE_FORMAT,
+  type PhotoFilters,
+  type PhotoListQuery,
+  listSort,
+  orderBy,
+  type Scope,
+  whereClause,
+} from './query.ts';
 import { RENDER_FORMATS, type RenderFormat, type RenderSize, originalKey, renderKey } from './storage.ts';
 import { VERSION_TAG_LEVELS } from './tags.ts';
 import { storage } from '../storage/index.ts';
@@ -47,7 +55,7 @@ export async function listPage(
   const [rows, [{ count }], outside] = await Promise.all([
     db.query(sql`
       SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM}
-      WHERE ${where} ORDER BY ${orderBy(q)} LIMIT ${q.limit} OFFSET ${q.offset}`),
+      WHERE ${where} ORDER BY ${orderBy(listSort(scope, q))} LIMIT ${q.limit} OFFSET ${q.offset}`),
     db.query(sql`SELECT count(*)::int AS count FROM ${VERSIONS_FROM} WHERE ${where}`),
     keep.length
       ? db.query(sql`
@@ -67,7 +75,7 @@ export async function listPage(
 export async function positionOf(scope: Scope, q: ListQuery, version: string): Promise<VersionPosition> {
   const [row] = await db.query(sql`
     SELECT n FROM (
-      SELECT v.id, (row_number() OVER (ORDER BY ${orderBy(q)}) - 1)::int AS n
+      SELECT v.id, (row_number() OVER (ORDER BY ${orderBy(listSort(scope, q))}) - 1)::int AS n
       FROM ${VERSIONS_FROM} WHERE ${whereClause(scope, q)}
     ) listed WHERE id = ${version}`);
   return { index: (row?.n as number | undefined) ?? null };
@@ -77,9 +85,16 @@ type SQLColumn = 'camera_model' | 'lens';
 
 /**
  * Distinct values (with counts) to populate the filter sidebar. Without `imports`, the
- * imports' list is left empty (a share's viewers don't get the owner's imports).
+ * imports' list is left empty (a share's viewers don't get the owner's imports). A share
+ * hiding its metadata (`Scope.hideMetadata`) lists no tags, ratings or collections.
  */
 export async function facetsOf(scope: Scope, filters: PhotoFilters, { imports = true } = {}): Promise<Facets> {
+  const facets = await allFacetsOf(scope, filters, imports);
+  if (!scope.hideMetadata) return facets;
+  return { ...facets, tags: [], ratings: [], collections: [], ranges: { ...facets.ranges, untagged: 0 } };
+}
+
+async function allFacetsOf(scope: Scope, filters: PhotoFilters, imports: boolean): Promise<Facets> {
   const where = whereClause(scope, filters);
   const facet = (column: SQLColumn) =>
     db.query(sql`
@@ -131,7 +146,8 @@ export async function facetsOf(scope: Scope, filters: PhotoFilters, { imports = 
  * library has every collection; a share, those holding its photos and the ones leading
  * to them.
  */
-export function collectionsIn(scope: Scope) {
+export async function collectionsIn(scope: Scope) {
+  if (scope.hideMetadata) return [];
   const counts = sql`
     SELECT p.collection_id, count(DISTINCT p.id) AS photos, max(p.captured_at) AS latest
     FROM ${VERSIONS_FROM} WHERE ${whereClause(scope, {})} GROUP BY 1`;

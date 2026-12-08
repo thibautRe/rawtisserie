@@ -197,6 +197,21 @@ function ShareCard({ share }: { share: Share }) {
             <Checkbox.Control />
             <Checkbox.Label>Give the original files</Checkbox.Label>
           </Checkbox.Root>
+          <Checkbox.Root
+            size="sm"
+            checked={share.showMetadata}
+            onCheckedChange={(e) =>
+              update.mutate(
+                { id: share.id, patch: { showMetadata: e.checked === true } },
+                { onError: failed('Could not change it') },
+              )
+            }
+            title="Their tags, rating, pick or reject, colour label and collection, which they can then filter by."
+          >
+            <Checkbox.HiddenInput />
+            <Checkbox.Control />
+            <Checkbox.Label>Show tags, ratings and collections</Checkbox.Label>
+          </Checkbox.Root>
 
           <Stack gap="1.5">
             <HStack justify="space-between">

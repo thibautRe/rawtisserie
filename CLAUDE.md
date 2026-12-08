@@ -227,9 +227,13 @@ documentation site) are in docs/guide/.
   renders) serve both one's own library and shares. A new library read goes there and
   gets a shared route, and `shares/scope.test.ts` (on `TEST_DATABASE_URL`)
   must call it with photos outside the share: it lists every `/api/shared/:key` route.
-  Through a share there's no location (`sharedVersionDto`), history is the current
-  recipe only, and originals and LUT tables are served only if the share gives
-  originals and a recipe in it uses them. In the app, `LibraryScope`
+  Through a share there's no location (`sharedVersionDto`), history is whole (as stored),
+  and originals and LUT tables are served only if the share gives originals and a recipe
+  in it uses them (any history entry). Tags, rating, flag, colour label and collection
+  show only if the share says so (`show_metadata`): otherwise `Scope.hideMetadata` leaves
+  the audience's filters, search and sort by them out in `whereClause`/`listSort`, and
+  facets and DTOs carry none; a new filter or field of curation or filing joins
+  `METADATA_FILTERS` or `UNFILED`, and the app hides it without `LibraryAccess.metadata`. In the app, `LibraryScope`
   (`lib/libraryScope.tsx`) points the library's read hooks at a share (`scopedKey` keeps
   its cache apart); the library view is saved per scope (`savedLibraryView(path)`). A
   share opens in the library's own page and panels (`SharedLayout`), and what may be done

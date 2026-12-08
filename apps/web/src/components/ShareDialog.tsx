@@ -1,6 +1,6 @@
 /**
  * Share a selection of the library (roadmap 8.18): a name, whether viewers get the
- * originals, and the share is made; who it's for is chosen in the settings' Sharing tab,
+ * originals and see the photos' metadata, and the share is made; who it's for is chosen in the settings' Sharing tab,
  * where it opens.
  */
 import { Button, Checkbox, CloseButton, Dialog, HStack, Input, Portal, Stack, Text } from '@chakra-ui/react';
@@ -24,6 +24,7 @@ export function ShareDialog({ request, onClose }: { request: ShareRequest | null
   const create = useCreateShare();
   const navigate = useNavigate();
   const [allowOriginals, setAllowOriginals] = useState(false);
+  const [showMetadata, setShowMetadata] = useState(false);
   const byFilter = !!request && 'filter' in request.target && !request.target.except.length;
   return (
     <Dialog.Root open={!!request} onOpenChange={(e) => !e.open && onClose()} size="sm">
@@ -37,7 +38,7 @@ export function ShareDialog({ request, onClose }: { request: ShareRequest | null
                 if (!request) return;
                 const name = String(new FormData(e.currentTarget).get('name') ?? '').trim() || request.name;
                 create.mutate(
-                  { name, target: request.target, allowOriginals },
+                  { name, target: request.target, allowOriginals, showMetadata },
                   {
                     onSuccess: () => {
                       onClose();
@@ -59,7 +60,8 @@ export function ShareDialog({ request, onClose }: { request: ShareRequest | null
                     {byFilter
                       ? 'Shared as the filters select them: photos that match them later are shared too, and those you move to the trash leave at once.'
                       : 'These photos only. Those you move to the trash leave the share at once.'}{' '}
-                    People see them as your current edits render them, without their location, and can change nothing.
+                    People see them as your current edits render them, with each edit’s history, without their location,
+                    and can change nothing.
                   </Text>
                   <Checkbox.Root checked={allowOriginals} onCheckedChange={(e) => setAllowOriginals(!!e.checked)}>
                     <Checkbox.HiddenInput />
@@ -69,6 +71,16 @@ export function ShareDialog({ request, onClose }: { request: ShareRequest | null
                       <Text textStyle="xs" color="fg.muted">
                         They can then open photos in the developer (saving nothing) and export them. The files keep
                         everything the camera recorded, location included.
+                      </Text>
+                    </Checkbox.Label>
+                  </Checkbox.Root>
+                  <Checkbox.Root checked={showMetadata} onCheckedChange={(e) => setShowMetadata(!!e.checked)}>
+                    <Checkbox.HiddenInput />
+                    <Checkbox.Control />
+                    <Checkbox.Label>
+                      <Text textStyle="sm">Show tags, ratings and collections</Text>
+                      <Text textStyle="xs" color="fg.muted">
+                        Their tags, rating, pick or reject, colour label and collection, which they can then filter by.
                       </Text>
                     </Checkbox.Label>
                   </Checkbox.Root>

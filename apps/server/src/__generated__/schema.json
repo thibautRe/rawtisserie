@@ -1315,6 +1315,13 @@
         "typeName": "TEXT"
       },
       {
+        "name": "show_metadata",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 16,
+        "typeName": "BOOL"
+      },
+      {
         "name": "updated_at",
         "isNullable": false,
         "hasDefault": true,

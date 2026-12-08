@@ -11,9 +11,11 @@ export interface LibraryAccess {
   edit: boolean;
   /** Have the original files: download them, and open photos in the developer. */
   originals: boolean;
+  /** See the photos' tags, rating, flag, colour label and collection, and filter by them. */
+  metadata: boolean;
 }
 
-export const FULL_ACCESS: LibraryAccess = { edit: true, originals: true };
+export const FULL_ACCESS: LibraryAccess = { edit: true, originals: true, metadata: true };
 
 const Context = createContext<LibraryAccess>(FULL_ACCESS);
 export const LibraryAccessProvider = Context.Provider;

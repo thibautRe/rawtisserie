@@ -815,6 +815,8 @@ export interface Share {
   role: ShareRole;
   /** Viewers may download the originals, and so open photos in the developer. */
   allowOriginals: boolean;
+  /** Viewers see the photos' tags, rating, flag, colour label and collection, and filter by them. */
+  showMetadata: boolean;
   /** The versions it shows now. */
   photos: number;
   members: ShareMember[];
@@ -826,11 +828,13 @@ export interface NewShare {
   name: string;
   target: Target;
   allowOriginals?: boolean;
+  showMetadata?: boolean;
 }
 
 export interface SharePatch {
   name?: string;
   allowOriginals?: boolean;
+  showMetadata?: boolean;
   /** New filters, as the library's query string (its sort is left out): what the share shows from then on. */
   query?: string;
 }
@@ -860,6 +864,8 @@ export interface SharedLibrary {
   ownerName: string;
   role: ShareRole;
   allowOriginals: boolean;
+  /** Its photos' tags, rating, flag, colour label and collection show (`Share.showMetadata`). */
+  showMetadata: boolean;
   /** The signed-in user is its owner (looking at it as viewers see it). */
   own: boolean;
 }

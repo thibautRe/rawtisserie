@@ -198,6 +198,37 @@ export interface Scope {
   ownerId: string;
   /** A share's filters (`ShareFilters`): only what they match is in scope. */
   within?: PhotoFilters;
+  /**
+   * A share that doesn't show its photos' curation and filing (`shares.show_metadata`):
+   * the audience's filters by them are left out, its search doesn't read tags, and
+   * sorting by rating sorts by capture time (`listSort`). The share's own filters still apply.
+   */
+  hideMetadata?: boolean;
+}
+
+/** The filters by curation and filing, which a share without its metadata leaves out. */
+const METADATA_FILTERS = [
+  'tag',
+  'notTag',
+  'tagAny',
+  'untagged',
+  'ratingMin',
+  'rating',
+  'flag',
+  'colorLabel',
+  'collection',
+] as const satisfies readonly (keyof PhotoFilters)[];
+
+/** `f` without its filters by curation and filing. */
+export function withoutMetadata<F extends PhotoFilters>(f: F): F {
+  const rest = { ...f };
+  for (const key of METADATA_FILTERS) delete rest[key];
+  return rest;
+}
+
+/** The sort a list in `scope` is in: by rating only where the ratings show. */
+export function listSort<Q extends { sort: LibrarySort }>(scope: Scope, q: Q): Q {
+  return scope.hideMetadata && q.sort === 'ratingDesc' ? { ...q, sort: 'capturedDesc' } : q;
 }
 
 /** A share's filters: the library's, with more versions by id (a hand-picked share isn't in an address). */
@@ -212,15 +243,16 @@ export function parseShareQuery(query: string): PhotoFilters {
   return ShareFilters.parse(queryFields(query));
 }
 
-export function whereClause(owner: string | Scope, f: PhotoFilters): SQLQuery {
-  const { ownerId, within } = typeof owner === 'string' ? { ownerId: owner, within: undefined } : owner;
+export function whereClause(owner: string | Scope, filters: PhotoFilters): SQLQuery {
+  const { ownerId, within, hideMetadata } = typeof owner === 'string' ? { ownerId: owner } : owner;
+  const f = hideMetadata ? withoutMetadata(filters) : filters;
   const c: SQLQuery[] = [sql`p.owner_id = ${ownerId}`, sql`v.trashed_at IS NULL`];
   if (within) c.push(sql`(${whereClause(ownerId, within)})`);
   if (f.q) {
     const like = `%${f.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+    const inTags = hideMetadata ? sql`` : sql` OR EXISTS (SELECT 1 FROM unnest(v.tags) t WHERE t ILIKE ${like})`;
     c.push(sql`(p.original_filename ILIKE ${like} OR v.name ILIKE ${like} OR v.title ILIKE ${like}
-      OR v.description ILIKE ${like} OR p.camera_model ILIKE ${like} OR p.lens ILIKE ${like}
-      OR EXISTS (SELECT 1 FROM unnest(v.tags) t WHERE t ILIKE ${like}))`);
+      OR v.description ILIKE ${like} OR p.camera_model ILIKE ${like} OR p.lens ILIKE ${like}${inTags})`);
   }
   if (f.stem?.length) c.push(sql`lower(${STEM}) = ANY(${f.stem.map((n) => n.toLowerCase())}::text[])`);
   if (f.camera?.length) c.push(sql`p.camera_model = ANY(${f.camera})`);

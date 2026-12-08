@@ -556,7 +556,7 @@ const FilterBlocks = memo(function FilterBlocks({ search, title }: { search: Lib
   const r = facets?.ranges;
   // A share's library (roadmap 8.18): its collections and tags the owner's to change, its imports not shown.
   const shared = !!useLibraryScope().share;
-  const canEdit = useLibraryAccess().edit;
+  const { edit: canEdit, metadata } = useLibraryAccess();
   // A share's filters being changed (Settings › Sharing's "See filters"), in one's own library.
   const [editedShare] = useEditedShare();
   const editingShare = !shared && !!editedShare;
@@ -591,71 +591,79 @@ const FilterBlocks = memo(function FilterBlocks({ search, title }: { search: Lib
         </PanelBlock>
       )}
 
-      <PanelBlock
-        title="Collections"
-        actions={
-          canEdit && (
+      {metadata && (
+        <PanelBlock
+          title="Collections"
+          actions={
+            canEdit && (
+              <IconButton
+                size="2xs"
+                variant="ghost"
+                color="fg.muted"
+                aria-label="New collection"
+                title="New collection"
+                onClick={() => newCollection.open(null)}
+              >
+                <FolderPlus />
+              </IconButton>
+            )
+          }
+        >
+          <CollectionFilter
+            counts={facets?.collections ?? []}
+            search={search}
+            naming={canEdit ? newCollection : null}
+          />
+          {newCollection.dialog}
+        </PanelBlock>
+      )}
+
+      {metadata && (
+        <PanelBlock title="Label">
+          <HStack gap="0" justify="space-between">
+            <RatingStars ratings={ratings} />
             <IconButton
-              size="2xs"
+              aria-label="Every rating"
+              title={ratingsOpen ? 'Hide every rating' : 'Every rating, with counts: unrated, ranges, any set'}
+              aria-expanded={ratingsOpen}
+              size={{ base: 'sm', md: '2xs' }}
               variant="ghost"
               color="fg.muted"
-              aria-label="New collection"
-              title="New collection"
-              onClick={() => newCollection.open(null)}
+              onClick={() => setRatingsOpen((o) => !o)}
             >
-              <FolderPlus />
+              {ratingsOpen ? <ChevronDown /> : <ChevronRight />}
             </IconButton>
-          )
-        }
-      >
-        <CollectionFilter counts={facets?.collections ?? []} search={search} naming={canEdit ? newCollection : null} />
-        {newCollection.dialog}
-      </PanelBlock>
-
-      <PanelBlock title="Label">
-        <HStack gap="0" justify="space-between">
-          <RatingStars ratings={ratings} />
-          <IconButton
-            aria-label="Every rating"
-            title={ratingsOpen ? 'Hide every rating' : 'Every rating, with counts: unrated, ranges, any set'}
-            aria-expanded={ratingsOpen}
-            size={{ base: 'sm', md: '2xs' }}
-            variant="ghost"
-            color="fg.muted"
-            onClick={() => setRatingsOpen((o) => !o)}
-          >
-            {ratingsOpen ? <ChevronDown /> : <ChevronRight />}
-          </IconButton>
-        </HStack>
-        {ratingsOpen && <RatingList counts={facets?.ratings ?? []} ratings={ratings} />}
-        {/* Each in a slot as wide as a star's button, so they line up under the stars. */}
-        <HStack gap="0">
-          {COLOR_LABELS.map((c) => {
-            const active = p.getAll('colorLabel').includes(c);
-            return (
-              <Center
-                key={c}
-                as="button"
-                boxSize={{ base: '9', md: '6' }}
-                borderRadius="l2"
-                aria-label={`${c} label`}
-                aria-pressed={active}
-                onClick={() => search.toggle('colorLabel', c)}
-              >
-                <Circle
-                  size={{ base: '6', md: '4' }}
-                  bg={LABEL_COLORS[c]}
-                  opacity={active ? 1 : 0.35}
-                  outline={active ? '2px solid' : 'none'}
-                  outlineColor="fg"
-                  outlineOffset="1px"
-                />
-              </Center>
-            );
-          })}
-        </HStack>
-        <FlagFilter search={search} />
-      </PanelBlock>
+          </HStack>
+          {ratingsOpen && <RatingList counts={facets?.ratings ?? []} ratings={ratings} />}
+          {/* Each in a slot as wide as a star's button, so they line up under the stars. */}
+          <HStack gap="0">
+            {COLOR_LABELS.map((c) => {
+              const active = p.getAll('colorLabel').includes(c);
+              return (
+                <Center
+                  key={c}
+                  as="button"
+                  boxSize={{ base: '9', md: '6' }}
+                  borderRadius="l2"
+                  aria-label={`${c} label`}
+                  aria-pressed={active}
+                  onClick={() => search.toggle('colorLabel', c)}
+                >
+                  <Circle
+                    size={{ base: '6', md: '4' }}
+                    bg={LABEL_COLORS[c]}
+                    opacity={active ? 1 : 0.35}
+                    outline={active ? '2px solid' : 'none'}
+                    outlineColor="fg"
+                    outlineOffset="1px"
+                  />
+                </Center>
+              );
+            })}
+          </HStack>
+          <FlagFilter search={search} />
+        </PanelBlock>
+      )}
 
       <PanelBlock
         title="Edited"
@@ -700,31 +708,33 @@ const FilterBlocks = memo(function FilterBlocks({ search, title }: { search: Lib
         </Row>
       </PanelBlock>
 
-      <PanelBlock
-        title="Tags"
-        actions={
-          canEdit && (
-            <IconButton
-              size="2xs"
-              variant="ghost"
-              color="fg.muted"
-              aria-label="New tag"
-              title="New tag"
-              onClick={() => manageTags.edit({ parent: null })}
-            >
-              <Plus />
-            </IconButton>
-          )
-        }
-      >
-        <TagTree
-          values={facets?.tags ?? []}
-          untagged={facets?.ranges.untagged ?? 0}
-          search={search}
-          manage={canEdit ? manageTags : null}
-        />
-        {manageTags.dialogs}
-      </PanelBlock>
+      {metadata && (
+        <PanelBlock
+          title="Tags"
+          actions={
+            canEdit && (
+              <IconButton
+                size="2xs"
+                variant="ghost"
+                color="fg.muted"
+                aria-label="New tag"
+                title="New tag"
+                onClick={() => manageTags.edit({ parent: null })}
+              >
+                <Plus />
+              </IconButton>
+            )
+          }
+        >
+          <TagTree
+            values={facets?.tags ?? []}
+            untagged={facets?.ranges.untagged ?? 0}
+            search={search}
+            manage={canEdit ? manageTags : null}
+          />
+          {manageTags.dialogs}
+        </PanelBlock>
+      )}
 
       {!shared && (
         <PanelBlock

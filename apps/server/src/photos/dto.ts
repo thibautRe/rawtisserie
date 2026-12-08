@@ -134,14 +134,27 @@ export function versionDetailDto(
 const OWN_BASE = '/api';
 const throughShare = (url: string | null, base: string) => url && base + url.slice(OWN_BASE.length);
 
+/** What a share shows of its photos besides their files (`Access`, `shares/routes.ts`). */
+export interface SharedAs {
+  /** Where its files are served (`/api/shared/<key>`). */
+  base: string;
+  /** Tags, rating, flag, colour label and collection (`shares.show_metadata`). */
+  metadata: boolean;
+}
+
+/** A version's curation and filing, for a share that doesn't show them: none. */
+const UNFILED = { collectionId: null, rating: 0, flag: null, colorLabel: null, tags: [] } satisfies Partial<Photo>;
+
 /**
  * A version as a share's viewers see it (roadmap 8.18): its files through the share
- * (`base`, `/api/shared/<key>`), and without the photo's location.
+ * (`base`), without the photo's location, and without its curation and filing unless
+ * the share shows them.
  */
-export function sharedVersionDto(v: VersionRow, base: string): Photo {
+export function sharedVersionDto(v: VersionRow, { base, metadata }: SharedAs): Photo {
   const own = versionDto(v);
   return {
     ...own,
+    ...(!metadata && UNFILED),
     gpsLatitude: null,
     gpsLongitude: null,
     thumbUrl: throughShare(own.thumbUrl, base),
@@ -151,27 +164,27 @@ export function sharedVersionDto(v: VersionRow, base: string): Photo {
 }
 
 /**
- * A version's detail for a share's viewers: as `sharedVersionDto`, the metadata without
- * location, and only its current recipe (an entry of its own, nothing of how the owner
- * got there): the developer starts from it and saves nothing. `siblings` are the photo's
- * versions in the share.
+ * A version's detail for a share's viewers: as `sharedVersionDto`, and its whole history
+ * as stored (how the owner got there: a share can be a tutorial). The developer starts
+ * from it and saves nothing. `siblings` are the photo's versions in the share.
  */
 export function sharedVersionDetailDto(
   v: VersionRow,
   photo: Pick<Photos, 'exif'>,
-  current: Pick<HistoryEntries, 'label' | 'created_at' | 'recipe'> | null,
+  history: Pick<HistoryEntries, 'seq' | 'label' | 'created_at' | 'recipe'>[],
   siblings: Versions[],
-  base: string,
+  as: SharedAs,
 ): PhotoDetail {
-  const own = versionDetailDto(v, photo, current ? [{ ...current, seq: v.history_end }] : [], siblings);
-  const history = own.history.map((h) => ({ ...h, seq: 1 }));
+  const own = versionDetailDto(v, photo, history, siblings);
   return {
     ...own,
-    ...sharedVersionDto(v, base),
+    ...sharedVersionDto(v, as),
     exif: own.exif && { ...own.exif, gpsLatitude: null, gpsLongitude: null, gpsAltitude: null },
-    history,
-    historyEnd: history.length,
     importedEdits: null,
-    versions: own.versions.map((s) => ({ ...s, thumbUrl: throughShare(s.thumbUrl, base) })),
+    versions: own.versions.map((s) => ({
+      ...s,
+      ...(!as.metadata && { rating: 0, flag: null, colorLabel: null }),
+      thumbUrl: throughShare(s.thumbUrl, as.base),
+    })),
   };
 }

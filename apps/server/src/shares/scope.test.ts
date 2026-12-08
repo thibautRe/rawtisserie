@@ -137,6 +137,14 @@ test(
     });
     const sharedLut = await usedLut(inside.versionId);
     const lut = await usedLut(outside.versionId);
+    // The shared photo was developed further: its LUT is only in its history now, which
+    // a share gives whole. And it's curated: none of it shows unless the share says so.
+    await db.query(sql`
+      INSERT INTO history_entries (version_id, seq, label, recipe)
+      VALUES (${inside.versionId}, 2, 'No LUT', ${JSON.stringify({ version: 8, modules: [] })})`);
+    await db.query(sql`
+      UPDATE versions SET history_end = 2, rating = 4, flag = 'picked', color_label = 'red'
+      WHERE id = ${inside.versionId}`);
 
     const as = (cookie?: string) => (method: 'GET' | 'POST' | 'DELETE' | 'PATCH', url: string, payload?: object) =>
       app.inject({ method, url, payload, headers: cookie ? { cookie } : {} });
@@ -212,7 +220,7 @@ test(
         assert.ok(page.versions.every((v: { thumbUrl: string }) => v.thumbUrl.startsWith(base)));
         // The viewer's filters go on top of the share's, never past them.
         const asked = (await get(`${base}/versions?collection=${hidden}`)).json();
-        assert.equal(asked.total, 0);
+        assert.ok(!asked.versions.some((v: { id: string }) => v.id === outside.versionId));
         assert.equal((await get(`${base}/versions?id=${outside.versionId}`)).json().total, 0);
 
         assert.equal((await get(`${base}/versions/position?version=${outside.versionId}`)).json().index, null);
@@ -226,12 +234,51 @@ test(
           ['SharedCam'],
         );
 
+        // Its metadata hidden (a share's default): none of it shows, and nothing filters,
+        // searches or sorts by it (the share's own filter by collection still holds).
+        const metadata = ['People|Alice', 'Places', `Shared-${tag}`, `Sub-${tag}`, 'picked', '"red"'];
+        const unfiled = async (url: string) => {
+          const body = (await get(url)).body;
+          for (const m of metadata) assert.ok(!body.includes(m), `${url} gives away ${m}: ${body.slice(0, 500)}`);
+          return JSON.parse(body);
+        };
+        const listed = await unfiled(`${base}/versions?sort=ratingDesc`);
+        assert.ok(listed.versions.every((v: { rating: number }) => v.rating === 0));
+        assert.deepEqual(await unfiled(`${base}/collections`), []);
+        const blind = await unfiled(`${base}/versions/facets`);
+        assert.deepEqual([blind.tags, blind.ratings, blind.collections, blind.ranges.untagged], [[], [], [], 0]);
+        assert.equal((await unfiled(`${base}/versions?tag=People`)).total, 2, 'its filter by tag is left out');
+        assert.equal((await unfiled(`${base}/versions?flag=picked`)).total, 2, 'its filter by flag is left out');
+        assert.equal((await unfiled(`${base}/versions?q=Alice`)).total, 0, 'its search reads no tags');
+        await unfiled(`${base}/versions/${inside.versionId}`);
+
+        // Shown, it's all there.
+        await ownerApi('PATCH', `/api/shares/${share.id}`, { showMetadata: true });
+        assert.equal((await get(base)).json().showMetadata, true);
         const collections = (await get(`${base}/collections`)).json();
         assert.deepEqual(collections.map((c: { id: string }) => c.id).sort(), [shared, sub].sort());
+        assert.equal((await get(`${base}/versions?tag=People`)).json().total, 1);
+        assert.equal((await get(`${base}/versions?collection=${hidden}`)).json().total, 0, 'never past the share');
+        assert.equal((await get(`${base}/versions?q=Alice`)).json().total, 1);
+        const curated = (await get(`${base}/versions/${inside.versionId}`)).json();
+        assert.deepEqual(
+          [curated.tags, curated.rating, curated.flag, curated.colorLabel, curated.collectionId],
+          [['People|Alice'], 4, 'picked', 'red', shared],
+        );
+        await ownerApi('PATCH', `/api/shares/${share.id}`, { showMetadata: false });
 
         const detail = (await get(`${base}/versions/${inside.versionId}`)).json();
         assert.equal(detail.gpsLatitude, null);
         assert.equal(detail.exif.gpsLatitude, null);
+        // Its whole history, as stored.
+        assert.deepEqual(
+          detail.history.map((h: { seq: number; label: string }) => [h.seq, h.label]),
+          [
+            [1, 'LUT'],
+            [2, 'No LUT'],
+          ],
+        );
+        assert.equal(detail.historyEnd, 2);
         await get(`${base}/versions/${outside.versionId}`, 404);
         await get(`${base}/versions/${trashed.versionId}`, 404);
 

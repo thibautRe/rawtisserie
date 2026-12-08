@@ -19,7 +19,7 @@ export function SharedLayout() {
   const { data: share, error } = useSharedLibrary(key);
   const scope = useMemo(() => share && shareScope(key, share), [key, share]);
   const access = useMemo<LibraryAccess | null>(
-    () => (share ? { edit: false, originals: share.allowOriginals } : null),
+    () => (share ? { edit: false, originals: share.allowOriginals, metadata: share.showMetadata } : null),
     [share],
   );
   if (error instanceof ApiError && error.status === 401)

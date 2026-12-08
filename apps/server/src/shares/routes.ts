@@ -32,7 +32,7 @@ import { HttpError, badRequest, conflict, notFound } from '../errors.ts';
 import { MAX_COUNT, RATE_LIMITS, checkCount } from '../limits.ts';
 import { streamLut } from '../luts/files.ts';
 import { notForAgents } from '../mcp/exposure.ts';
-import { VERSIONS_FROM, sharedVersionDetailDto, sharedVersionDto } from '../photos/dto.ts';
+import { type SharedAs, VERSIONS_FROM, sharedVersionDetailDto, sharedVersionDto } from '../photos/dto.ts';
 import { storeFocus } from '../photos/focus.ts';
 import {
   clientGone,
@@ -76,10 +76,15 @@ const Name = z.string().trim().min(1).max(200);
 /** The most versions a hand-picked share names (`ShareFilters`). */
 const MAX_SHARE_IDS = 5000;
 
-const NewShareBody = z.object({ name: Name, target: Target, allowOriginals: z.boolean().default(false) });
+const NewShareBody = z.object({
+  name: Name,
+  target: Target,
+  allowOriginals: z.boolean().default(false),
+  showMetadata: z.boolean().default(false),
+});
 type _SentNewShare = Fits<NewShare, z.input<typeof NewShareBody>>;
 const SharePatchBody = z
-  .object({ name: Name, allowOriginals: z.boolean(), query: z.string().max(200_000) })
+  .object({ name: Name, allowOriginals: z.boolean(), showMetadata: z.boolean(), query: z.string().max(200_000) })
   .partial()
   .strict();
 type _SentSharePatch = Fits<SharePatch, z.input<typeof SharePatchBody>>;
@@ -98,8 +103,8 @@ interface Access {
   /** The member it's opened as; null for its owner. */
   memberId: string | null;
   scope: Scope;
-  /** Where its files are served (`sharedVersionDto`). */
-  base: string;
+  /** Where its files are served, and whether its metadata shows (`sharedVersionDto`). */
+  as: SharedAs;
   own: boolean;
 }
 
@@ -131,8 +136,8 @@ async function accessOf(request: FastifyRequest, key: string): Promise<Access> {
     share,
     ownerName: owner_name,
     memberId: member_id,
-    scope: { ownerId: share.owner_id, within: parseShareQuery(share.query) },
-    base: `${SHARED_BASE}/${key}`,
+    scope: scopeOf(share),
+    as: { base: `${SHARED_BASE}/${key}`, metadata: share.show_metadata },
     own,
   };
 }
@@ -172,9 +177,10 @@ async function countIn(scope: Scope): Promise<number> {
   return count;
 }
 
-const scopeOf = (share: Pick<Shares, 'owner_id' | 'query'>): Scope => ({
+const scopeOf = (share: Pick<Shares, 'owner_id' | 'query' | 'show_metadata'>): Scope => ({
   ownerId: share.owner_id,
   within: parseShareQuery(share.query),
+  hideMetadata: !share.show_metadata,
 });
 
 /**
@@ -234,6 +240,7 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
       query: share.query,
       role: 'view',
       allowOriginals: share.allow_originals,
+      showMetadata: share.show_metadata,
       photos,
       members: members.map(memberDto),
       createdAt: share.created_at.toISOString(),
@@ -252,15 +259,15 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
   /** Share a selection (a `Target`): its query is kept, so a share by filter stays live. */
   app.post('/api/shares', ownerConfig, async (request, reply): Promise<Share> => {
     const user = currentUser(request);
-    const { name, target, allowOriginals } = NewShareBody.parse(request.body);
+    const { name, target, allowOriginals, showMetadata } = NewShareBody.parse(request.body);
     const query = await shareQuery(user.id, target);
     const share = await db.tx(async (tx) => {
       const [{ count }] = (await tx.query(sql`
         SELECT count(*)::int AS count FROM shares WHERE owner_id = ${user.id}`)) as [{ count: number }];
       checkCount(count, MAX_COUNT.shares, 'shares');
       const [row] = (await tx.query(sql`
-        INSERT INTO shares (owner_id, name, query, allow_originals)
-        VALUES (${user.id}, ${name}, ${query}, ${allowOriginals}) RETURNING *`)) as Shares[];
+        INSERT INTO shares (owner_id, name, query, allow_originals, show_metadata)
+        VALUES (${user.id}, ${name}, ${query}, ${allowOriginals}, ${showMetadata}) RETURNING *`)) as Shares[];
       return row!;
     });
     return reply.code(201).send(await shareDto(share));
@@ -279,7 +286,8 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
     }
     const [row] = (await db.query(sql`
       UPDATE shares SET name = ${patch.name ?? share.name}, query = ${query},
-        allow_originals = ${patch.allowOriginals ?? share.allow_originals}, updated_at = now()
+        allow_originals = ${patch.allowOriginals ?? share.allow_originals},
+        show_metadata = ${patch.showMetadata ?? share.show_metadata}, updated_at = now()
       WHERE id = ${id} RETURNING *`)) as Shares[];
     return shareDto(row!);
   });
@@ -430,6 +438,7 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
       ownerName: access.ownerName,
       role: 'view',
       allowOriginals: access.share.allow_originals,
+      showMetadata: access.share.show_metadata,
       own: access.own,
     };
   });
@@ -438,7 +447,7 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
     const { key } = Key.parse(request.params);
     const access = await accessOf(request, key);
     const q = PhotoListQuery.parse(request.query);
-    return listPage(access.scope, q, (row) => sharedVersionDto(row, access.base));
+    return listPage(access.scope, q, (row) => sharedVersionDto(row, access.as));
   });
 
   app.get(`${SHARED_BASE}/:key/versions/position`, viewer(), async (request): Promise<VersionPosition> => {
@@ -464,15 +473,16 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
     const { key, id } = Key.extend(Id.shape).parse(request.params);
     const access = await accessOf(request, key);
     const row = await findInScope(access.scope, id);
-    const [photo, current, siblings] = await Promise.all([
+    const [photo, history, siblings] = await Promise.all([
       photos(db).findOne({ id: row.photo_id }),
-      row.history_end ? historyEntries(db).findOne({ version_id: id, seq: row.history_end }) : null,
+      // All of it, as stored: a share can show how a photo was developed.
+      historyEntries(db).find({ version_id: id }).orderByAsc('seq').all(),
       // Its photo's other versions in the share.
       db.query(sql`
         SELECT v.* FROM ${VERSIONS_FROM} WHERE v.photo_id = ${row.photo_id} AND ${whereClause(access.scope, {})}
         ORDER BY v.position, v.id`) as Promise<Versions[]>,
     ]);
-    return sharedVersionDetailDto(row, photo!, current, siblings, access.base);
+    return sharedVersionDetailDto(row, photo!, history, siblings, access.as);
   });
 
   app.get(`${SHARED_BASE}/:key/versions/:id/render/:size`, files, async (request, reply) => {
@@ -540,11 +550,17 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
 
   /**
    * A string a recipe in the share refers to (a LUT's id, a photo's hash): JSON text
-   * holds it quoted wherever it is, in any recipe version. Current recipes only.
+   * holds it quoted wherever it is, in any recipe version. The histories are shared
+   * whole, so any of their entries counts (`current`: the current recipes only, which
+   * are asked first, being far fewer to read).
    */
-  const referencedIn = (scope: Scope, value: string) => sql`EXISTS (
-    SELECT 1 FROM ${VERSIONS_FROM} JOIN history_entries h ON h.version_id = v.id AND h.seq = v.history_end
+  const referencedIn = (scope: Scope, value: string, current: boolean) => sql`EXISTS (
+    SELECT 1 FROM ${VERSIONS_FROM}
+      JOIN history_entries h ON h.version_id = v.id ${current ? sql`AND h.seq = v.history_end` : sql``}
     WHERE ${whereClause(scope, {})} AND strpos(h.recipe::text, ${JSON.stringify(value)}) > 0)`;
+  /** Whether `found` finds it among the current recipes, else among the whole histories. */
+  const inCurrentThenAll = async <T>(found: (current: boolean) => Promise<T | undefined>) =>
+    (await found(true)) ?? (await found(false));
 
   /**
    * By its hash: a photo in the share, or one that a multiple exposure in the share
@@ -554,11 +570,16 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
     const { key, sha256 } = Key.extend({ sha256: z.string().regex(/^[0-9a-f]{64}$/) }).parse(request.params);
     const access = await accessOf(request, key);
     originalsAllowed(access);
-    const [found] = (await db.query(sql`
-      SELECT p.id FROM photos p WHERE p.owner_id = ${access.share.owner_id} AND p.sha256 = ${sha256}
-        AND (EXISTS (SELECT 1 FROM ${VERSIONS_FROM} WHERE p.sha256 = ${sha256} AND ${whereClause(access.scope, {})})
-          OR ${referencedIn(access.scope, sha256)})
-      LIMIT 1`)) as { id: string }[];
+    const found = await inCurrentThenAll(
+      async (current) =>
+        (
+          (await db.query(sql`
+            SELECT p.id FROM photos p WHERE p.owner_id = ${access.share.owner_id} AND p.sha256 = ${sha256}
+              AND (EXISTS (SELECT 1 FROM ${VERSIONS_FROM} WHERE p.sha256 = ${sha256} AND ${whereClause(access.scope, {})})
+                OR ${referencedIn(access.scope, sha256, current)})
+            LIMIT 1`)) as { id: string }[]
+        )[0],
+    );
     return sendOriginal(reply, found ? await photos(db).findOne({ id: found.id }) : null);
   });
 
@@ -570,9 +591,14 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
       const { key, lutId } = Key.extend({ lutId: z.string().regex(LUT_ID) }).parse(request.params);
       const access = await accessOf(request, key);
       if (!isBuiltinLut(lutId)) {
-        const [owned] = await db.query(sql`
-          SELECT 1 FROM user_luts WHERE owner_id = ${access.share.owner_id} AND lut_id = ${lutId}
-            AND ${referencedIn(access.scope, lutId)} LIMIT 1`);
+        const owned = await inCurrentThenAll(
+          async (current) =>
+            (
+              await db.query(sql`
+                SELECT 1 FROM user_luts WHERE owner_id = ${access.share.owner_id} AND lut_id = ${lutId}
+                  AND ${referencedIn(access.scope, lutId, current)} LIMIT 1`)
+            )[0],
+        );
         if (!owned) throw notFound('LUT not found');
       }
       const file = await streamLut(lutId);
