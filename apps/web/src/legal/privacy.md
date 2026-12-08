@@ -10,6 +10,8 @@ analytics and no trackers, and never sells or rents your data.
 
 RAWtisserie is run by {{name}}, a private individual in {{country}}, who is the
 controller of your personal data. Write to {{email}} about anything in this policy.
+We follow the Swiss Federal Act on Data Protection and, for people in the European
+Union, the GDPR.
 
 ## The public developer
 
@@ -58,8 +60,9 @@ signing out removes the originals.
 
 Everything is stored by OVHcloud, a French company, in its data centres in France: the
 server and its database in Gravelines, the files in Object Storage there, and backup copies
-in France too. Your data isn't transferred outside the European Union, except invitation
-requests (Google, see above).
+in France too. It's administered from Switzerland, which the European Union recognises as
+protecting personal data as well as it does. It isn't transferred anywhere else, except
+invitation requests (Google, see above).
 
 Nobody else receives your data, unless you send it:
 

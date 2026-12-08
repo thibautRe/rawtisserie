@@ -4,9 +4,9 @@
  * ({{updated}}: change it with them).
  */
 export const OPERATOR = {
-  name: 'NAME TO FILL IN',
-  country: 'COUNTRY TO FILL IN',
-  email: 'EMAIL TO FILL IN',
+  name: 'Thibaut Remy',
+  country: 'Switzerland',
+  email: 'thibaut@thibaut.re',
 } as const;
 
 export const LEGAL_UPDATED = '8 December 2026';
