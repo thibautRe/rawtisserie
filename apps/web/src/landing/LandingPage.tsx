@@ -65,7 +65,7 @@ export function LandingPage() {
   return (
     // The app's main is the window's height: the page scrolls in it.
     <Box ref={scroller} h="full" overflowY="auto" bg="bg" scrollBehavior="smooth">
-      <Header />
+      <Header scroller={scroller} />
 
       {/* ── Hero ───────────────────────────────────────────────────────────── */}
       <Container maxW="6xl" pt={{ base: '10', md: '20' }} pb={{ base: '8', md: '12' }}>
@@ -235,9 +235,6 @@ export function LandingPage() {
               RAWtisserie is free software under the AGPL. Your originals are never modified, and your whole library,
               edits and all, can move to another instance — including your own, run with Docker Compose.
             </Text>
-            <ChakraLink href={REPOSITORY} target="_blank" rel="noreferrer" color="orange.fg" fontWeight="medium">
-              The code on GitHub <ArrowRight size="1em" />
-            </ChakraLink>
           </Stack>
         </SimpleGrid>
       </Container>
@@ -247,7 +244,20 @@ export function LandingPage() {
   );
 }
 
-function Header() {
+/** How far the page scrolls before the header's tagline goes. */
+const TAGLINE_UNTIL = 50;
+
+function Header({ scroller }: { scroller: React.RefObject<HTMLDivElement | null> }) {
+  // At the top of the page, the tagline under the name.
+  const [top, setTop] = useState(true);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const follow = () => setTop(el.scrollTop <= TAGLINE_UNTIL);
+    follow();
+    el.addEventListener('scroll', follow, { passive: true });
+    return () => el.removeEventListener('scroll', follow);
+  }, [scroller]);
   return (
     <Box
       as="header"
@@ -264,7 +274,25 @@ function Header() {
           <HStack gap="2" asChild>
             <Link to="/" aria-label="RAWtisserie">
               <LogoMark size={28} />
-              <Wordmark fontSize="18px" />
+              <Stack gap="0">
+                <Wordmark fontSize="18px" />
+                {/* Its row opens and closes as the tagline fades and slides in and out. */}
+                <Box
+                  data-testid="header-tagline"
+                  data-shown={top || undefined}
+                  display="grid"
+                  gridTemplateRows={top ? '1fr' : '0fr'}
+                  opacity={top ? 1 : 0}
+                  transform={top ? 'none' : 'translateY(-4px)'}
+                  transition="grid-template-rows 0.25s ease, opacity 0.25s ease, transform 0.25s ease"
+                  css={{ '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }}
+                  aria-hidden={!top}
+                >
+                  <Box overflow="hidden" minH="0">
+                    <Tagline fontSize="11px" />
+                  </Box>
+                </Box>
+              </Stack>
             </Link>
           </HStack>
           <HStack gap={{ base: '1', sm: '2' }} ms="auto">

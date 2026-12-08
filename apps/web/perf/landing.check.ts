@@ -121,6 +121,27 @@ test('the landing page, and its demo developing a sample and following a slider'
   assert.equal(await page.locator('canvas').count(), 0);
   if (shots) await page.screenshot({ path: `${shots}/landing-top.png` });
 
+  // The header's tagline, at the top only (up to 50 px down).
+  const tagline = page.getByTestId('header-tagline');
+  const main = page.locator('main > div').first();
+  assert.equal(await tagline.getAttribute('data-shown'), 'true');
+  await main.evaluate((el) => el.scrollTo({ top: 40, behavior: 'instant' }));
+  await page.waitForTimeout(100);
+  assert.equal(await tagline.getAttribute('data-shown'), 'true');
+  await main.evaluate((el) => el.scrollTo({ top: 120, behavior: 'instant' }));
+  await page.waitForFunction(
+    () => !document.querySelector('[data-testid="header-tagline"]')!.hasAttribute('data-shown'),
+  );
+  await page.waitForTimeout(400);
+  if (shots) await page.locator('header').screenshot({ path: `${shots}/landing-header-scrolled.png` });
+  assert.equal(await tagline.evaluate((el) => getComputedStyle(el).opacity), '0');
+  await main.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+  await page.waitForFunction(() =>
+    document.querySelector('[data-testid="header-tagline"]')!.hasAttribute('data-shown'),
+  );
+  await page.waitForTimeout(400);
+  if (shots) await page.locator('header').screenshot({ path: `${shots}/landing-header-top.png` });
+
   // The library and the developer each have a screenshot, which loads once near.
   for (const name of [/^The library:/, /^The developer:/]) {
     const screen = page.getByRole('img', { name });
