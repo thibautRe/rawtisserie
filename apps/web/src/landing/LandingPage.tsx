@@ -288,7 +288,8 @@ function Header({ scroller }: { scroller: React.RefObject<HTMLDivElement | null>
                   css={{ '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }}
                   aria-hidden={!top}
                 >
-                  <Box overflow="hidden" minH="0">
+                  {/* The footer's gap (4 px under a 20 px name), scaled to this one's 18 px. */}
+                  <Box overflow="hidden" minH="0" display="flex" pt="3.5px">
                     <Tagline fontSize="11px" />
                   </Box>
                 </Box>
