@@ -2300,7 +2300,19 @@ test('a tag can be excluded, picked tags under a parent match all or any, and ra
   await exclude('People|Bob', 'Bob');
   await page.waitForURL((u) => !u.searchParams.has('tagAny') && u.searchParams.get('notTag') === 'People|Bob');
 
-  // The five stars: at least 3, again for any rating.
+  // The five stars, with the colour labels lined up below them.
+  const centres = (names: string[]) =>
+    Promise.all(
+      names.map(async (name) => {
+        const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+        return Math.round(box.x + box.width / 2);
+      }),
+    );
+  assert.deepEqual(
+    await centres(['red label', 'yellow label', 'green label', 'blue label', 'purple label']),
+    await centres([1, 2, 3, 4, 5].map((n) => `At least ${n} stars`)),
+  );
+  // At least 3, again for any rating.
   await page.getByRole('button', { name: 'At least 3 stars' }).click();
   await page.waitForURL((u) => u.searchParams.get('ratingMin') === '3');
   await page.getByRole('button', { name: 'At least 3 stars' }).click();

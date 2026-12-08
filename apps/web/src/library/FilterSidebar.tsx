@@ -4,6 +4,7 @@ import {
   Button,
   ButtonGroup,
   Checkbox,
+  Center,
   Circle,
   HStack,
   IconButton,
@@ -627,23 +628,29 @@ const FilterBlocks = memo(function FilterBlocks({ search, title }: { search: Lib
           </IconButton>
         </HStack>
         {ratingsOpen && <RatingList counts={facets?.ratings ?? []} ratings={ratings} />}
-        <HStack gap={{ base: '3', md: '1.5' }} px="1.5" py="1">
+        {/* Each in a slot as wide as a star's button, so they line up under the stars. */}
+        <HStack gap="0">
           {COLOR_LABELS.map((c) => {
             const active = p.getAll('colorLabel').includes(c);
             return (
-              <Circle
+              <Center
                 key={c}
                 as="button"
-                size={{ base: '6', md: '4' }}
-                bg={LABEL_COLORS[c]}
-                opacity={active ? 1 : 0.35}
-                outline={active ? '2px solid' : 'none'}
-                outlineColor="fg"
-                outlineOffset="1px"
+                boxSize={{ base: '9', md: '6' }}
+                borderRadius="l2"
                 aria-label={`${c} label`}
                 aria-pressed={active}
                 onClick={() => search.toggle('colorLabel', c)}
-              />
+              >
+                <Circle
+                  size={{ base: '6', md: '4' }}
+                  bg={LABEL_COLORS[c]}
+                  opacity={active ? 1 : 0.35}
+                  outline={active ? '2px solid' : 'none'}
+                  outlineColor="fg"
+                  outlineOffset="1px"
+                />
+              </Center>
             );
           })}
         </HStack>
