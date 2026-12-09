@@ -1889,6 +1889,13 @@
         "typeName": "INTEGER"
       },
       {
+        "name": "render_background",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 16,
+        "typeName": "BOOL"
+      },
+      {
         "name": "render_error",
         "isNullable": true,
         "hasDefault": false,

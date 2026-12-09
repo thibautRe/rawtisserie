@@ -3,6 +3,7 @@
 -- (one entry, the current one), get their filmic marked for auto-tune again and are
 -- re-rendered: the render worker resolves it and writes the entry back (`resolveEntry`),
 -- as for a preset's auto-tune. Edited versions keep what they have, trashed ones too.
+-- In the background (`render_background`): uploads and edits go first.
 WITH marked AS (
   UPDATE history_entries h
   SET recipe = jsonb_set(h.recipe, '{modules}', (
@@ -20,5 +21,5 @@ WITH marked AS (
     AND h.recipe @> '{"modules": [{"kind": "filmic"}]}'::jsonb
   RETURNING h.version_id
 )
-UPDATE versions SET render_status = 'pending', render_error = NULL
+UPDATE versions SET render_status = 'pending', render_error = NULL, render_background = true
 WHERE id IN (SELECT version_id FROM marked);

@@ -550,7 +550,8 @@ documentation site) are in docs/guide/.
   over its own state (`useStateSearch`): anything new that chooses a photo uses it.
 - Edit params are versioned (`CURRENT_VERSION` / `EDIT_PARAMS_VERSION`, currently 8).
   Breaking look changes add a migration that sets `render_status = 'pending'` so
-  library previews are re-rendered.
+  library previews are re-rendered, with `render_background = true`: the render queue
+  takes those only when nothing else waits, most recent captures first (`Lanes`).
   Saved presets and styles (`presets.payload`) hold recipe fragments too: a migration
   that renames or reinterprets parameters must also handle them (`normalizeModulePreset`,
   `normalizeStyle` in `packages/pipeline/src/presets.ts`). A kind with distinct parts

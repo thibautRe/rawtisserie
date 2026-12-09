@@ -5,6 +5,10 @@
  * stopped once idle: WebAssembly memory never shrinks, so a worker that has decoded a
  * large RAW keeps that memory until it exits.
  *
+ * Two lanes: renders asked for now (uploads, edits) and, only when none is waiting, those
+ * a migration queued for the whole library (`render_background`: a look change), most
+ * recent captures first. Asking for one of those now moves it to the first lane.
+ *
  * A render that fails is tried again by itself: after `RETRY_DELAYS_MS` (what passes: a
  * storage error, a worker that crashed), then by the next build (`config.revision`), on
  * start (what a deploy fixes: a file missing from the image, a pipeline bug). So a
@@ -48,8 +52,53 @@ interface PoolWorker {
   idle: ReturnType<typeof setTimeout> | undefined;
 }
 
+/**
+ * The versions waiting to render, in two lanes: `front` first, in the order asked, and the
+ * background lane only when it's empty. Asking for a version in the background moves it
+ * to the front.
+ */
+export class Lanes {
+  readonly front: string[] = [];
+  /** In order; those moved to the front meanwhile are skipped (`waiting` says which are still there). */
+  private background: string[] = [];
+  private waiting = new Set<string>();
+
+  get size(): number {
+    return this.front.length + this.waiting.size;
+  }
+
+  has(id: string): boolean {
+    return this.waiting.has(id) || this.front.includes(id);
+  }
+
+  /** Queue at the front, unless it's there already; out of the background if it was waiting there. */
+  push(id: string): boolean {
+    this.waiting.delete(id);
+    if (this.front.includes(id)) return false;
+    this.front.push(id);
+    return true;
+  }
+
+  pushBackground(id: string) {
+    if (this.has(id)) return;
+    this.background.push(id);
+    this.waiting.add(id);
+  }
+
+  /** The next version to render, and whether it came from the background. */
+  shift(): { id: string; background: boolean } | undefined {
+    const id = this.front.shift();
+    if (id !== undefined) return { id, background: false };
+    let next: string | undefined;
+    while ((next = this.background.shift()) !== undefined) {
+      if (this.waiting.delete(next)) return { id: next, background: true };
+    }
+    return undefined;
+  }
+}
+
 export class RenderQueue {
-  private queue: string[] = [];
+  private queue = new Lanes();
   private inFlight = new Set<string>();
   /** Versions edited again while rendering: render once more when done (since when). */
   private dirty = new Map<string, number>();
@@ -95,14 +144,14 @@ export class RenderQueue {
     await this.stats.flush().catch((err) => this.log.warn({ err }, 'could not write render stats'));
   }
 
-  /** How long the oldest waiting version has waited (0 when none is). */
+  /** How long the oldest waiting version has waited (0 when none is), the background lane aside. */
   oldestWaitMs(): number {
-    const oldest = Math.min(...this.queue.map((id) => this.queuedAt.get(id) ?? Date.now()));
-    return this.queue.length ? Date.now() - oldest : 0;
+    const oldest = Math.min(...this.queue.front.map((id) => this.queuedAt.get(id) ?? Date.now()));
+    return this.queue.front.length ? Date.now() - oldest : 0;
   }
 
   private countPending() {
-    this.stats.pendingNow(this.queue.length + this.inFlight.size);
+    this.stats.pendingNow(this.queue.size + this.inFlight.size);
   }
 
   /**
@@ -115,8 +164,18 @@ export class RenderQueue {
       WHERE render_status = 'failed' AND render_failed_build IS DISTINCT FROM ${config.revision}
       RETURNING id`);
     if (retried.length) this.log.info({ versions: retried.length }, 'retrying renders that failed under another build');
-    const rows = await db.query(sql`SELECT id FROM versions WHERE render_status = 'pending' ORDER BY created_at`);
-    for (const row of rows) this.enqueue(row.id as string);
+    const rows = await db.query(sql`
+      SELECT v.id, v.render_background FROM versions v JOIN photos p ON p.id = v.photo_id
+      WHERE v.render_status = 'pending'
+      ORDER BY v.render_background,
+        CASE WHEN v.render_background THEN p.captured_at END DESC NULLS LAST, v.created_at`);
+    for (const row of rows) {
+      const id = row.id as string;
+      if (!row.render_background) this.enqueue(id);
+      else if (!this.inFlight.has(id)) this.queue.pushBackground(id);
+    }
+    this.countPending();
+    this.pump();
   }
 
   /** Queue the renders that failed and are due for another try. */
@@ -148,8 +207,7 @@ export class RenderQueue {
   enqueue(versionId: string) {
     if (this.inFlight.has(versionId)) {
       if (!this.dirty.has(versionId)) this.dirty.set(versionId, Date.now());
-    } else if (!this.queue.includes(versionId)) {
-      this.queue.push(versionId);
+    } else if (this.queue.push(versionId)) {
       this.queuedAt.set(versionId, Date.now());
     }
     this.countPending();
@@ -189,16 +247,18 @@ export class RenderQueue {
   private pump() {
     for (const entry of this.pool) {
       if (entry.busy) continue;
-      const versionId = this.queue.shift();
-      if (!versionId) {
+      const next = this.queue.shift();
+      if (!next) {
         clearTimeout(entry.idle);
         if (entry.worker) entry.idle = setTimeout(() => void this.retire(entry), IDLE_MS).unref();
         continue;
       }
+      const versionId = next.id;
       clearTimeout(entry.idle);
       entry.busy = true;
       this.inFlight.add(versionId);
-      this.stats.started(Date.now() - (this.queuedAt.get(versionId) ?? Date.now()));
+      // Nobody waits for the background lane: left out of the figures.
+      if (!next.background) this.stats.started(Date.now() - (this.queuedAt.get(versionId) ?? Date.now()));
       this.queuedAt.delete(versionId);
       this.process(entry, versionId)
         .catch(async (err) => {
@@ -264,7 +324,7 @@ export class RenderQueue {
       await tx.query(sql`
         UPDATE versions
         SET render_status = 'ready', render_error = NULL, render_version = render_version + 1, render_format = ${FORMAT},
-          render_attempts = 0, render_retry_at = NULL, render_failed_build = NULL
+          render_attempts = 0, render_retry_at = NULL, render_failed_build = NULL, render_background = false
         WHERE id = ${versionId}`);
       if (result.defaultRecipe) await addDefaultRecipe(tx, versionId, result.defaultRecipe, result.imported);
       if (result.resolvedRecipe && job.params) await resolveEntry(tx, versionId, job.params, result.resolvedRecipe);
