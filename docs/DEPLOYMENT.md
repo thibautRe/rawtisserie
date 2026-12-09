@@ -331,8 +331,9 @@ only read the archive, and compares them with the database's photos older than a
 hour; with `ARCHIVE_DUMPS_BUCKET`, it also counts the dumps of the last two days there.
 `BACKUP_DIR/.archive-check` holds the result (the first missing keys are in the
 service's logs). The monitor alerts when originals are missing, when no recent dump
-is in the copy, and when the check hasn't succeeded for `ARCHIVE_MAX_AGE_HOURS` (50).
-(roadmap 7.12).
+is in the copy, and when the check hasn't succeeded for `ARCHIVE_MAX_AGE_HOURS` (50)
+(roadmap 7.12). The same image has `restore.sh`, run by hand for restores and the
+quarterly drill; its `target` remote (`RESTORE_S3_*`) is set only during a restore.
 
 **Alerts** (`deploy/monitor/`, the `monitor` service: a shell script in Alpine with
 curl): every 5 minutes it checks the disk holding `BACKUP_DIR` (above
@@ -356,7 +357,9 @@ older than a purge brings back rows whose files are gone: their renders are miss
 they can't be rendered again.
 
 To restore one, fetch it from the bucket first (with the backup service's rclone
-configuration):
+configuration). `deploy/backup/restore.sh` does the same from the copy in Paris
+(`dump fetch`, `database`), and restores originals from the archive:
+[DISASTER-RECOVERY.md](DISASTER-RECOVERY.md#the-restore-script).
 
 ```sh
 docker compose run --rm --entrypoint rclone backup \

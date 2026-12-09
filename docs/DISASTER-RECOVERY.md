@@ -2,7 +2,7 @@
 
 What production keeps a second copy of, where, and how to come back from each kind of
 loss. Proposed 2026-12-06 (roadmap 7.12); the archive in Paris is set up since
-2026-12-09 (steps 1 to 5 below); the sections marked **to set up** aren't in place yet. [Deployment](DEPLOYMENT.md) describes what runs; this file is about losing it.
+2026-12-09 (steps 1 to 6 below), and so are the restore script and its drill; a copy off OVH is for later. [Deployment](DEPLOYMENT.md) describes what runs; this file is about losing it.
 
 ## What there is to lose
 
@@ -193,12 +193,17 @@ production, while the batch job was at 38,269 of 38,959: 690 originals missing.
   ([Deployment](DEPLOYMENT.md#on-a-vps-deploy)). This also reports on the batch job in
   step 4, and catches a replication rule that stopped. LUTs aren't checked: built-in
   ones have rows but no file, and a stopped rule shows on originals first.
-- **A restore drill (S), quarterly, scripted:** restore 20 random originals from the
-  archive (`rclone backend restore … -o lifetime=2`). Two days later, fetch them and
-  compare their SHA-256 with `photos.sha256`. Also restore the latest replicated dump
-  into a scratch database and count its rows. Log the date and the result here.
-- The restore scripts under **Scenarios** live in `deploy/backup/` (M), so nobody
-  writes them in the middle of an incident.
+- **A restore drill, quarterly** (`restore.sh drill`, below): `drill start` asks the
+  archive for 20 random originals, and for 2 deleted for good in the last 50 days (as
+  undoing a deletion would). Two days later, `drill check` compares the originals'
+  SHA-256 with `photos.sha256`, reads the deleted ones back, and restores Paris's latest
+  dump into a scratch database (`rawtisserie_drill`, dropped after) to count its rows.
+  It prints a line for the drill log below. Not run on OVH yet: the first drill is
+  also the first real test of the script there (see "Not tested on OVH").
+
+### Drill log
+
+None yet.
 
 ## Scenarios
 
@@ -214,33 +219,71 @@ RPO is how much recent work can be lost; RTO is how long until it works again.
 | The VPS is compromised (its S3 keys can delete live data) | The archive: no key on the VPS reaches it                             | ≤ 24 h                        | as above; rotate every key first            |
 | The OVH account is lost or compromised                    | Nothing until the off-OVH copy exists                                 | everything                    | n/a                                         |
 
-### Restoring originals from the archive
+### The restore script
 
-Use the read-only user, then a temporary one that can write to the new bucket.
+`deploy/backup/restore.sh` (in the backup service's image, with its settings) does the
+steps below, so nobody writes them during an incident. From the deploy directory:
+
+```sh
+docker compose run --rm --entrypoint restore.sh backup            # its help
+docker compose run --rm --entrypoint restore.sh backup originals list --since '2026-12-09 14:00:00'
+```
+
+It reads the archive as the read-only user (`ARCHIVE_S3_*`, which may also ask for
+restores) and writes originals to the `target` remote: `RESTORE_S3_*` in `deploy/.env`,
+set for the restore only (the bucket the library will use, and a user that can write to
+it; copies are `STANDARD`). It works in `/backups/restore/` (the host's
+`BACKUP_DIR/restore/`). Tested against LocalStack's S3 (versioned, `DEEP_ARCHIVE`
+objects) and Postgres; see "Not tested on OVH" for what that couldn't show.
+
+### Restoring originals from the archive
 
 1. **Decide where the library will live:** the old bucket if it's still there, or a new
    bucket. A new bucket can be in `eu-west-par`, or in a 1-AZ region next to the
-   (new) VPS. Set its lifecycle as in step 2 above.
-2. **Ask for a restore of every current version** under `originals/` and `luts/`: `rclone
-backend restore archive:rawtisserie-originals-archive/originals -o priority=Standard
--o lifetime=7`. To undo a bad deletion, ask for the noncurrent versions hidden since
-   the incident instead (`--s3-versions`, or the API's `ListObjectVersions`). That's one
-   request per object, 38.8k today. Wait up to 48 hours.
-3. **Copy them to the live bucket:** `rclone copy archive:… live:… --checksum`, keys
-   unchanged. Point `S3_*` in `deploy/.env` at it if it's a new bucket.
-4. **Render again:** stop the app, then run `UPDATE versions SET render_status =
-'pending'` and `UPDATE photos SET focus_version = NULL`, then start it. The queue
-   renders everything (about a day). Until then, the library shows photos without
-   thumbnails.
+   (new) VPS. Set its lifecycle as in step 2 above, and `RESTORE_S3_*` in `.env`.
+2. **Ask for the restores:** `originals request` asks for every original and LUT the
+   archive has now (the live bucket is lost). `originals request --since TIME` asks only
+   for those deleted since TIME, as they were then (a bug or a person deleted them; the
+   archive keeps them 59 days): it also says how many still have rows in the database,
+   and the others need a dump from before TIME. Check what it would take first with
+   `originals list` (same arguments). One request per object, 38.8k today; each is
+   readable for 7 days (`RESTORE_LIFETIME_DAYS`) once done. Wait up to 48 hours.
+   Within a day of a deletion, the live bucket's own noncurrent versions are quicker
+   (no restore needed).
+3. **Copy them:** `originals copy` (with the same `--since`), keys unchanged. What isn't
+   restored yet fails: run it again later, what's there is skipped. Point `S3_*` in
+   `deploy/.env` at the bucket if it's a new one, then empty `RESTORE_S3_*`.
+4. **Render again**, if the bucket is new: `docker compose stop app`, `restore.sh
+rerender` (every version's render pending, focus maps cleared), `docker compose start
+app`. The queue renders everything (about a day). Until then, the library shows
+   photos without thumbnails.
 5. **Check:** run the archive check against the new bucket (nothing missing), and open
    a few photos in the developer.
 
 ### Restoring the database
 
-As in [Deployment's backups](DEPLOYMENT.md#on-a-vps-deploy). If GRA is lost, fetch the
-dump from `rawtisserie-backups-par` instead. A dump older than a purge brings back rows
-whose originals are gone. Within the archive's 60 days, restore those noncurrent
-versions too (step 2 above).
+`restore.sh dump fetch [YYYY-MM-DD]` fetches a dump from `rawtisserie-backups-par` (the
+latest by default) to `BACKUP_DIR/restore/paris-<day>.dump`; GRA's are fetched as in
+[Deployment's backups](DEPLOYMENT.md#on-a-vps-deploy). Then `docker compose stop app`,
+`restore.sh database /backups/restore/paris-<day>.dump` (in one transaction: a failure
+leaves the database as it was; refused while anything else is connected), and `docker
+compose start app`. A dump older than a purge brings back rows whose originals are
+gone. Within the archive's 60 days, restore those too (`originals request --since`
+the dump's time, above).
+
+### Not tested on OVH
+
+The script ran against LocalStack, not OVH: the backup service on the VPS hasn't run
+it yet. Two things only OVH can show, which the first drill checks:
+
+- **Restores through S3** (`s3:RestoreObject`, by rclone): restores were tested
+  through OVH's API (2026-12-07), not through S3.
+- **Hidden versions:** rclone asks for a restore only when the listing says the object
+  is archived, and for old versions that's `ListObjectVersions`' storage class.
+  LocalStack says `STANDARD` there, so rclone refused; AWS gives the real class, OVH is
+  unknown. If the drill's deleted originals are refused that way, restore them through
+  OVH's API instead (`…/object/{key}/version/{versionId}/restore`, as tested), then
+  `originals copy --since` as usual.
 
 ## Later: off OVH (7.12, step 4)
 
