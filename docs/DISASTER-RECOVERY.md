@@ -43,7 +43,7 @@ database dumps at once. A mistake or a compromised VPS can delete all of them.
 
 - **No credential on the VPS reaches the archive.** OVH writes the replicas itself.
   A compromised VPS, or a bug, can delete from the live bucket, but the deletions reach
-  the archive only as delete markers. The archive keeps what they hid for 60 days.
+  the archive only as delete markers. The archive keeps what they hid for 59 days.
 - **Minutes behind, not a day:** the archive follows each upload.
 - **No code and no job to monitor** on our side, apart from a check (below).
 
@@ -72,16 +72,24 @@ does. Its S3 class is `DEEP_ARCHIVE`.
 - Prices come from third-party summaries of OVH's price list (see Sources). Check
   them in the control panel.
 
-Dumps are rotated after 30 days, so the 180-day minimum would bill each one six times
-over. Their replica stays in Standard: 30 × 13 MB costs nothing worth counting.
+Dumps are rotated after 28 days, so the 180-day minimum would bill each one six times
+over. Their replica stays in Standard: 28 × 13 MB costs nothing worth counting.
 
 ### Deletions
 
 A photo deleted for good should leave the archive too: users expect it, and the GDPR
 requires it. It shouldn't leave at once, though, or a bug in the purge would reach the
 copy. So delete markers are replicated, and the archive expires noncurrent versions
-**60 days** after they're hidden. That makes 30 days in the trash and 60 more in the
-archive.
+**59 days** after they're hidden: OVH runs lifecycle rules once a day (at midnight UTC),
+so they're gone within the 60 days the privacy policy promises. That makes 30 days in
+the trash and 60 more in the archive.
+
+Dumps are the other way round: **every dump is gone within 30 days** of being made,
+as the privacy policy says, in both regions. The buckets expire them themselves (rule
+`expire-dumps`: after 28 days, and their hidden versions a day later), whatever the
+backup script's `BACKUP_KEEP_DAYS`. Delete markers are **not** replicated to Paris:
+whatever the VPS deletes, Paris keeps each dump its 28 days, which protects them better
+than hidden versions kept longer would.
 
 60 days, not 30, because restoring the oldest dump (30 days) needs the originals
 purged since then. Anything the dump refers to was purged at most 30 days after it,
@@ -136,14 +144,18 @@ made. The rule ids are `archive-originals` (priority 1), `archive-luts` (2) and
 `archive-dumps` (whole bucket); the lifecycle rules are `expire-old-versions` (live
 buckets) and `expire-hidden-versions` (Paris). Batch jobs: `94d18faf-09c7-4fd5-9d76-9a74b31ef7ff`
 (photos) and `a2562247-e9a9-4282-802e-2a1dd105e91d` (dumps). OVH listed the replication
-rules a few seconds after accepting them: read them back before going on. Step 6 and the
-archive check remain.
+rules a few seconds after accepting them: read them back before going on. Later that
+day, the dumps got their 28-day rules and stopped replicating delete markers, the
+archive went to 59 days (see Deletions), and step 6 was done: user
+`rawtisserie-archive-read` (id 1082161). OVH's policies don't know
+`s3:GetObjectVersion`; `s3:GetObject` is what's there. The archive check's first run in
+production, while the batch job was at 38,269 of 38,959: 690 originals missing.
 
 1. **Archive bucket** `rawtisserie-originals-archive` in `EU-WEST-PAR` (Standard 3-AZ),
    in the same Public Cloud project (replication stays within one project), with
    versioning on, then encryption (`AES256`, by an update). Give no S3 user write access
    to it. Lifecycle:
-   - `NoncurrentVersionExpiration` after 60 days;
+   - `NoncurrentVersionExpiration` after 59 days;
    - `ExpiredObjectDeleteMarker`.
 2. **Live bucket** `rawtisserie-photos`: turn versioning on. Lifecycle:
    `NoncurrentVersionExpiration` after 1 day (renders and focus maps are overwritten),
@@ -158,16 +170,14 @@ archive check remain.
    38.8k originals. Follow it with `GET …/replication/trigger/{jobId}`, then confirm with
    the archive check below.
 5. **Dumps:** the same for `rawtisserie-backups` → `rawtisserie-backups-par`
-   (`EU-WEST-PAR`, Standard, versioned, `NoncurrentVersionExpiration` 30 days), with
-   delete markers replicated. The source is already versioned, and since 2026-12-07
-   expires its noncurrent versions after 30 days and its expired delete markers (rule
-   `expire-old-versions`). Before that, three dumps from the 18 GB database
-   (2026-11-28/29), deleted on 2026-12-04, were kept as old versions: 29 GB, gone by
-   2027-01-03. The backup script deletes dumps after 30 days, so each is kept for 60.
-   Its S3 user can't delete versions (`s3:DeleteObject` only), so the VPS can hide
-   dumps but not destroy them.
-6. **A read-only S3 user** on both Paris buckets (list and read only), for the check
-   and for restores. Its keys go into `deploy/.env`.
+   (`EU-WEST-PAR`, Standard, versioned), delete markers **not** replicated. Both buckets
+   have the same lifecycle: `expire-dumps` (prefix `rawtisserie-`, current versions after
+   28 days, noncurrent ones after 1) and `expire-delete-markers`. The source's S3 user
+   can't delete versions (`s3:DeleteObject` only), so the VPS can hide dumps in GRA,
+   never in Paris.
+6. **A read-only S3 user** on both Paris buckets: `s3:ListBucket`,
+   `s3:GetBucketLocation`, `s3:GetObject` and `s3:RestoreObject` (for restores and
+   drills), nothing else. Its keys are the `ARCHIVE_S3_*` settings in `deploy/.env`.
 7. **Should the live bucket move to `eu-west-par` itself?** Not now. 3-AZ costs about
    twice as much per TB and adds latency from a VPS in GRA. The archive already covers
    losing GRA's data; what it doesn't give is staying up while GRA is down. Reconsider
