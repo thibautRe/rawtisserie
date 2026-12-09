@@ -1,8 +1,8 @@
 # Backups and disaster recovery
 
 What production keeps a second copy of, where, and how to come back from each kind of
-loss. Proposed 2026-12-06 (roadmap 7.12); the sections marked **to set up** aren't in
-place yet. [Deployment](DEPLOYMENT.md) describes what runs; this file is about losing it.
+loss. Proposed 2026-12-06 (roadmap 7.12); the archive in Paris is set up since
+2026-12-09 (steps 1 to 5 below); the sections marked **to set up** aren't in place yet. [Deployment](DEPLOYMENT.md) describes what runs; this file is about losing it.
 
 ## What there is to lose
 
@@ -31,9 +31,9 @@ database dumps at once. A mistake or a compromised VPS can delete all of them.
 ## The plan: three copies, three failure domains
 
 1. **Live:** `rawtisserie-photos` (GRA, 1-AZ) and Postgres on the VPS, as today.
-2. **Archive (OVH, another region):** **to set up.** OVH replicates originals and LUTs
-   to a bucket in Paris (`eu-west-par`, 3-AZ), where a lifecycle rule moves them to Cold
-   Archive. Dumps are replicated the same way to a second bucket there, without the
+2. **Archive (OVH, another region):** set up 2026-12-09. OVH replicates originals and
+   LUTs to a bucket in Paris (`eu-west-par`, 3-AZ), straight into Cold Archive
+   (`DEEP_ARCHIVE`). Dumps are replicated the same way to a second bucket there, without the
    archive class. Nothing on the VPS can write to or delete from these buckets.
    Protects against losing the region, a bucket, a bug, a mistake or the VPS.
 3. **Off OVH:** **later** (7.12, step 4). A copy with another provider, for losing the
@@ -130,6 +130,14 @@ On two test buckets, `rawtisserie-drtest-gra` (GRA) and `rawtisserie-drtest-par`
 The test buckets were deleted on 2026-12-09, once both restores were checked (emptied of every version first, delete markers included: a bucket must be empty to go).
 
 ### Steps
+
+**Done 2026-12-09**, steps 1 to 5, as written below, each read back after it was
+made. The rule ids are `archive-originals` (priority 1), `archive-luts` (2) and
+`archive-dumps` (whole bucket); the lifecycle rules are `expire-old-versions` (live
+buckets) and `expire-hidden-versions` (Paris). Batch jobs: `94d18faf-09c7-4fd5-9d76-9a74b31ef7ff`
+(photos) and `a2562247-e9a9-4282-802e-2a1dd105e91d` (dumps). OVH listed the replication
+rules a few seconds after accepting them: read them back before going on. Step 6 and the
+archive check remain.
 
 1. **Archive bucket** `rawtisserie-originals-archive` in `EU-WEST-PAR` (Standard 3-AZ),
    in the same Public Cloud project (replication stays within one project), with

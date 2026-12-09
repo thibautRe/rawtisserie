@@ -206,8 +206,18 @@ moves to a managed instance later, when failover is worth the cost.
                           ┌───────────────────────▼───────────────────────────┐  │
                           │ OVH Object Storage: originals, renders, LUTs      │  │
                           │ (a separate bucket) database dumps ◀──────────────┼──┘
+                          └──────────────┬────────────────────────────────────┘
+                                         │ OVH replication (no key on the VPS)
+                          ┌──────────────▼────────────────────────────────────┐
+                          │ Paris (EU-WEST-PAR): originals and LUTs in Cold   │
+                          │ Archive, database dumps in Standard               │
                           └───────────────────────────────────────────────────┘
 ```
+
+In production (GRA), OVH copies originals and LUTs to `rawtisserie-originals-archive` and
+the dumps to `rawtisserie-backups-par`, in Paris, as they're written; no credential on the
+VPS reaches those buckets. Set up 2026-12-09; how and why:
+[DISASTER-RECOVERY.md](DISASTER-RECOVERY.md).
 
 Everything is in the repo except `deploy/.env` (from `deploy/.env.example`): the
 domain, the Postgres password, the image tag, sign-up, render concurrency, the
@@ -311,8 +321,8 @@ uploads on start, so a configuration mistake shows in `docker compose logs backu
 once. Without a bucket, dumps stay in `BACKUP_DIR` for `BACKUP_KEEP_DAYS`.
 `BACKUP_DIR/.last-success` is when the last dump was safe; the monitor alerts when
 it's older than `BACKUP_MAX_AGE_HOURS` (26). Use a bucket of its own and an S3 user limited to it. Those credentials sit on
-the VPS and can delete dumps: if that's a concern, turn on versioning or object lock on
-the bucket. The dumps are not encrypted by us. They cover the database only. Copies in another region, of the dumps and of the
+the VPS and can delete dumps: turn on versioning on the bucket (production's is, and
+its S3 user can't delete versions), or object lock. The dumps are not encrypted by us. They cover the database only. Copies in another region, of the dumps and of the
 originals, and what to do when something is lost: [DISASTER-RECOVERY.md](DISASTER-RECOVERY.md)
 (roadmap 7.12).
 
