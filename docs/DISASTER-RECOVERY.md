@@ -127,7 +127,7 @@ On two test buckets, `rawtisserie-drtest-gra` (GRA) and `rawtisserie-drtest-par`
   `encryption: AES256` was then set by `PUT …/bucket/{id}` (production's buckets use
   it).
 
-Delete the test buckets once the restores are checked.
+The test buckets were deleted on 2026-12-09, once both restores were checked (emptied of every version first, delete markers included: a bucket must be empty to go).
 
 ### Steps
 
