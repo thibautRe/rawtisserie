@@ -1569,7 +1569,7 @@ test('a multiple exposure blends in a photo picked from the library (4.16)', { s
   await choose.click();
   // The library's grid, on the filters the library was left with.
   const dialog = page.getByRole('dialog', { name: 'Blend in another photo' });
-  const searchBox = dialog.getByPlaceholder('Search filename, title, tags…');
+  const searchBox = dialog.getByPlaceholder('Search filename, title, tags, collections…');
   assert.equal(await searchBox.inputValue(), 'beach');
   await dialog.locator('[data-photo-id="v3"]').dblclick();
   await dialog.waitFor({ state: 'detached' });
@@ -2686,7 +2686,7 @@ test('Clear all leaves the trees unfolded where they showed a picked collection 
 
 test('the search box shows the filters’ query, and Enter searches for it alone', async () => {
   await open('/?q=beach&tag=People%7CAlice&sort=filename');
-  const box = () => page.getByPlaceholder('Search filename, title, tags…');
+  const box = () => page.getByPlaceholder('Search filename, title, tags, collections…');
   await box().waitFor();
   assert.equal(await box().inputValue(), 'beach');
   // Cleared with the rest: the box doesn't keep a query that isn't applied.
