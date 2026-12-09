@@ -59,6 +59,13 @@ export const collectionSubtree = (ownerId: string, ids: readonly string[]) => sq
     UNION SELECT c.id FROM collections c JOIN sub ON c.parent_id = sub.id
   ) SELECT id FROM sub)`;
 
+/** The owner's collections whose name is like `like` (ILIKE), with those under them: the search's. */
+export const collectionsNamedLike = (ownerId: string, like: string) => sql`(
+  WITH RECURSIVE sub AS (
+    SELECT id FROM collections WHERE owner_id = ${ownerId} AND name ILIKE ${like}
+    UNION SELECT c.id FROM collections c JOIN sub ON c.parent_id = sub.id
+  ) SELECT id FROM sub)`;
+
 /**
  * The collection at `path` (names from the top), made with the ones leading to it if
  * they aren't there. Safe against another request making the same one meanwhile.

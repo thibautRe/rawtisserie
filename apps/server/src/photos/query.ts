@@ -12,7 +12,7 @@ import {
 import { sql, type SQLQuery } from '@databases/pg';
 import { z } from 'zod';
 import { badRequest } from '../errors.ts';
-import { collectionSubtree } from './collections.ts';
+import { collectionSubtree, collectionsNamedLike } from './collections.ts';
 import { SEPARATOR } from './tags.ts';
 
 const list = z.preprocess(
@@ -37,7 +37,13 @@ export const TOP_LEVEL = '|';
 export const NO_COLLECTION = 'none';
 
 export const PhotoFilters = z.object({
-  q: z.string().trim().optional().describe('Words in the file name, title, description, camera, lens or tags'),
+  q: z
+    .string()
+    .trim()
+    .optional()
+    .describe(
+      'Words in the file name, title, description, camera, lens, tags or collections (a collection finds the photos under it too)',
+    ),
   /** Original file names without their extension, any of them, case ignored. */
   stem: z
     .preprocess((v) => (v === undefined || v === '' ? undefined : [v].flat()), z.array(z.string()).max(500).optional())
@@ -200,7 +206,7 @@ export interface Scope {
   within?: PhotoFilters;
   /**
    * A share that doesn't show its photos' curation and filing (`shares.show_metadata`):
-   * the audience's filters by them are left out, its search doesn't read tags, and
+   * the audience's filters by them are left out, its search doesn't read tags or collections, and
    * sorting by rating sorts by capture time (`listSort`). The share's own filters still apply.
    */
   hideMetadata?: boolean;
@@ -250,9 +256,13 @@ export function whereClause(owner: string | Scope, filters: PhotoFilters): SQLQu
   if (within) c.push(sql`(${whereClause(ownerId, within)})`);
   if (f.q) {
     const like = `%${f.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-    const inTags = hideMetadata ? sql`` : sql` OR EXISTS (SELECT 1 FROM unnest(v.tags) t WHERE t ILIKE ${like})`;
+    // Tags and collections (a collection's name finds the photos in it and under it).
+    const filed = hideMetadata
+      ? sql``
+      : sql` OR EXISTS (SELECT 1 FROM unnest(v.tags) t WHERE t ILIKE ${like})
+        OR p.collection_id IN ${collectionsNamedLike(ownerId, like)}`;
     c.push(sql`(p.original_filename ILIKE ${like} OR v.name ILIKE ${like} OR v.title ILIKE ${like}
-      OR v.description ILIKE ${like} OR p.camera_model ILIKE ${like} OR p.lens ILIKE ${like}${inTags})`);
+      OR v.description ILIKE ${like} OR p.camera_model ILIKE ${like} OR p.lens ILIKE ${like}${filed})`);
   }
   if (f.stem?.length) c.push(sql`lower(${STEM}) = ANY(${f.stem.map((n) => n.toLowerCase())}::text[])`);
   if (f.camera?.length) c.push(sql`p.camera_model = ANY(${f.camera})`);

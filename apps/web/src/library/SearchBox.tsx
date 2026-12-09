@@ -39,7 +39,7 @@ export function SearchBox({ search }: { search: LibrarySearch }) {
     <InputGroup startElement={<Search size={14} />} maxW={{ md: 'xs' }} flex={{ base: '1', md: 'initial' }}>
       <Input
         size={HEADER_SIZE}
-        placeholder="Search filename, title, tags…"
+        placeholder="Search filename, title, tags, collections…"
         value={text}
         onChange={(e) => {
           const value = e.target.value;

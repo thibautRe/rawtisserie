@@ -250,6 +250,7 @@ test(
         assert.equal((await unfiled(`${base}/versions?tag=People`)).total, 2, 'its filter by tag is left out');
         assert.equal((await unfiled(`${base}/versions?flag=picked`)).total, 2, 'its filter by flag is left out');
         assert.equal((await unfiled(`${base}/versions?q=Alice`)).total, 0, 'its search reads no tags');
+        assert.equal((await unfiled(`${base}/versions?q=Sub-${tag}`)).total, 0, 'nor collections');
         await unfiled(`${base}/versions/${inside.versionId}`);
 
         // Shown, it's all there.
@@ -260,6 +261,10 @@ test(
         assert.equal((await get(`${base}/versions?tag=People`)).json().total, 1);
         assert.equal((await get(`${base}/versions?collection=${hidden}`)).json().total, 0, 'never past the share');
         assert.equal((await get(`${base}/versions?q=Alice`)).json().total, 1);
+        const search = async (q: string) => (await get(`${base}/versions?q=${q}`)).json().total;
+        assert.equal(await search(`Shared-${tag}`), 2, 'a collection finds the photos under it too');
+        assert.equal(await search(`Sub-${tag}`), 1);
+        assert.equal(await search(`Hidden-${tag}`), 0, 'never past the share');
         const curated = (await get(`${base}/versions/${inside.versionId}`)).json();
         assert.deepEqual(
           [curated.tags, curated.rating, curated.flag, curated.colorLabel, curated.collectionId],
