@@ -17,7 +17,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  ├─▶ M5 Compare ............ developer done; the library later
                  └─▶ M8 Library workflow ... done, but 8.15 phase 2
 M6 Cloud processing ── independent; exports on the server (admins) done; step 1 (native renderer) useful on its own
-M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11 done; the rest before opening sign-ups
+M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11, 7.12 (but off OVH) done; the rest before opening sign-ups
 M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, landing page first version; spinner, /develop page to do
 M10 Responsive ─────── library on phones done; the developer after M6
 ```
@@ -480,34 +480,24 @@ Ceph or Garage) can cost several times less per TB than managed object storage, 
 price of operating it (disk replacement, monitoring, on-call). Only once 7.1 makes the
 backend a configuration choice and the volume justifies it.
 
-### 7.12 An archive of originals, and disaster recovery (M overall)
+### 7.12 An archive of originals, and disaster recovery (M overall) — steps 1–3 done
 
 Proposed 2026-12-06; the plan is [DISASTER-RECOVERY.md](DISASTER-RECOVERY.md). The
-originals (604 GB) and the database dumps are in one 1-AZ region (GRA), and the VPS
-holds keys that can delete both. This is what's left of 7.3.
+originals (604 GB) and the database dumps were in one 1-AZ region (GRA), and the VPS
+holds keys that can delete both. This is what was left of 7.3.
 
-1. On OVH: try replication and the lifecycle rules on test buckets, then replicate
-   `originals/` and `luts/` to a versioned archive bucket in `eu-west-par`, as Cold
-   Archive. Replicate deletions as delete markers, and expire them after 60 days. Do
-   the same for the dumps (Standard), and replicate existing objects with a batch job.
-   Done through the OVHcloud API (`ovh-api` skill), nothing in the repo. **S**
-   - Done 2026-12-07: the dumps bucket's lifecycle rule, and the test buckets
-     (`rawtisserie-drtest-gra`, `rawtisserie-drtest-par`): everything works except
-     restores, not yet checked ([Tested 2026-12-07](DISASTER-RECOVERY.md#tested-2026-12-07)).
-   - 2026-12-08: `originals/kept.bin` restored, and its bytes match. **Due 2026-12-09
-     (after 11:00 UTC):** the hidden version's restore, as below. Check the two restores requested 2026-12-07 in
-     `rawtisserie-drtest-par` (`originals/kept.bin`, and `originals/to-delete.bin`
-     version `1796639864.278700`, hidden by a delete marker): `restoreStatus.inProgress`
-     false, then download each (a presigned GET) and compare its MD5 with the source's
-     ETag in `rawtisserie-drtest-gra`. Record the result in DISASTER-RECOVERY.md, then
-     delete both test buckets.
-   - Then production, each change agreed with the user first: the archive bucket, versioning
-     and its lifecycle on `rawtisserie-photos`, the replication rules, the batch job,
-     the dumps' replica.
-2. The archive check (backup service and monitor: originals in the database missing
-   from the archive), and a read-only S3 user for it. **S**
-3. Restore scripts in `deploy/backup/` (originals from the archive, versions hidden
-   since an incident, a dump from Paris), and a quarterly drill. **M**
+1. ~~On OVH: replicate `originals/` and `luts/` to a versioned archive bucket in
+   `eu-west-par`, as Cold Archive, and the dumps to Paris too.~~ Done 2026-12-09, after
+   test buckets (2026-12-07) showed replication, deletions and restores (a current
+   version and one hidden by a delete marker) work; the test buckets are deleted. Dumps
+   are gone within 30 days in both regions.
+2. ~~The archive check~~: done 2026-12-09, running in production each night, with the
+   read-only user `rawtisserie-archive-read`.
+3. ~~Restore scripts~~: done 2026-12-09 (`deploy/backup/restore.sh`): originals from
+   the archive (all, or those deleted since a time), a dump from Paris, re-rendering,
+   and the quarterly drill. Tested against LocalStack, not yet on OVH: **the first drill
+   on production** (`drill start`, `drill check` two days later) is still to run, and
+   shows whether hidden versions restore through S3 there.
 4. Later: a copy with another provider, for losing the OVH account. **S–M**
 
 ---
