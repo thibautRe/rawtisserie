@@ -37,6 +37,9 @@ import type { ShapeType } from '@rawtisserie/pipeline';
 import type { InstanceView, PanelFocus } from './chrome.tsx';
 
 /** What the module panel gets from the developer. */
+/** The auto-tune running, if any: filmic's "Max range" (`max`), or any other (`auto`). */
+export type AutoTuning = 'auto' | 'max' | null;
+
 export interface ModulePanelProps {
   params: EditParams;
   /** Source of the file's embedded lens correction data (`PhotoMetadata.lensCorrection`). */
@@ -82,7 +85,7 @@ export interface ModulePanelProps {
    * widened to the scene's, or with `fit` the scene's alone ("Max range").
    */
   onAutoTuneFilmic: (fit?: boolean) => void;
-  autoTuning: boolean;
+  autoTuning: AutoTuning;
   /** Measure the scene's light for a colour calibration instance. */
   onDetectIlluminant: (id: string, method: IlluminantDetection) => void;
   /** The instance whose light is being measured. */

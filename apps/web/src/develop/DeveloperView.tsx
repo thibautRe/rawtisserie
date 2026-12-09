@@ -68,6 +68,7 @@ import { HistoryPanel, useHistoryOpen } from './HistoryPanel.tsx';
 import { defaultRecipeFor } from './lensfun.ts';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { ModulePanel } from './ModulePanel.tsx';
+import type { AutoTuning } from './modulePanel/panel.ts';
 import {
   copyEdits,
   lastSelection,
@@ -459,7 +460,7 @@ export function DeveloperView({
   // The crop aspect picked in this session, or null for the default (see `aspect` below).
   const [pickedAspect, setAspect] = useState<CropAspect | null>(null);
   const [exporting, setExporting] = useState(false);
-  const [autoTuning, setAutoTuning] = useState(false);
+  const [autoTuning, setAutoTuning] = useState<AutoTuning>(null);
   const [detecting, setDetecting] = useState<string | null>(null);
   // What each tone curve instance reads on its input, by id (see `measureToneCurves`).
   const [toneInputs, setToneInputs] = useState<Readonly<Record<string, ToneCurveInput>>>({});
@@ -867,7 +868,7 @@ export function DeveloperView({
       if (store.committed === p) store.amend(r);
     });
   const tuned = async (p: EditParams, done: (resolved: EditParams) => void) => {
-    setAutoTuning(true);
+    setAutoTuning('auto');
     try {
       done(await resolveAutoTunes(p, backendMeasures(backend)));
     } catch (err) {
@@ -878,7 +879,7 @@ export function DeveloperView({
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
-      setAutoTuning(false);
+      setAutoTuning(null);
     }
   };
   const commitNow = (p?: EditParams, label?: string) => {
@@ -1144,7 +1145,7 @@ export function DeveloperView({
   // Filmic auto-tune, measured on the image with the current crop: the default range
   // widened to the scene's, or with `fit` the scene's alone ("Max range").
   const autoTuneFilmic = async (fit = false) => {
-    setAutoTuning(true);
+    setAutoTuning(fit ? 'max' : 'auto');
     try {
       // At a fixed size, like the auto-tunes of presets (`autoTune.ts`): the result
       // doesn't depend on the zoom or the window.
@@ -1165,7 +1166,7 @@ export function DeveloperView({
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
-      setAutoTuning(false);
+      setAutoTuning(null);
     }
   };
 

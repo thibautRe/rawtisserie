@@ -1,7 +1,7 @@
 /** Filmic: its controls in the module panel (`ModulePanel.tsx`, see `panel.ts`). */
 import { IconButton } from '@chakra-ui/react';
 import { BLEACH_LEVELS, defaultModuleParams, filmicAutoHardness } from '@rawtisserie/pipeline';
-import { FoldVertical, WandSparkles } from 'lucide-react';
+import { UnfoldVertical, WandSparkles } from 'lucide-react';
 import { useRef } from 'react';
 import { type FilmicRange, moveRange, pickRange } from '../../filmicRange.ts';
 import { ParamSlider, fmt } from '../../ParamSlider.tsx';
@@ -170,18 +170,19 @@ export function FilmicActions({ e, autoTuning }: ControlsProps<'filmic', Pick<Mo
         title="Max range: white and black on the image's brightest and darkest values, so that it fills the display"
         size="2xs"
         variant="ghost"
-        disabled={!e.enabled || autoTuning}
+        disabled={!e.enabled || autoTuning === 'auto'}
+        loading={autoTuning === 'max'}
         onClick={() => latest.current.onAutoTuneFilmic(true)}
       >
-        <FoldVertical />
+        <UnfoldVertical />
       </IconButton>
       <IconButton
         aria-label="Auto-tune filmic"
         title="Auto-tune: the default white and black relative exposures, widened where the image goes past them (A: all the auto-tunes)"
         size="2xs"
         variant="ghost"
-        disabled={!e.enabled}
-        loading={autoTuning}
+        disabled={!e.enabled || autoTuning === 'max'}
+        loading={autoTuning === 'auto'}
         onClick={() => latest.current.onAutoTuneFilmic()}
       >
         <WandSparkles />
