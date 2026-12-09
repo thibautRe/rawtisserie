@@ -1,7 +1,7 @@
 /** Filmic: its controls in the module panel (`ModulePanel.tsx`, see `panel.ts`). */
 import { IconButton } from '@chakra-ui/react';
 import { BLEACH_LEVELS, defaultModuleParams, filmicAutoHardness } from '@rawtisserie/pipeline';
-import { WandSparkles } from 'lucide-react';
+import { FoldVertical, WandSparkles } from 'lucide-react';
 import { useRef } from 'react';
 import { type FilmicRange, moveRange, pickRange } from '../../filmicRange.ts';
 import { ParamSlider, fmt } from '../../ParamSlider.tsx';
@@ -164,16 +164,28 @@ export function FilmicControls({ e }: ControlsProps<'filmic', Pick<ModulePanelPr
 export function FilmicActions({ e, autoTuning }: ControlsProps<'filmic', Pick<ModulePanelProps, 'autoTuning'>>) {
   const { latest } = usePanel();
   return (
-    <IconButton
-      aria-label="Auto-tune filmic"
-      title="Auto-tune: set white and black relative exposure from the image (A: all the auto-tunes)"
-      size="2xs"
-      variant="ghost"
-      disabled={!e.enabled}
-      loading={autoTuning}
-      onClick={() => latest.current.onAutoTuneFilmic()}
-    >
-      <WandSparkles />
-    </IconButton>
+    <>
+      <IconButton
+        aria-label="Filmic max range"
+        title="Max range: white and black on the image's brightest and darkest values, so that it fills the display"
+        size="2xs"
+        variant="ghost"
+        disabled={!e.enabled || autoTuning}
+        onClick={() => latest.current.onAutoTuneFilmic(true)}
+      >
+        <FoldVertical />
+      </IconButton>
+      <IconButton
+        aria-label="Auto-tune filmic"
+        title="Auto-tune: the default white and black relative exposures, widened where the image goes past them (A: all the auto-tunes)"
+        size="2xs"
+        variant="ghost"
+        disabled={!e.enabled}
+        loading={autoTuning}
+        onClick={() => latest.current.onAutoTuneFilmic()}
+      >
+        <WandSparkles />
+      </IconButton>
+    </>
   );
 }

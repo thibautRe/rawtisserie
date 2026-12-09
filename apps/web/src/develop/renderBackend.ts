@@ -77,11 +77,15 @@ export interface RenderBackend {
   thumbnail(params: EditParams, maxWidth: number, maxHeight: number): Promise<ImageBitmap>;
   /** A final-quality export: the file, typed by its format. */
   export(params: EditParams, options: ExportOptions, metadata: ExportMetadata): Promise<Blob>;
-  /** Filmic white/black relative exposures measured on the image, or null. */
+  /**
+   * Filmic white/black relative exposures measured on the image, or null: the default
+   * range widened to the scene's, or with `fit` the scene's alone ("Max range").
+   */
   autoTuneFilmic(
     params: EditParams,
     maxWidth: number,
     maxHeight: number,
+    fit?: boolean,
   ): Promise<{ white: number; black: number } | null>;
   /** The scene's light (xy) measured on the input of colour calibration instance `instance`, or null. */
   detectIlluminant(

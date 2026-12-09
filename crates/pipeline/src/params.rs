@@ -1720,7 +1720,7 @@ pub struct Filmic {
     /// How strongly bright saturated colours bleach toward white.
     pub bleach: Bleach,
     /// How much the white/black range is widened (+) or narrowed (-) from the unscaled
-    /// one, in %, -50 … +200. Auto-tune applies it to the measured range; the editor
+    /// one, in %, -50 … +200. Auto-tune applies it to the range it finds; the editor
     /// keeps it in step with the white and black exposures.
     pub dynamic_range_scaling: f32,
     /// Derive the display power from the dynamic range (Ansel's "auto adjust hardness"),

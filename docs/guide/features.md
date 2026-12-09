@@ -125,7 +125,10 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
 
 - Exposure. A new photo starts at +0.7 EV plus whatever exposure compensation the camera
   was set to, taken back: a photo shot at −0.3 EV starts at +1.0 EV.
-- Filmic tone mapping, with its AgX colour science and an auto-tune.
+- Filmic tone mapping, with its AgX colour science. Its auto-tune, which a new photo
+  starts with, keeps the default white and black and widens them only where the photo
+  goes past them, so fog and dim rooms keep their soft shadows; Max range fits them to
+  the photo's brightest and darkest values instead.
 - Tones: a tone curve, which can also work as a tone equalizer that preserves local
   contrast.
 

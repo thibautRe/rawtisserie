@@ -56,7 +56,7 @@ export type WorkerRequest =
   /** A small final-quality render (`Developer.renderThumbnail`), apart from the interactive ones' caches. */
   | { type: 'thumbnail'; id: number; params: EditParams; maxWidth: number; maxHeight: number }
   | { type: 'export'; id: number; params: EditParams; options: ExportOptions; metadata: ExportMetadata }
-  | { type: 'autoTuneFilmic'; id: number; params: EditParams; maxWidth: number; maxHeight: number }
+  | { type: 'autoTuneFilmic'; id: number; params: EditParams; maxWidth: number; maxHeight: number; fit: boolean }
   | {
       type: 'detectIlluminant';
       id: number;

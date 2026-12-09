@@ -1141,13 +1141,14 @@ export function DeveloperView({
     );
   });
 
-  // Filmic auto-tune, measured on the image with the current crop.
-  const autoTuneFilmic = async () => {
+  // Filmic auto-tune, measured on the image with the current crop: the default range
+  // widened to the scene's, or with `fit` the scene's alone ("Max range").
+  const autoTuneFilmic = async (fit = false) => {
     setAutoTuning(true);
     try {
       // At a fixed size, like the auto-tunes of presets (`autoTune.ts`): the result
       // doesn't depend on the zoom or the window.
-      const result = await backend.autoTuneFilmic(params, AUTO_TUNE_SIZE, AUTO_TUNE_SIZE);
+      const result = await backend.autoTuneFilmic(params, AUTO_TUNE_SIZE, AUTO_TUNE_SIZE, fit);
       if (!result) throw new Error('Nothing to measure');
       commit(
         updateModule(params, 'filmic', {
@@ -1414,7 +1415,7 @@ export function DeveloperView({
   const onStartGuides = useStableCallback(startGuides);
   const onFitPerspective = useStableCallback((mode: PerspectiveFit) => void fitPerspective(mode));
   const onGuidesChange = useStableCallback(changeGuides);
-  const onAutoTuneFilmic = useStableCallback(() => void autoTuneFilmic());
+  const onAutoTuneFilmic = useStableCallback((fit?: boolean) => void autoTuneFilmic(fit));
   const onDetectIlluminant = useStableCallback(
     (id: string, method: IlluminantDetection) => void detectIlluminant(id, method),
   );

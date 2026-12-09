@@ -180,10 +180,13 @@ export function registerEdits({ server, api, has, labelled, read }: ToolContext)
       'auto_tune',
       {
         title: 'Auto-tune',
+        // The developer's "Max range" (filmic's white and black on the scene's extremes) has
+        // no tool: an agent sets the exposures it wants with set_module.
         description:
-          "Run a module's auto-tune, as the developer's wand does: filmic's white and black exposures (and " +
-          'dynamic range) measured from the photo, or the tone curve fitted to it. A new history entry on each ' +
-          `photo; at most ${MAX_EDITED}. With one photo, answers the values it found, rendered.`,
+          "Run a module's auto-tune, as the developer's wand does: filmic's default white and black exposures, " +
+          'widened where the photo goes past them (then its dynamic range scaling), or the tone curve fitted ' +
+          `to it. A new history entry on each photo; at most ${MAX_EDITED}. With one photo, answers the ` +
+          'values it found, rendered.',
         inputSchema: z.object({
           target: Target,
           modules: z

@@ -1537,14 +1537,20 @@ impl Developer {
     }
 
     /// Filmic auto-tune on the current image (after crop and the adjustments that
-    /// precede filmic). Returns `(white_exposure, black_exposure)`, or `None` without
-    /// an enabled filmic instance or anything to measure.
-    pub fn auto_tune_filmic(&mut self, params: &EditParams, size: RenderSize) -> Option<(f32, f32)> {
+    /// precede filmic), placing white and black as `mode` says. Returns
+    /// `(white_exposure, black_exposure)`, or `None` without an enabled filmic instance
+    /// or anything to measure.
+    pub fn auto_tune_filmic(
+        &mut self,
+        params: &EditParams,
+        size: RenderSize,
+        mode: filmic::AutoTune,
+    ) -> Option<(f32, f32)> {
         self.sync_source(params);
         let scaling = params.get::<Filmic>()?.dynamic_range_scaling;
         let ops = self.point_ops.ops(params, self.photo.as_shot_illuminant, None);
         let (_, img, masks) = self.spatial(params, size);
-        filmic::auto_tune(ops.adjust_image(img, masks).into_iter(), scaling)
+        filmic::auto_tune(ops.adjust_image(img, masks).into_iter(), scaling, mode)
     }
 
     /// Estimate the scene's light on the input of colour calibration instance `id` (the

@@ -673,7 +673,7 @@ async function handle(msg: WorkerRequest) {
       img.free();
       post({ type: 'thumbnail', id: msg.id, bitmap, ms: performance.now() - started }, [bitmap]);
     } else if (msg.type === 'autoTuneFilmic') {
-      const [white, black] = developer.autoTuneFilmic(params, msg.maxWidth, msg.maxHeight);
+      const [white, black] = developer.autoTuneFilmic(params, msg.maxWidth, msg.maxHeight, msg.fit);
       post({
         type: 'autoTunedFilmic',
         id: msg.id,

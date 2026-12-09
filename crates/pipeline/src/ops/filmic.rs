@@ -227,11 +227,24 @@ impl Spline {
 /// hot pixels don't decide the range (Ansel takes the plain min/max).
 const AUTO_TUNE_TAIL: f64 = 0.0001;
 
-/// Ansel's filmic auto-tune: white relative exposure from the brightest max(R, G, B),
-/// black relative exposure from the darkest luminance, both measured on filmic's
-/// input (scene-linear Rec.2020) and scaled by `dynamic_range_scaling`.
+/// How [`auto_tune`] places white and black.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutoTune {
+    /// The default range ([`FilmicParams::default`]'s white and black), widened at
+    /// either end only as far as the scene goes past it: a scene with a short range
+    /// (fog, an overcast day, a dim room) keeps the default range instead of being
+    /// stretched to black and white, which crushes its shadows.
+    Widen,
+    /// Ansel's: white and black on the scene's brightest and darkest values, so that
+    /// the scene fills the display ("Max range" in the app).
+    Fit,
+}
+
+/// Filmic auto-tune, after Ansel's: the scene's white from the brightest max(R, G, B),
+/// its black from the darkest luminance, both measured on filmic's input (scene-linear
+/// Rec.2020), placed as `mode` says, then scaled by `dynamic_range_scaling`.
 /// Returns `(white_exposure, black_exposure)`.
-pub fn auto_tune(pixels: impl Iterator<Item = Rgb>, dynamic_range_scaling: f32) -> Option<(f32, f32)> {
+pub fn auto_tune(pixels: impl Iterator<Item = Rgb>, dynamic_range_scaling: f32, mode: AutoTune) -> Option<(f32, f32)> {
     let mut max_rgb = Vec::new();
     let mut lum = Vec::new();
     for c in pixels {
@@ -254,9 +267,14 @@ pub fn auto_tune(pixels: impl Iterator<Item = Rgb>, dynamic_range_scaling: f32) 
 
     const NORM_MIN: f32 = 1.52587890625e-05; // 2^-16, as in Ansel
     let scale = 1.0 + dynamic_range_scaling.clamp(-50.0, 200.0) / 100.0;
-    let white_ev = (white.max(NORM_MIN) / GREY_SOURCE).log2().clamp(1.0, 16.0) * scale;
-    let black_ev = ((black.max(NORM_MIN) / GREY_SOURCE).log2().clamp(-16.0, -1.0) * scale).max(-16.0);
-    Some((white_ev.min(16.0), black_ev))
+    let mut white_ev = (white.max(NORM_MIN) / GREY_SOURCE).log2().clamp(1.0, 16.0);
+    let mut black_ev = (black.max(NORM_MIN) / GREY_SOURCE).log2().clamp(-16.0, -1.0);
+    if mode == AutoTune::Widen {
+        let defaults = FilmicParams::default();
+        white_ev = white_ev.max(defaults.white_exposure);
+        black_ev = black_ev.min(defaults.black_exposure);
+    }
+    Some(((white_ev * scale).min(16.0), (black_ev * scale).max(-16.0)))
 }
 
 // ── AgX bracket ─────────────────────────────────────────────────────────────
@@ -641,16 +659,35 @@ mod tests {
         let mut px: Vec<Rgb> = (0..20_000).map(|i| [MIDDLE_GREY * 2f32.powf((i % 9) as f32 - 6.0); 3]).collect();
         px[5] = [1e6; 3];
         px[6] = [0.0; 3];
-        let (white, black) = auto_tune(px.iter().copied(), 0.0).unwrap();
+        let (white, black) = auto_tune(px.iter().copied(), 0.0, AutoTune::Fit).unwrap();
         assert!((white - 2.0).abs() < 1e-4, "{white}");
         assert!((black + 6.0).abs() < 1e-3, "{black}");
         // Dynamic range scaling widens both ends; clamps hold.
-        let (w, b) = auto_tune(px.iter().copied(), 50.0).unwrap();
+        let (w, b) = auto_tune(px.iter().copied(), 50.0, AutoTune::Fit).unwrap();
         assert!((w - 3.0).abs() < 1e-3 && (b + 9.0).abs() < 1e-3, "{w} {b}");
         // A black image: white clamps to +1 EV, black floors at 2⁻¹⁶ (like Ansel).
-        let (w, b) = auto_tune(std::iter::once([0.0; 3]), 0.0).unwrap();
+        let (w, b) = auto_tune(std::iter::once([0.0; 3]), 0.0, AutoTune::Fit).unwrap();
         assert_eq!(w, 1.0);
         assert!((b - (2f32.powi(-16) / GREY_SOURCE).log2()).abs() < 1e-4, "{b}");
+    }
+
+    #[test]
+    fn auto_tune_widens_the_default_range_only() {
+        let d = defaults();
+        let scene = |white: f32, black: f32| {
+            (0..20_000).map(move |i| [MIDDLE_GREY * 2f32.powf(if i % 2 == 0 { white } else { black }); 3])
+        };
+        // Fog: a short range keeps the default one.
+        let (w, b) = auto_tune(scene(1.3, -2.6), 0.0, AutoTune::Widen).unwrap();
+        assert_eq!((w, b), (d.white_exposure, d.black_exposure));
+        // Bright highlights widen white, deep shadows black, each on its own.
+        let (w, b) = auto_tune(scene(4.4, -3.5), 0.0, AutoTune::Widen).unwrap();
+        assert!((w - 4.4).abs() < 1e-3 && b == d.black_exposure, "{w} {b}");
+        let (w, b) = auto_tune(scene(1.0, -10.4), 0.0, AutoTune::Widen).unwrap();
+        assert!(w == d.white_exposure && (b + 10.4).abs() < 1e-3, "{w} {b}");
+        // Scaling applies to the widened range.
+        let (w, b) = auto_tune(scene(1.3, -2.6), 20.0, AutoTune::Widen).unwrap();
+        assert!((w - d.white_exposure * 1.2).abs() < 1e-4 && (b - d.black_exposure * 1.2).abs() < 1e-4, "{w} {b}");
     }
 
     #[test]

@@ -15,11 +15,16 @@ balance are replaced by independent **toe** and **shoulder** settings (the linea
 each side of middle grey; higher means more contrast); toe = shoulder = 10 % is Ansel's
 latitude 10 %, balance 0.
 
-**Auto-tune** follows Ansel's `autoset`. It measures filmic's input over the image as
-displayed (after crop): white relative exposure from the brightest max(R, G, B), black
-from the darkest luminance, both scaled by _dynamic range scaling_. The one deviation
-is that the extreme 0.01 % at each end is ignored, so a few noisy or hot pixels can't
-decide the range.
+**Auto-tune** measures as Ansel's `autoset` does, but places white and black
+differently. It measures filmic's input over the image as displayed (after crop): the
+scene's white from the brightest max(R, G, B), its black from the darkest luminance,
+ignoring the extreme 0.01 % at each end so that a few noisy or hot pixels can't decide
+the range. Then (`filmic::AutoTune::Widen`) it keeps the default range and widens either
+end only where the scene goes past it. Ansel puts white and black on the scene's own
+extremes, which stretches a scene with a short range (fog, an overcast day, a dim room)
+to black and white and crushes its shadows; that is still there as **Max range**
+(`AutoTune::Fit`), the button beside the wand. Either way the range is then scaled by
+_dynamic range scaling_.
 
 ## Colour calibration
 

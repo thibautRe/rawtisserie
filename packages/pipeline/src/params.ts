@@ -310,7 +310,7 @@ export interface ModuleParams {
     bleach: Bleach;
     /**
      * How much the white/black range is widened (+) or narrowed (-) from the unscaled one,
-     * %, -50 … +200. Auto-tune applies it to the measured range; the editor keeps it in
+     * %, -50 … +200. Auto-tune applies it to the range it finds; the editor keeps it in
      * step with the white and black exposures (`apps/web/src/develop/filmicRange.ts`).
      */
     dynamicRangeScaling: number;

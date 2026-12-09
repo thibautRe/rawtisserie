@@ -719,16 +719,24 @@ impl Developer {
     }
 
     /// Filmic auto-tune on the image as rendered at this size: `[white, black]`
-    /// relative exposures in EV, or an empty array if nothing could be measured.
+    /// relative exposures in EV, or an empty array if nothing could be measured. The
+    /// default range widened to the scene's, or with `fit` the scene's alone ("Max
+    /// range", `ops::filmic::AutoTune`).
     #[wasm_bindgen(js_name = autoTuneFilmic)]
     pub fn auto_tune_filmic(
         &mut self,
         params_json: &str,
         max_width: u32,
         max_height: u32,
+        fit: Option<bool>,
     ) -> Result<Vec<f32>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
-        let result = self.inner.auto_tune_filmic(&params, RenderSize::fit(max_width, max_height));
+        let mode = if fit == Some(true) {
+            pipeline::ops::filmic::AutoTune::Fit
+        } else {
+            pipeline::ops::filmic::AutoTune::Widen
+        };
+        let result = self.inner.auto_tune_filmic(&params, RenderSize::fit(max_width, max_height), mode);
         Ok(result.map(|(w, b)| vec![w, b]).unwrap_or_default())
     }
 

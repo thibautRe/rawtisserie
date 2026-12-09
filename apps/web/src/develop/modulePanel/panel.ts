@@ -77,8 +77,11 @@ export interface ModulePanelProps {
   onFitPerspective: (mode: PerspectiveFit) => void;
   /** The perspective fit running, if any. */
   fittingPerspective: PerspectiveFit | null;
-  /** Measure filmic's white/black relative exposures on the image. */
-  onAutoTuneFilmic: () => void;
+  /**
+   * Measure filmic's white/black relative exposures on the image: the default range
+   * widened to the scene's, or with `fit` the scene's alone ("Max range").
+   */
+  onAutoTuneFilmic: (fit?: boolean) => void;
   autoTuning: boolean;
   /** Measure the scene's light for a colour calibration instance. */
   onDetectIlluminant: (id: string, method: IlluminantDetection) => void;

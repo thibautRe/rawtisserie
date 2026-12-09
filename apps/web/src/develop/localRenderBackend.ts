@@ -302,6 +302,7 @@ export class LocalRenderBackend implements RenderBackend {
     params: EditParams,
     maxWidth: number,
     maxHeight: number,
+    fit = false,
   ): Promise<{ white: number; black: number } | null> {
     await this.prepare(params);
     const r = await this.call<Extract<WorkerResponse, { type: 'autoTunedFilmic' }>>({
@@ -309,6 +310,7 @@ export class LocalRenderBackend implements RenderBackend {
       params,
       maxWidth,
       maxHeight,
+      fit,
     });
     return r.white === null || r.black === null ? null : { white: r.white, black: r.black };
   }
