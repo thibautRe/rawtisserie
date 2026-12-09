@@ -324,6 +324,14 @@ it's older than `BACKUP_MAX_AGE_HOURS` (26). Use a bucket of its own and an S3 u
 the VPS and can delete dumps: turn on versioning on the bucket (production's is, and
 its S3 user can't delete versions), or object lock. The dumps are not encrypted by us. They cover the database only. Copies in another region, of the dumps and of the
 originals, and what to do when something is lost: [DISASTER-RECOVERY.md](DISASTER-RECOVERY.md)
+
+**The archive check** (in the same service, with `ARCHIVE_S3_BUCKET` set): once a day,
+after the dump is safe, it lists the archive's `originals/` with an S3 user that can
+only read the archive, and compares them with the database's photos older than an
+hour; with `ARCHIVE_DUMPS_BUCKET`, it also counts the dumps of the last two days there.
+`BACKUP_DIR/.archive-check` holds the result (the first missing keys are in the
+service's logs). The monitor alerts when originals are missing, when no recent dump
+is in the copy, and when the check hasn't succeeded for `ARCHIVE_MAX_AGE_HOURS` (50).
 (roadmap 7.12).
 
 **Alerts** (`deploy/monitor/`, the `monitor` service: a shell script in Alpine with

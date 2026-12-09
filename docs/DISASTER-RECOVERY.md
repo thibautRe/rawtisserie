@@ -175,11 +175,14 @@ archive check remain.
 
 ## Knowing it works (repo work, roadmap 7.12)
 
-- **The archive check (S):** each night, the backup service lists `originals/` in the
+- **The archive check:** each night, the backup service lists `originals/` in the
   archive with the read-only user and compares it with `photos.storage_key` (photos
-  older than an hour). It writes `.last-archive-check` with the count missing, and the
-  monitor alerts when any are missing or the check is stale. This also reports on the
-  batch job in step 4, and catches a replication rule that stopped.
+  older than an hour), and counts the dumps of the last two days in
+  `rawtisserie-backups-par`. It writes `.archive-check`, and the monitor alerts when
+  originals are missing, no dump is recent, or the check is stale
+  ([Deployment](DEPLOYMENT.md#on-a-vps-deploy)). This also reports on the batch job in
+  step 4, and catches a replication rule that stopped. LUTs aren't checked: built-in
+  ones have rows but no file, and a stopped rule shows on originals first.
 - **A restore drill (S), quarterly, scripted:** restore 20 random originals from the
   archive (`rclone backend restore … -o lifetime=2`). Two days later, fetch them and
   compare their SHA-256 with `photos.sha256`. Also restore the latest replicated dump

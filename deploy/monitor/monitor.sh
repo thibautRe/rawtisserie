@@ -10,6 +10,9 @@
 # - load: the 15-minute load average above LOAD_ALERT_PER_CPU per CPU;
 # - app: /api/health not answering twice in a row;
 # - backups: none safe (BACKUP_DIR/.last-success, see backup.sh) for BACKUP_MAX_AGE_HOURS;
+# - archive (with ARCHIVE_S3_BUCKET): the archive check (BACKUP_DIR/.archive-check, see
+#   backup.sh) found originals missing or, with ARCHIVE_DUMPS_BUCKET, no recent dump, or
+#   hasn't succeeded for ARCHIVE_MAX_AGE_HOURS;
 # - reboot: a newer kernel installed than the one running (/boot's `vmlinuz` link),
 #   reminded once a day at low priority.
 #
@@ -34,6 +37,7 @@ MEMORY_ALERT_PERCENT=${MEMORY_ALERT_PERCENT:-90}
 SWAP_ALERT_PERCENT=${SWAP_ALERT_PERCENT:-50}
 LOAD_ALERT_PER_CPU=${LOAD_ALERT_PER_CPU:-2}
 BACKUP_MAX_AGE_HOURS=${BACKUP_MAX_AGE_HOURS:-26}
+ARCHIVE_MAX_AGE_HOURS=${ARCHIVE_MAX_AGE_HOURS:-50}
 APP_HEALTH_URL=${APP_HEALTH_URL:-http://app:4000/api/health}
 STATE=/state
 mkdir -p "$STATE"
@@ -82,6 +86,12 @@ measure() {
   load=$(cut -d' ' -f3 /proc/loadavg)
   backup_age=-1
   if [ -f /backups/.last-success ]; then backup_age=$(( ($(date +%s) - $(cat /backups/.last-success)) / 3600 )); fi
+  # time, originals missing, checked, recent dumps (-1: not checked)
+  archive_age=-1; archive_missing=0; archive_checked=0; archive_dumps=-1
+  if [ -s /backups/.archive-check ]; then
+    read -r archive_time archive_missing archive_checked archive_dumps < /backups/.archive-check
+    archive_age=$(( ($(date +%s) - archive_time) / 3600 ))
+  fi
   running=$(uname -r)
   installed=$(readlink /host-boot/vmlinuz 2>/dev/null | sed 's/^vmlinuz-//')
 }
@@ -89,7 +99,13 @@ measure() {
 summary() {
   backup="never yet"
   if [ "$backup_age" -ge 0 ]; then backup="${backup_age} h ago"; fi
-  echo "Disk ${disk} % used (${disk_free} free), memory ${memory} %, swap ${swap} %, load ${load} on ${cpus} CPUs, last backup ${backup}."
+  archive=""
+  if [ -n "${ARCHIVE_S3_BUCKET:-}" ]; then
+    if [ "$archive_age" -ge 0 ]; then
+      archive=" Archive: ${archive_missing} of ${archive_checked} originals missing, checked ${archive_age} h ago."
+    else archive=" Archive: not checked yet."; fi
+  fi
+  echo "Disk ${disk} % used (${disk_free} free), memory ${memory} %, swap ${swap} %, load ${load} on ${cpus} CPUs, last backup ${backup}.${archive}"
 }
 
 check() {
@@ -120,6 +136,19 @@ check() {
   if [ "$backup_age" -lt 0 ] && [ $(( $(date +%s) - started )) -ge $((BACKUP_MAX_AGE_HOURS * 3600)) ]; then stale=1; fi
   alert backup "$stale" "No backup for ${BACKUP_MAX_AGE_HOURS} h" \
     "Last safe backup: $( [ "$backup_age" -ge 0 ] && echo "${backup_age} h ago" || echo "none yet"). See: docker compose logs backup"
+
+  if [ -n "${ARCHIVE_S3_BUCKET:-}" ]; then
+    stale=0
+    if [ "$archive_age" -ge "$ARCHIVE_MAX_AGE_HOURS" ]; then stale=1; fi
+    if [ "$archive_age" -lt 0 ] && [ $(( $(date +%s) - started )) -ge $((ARCHIVE_MAX_AGE_HOURS * 3600)) ]; then stale=1; fi
+    alert archive-stale "$stale" "Archive not checked for ${ARCHIVE_MAX_AGE_HOURS} h" \
+      "Last check: $( [ "$archive_age" -ge 0 ] && echo "${archive_age} h ago" || echo "none yet"). See: docker compose logs backup"
+    alert archive-missing "$( [ "$archive_missing" -gt 0 ] && echo 1 || echo 0)" \
+      "${archive_missing} originals not archived" \
+      "Of ${archive_checked} photos, in the last check. Replication may have stopped: see docs/DISASTER-RECOVERY.md." high 24
+    alert archive-dumps "$( [ "$archive_dumps" = 0 ] && echo 1 || echo 0)" \
+      "No recent dump in the archive" "No dump of the last two days in ${ARCHIVE_DUMPS_BUCKET}." high 24
+  fi
 
   alert reboot "$( [ -n "$installed" ] && [ "$installed" != "$running" ] && echo 1 || echo 0)" \
     "Reboot needed" "Kernel ${installed} is installed, ${running} is running." low 24
