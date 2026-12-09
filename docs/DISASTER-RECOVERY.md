@@ -114,9 +114,12 @@ On two test buckets, `rawtisserie-drtest-gra` (GRA) and `rawtisserie-drtest-par`
   hidden by a delete marker; `restoreStatus.inProgress` says when it's done.
   **Checked 2026-12-08:** the current version's restore (`originals/kept.bin`) was done
   within 34 hours (`inProgress` false, readable until `expireDate`, 2 days later as
-  asked); downloaded through a presigned GET, its MD5 is the source's ETag. The hidden
-  version's (`originals/to-delete.bin`, `1796639864.278700`) was still in progress then:
-  **still to check** by 2026-12-09 11:00 UTC, OVH's 48 hours.
+  asked); downloaded through a presigned GET, its MD5 is the source's ETag. **Checked
+  2026-12-09:** the version hidden by a delete marker (`originals/to-delete.bin`,
+  `1796639864.278700`) was restored too, within OVH's 48 hours (`inProgress` false,
+  readable until 2026-12-11); downloaded through a presigned GET with its `versionId`,
+  its MD5 is the source's ETag. So a photo deleted from the library can be brought back
+  from the archive.
 - **Uploads and downloads without an S3 user:** v1's `…/storage/{name}/presign` gives a
   URL for a PUT, GET or DELETE, which `curl` uses.
 - **Creating a bucket** with `encryption`, `objectLock` and `tags` in one request was
