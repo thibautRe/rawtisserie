@@ -8,10 +8,12 @@
  * yet develops the sensor's data. The demo starts each from scratch, as a new import
  * (`defaultRecipe`, auto-tuned), framed by the geometry of its version in
  * rawtisserie.com's library (`version`, in the showcase's share). Each `.thumb.avif` is that start,
- * rendered from the DNG at 480 px as the server's render worker does. Bundled with
- * hashed names: cached for good.
+ * rendered from the DNG at 480 px as the server's render worker does, by
+ * `apps/web/scripts/landing-thumbs.ts`: run it again when the start changes (the default
+ * recipe, its auto-tune). Bundled with hashed names: cached for good.
  */
 import type { ModuleParams } from '@rawtisserie/pipeline';
+import { FRAMING } from './sampleFraming.ts';
 import beachRaw from './samples/beach.dng?url';
 import beachThumb from './samples/beach.thumb.avif';
 import beach from './samples/beach.avif';
@@ -67,7 +69,7 @@ const DEMO: (Omit<Sample, 'aspect' | 'rawAspect'> & { aspect?: number })[] = [
     edited: stockholm,
     raw: stockholmRaw,
     thumb: stockholmThumb,
-    geometry: { angle: 0.67, vertical: 4.69, autoCrop: 'aspect' },
+    geometry: FRAMING.stockholm,
   },
   {
     id: 'brooklyn',
@@ -76,9 +78,8 @@ const DEMO: (Omit<Sample, 'aspect' | 'rawAspect'> & { aspect?: number })[] = [
     edited: brooklyn,
     raw: brooklynRaw,
     thumb: brooklynThumb,
-    geometry: { flipHorizontal: true },
+    geometry: FRAMING.brooklyn,
   },
-  // No geometry.
   {
     id: 'cappadocia',
     version: 'abba21c9-e08e-4664-b0d5-0429451609bb',
@@ -86,6 +87,7 @@ const DEMO: (Omit<Sample, 'aspect' | 'rawAspect'> & { aspect?: number })[] = [
     edited: cappadocia,
     raw: cappadociaRaw,
     thumb: cappadociaThumb,
+    geometry: FRAMING.cappadocia,
   },
   {
     id: 'florence',
@@ -94,13 +96,7 @@ const DEMO: (Omit<Sample, 'aspect' | 'rawAspect'> & { aspect?: number })[] = [
     edited: florence,
     raw: florenceRaw,
     thumb: florenceThumb,
-    geometry: {
-      angle: -1.1512,
-      vertical: 10.1756,
-      aspect: 0.0229,
-      autoCrop: 'off',
-      crop: { x: 0.041179, y: 0.029701, width: 0.944895, height: 0.942548 },
-    },
+    geometry: FRAMING.florence,
   },
   {
     id: 'beach',
@@ -110,13 +106,7 @@ const DEMO: (Omit<Sample, 'aspect' | 'rawAspect'> & { aspect?: number })[] = [
     raw: beachRaw,
     thumb: beachThumb,
     aspect: 1400 / 932,
-    geometry: {
-      angle: 1.31,
-      vertical: 3.27,
-      aspect: 0.00628,
-      autoCrop: 'off',
-      crop: { x: 0.002957, y: 0.03788, width: 0.942823, height: 0.92584 },
-    },
+    geometry: FRAMING.beach,
   },
 ];
 export const SAMPLES: readonly Sample[] = DEMO.map((s) => ({ aspect: LANDSCAPE, ...s, rawAspect: 3 / 2 }));

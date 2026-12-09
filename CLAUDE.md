@@ -437,7 +437,7 @@ documentation site) are in docs/guide/.
   Its demo develops sample RAW files bundled from `landing/samples/`: DNGs binned down by
   `cargo run --release --example demo_raw -- photo.ARW out.dng 1800`, listed in
   `samples.ts` with their edit (AVIF), their version's geometry and a thumbnail of the
-  demo's start (the default recipe, auto-tuned, in that geometry: how it's made is said there). It loads
+  demo's start (the default recipe, auto-tuned, in that geometry: `scripts/landing-thumbs.ts`, run again when the start changes). It loads
   nothing of the pipeline until scrolled near. Its photos are versions in a link share of
   rawtisserie.com's library (`landing/handoff.ts`, `SHOWCASE`): the gallery opens them in the
   developer, and the demo continues there with its settings in the address (`?demo=`, the
