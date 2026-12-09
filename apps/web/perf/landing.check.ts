@@ -269,8 +269,9 @@ test('the landing page, and its demo developing a sample and following a slider'
   await page.getByRole('button', { name: 'Open your own RAW file' }).click();
   await (await chooser).setFiles(fileURLToPath(new URL('../src/landing/samples/beach.dng', import.meta.url)));
   await page.waitForURL(/\/develop$/);
-  // The app's own title, once off the landing page.
-  assert.equal(await page.title(), APP_TITLE);
+  // The app's own title, once off the landing page (it's put back when the page unmounts,
+  // which may come a moment after the address changes).
+  await page.waitForFunction((title) => document.title === title, APP_TITLE, { timeout: 10_000 });
   await page.getByText('beach.dng').first().waitFor({ timeout: 60_000 });
   assert.deepEqual(errors, []);
   await page.close();
