@@ -187,8 +187,13 @@ export function AdminOverview() {
         <Tiles label="Now">
           <StatTile
             label="Waiting"
-            value={formatCount(renders.pending)}
+            value={formatCount(renders.pending - renders.background)}
             detail={renders.oldestWaitMs ? `The oldest for ${formatDuration(renders.oldestWaitMs)}` : 'Nothing waiting'}
+          />
+          <StatTile
+            label="In the background"
+            value={formatCount(renders.background)}
+            detail="Re-renders after a look change, when nothing else waits"
           />
           <StatTile label="Failed" value={formatCount(renders.failed)} detail="Previews the server couldn’t develop" />
         </Tiles>

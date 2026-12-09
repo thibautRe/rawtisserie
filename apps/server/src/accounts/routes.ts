@@ -180,6 +180,8 @@ export async function accountRoutes(app: FastifyInstance, { renderQueue }: { ren
           WHERE NOT EXISTS (SELECT 1 FROM versions v WHERE v.photo_id = p.id AND v.trashed_at IS NULL))::bigint
           AS storage_trash,
         (SELECT count(*) FROM versions WHERE render_status = 'pending')::int AS renders_pending,
+        (SELECT count(*) FROM versions WHERE render_status = 'pending' AND render_background)::int
+          AS renders_background,
         (SELECT count(*) FROM versions WHERE render_status = 'failed')::int AS renders_failed,
         (SELECT count(*) FROM invitations WHERE revoked_at IS NULL AND uses < max_uses
           AND (expires_at IS NULL OR expires_at > now()))::int AS invitations_active`);
@@ -194,6 +196,7 @@ export async function accountRoutes(app: FastifyInstance, { renderQueue }: { ren
         },
         renders: {
           pending: row.renders_pending,
+          background: row.renders_background,
           failed: row.renders_failed,
           oldestWaitMs: renderQueue.oldestWaitMs(),
           day: {

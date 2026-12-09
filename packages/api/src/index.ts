@@ -48,7 +48,10 @@ export interface AdminStats {
   /** `used` includes `trash`: originals whose versions are all in the trash. */
   storage: { used: number; trash: number; allocated: number; unlimitedUsers: number };
   renders: {
+    /** Every version waiting to render, `background` included. */
     pending: number;
+    /** Of those, re-renders a migration queued (a look change): rendered when nothing else waits. */
+    background: number;
     failed: number;
     /** How long the oldest waiting render has waited (0: none waiting). */
     oldestWaitMs: number;
