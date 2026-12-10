@@ -9,10 +9,18 @@ export class ApiError extends Error {
 interface RequestOptions {
   /** Let the request outlive the page (limited to 64 KB bodies), for saving on unload. */
   keepalive?: boolean;
+  /** Cancels the request: React Query's, when nothing shows its answer any more. */
+  signal?: AbortSignal;
 }
 
 async function request<T>(method: string, url: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
-  const init: RequestInit = { method, credentials: 'same-origin', headers: {}, keepalive: options.keepalive };
+  const init: RequestInit = {
+    method,
+    credentials: 'same-origin',
+    headers: {},
+    keepalive: options.keepalive,
+    signal: options.signal,
+  };
   if (body instanceof FormData) {
     init.body = body;
   } else if (body !== undefined) {
@@ -26,7 +34,7 @@ async function request<T>(method: string, url: string, body?: unknown, options: 
 }
 
 export const api = {
-  get: <T>(url: string) => request<T>('GET', url),
+  get: <T>(url: string, options?: RequestOptions) => request<T>('GET', url, undefined, options),
   post: <T>(url: string, body?: unknown, options?: RequestOptions) => request<T>('POST', url, body ?? {}, options),
   put: <T>(url: string, body: unknown) => request<T>('PUT', url, body),
   patch: <T>(url: string, body: unknown) => request<T>('PATCH', url, body),

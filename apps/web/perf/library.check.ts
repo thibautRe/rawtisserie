@@ -96,6 +96,8 @@ const TAGS = [
 let sent: { path: string; body: unknown }[] = [];
 /** The library's lists read with versions kept (`POST /api/versions/list`): reads, not in `sent`. */
 let lists: { path: string; body: unknown }[] = [];
+/** The `many…` library's previews are all still rendering (set before `open`, not reset by it). */
+let manyPending = false;
 /** Each version's edits so far. */
 let patched = new Map<string, Partial<PhotoDetail>>();
 /** Files served as originals, by photo id (the others aren't found). */
@@ -452,7 +454,11 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
         const all = MANY.filter((p) => p.filename.includes(q));
         const offset = Number(params.get('offset') ?? 0);
         const limit = Number(params.get('limit') ?? 200);
-        return json({ versions: all.slice(offset, offset + limit), total: all.length });
+        const versions = all.slice(offset, offset + limit);
+        return json({
+          versions: manyPending ? versions.map((p) => ({ ...p, renderStatus: 'pending' })) : versions,
+          total: all.length,
+        });
       }
       // Only the search, "unflagged" and versions by id are filtered here.
       const unflagged = params.getAll('flag').join() === 'unflagged';
@@ -2847,6 +2853,42 @@ const cardsOnScreen = () =>
       return r.bottom > box.top && r.top < box.bottom;
     }).length;
   });
+
+test('while previews render, only the pages on screen (and the first) poll', async () => {
+  manyPending = true;
+  try {
+    await open('/?q=many');
+    await cards().first().waitFor();
+    // Through the middle to the end: 600 photos, pages of 200, the last one on screen.
+    const scrollTo = (fraction: number) =>
+      page.evaluate((f) => {
+        let el = document.querySelector('[data-photo-id]')?.parentElement ?? null;
+        while (el && getComputedStyle(el).overflowY !== 'auto') el = el.parentElement;
+        el!.scrollTop = el!.scrollHeight * f;
+      }, fraction);
+    await scrollTo(0.5);
+    await page.locator('[data-photo-id="v400"]').waitFor();
+    await scrollTo(1);
+    await page.locator('[data-photo-id="v699"]').waitFor();
+    // Page 1 was in on the way down, maybe: from now on, it isn't asked again.
+    await page.waitForTimeout(500);
+    const offsets: number[] = [];
+    const onRequest = (r: { url(): string; method(): string; postData(): string | null }) => {
+      const url = new URL(r.url());
+      if (url.pathname !== '/api/versions' && url.pathname !== '/api/versions/list') return;
+      const query =
+        url.pathname === '/api/versions' ? url.search : (JSON.parse(r.postData()!) as { query: string }).query;
+      offsets.push(Number(new URLSearchParams(query).get('offset') ?? 0));
+    };
+    page.on('request', onRequest);
+    await page.waitForTimeout(4500);
+    page.off('request', onRequest);
+    assert.ok(offsets.filter((o) => o === 400).length >= 2, `the page on screen polls: ${offsets.join()}`);
+    assert.ok(!offsets.includes(200), `the page scrolled past doesn't: ${offsets.join()}`);
+  } finally {
+    manyPending = false;
+  }
+});
 
 test('back from the developer, the library is where it was, and a filter then shows its photos', async () => {
   await open('/?q=many');

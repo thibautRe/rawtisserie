@@ -234,21 +234,44 @@ export function useTrashPhotos(filters = '') {
   return { ...paged, summary: paged.latest };
 }
 
-/** Versions listed by pages of `PAGE_SIZE` (`load` gets one from its offset), each cached under `key`. */
+/** How far past the positions last asked for (`want`) pages stay live, in positions. */
+const SHOWN_MARGIN = PAGE_SIZE / 4;
+
+/** The pages holding positions `start` to `end`. */
+const pagesOf = (start: number, end: number): [number, number] => [
+  Math.floor(Math.max(0, start) / PAGE_SIZE),
+  Math.floor(Math.max(0, end) / PAGE_SIZE),
+];
+
+/**
+ * Versions listed by pages of `PAGE_SIZE` (`load` gets one from its offset), each cached under `key`.
+ *
+ * Only the pages around the positions last asked for (`shown`: on screen, the loupe's
+ * photo) are live: they poll while previews render and are fetched again when the
+ * library changes. The others keep what they had, as disabled queries, and are fetched
+ * again once back on screen (their data is stale by then). Every page scrolled through
+ * live made a library hundreds of requests a minute while previews rendered, and one
+ * edit as many requests as pages.
+ */
 function usePagedVersions<P extends { versions: Photo[]; total: number }>(
   key: readonly unknown[],
   load: (offset: number) => Promise<P>,
 ) {
   const keyString = JSON.stringify(key);
-  const [wanted, setWanted] = useState({ key: keyString, pages: new Set([0]) });
-  const pages = wanted.key === keyString ? [...wanted.pages].sort((a, b) => a - b) : [0];
+  const first = { key: keyString, pages: new Set([0]), shown: [0, 0] as [number, number] };
+  const [wanted, setWanted] = useState(first);
+  const current = wanted.key === keyString ? wanted : first;
+  const pages = [...current.pages].sort((a, b) => a - b);
+  const [from, to] = current.shown;
   const results = useQueries({
     queries: pages.map((page) => ({
       queryKey: [...key, 'page', page],
       queryFn: () => load(page * PAGE_SIZE),
+      // The first page too: the list's own state (`isPending`) is its.
+      enabled: page === 0 || (page >= from && page <= to),
       // Kept while developing, so going back to the library finds the pages it showed.
       gcTime: 60 * 60_000,
-      // Keep polling while previews are being rendered.
+      // Keep polling while previews are being rendered (live pages only: see above).
       refetchInterval: (query: { state: { data?: P } }) =>
         query.state.data?.versions.some((v) => v.renderStatus === 'pending') ? 2000 : false,
     })),
@@ -280,11 +303,12 @@ function usePagedVersions<P extends { versions: Photo[]; total: number }>(
       setWanted((w) => {
         const base = w.key === keyString ? w.pages : new Set([0]);
         const missing: number[] = [];
-        for (let p = Math.floor(Math.max(0, start) / PAGE_SIZE); p <= Math.floor(Math.max(0, end) / PAGE_SIZE); p++) {
-          if (!base.has(p)) missing.push(p);
-        }
-        if (!missing.length && w.key === keyString) return w;
-        return { key: keyString, pages: new Set([...base, ...missing]) };
+        const [a, b] = pagesOf(start, end);
+        for (let p = a; p <= b; p++) if (!base.has(p)) missing.push(p);
+        const shown = pagesOf(start - SHOWN_MARGIN, end + SHOWN_MARGIN);
+        const same = w.key === keyString && w.shown[0] === shown[0] && w.shown[1] === shown[1];
+        if (!missing.length && same) return w;
+        return { key: keyString, pages: missing.length ? new Set([...base, ...missing]) : base, shown };
       }),
     [keyString],
   );
@@ -464,7 +488,9 @@ export function useZoomInfo(photo: Pick<Photo, 'id' | 'previewUrl'>, enabled: bo
   const scope = useLibraryScope();
   return useQuery({
     queryKey: scopedKey(scope, ['zoom', photo.id, photo.previewUrl]),
-    queryFn: () => api.get<ZoomInfo>(`${scope.api}/versions/${photo.id}/zoom`),
+    // With its signal: a photo left before its levels are in cancels them, and the server
+    // stops decoding it (`clientGone`), rather than queueing every photo culled past.
+    queryFn: ({ signal }) => api.get<ZoomInfo>(`${scope.api}/versions/${photo.id}/zoom`, { signal }),
     enabled,
     staleTime: Infinity,
     gcTime: 5 * 60_000,
