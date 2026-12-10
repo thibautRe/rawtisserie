@@ -1208,6 +1208,258 @@ const RoastPixelsFlat = ({ size }: MarkProps) => <RoastBasket size={size} pixelw
 // ——— The page ———
 
 /** `fresh`: new in this round. */
+// ——— Round 7: back to 3a, 3c and 3f, flat and warm ———
+//
+// What was wrong with round 6 (in the app since): the volume (glint, inner shadow, drop
+// shadow) looks plastic large, and green photosites look like rot small. So: no shading
+// at all, the over-and-under told by the filling showing in thin cuts, and warm tones
+// only. Each mark draws fewer, wider strips as it gets smaller (`pitchFor`), as an icon
+// set would, rather than shrinking the same drawing.
+
+/** The meat's filling, between the strips. */
+const FILLING = '#5a2c12';
+
+/** A skin drawn in page coordinates (the 64 box): undoes `Drumstick`'s turn. */
+const pageSkin = (children: ReactNode) => <g transform="rotate(-225) translate(-37 -37)">{children}</g>;
+
+/** Where the meat is on the page, top to bottom, for ramps lit from the top. */
+const MEAT_TOP = 17;
+const MEAT_BOTTOM = 59;
+const fromTop = (y: number) => Math.min(1, Math.max(0, (y - MEAT_TOP) / (MEAT_BOTTOM - MEAT_TOP)));
+
+/** The strips' pitch at a size: `base` from 48 px, wider below so a 16 px icon has three or four strips. */
+const pitchFor = (size: number, base: number) => (size <= 20 ? base * 1.75 : size <= 28 ? base * 1.4 : base);
+
+/** A strip's piece: which way it runs, its place in the lattice, and its centre on the page. */
+type Piece = { strand: 'weft' | 'warp'; i: number; j: number; x: number; y: number };
+
+/**
+ * A pie lattice in page coordinates, flat: weft strips across (rows `i`), warp strips
+ * down (columns `j`), the weft over where `i + j` is even, a crossing at the meat's
+ * centre. Colours are per piece (`color`), so a strip may change along its length.
+ * `cut`: the filling shown either side of the strip on top, where the other dives under:
+ * the weave without any shading. `bias`: turned 45°. `ramp`: a strand painted by a
+ * gradient from the meat's top (0) to its bottom (1) instead, smooth along the strips.
+ */
+function Lattice({
+  pitch,
+  thread = 0.64,
+  cut = 0.1,
+  bias = false,
+  filling = FILLING,
+  color = () => FILLING,
+  ramp = {},
+}: {
+  pitch: number;
+  thread?: number;
+  cut?: number;
+  bias?: boolean;
+  filling?: string;
+  color?: (piece: Piece) => string;
+  ramp?: Partial<Record<Piece['strand'], (t: number) => string>>;
+}) {
+  const id = useSvgId('ramp');
+  // Down the page whatever the lattice's turn: the gradient turns back with it.
+  const gradients = (['weft', 'warp'] as const).flatMap((strand) => {
+    const paint = ramp[strand];
+    if (!paint) return [];
+    return [
+      <linearGradient
+        key={strand}
+        id={`${id}-${strand}`}
+        gradientUnits="userSpaceOnUse"
+        x1="37"
+        y1={MEAT_TOP}
+        x2="37"
+        y2={MEAT_BOTTOM}
+        gradientTransform={bias ? 'rotate(-45 37 37)' : undefined}
+      >
+        {Array.from({ length: 9 }, (_, k) => (
+          <stop key={k} offset={k / 8} stopColor={paint(k / 8)} />
+        ))}
+      </linearGradient>,
+    ];
+  });
+  const paintOf = (piece: Piece) => (ramp[piece.strand] ? `url(#${id}-${piece.strand})` : color(piece));
+  const w = pitch * thread;
+  const c = pitch * cut;
+  const a = bias ? Math.PI / 4 : 0;
+  // A piece's centre once the lattice is turned: what ramps and photosites go by.
+  const onPage = (x: number, y: number) => ({
+    x: 37 + (x - 37) * Math.cos(a) - (y - 37) * Math.sin(a),
+    y: 37 + (x - 37) * Math.sin(a) + (y - 37) * Math.cos(a),
+  });
+  const span = Math.ceil(40 / pitch);
+  const under: ReactNode[] = [];
+  const over: ReactNode[] = [];
+  for (let i = -span; i <= span; i++) {
+    for (let j = -span; j <= span; j++) {
+      const cx = 37 + j * pitch;
+      const cy = 37 + i * pitch;
+      const p = onPage(cx, cy);
+      const weft = paintOf({ strand: 'weft', i, j, ...p });
+      const warp = paintOf({ strand: 'warp', i, j, ...p });
+      // Each strip as pieces from one crossing's middle to the next: colour per crossing.
+      // A little longer than the pitch: pieces that only touched left hairlines between them.
+      const o = 0.25;
+      under.push(
+        <rect key={`h${i}/${j}`} x={cx - pitch / 2 - o} y={cy - w / 2} width={pitch + 2 * o} height={w} fill={weft} />,
+        <rect key={`v${i}/${j}`} x={cx - w / 2} y={cy - pitch / 2 - o} width={w} height={pitch + 2 * o} fill={warp} />,
+      );
+      if ((i + j) % 2 === 0) {
+        // The weft over the warp: drawn again on top, the filling either side of it.
+        over.push(
+          <g key={`o${i}/${j}`}>
+            {c > 0 && <rect x={cx - w / 2} y={cy - w / 2 - c} width={w} height={w + 2 * c} fill={filling} />}
+            <rect x={cx - w / 2 - 0.01} y={cy - w / 2} width={w + 0.02} height={w} fill={weft} />
+          </g>,
+        );
+      } else if (c > 0) {
+        over.push(<rect key={`o${i}/${j}`} x={cx - w / 2 - c} y={cy - w / 2} width={c} height={w} fill={filling} />);
+        over.push(<rect key={`p${i}/${j}`} x={cx + w / 2} y={cy - w / 2} width={c} height={w} fill={filling} />);
+      }
+    }
+  }
+  return (
+    <g transform={bias ? 'rotate(45 37 37)' : undefined}>
+      {gradients.length > 0 && <defs>{gradients}</defs>}
+      <rect x="-10" y="-10" width="84" height="84" fill={filling} />
+      {under}
+      {over}
+    </g>
+  );
+}
+
+/** Photosites in page coordinates, flat, square to the page: RGGB, colour per cell. */
+function Photosites({
+  pitch,
+  gap = 0.12,
+  filling = FILLING,
+  color,
+}: {
+  pitch: number;
+  gap?: number;
+  filling?: string;
+  color: (ch: Channel, y: number) => string;
+}) {
+  const g = pitch * gap;
+  const span = Math.ceil(30 / pitch);
+  const cells: ReactNode[] = [];
+  for (let i = -span; i <= span; i++) {
+    for (let j = -span; j <= span; j++) {
+      const x = 37 + (j - 0.5) * pitch;
+      const y = 37 + (i - 0.5) * pitch;
+      const ch = channel(((i % 2) + 2) % 2, ((j % 2) + 2) % 2);
+      cells.push(
+        <rect
+          key={`${i}/${j}`}
+          x={x + g / 2}
+          y={y + g / 2}
+          width={pitch - g}
+          height={pitch - g}
+          rx={pitch * 0.12}
+          fill={color(ch, y + pitch / 2)}
+        />,
+      );
+    }
+  }
+  return (
+    <g>
+      <rect x="-10" y="-10" width="84" height="84" fill={filling} />
+      {cells}
+    </g>
+  );
+}
+
+/** A flat drumstick mark from a skin drawn in page coordinates at a size. */
+function flat(label: string, skin: (size: number) => ReactNode, edge = '#6e3415') {
+  return function FlatMark({ size = 64 }: MarkProps) {
+    return (
+      <Svg size={size} label={label}>
+        <Drumstick skin={pageSkin(skin(size))} edge={edge} />
+      </Svg>
+    );
+  };
+}
+
+// 3a: the pastry lattice, flat.
+const PASTRY = { light: '#eeb469', dark: '#d58a3a' };
+const pastryPiece = ({ strand }: Piece) => (strand === 'weft' ? PASTRY.light : PASTRY.dark);
+
+const APastry = flat('Pastry lattice, flat', (s) => <Lattice pitch={pitchFor(s, 8.5)} color={pastryPiece} />);
+const AWide = flat('Pastry lattice, wide strips', (s) => (
+  <Lattice pitch={pitchFor(s, 10.5)} thread={0.74} cut={0.08} color={pastryPiece} />
+));
+const ABias = flat('Pastry lattice, on the bias', (s) => <Lattice pitch={pitchFor(s, 8.5)} bias color={pastryPiece} />);
+const ARim = flat(
+  'Pastry lattice, crust rim',
+  (s) => <Lattice pitch={pitchFor(s, 8.5)} color={pastryPiece} />,
+  '#b86a26',
+);
+const AOneTone = flat('Pastry lattice, one tone', (s) => (
+  <Lattice pitch={pitchFor(s, 8.5)} cut={0.12} color={() => PASTRY.light} />
+));
+const ADeep = flat(
+  'Pastry lattice, deep filling',
+  (s) => <Lattice pitch={pitchFor(s, 8.5)} filling="#3d1d0c" color={pastryPiece} />,
+  '#3d1d0c',
+);
+
+// 3c: raw to done, lit from the top (the top rawest, or the most golden).
+const topDown = { weft: (t: number) => doneness(0.05 + 0.85 * t), warp: (t: number) => doneness(0.11 + 0.85 * t) };
+/** Crust at the top, through golden, to well done at the bottom. */
+const golden = (t: number) =>
+  t < 0.4 ? mix(CRUST, DONENESS[2], t / 0.4) : mix(DONENESS[2], DONENESS[4], (t - 0.4) / 0.6);
+const goldenWoven = { weft: golden, warp: (t: number) => mix(golden(t), DONENESS[4], 0.12) };
+/** Three steps rather than a ramp: crust, golden, done (the warp a shade deeper). */
+const BANDS = {
+  weft: [CRUST, DONENESS[2], DONENESS[3]],
+  warp: [mix(CRUST, DONENESS[2], 0.35), DONENESS[3], DONENESS[4]],
+};
+const banded = ({ strand, y }: Piece) => BANDS[strand][Math.min(2, Math.floor(fromTop(y) * 3))]!;
+
+const CTopDown = flat('Raw to done, from the top', (s) => <Lattice pitch={pitchFor(s, 8.5)} ramp={topDown} />);
+const CGolden = flat('Golden from the top', (s) => <Lattice pitch={pitchFor(s, 8.5)} ramp={goldenWoven} />);
+const CBands = flat('Raw to done in three bands', (s) => <Lattice pitch={pitchFor(s, 8.5)} color={banded} />);
+const CBias = flat('Golden from the top, on the bias', (s) => (
+  <Lattice pitch={pitchFor(s, 8.5)} bias ramp={goldenWoven} />
+));
+const CWide = flat('Golden from the top, wide strips', (s) => (
+  <Lattice pitch={pitchFor(s, 10.5)} thread={0.74} cut={0.08} ramp={goldenWoven} />
+));
+
+// 3f: the doneness scale laid out as a Bayer (raw, golden, done), flat.
+const toneOf = (ch: Channel, raw: string, golden: string, done: string) =>
+  ch === 'r' ? raw : ch === 'b' ? done : golden;
+/** The weave whose crossings show RGGB: the weft raw and done by row, the warp golden. */
+const bayerPiece =
+  (raw: string, golden: string, done: string) =>
+  ({ strand, i }: Piece) =>
+    strand === 'warp' ? golden : ((i % 2) + 2) % 2 ? done : raw;
+/** The same, each tone brighter at the top. */
+/** The same, each tone brighter at the top: the weft by row (raw or done), the warp golden. */
+const litTone = (ch: Channel) => (t: number) => doneness(0.05 + 0.55 * t + (ch === 'r' ? 0 : ch === 'g' ? 0.2 : 0.4));
+const litBayerPiece = ({ i, y }: Piece) => litTone(((i % 2) + 2) % 2 ? 'b' : 'r')(fromTop(y));
+
+const FFlat = flat('Doneness Bayer, flat', (s) => (
+  <Lattice pitch={pitchFor(s, 8.5)} color={bayerPiece(DONENESS[0], DONENESS[2], DONENESS[4])} />
+));
+const FSoft = flat('Doneness Bayer, softer', (s) => (
+  <Lattice pitch={pitchFor(s, 8.5)} color={bayerPiece(DONENESS[1], DONENESS[2], DONENESS[3])} />
+));
+const FLit = flat('Doneness Bayer, lit from the top', (s) => (
+  <Lattice pitch={pitchFor(s, 8.5)} color={litBayerPiece} ramp={{ warp: litTone('g') }} />
+));
+const FPhotosites = flat('Doneness photosites, lit from the top', (s) => (
+  <Photosites
+    pitch={pitchFor(s, 7.5)}
+    color={(ch, y) => doneness(0.05 + 0.55 * fromTop(y) + (ch === 'r' ? 0 : ch === 'g' ? 0.2 : 0.4))}
+  />
+));
+const FCrust = flat('Crust Bayer', (s) => (
+  <Photosites pitch={pitchFor(s, 8.5)} color={(ch) => toneOf(ch, CRUST, GOLD, DONENESS[3])} />
+));
+
 type Variant = { name: string; note: ReactNode; Mark: (p: MarkProps) => ReactNode; fresh?: boolean };
 /** `prefix`: how its variants are numbered (`3c.1`…), for the rounds that iterate on one. */
 type Direction = {
@@ -1376,6 +1628,89 @@ const FOCUS: Direction[] = [
         name: 'Crust',
         note: 'Three crust colours in RGGB: the calmest, closest to an emoji.',
         Mark: JCrust,
+      },
+    ],
+  },
+];
+
+/** Round 7: 3a, 3c and 3f again, flat and warm (see the note above `Lattice`). */
+const ROUND7: Direction[] = [
+  {
+    id: 'pastry',
+    prefix: '3a.',
+    large: true,
+    compareSizes: true,
+    name: '3a Pastry lattice, flat',
+    idea: (
+      <>
+        The first round’s pie lattice, without its shadows: two pastry tones, the weave told only by the filling showing
+        either side of the strip on top. Fewer, wider strips as the mark gets smaller (three or four at 16 px).
+      </>
+    ),
+    variants: [
+      { name: 'As it was', note: '3a, for comparison.', Mark: DrumLattice },
+      { name: 'Flat', note: 'Two pastry tones, the filling in the cuts.', Mark: APastry, fresh: true },
+      { name: 'Wide strips', note: 'Fewer, wider strips, thinner cuts: for small sizes.', Mark: AWide, fresh: true },
+      { name: 'On the bias', note: 'The lattice at 45°, as pies have it.', Mark: ABias, fresh: true },
+      { name: 'Crust rim', note: 'The outline in baked crust rather than dark brown.', Mark: ARim, fresh: true },
+      { name: 'One tone', note: 'A single pastry colour: the cuts alone draw the weave.', Mark: AOneTone, fresh: true },
+      { name: 'Deep filling', note: 'Darker filling and outline: more contrast.', Mark: ADeep, fresh: true },
+    ],
+  },
+  {
+    id: 'top-lit',
+    prefix: '3c.2.',
+    large: true,
+    compareSizes: true,
+    name: '3c Raw to done, lit from the top',
+    idea: (
+      <>
+        3c’s browning, now from the top of the mark to its bottom rather than across it: the brightest strips at the
+        top, as if lit from above. Drawn on the page, so “top” is the screen’s whatever the drumstick’s angle.
+      </>
+    ),
+    variants: [
+      { name: 'As it was', note: '3c, for comparison.', Mark: DrumRamp },
+      {
+        name: 'Raw to done',
+        note: 'The whole scale, raw at the top, well done at the bottom.',
+        Mark: CTopDown,
+        fresh: true,
+      },
+      { name: 'Golden', note: 'Crust at the top to well done: no pink.', Mark: CGolden, fresh: true },
+      { name: 'Three bands', note: 'Crust, golden, done: steps rather than a ramp.', Mark: CBands, fresh: true },
+      { name: 'Golden, on the bias', note: 'The golden ramp on a 45° lattice.', Mark: CBias, fresh: true },
+      { name: 'Golden, wide strips', note: 'For small sizes.', Mark: CWide, fresh: true },
+    ],
+  },
+  {
+    id: 'doneness-bayer',
+    prefix: '3f.',
+    large: true,
+    compareSizes: true,
+    name: '3f Doneness Bayer, flat',
+    idea: (
+      <>
+        RGGB in the doneness scale: raw where the red photosites are, golden for the green, well done for the blue.
+        Still a sensor, but nothing green to look rotten.
+      </>
+    ),
+    variants: [
+      { name: 'As it was', note: '3f, for comparison.', Mark: DrumBayerTones },
+      { name: 'Flat', note: 'Raw, golden and done, without shadows.', Mark: FFlat, fresh: true },
+      { name: 'Softer', note: 'Closer steps of the scale: less pink, less contrast.', Mark: FSoft, fresh: true },
+      { name: 'Lit from the top', note: 'With 3c: every tone brighter at the top.', Mark: FLit, fresh: true },
+      {
+        name: 'Photosites',
+        note: 'Square photosites rather than a weave, lit from the top.',
+        Mark: FPhotosites,
+        fresh: true,
+      },
+      {
+        name: 'Crust Bayer',
+        note: 'Photosites in crust, golden and done only: the calmest.',
+        Mark: FCrust,
+        fresh: true,
       },
     ],
   },
@@ -1666,6 +2001,27 @@ function DirectionBlock({ direction: d, number }: { direction: Direction; number
   );
 }
 
+/** Earlier rounds, folded: a `<details>` opened by its summary (or a link to its id). */
+function Earlier({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <Box as="details" id={id} scrollMarginTop="14" borderBottomWidth="1px" css={{ '&[open] > summary': { pb: '2' } }}>
+      <Box
+        as="summary"
+        py="6"
+        cursor="pointer"
+        fontFamily="heading"
+        fontSize="xl"
+        fontWeight="semibold"
+        color="fg.muted"
+        _hover={{ color: 'fg' }}
+      >
+        {title}
+      </Box>
+      {children}
+    </Box>
+  );
+}
+
 export function LogoPage() {
   return (
     <Box h="full" overflowY="auto" bg="bg">
@@ -1674,13 +2030,16 @@ export function LogoPage() {
           <HStack justify="space-between" wrap="wrap" gap="3">
             <HStack gap="5" wrap="wrap">
               <Heading size="md">🍗 Logo ideas</Heading>
-              {FOCUS.map((d) => (
+              {ROUND7.map((d) => (
                 <Link key={d.id} href={`#${d.id}`} textStyle="sm" color="fg.muted">
                   {d.name}
                 </Link>
               ))}
-              <Link href="#earlier" textStyle="sm" color="fg.subtle">
-                Earlier rounds
+              <Link href="#rounds-4-6" textStyle="sm" color="fg.subtle">
+                Rounds 4–6
+              </Link>
+              <Link href="#rounds-1-3" textStyle="sm" color="fg.subtle">
+                Rounds 1–3
               </Link>
             </HStack>
             <Link asChild textStyle="sm" color="fg.muted">
@@ -1692,9 +2051,10 @@ export function LogoPage() {
       <Container maxW="7xl" pb="16">
         <Stack gap="4" py="8" borderBottomWidth="1px">
           <Text textStyle="md" maxW="3xl">
-            Sixth round: 3d.2 with 3j’s big photosites, then the fifth (3d.2 refined, shading added one layer at a
-            time). Below it, round four (3c, 3d and 3j with skins that look like a Bayer), then the earlier rounds. New
-            variants are marked “new”.
+            Seventh round: a different direction from the logo in the app (round 6’s), whose volume looks plastic large
+            and whose green photosites look like rot small. Back to 3a, 3c and 3f: flat (no glint, no shadow, the weave
+            told by the filling in thin cuts), warm tones only, and fewer, wider strips as the mark gets smaller. The
+            earlier rounds are folded below. New variants are marked “new”.
           </Text>
           <HStack gap="6" wrap="wrap">
             <Stack gap="1">
@@ -1719,15 +2079,19 @@ export function LogoPage() {
             </Stack>
           </HStack>
         </Stack>
-        {FOCUS.map((d) => (
+        {ROUND7.map((d) => (
           <DirectionBlock key={d.id} direction={d} number={d.prefix} />
         ))}
-        <Heading id="earlier" size="2xl" pt="12" pb="2" color="fg.muted" scrollMarginTop="14">
-          Earlier rounds
-        </Heading>
-        {DIRECTIONS.map((d, k) => (
-          <DirectionBlock key={d.id} direction={d} number={`${k + 1}`} />
-        ))}
+        <Earlier id="rounds-4-6" title="Rounds 4 to 6: 3c, 3d and 3j iterated, up to the logo in the app">
+          {FOCUS.map((d) => (
+            <DirectionBlock key={d.id} direction={d} number={d.prefix} />
+          ))}
+        </Earlier>
+        <Earlier id="rounds-1-3" title="Rounds 1 to 3: woven sensor, spit roast, lattice drumstick">
+          {DIRECTIONS.map((d, k) => (
+            <DirectionBlock key={d.id} direction={d} number={`${k + 1}`} />
+          ))}
+        </Earlier>
       </Container>
     </Box>
   );
