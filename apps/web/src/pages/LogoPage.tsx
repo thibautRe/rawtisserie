@@ -1548,6 +1548,83 @@ function kept(label: string, props: { line?: number; slant?: number } = {}) {
   };
 }
 
+// ——— Round 10: 3c.4.3 with a flat top ———
+
+/**
+ * The meat drawn on the page: its top a straight horizontal line from the corner by the
+ * bone to where it turns into the round body (3c.4.3's top was nearly that already), its
+ * left side going down from the corner, `lean` to the right over its length. The body is
+ * `MEAT`'s as turned on the page, joined to both sides without a corner.
+ */
+function flatTopMeat({ top = 22.8, left = 20, lean = 1.5, r = 2.5 } = {}) {
+  const f = (n: number) => +n.toFixed(2);
+  const end = { x: left + lean, y: 34.2 };
+  const len = Math.hypot(lean, end.y - top - r);
+  // The body's curve leaves the left side in line with it (a short handle: a long one
+  // drew the side on as a straight edge, to a point at the bottom left).
+  const c = { x: end.x + (lean / len) * 8, y: end.y + ((end.y - top - r) / len) * 8 };
+  return [
+    `M ${f(left + r)} ${top} L 34.2 ${top}`,
+    `C 47.6 ${top}, 61.7 39.1, 50.4 50.4`,
+    `C 39.1 61.7, ${f(c.x)} ${f(c.y)}, ${f(end.x)} ${end.y}`,
+    `L ${left} ${f(top + r)} Q ${left} ${top}, ${f(left + r)} ${top} Z`,
+  ].join(' ');
+}
+
+/** `Drumstick2`'s outline over `flatTopMeat`: the bone straight out of the flat top, no flare. */
+function FlatTopDrumstick({
+  skin,
+  edge = '#6e3415',
+  line = 1.6,
+  meat = flatTopMeat(),
+}: {
+  skin: ReactNode;
+  edge?: string;
+  line?: number;
+  meat?: string;
+}) {
+  const id = useSvgId('meat');
+  const bone = (fill: string, grow: number) => (
+    <g transform={MEAT_TRANSFORM} fill={fill}>
+      <line x1="14" y1="0" x2="31" y2="0" stroke={fill} strokeWidth={5.4 + 2 * grow} strokeLinecap="round" />
+      <circle cx="32" cy="-3.6" r={4.2 + grow} />
+      <circle cx="32" cy="3.6" r={4.2 + grow} />
+    </g>
+  );
+  const grown = <path d={meat} fill={edge} stroke={edge} strokeWidth={2 * line} strokeLinejoin="round" />;
+  return (
+    <g>
+      <defs>
+        <clipPath id={id}>
+          <path d={meat} />
+        </clipPath>
+      </defs>
+      {bone(edge, line)}
+      {grown}
+      {bone(BONE, 0)}
+      {grown}
+      <g clipPath={`url(#${id})`}>{skin}</g>
+    </g>
+  );
+}
+
+function flatTop(label: string, props: { line?: number; meat?: string } = {}) {
+  return function FlatTopMark({ size = 64 }: MarkProps) {
+    return (
+      <Svg size={size} label={label}>
+        <FlatTopDrumstick skin={keptSkin(size)} {...props} />
+      </Svg>
+    );
+  };
+}
+
+const TFlat = flatTop('Flat top');
+const TStraight = flatTop('Flat top, straight left side', { meat: flatTopMeat({ left: 20.8, lean: 0 }) });
+const TSquare = flatTop('Flat top, square corner', { meat: flatTopMeat({ left: 22.8, lean: 0, r: 3 }) });
+const TRound = flatTop('Flat top, rounder corner', { meat: flatTopMeat({ r: 4.5 }) });
+const TLow = flatTop('Flat top, lower', { meat: flatTopMeat({ top: 24, left: 20.6 }) });
+const TThick = flatTop('Flat top, thicker outline', { line: 2 });
+
 const KOld = flat('Three even bands, kept, old outline', keptSkin);
 const KNew = kept('Three even bands, new outline');
 const KSlant = kept('Three even bands, slanted end', { slant: 1.4 });
@@ -1773,6 +1850,37 @@ const FOCUS: Direction[] = [
 
 /** Round 7: 3a, 3c and 3f again, flat and warm (see the note above `Lattice`). */
 /** Round 8: 3c.2.3, the favourite of round 7, with even bands. */
+/** Round 10: 3c.4.3, its top made straight. */
+const ROUND10: Direction[] = [
+  {
+    id: 'flat-top',
+    prefix: '3c.5.',
+    large: true,
+    compareSizes: true,
+    name: '3c Three bands: flat top',
+    idea: (
+      <>
+        3c.4.3’s top was nearly horizontal from the bone to where it turns into the body: now it is, one straight line,
+        the bone coming straight out of it (no flare, no dip), the meat’s left side going down from a rounded corner.
+      </>
+    ),
+    variants: [
+      { name: 'As it was', note: '3c.4.3, for comparison.', Mark: KSlantMore },
+      {
+        name: 'Flat top',
+        note: 'The top straight, the left side leaning a little, as 3c.4.3’s did.',
+        Mark: TFlat,
+        fresh: true,
+      },
+      { name: 'Straight left', note: 'The left side straight down too.', Mark: TStraight, fresh: true },
+      { name: 'Square corner', note: 'Top and left the same: the bone out of the corner.', Mark: TSquare, fresh: true },
+      { name: 'Rounder corner', note: 'The corner by the bone rounder.', Mark: TRound, fresh: true },
+      { name: 'Lower top', note: 'The top a little lower: more bone.', Mark: TLow, fresh: true },
+      { name: 'Thicker outline', note: 'For small sizes.', Mark: TThick, fresh: true },
+    ],
+  },
+];
+
 /** Round 9: the strips chosen in round 8, and the silhouette reworked. */
 const ROUND9: Direction[] = [
   {
@@ -2228,7 +2336,18 @@ function Earlier({ id, title, children }: { id: string; title: string; children:
   );
 }
 
-export function LogoPage() {
+/** The page's frame: its header (links to its sections and to the other page) and intro. */
+function LogoLayout({
+  sections,
+  other,
+  intro,
+  children,
+}: {
+  sections: Direction[];
+  other: { to: string; label: string };
+  intro: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <Box h="full" overflowY="auto" bg="bg">
       <Box position="sticky" top="0" zIndex="sticky" bg="bg.panel" borderBottomWidth="1px">
@@ -2236,16 +2355,13 @@ export function LogoPage() {
           <HStack justify="space-between" wrap="wrap" gap="3">
             <HStack gap="5" wrap="wrap">
               <Heading size="md">🍗 Logo ideas</Heading>
-              {[...ROUND9, ...ROUND8, ...ROUND7].map((d) => (
+              {sections.map((d) => (
                 <Link key={d.id} href={`#${d.id}`} textStyle="sm" color="fg.muted">
                   {d.name}
                 </Link>
               ))}
-              <Link href="#rounds-4-6" textStyle="sm" color="fg.subtle">
-                Rounds 4–6
-              </Link>
-              <Link href="#rounds-1-3" textStyle="sm" color="fg.subtle">
-                Rounds 1–3
+              <Link asChild textStyle="sm" color="fg.subtle">
+                <RouterLink to={other.to}>{other.label}</RouterLink>
               </Link>
             </HStack>
             <Link asChild textStyle="sm" color="fg.muted">
@@ -2257,11 +2373,7 @@ export function LogoPage() {
       <Container maxW="7xl" pb="16">
         <Stack gap="4" py="8" borderBottomWidth="1px">
           <Text textStyle="md" maxW="3xl">
-            Ninth round: the bands kept from the eighth, on a redrawn silhouette. Then the eighth (3c.2.3’s three bands,
-            made even) and, the seventh round: a different direction from the logo in the app (round 6’s), whose volume
-            looks plastic large and whose green photosites look like rot small. Back to 3a, 3c and 3f: flat (no glint,
-            no shadow, the weave told by the filling in thin cuts), warm tones only, and fewer, wider strips as the mark
-            gets smaller. The earlier rounds are folded below. New variants are marked “new”.
+            {intro}
           </Text>
           <HStack gap="6" wrap="wrap">
             <Stack gap="1">
@@ -2286,20 +2398,62 @@ export function LogoPage() {
             </Stack>
           </HStack>
         </Stack>
-        {[...ROUND9, ...ROUND8, ...ROUND7].map((d) => (
-          <DirectionBlock key={d.id} direction={d} number={d.prefix} />
-        ))}
-        <Earlier id="rounds-4-6" title="Rounds 4 to 6: 3c, 3d and 3j iterated, up to the logo in the app">
-          {FOCUS.map((d) => (
-            <DirectionBlock key={d.id} direction={d} number={d.prefix} />
-          ))}
-        </Earlier>
-        <Earlier id="rounds-1-3" title="Rounds 1 to 3: woven sensor, spit roast, lattice drumstick">
-          {DIRECTIONS.map((d, k) => (
-            <DirectionBlock key={d.id} direction={d} number={`${k + 1}`} />
-          ))}
-        </Earlier>
+        {children}
       </Container>
     </Box>
+  );
+}
+
+/** The latest rounds. The earlier ones are on `/ui/logo/earlier`: all of them on one page was slow. */
+export function LogoPage() {
+  const latest = [...ROUND10, ...ROUND9];
+  return (
+    <LogoLayout
+      sections={latest}
+      other={{ to: '/ui/logo/earlier', label: 'Earlier rounds' }}
+      intro={
+        <>
+          Tenth round: 3c.4.3 with its top made one straight line. Below it, the ninth (the bands kept from round 8,
+          3c.3.2 small and 3c.3.3 large, on a redrawn silhouette). Rounds 1 to 8 are on the earlier rounds’ page. New
+          variants are marked “new”.
+        </>
+      }
+    >
+      {latest.map((d) => (
+        <DirectionBlock key={d.id} direction={d} number={d.prefix} />
+      ))}
+    </LogoLayout>
+  );
+}
+
+/** Rounds 1 to 8. */
+export function LogoEarlierPage() {
+  const rounds = [...ROUND8, ...ROUND7];
+  return (
+    <LogoLayout
+      sections={rounds}
+      other={{ to: '/ui/logo', label: 'Latest rounds' }}
+      intro={
+        <>
+          Rounds 1 to 8. The eighth made 3c.2.3’s three bands even; the seventh took a different direction from the logo
+          in the app (round 6’s), whose volume looks plastic large and whose green photosites look like rot small: back
+          to 3a, 3c and 3f, flat, in warm tones only. Rounds 1 to 6 are folded below.
+        </>
+      }
+    >
+      {rounds.map((d) => (
+        <DirectionBlock key={d.id} direction={d} number={d.prefix} />
+      ))}
+      <Earlier id="rounds-4-6" title="Rounds 4 to 6: 3c, 3d and 3j iterated, up to the logo in the app">
+        {FOCUS.map((d) => (
+          <DirectionBlock key={d.id} direction={d} number={d.prefix} />
+        ))}
+      </Earlier>
+      <Earlier id="rounds-1-3" title="Rounds 1 to 3: woven sensor, spit roast, lattice drumstick">
+        {DIRECTIONS.map((d, k) => (
+          <DirectionBlock key={d.id} direction={d} number={`${k + 1}`} />
+        ))}
+      </Earlier>
+    </LogoLayout>
   );
 }

@@ -33,6 +33,10 @@ export const router = createBrowserRouter([
       { path: '/privacy', lazy: async () => ({ Component: (await import('./legal/LegalPage.tsx')).PrivacyPage }) },
       // Logo ideas (M9), as SVG.
       { path: '/ui/logo', lazy: async () => ({ Component: (await import('./pages/LogoPage.tsx')).LogoPage }) },
+      {
+        path: '/ui/logo/earlier',
+        lazy: async () => ({ Component: (await import('./pages/LogoPage.tsx')).LogoEarlierPage }),
+      },
       // The library, signed in; signed out, the landing page or the sign-in page (`LANDING_PAGE`).
       { path: '/', element: <HomePage /> },
       {
