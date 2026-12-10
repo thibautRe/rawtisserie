@@ -6,8 +6,9 @@
  *   node scripts/app-screenshots.mjs [https://rawtisserie.com]
  *
  * It opens a browser window on the sign-in page and waits for you to sign in, then
- * captures the library and the developer (1512 × 865 at 2×: a 14" MacBook's window) and
- * writes:
+ * captures the library and the developer (1512 × 865 at 2×: a 14" MacBook's window), set up
+ * as the screenshots were made by hand (`PREFERENCES`, the module panel scrolled to
+ * `MODULE`), and writes:
  *
  * - apps/web/src/landing/screens/library.avif and developer.avif (1600 px wide);
  * - docs/images/developer.avif, the developer in a window frame (`frame-screenshot.mjs`).
@@ -34,6 +35,18 @@ const SHOTS = {
   developer: `/versions/${VERSION}/develop`,
 };
 const VIEWPORT = { width: 1512, height: 865 };
+/**
+ * Display preferences the app keeps in localStorage, set before each page loads (the
+ * profile starts empty): the vectorscope at 2× and the history open in the developer, five
+ * photos a row in the library.
+ */
+const PREFERENCES = {
+  'developer.scope': JSON.stringify({ open: true, mode: 'vectorscope', zoom: 2, luma: false }),
+  'developer.history': JSON.stringify({ open: true }),
+  'library.columns': '5',
+};
+/** The module the developer's panel is scrolled to: its header at the top. */
+const MODULE = 'Color balance';
 /** How long a page settles once it looks ready: the last previews, the full-size render. */
 const SETTLE_MS = 4000;
 /** How long to wait for you to sign in. */
@@ -56,6 +69,13 @@ try {
     deviceScaleFactor: 2,
     colorScheme: 'dark',
   });
+  await context.addInitScript(
+    ({ origin, preferences }) => {
+      if (location.origin !== origin) return;
+      for (const [key, value] of Object.entries(preferences)) localStorage.setItem(key, value);
+    },
+    { origin: new URL(base).origin, preferences: PREFERENCES },
+  );
   const page = context.pages()[0] ?? (await context.newPage());
   await page.goto(`${base}/login`);
   console.log('Sign in in the browser window; the screenshots start once you are signed in.');
@@ -77,6 +97,10 @@ try {
       await page.waitForFunction(() => !document.querySelector('aside[inert], aside > [inert]'), null, {
         timeout: 120_000,
       });
+      // The module's block (`data-instance`), found by its switch, scrolled to the panel's top.
+      const module = page.locator(`[data-instance]:has([aria-label="Enable ${MODULE}"])`).first();
+      await module.waitFor({ timeout: 30_000 });
+      await module.evaluate((el) => el.scrollIntoView({ block: 'start' }));
     }
     // No pointer over anything, no focus ring.
     await page.mouse.move(0, 0);
