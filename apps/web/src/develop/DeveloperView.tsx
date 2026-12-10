@@ -1369,16 +1369,12 @@ export function DeveloperView({
     }),
     [presets.modulePresets, presets.styles, presets.save],
   );
-  /** What `pick` makes of `p`: the recipe, the instance a preset went to, the history's label. */
-  const withPick = (p: EditParams, pick: SpotlightPick, more: boolean): [EditParams, string | null, string] | null => {
+  /** What `pick` makes of `p`: the recipe and the history's label. */
+  const withPick = (p: EditParams, pick: SpotlightPick, more: boolean): [EditParams, string] | null => {
     if (pick.type === 'style') {
       const style = presets.styles.find((s) => s.id === pick.id);
       return style
-        ? [
-            forPhoto(applyStyle(p, style.payload, more), metadata),
-            null,
-            `Style: ${style.name}${more ? ' (appended)' : ''}`,
-          ]
+        ? [forPhoto(applyStyle(p, style.payload, more), metadata), `Style: ${style.name}${more ? ' (appended)' : ''}`]
         : null;
     }
     const preset = presets.modulePresets[pick.kind]?.find((x) => x.id === pick.id);
@@ -1390,7 +1386,6 @@ export function DeveloperView({
     const title = m ? instanceTitle(p, m) : MODULE_TITLES[pick.kind];
     return [
       applyModulePreset(next, pick.kind, target, preset.payload),
-      target,
       `${title}: preset ${preset.name}${asNew ? ' (new instance)' : ''}`,
     ];
   };
@@ -1399,13 +1394,12 @@ export function DeveloperView({
   );
   const onSpotlightApply = useStableCallback((pick: SpotlightPick, more: boolean) => {
     const made = withPick(stylePreview.end(), pick, more);
-    if (!made) return null;
+    if (!made) return;
     if (pick.type === 'style') {
       setCropDraft(null);
       setGuides(null);
     }
-    commit(made[0], made[2]);
-    return made[1];
+    commit(made[0], made[1]);
   });
   // Closed on anything, or on nothing: the recipe from before the previews (an applied one is committed).
   const onSpotlightClose = useStableCallback((result: SpotlightResult | null) => {

@@ -139,11 +139,12 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 > **Presets and styles** (2026-12-10): entries too ("lift" finds Tones › Lift shadows), with
 > their menus' icons (bookmark, palette), by name then "preset"/"style", a preset's module
 > title first and skippable, ranked a point below controls so the panel's own come
-> first. The match is previewed on the image as hovering does, a preset with its module
-> alone in the panel and its presets button outlined; Enter applies it (Shift: a preset
-> as a new instance, a style appended, as in the menus), a preset's module keeping its
-> place with its presets button focused; after a style the panel goes back to where it
-> was. Styles only with an account, as their menu.
+> first. The match is previewed on the image as hovering its menu does, and like the
+> menus it leaves the panel alone: no module shown alone, nothing outlined, and Enter
+> (Shift: a preset as a new instance, a style appended) applies it and puts the panel
+> back where it was. The matches are read from the recipe as it was when the spotlight
+> opened, so a previewed style's instance never joins them. Styles only with an
+> account, as their menu.
 
 **Required for 1.0** (decided 2026-11-21). Needs brainstorming and prototyping before
 it's planned. The idea is a primarily

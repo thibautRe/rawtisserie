@@ -11,11 +11,11 @@
  * when it opens, then those of each module it shows (`seen`, kept for the tab's session).
  *
  * Presets and styles are there too ("lift" for Tones › Lift shadows), with their menus'
- * icons. The one chosen is shown on the image (`onPreview`), with a preset's module alone
- * in the panel; Enter applies it (`onApply`; Shift, as Shift+click in their menus: a preset
- * as a new instance, a style's modules all appended). After a preset, its module keeps its
- * place, as after a control, and its presets button has the focus; after a style, the
- * panel goes back to where it was.
+ * icons. The one chosen is shown on the image (`onPreview`), as hovering it in its menu
+ * does: the panel stays as it is, and the matches stay those of the recipe from when the
+ * spotlight opened (a previewed style's instance isn't one). Enter applies it (`onApply`;
+ * Shift, as Shift+click in their menus: a preset as a new instance, a style's modules all
+ * appended), and the panel goes back to where it was, as after its menu.
  */
 import { HStack, Icon, Input, Stack, Text } from '@chakra-ui/react';
 import { Bookmark, Palette } from 'lucide-react';
@@ -143,17 +143,11 @@ export function findTarget(block: Element, target: SpotlightTarget): Found | nul
 }
 
 const targetOf = (e: SpotlightEntry): SpotlightTarget =>
-  e.control
-    ? { control: e.control }
-    : e.apply && e.module
-      ? // A preset: its module's presets button (`PresetMenu`), not a control it would move.
-        { control: { kind: 'button', label: `${e.module.title} presets`, nth: 0 } }
-      : e.views.length
-        ? { tab: e.views.at(-1)!.labels[0]! }
-        : { first: true };
+  e.control ? { control: e.control } : e.views.length ? { tab: e.views.at(-1)!.labels[0]! } : { first: true };
 
+// A preset or style leaves the panel as it is, as its menu does.
 const focusOf = (e: SpotlightEntry | undefined): PanelFocus | null =>
-  e?.module ? { id: e.module.id, view: Object.fromEntries(e.views.map((v) => [v.field, v.value])) } : null;
+  e?.module && !e.apply ? { id: e.module.id, view: Object.fromEntries(e.views.map((v) => [v.field, v.value])) } : null;
 
 const pickOf = (e: SpotlightEntry | undefined): SpotlightPick | null =>
   !e?.apply
@@ -175,7 +169,7 @@ const describe = (e: SpotlightEntry) =>
     .join(' › ');
 
 export function Spotlight({
-  params,
+  params: live,
   imageFormat,
   applies,
   panel,
@@ -184,6 +178,7 @@ export function Spotlight({
   onApply,
   onClose,
 }: {
+  /** The recipe when it opens: what it's read from (previews change the live one). */
   params: EditParams;
   imageFormat: string | null;
   applies: SpotlightApplies;
@@ -193,9 +188,9 @@ export function Spotlight({
   onFocus: (focus: PanelFocus | null) => void;
   /** Show this preset or style on the image for now (null: neither). */
   onPreview: (pick: SpotlightPick | null) => void;
-  /** Apply it (`more`: Shift); returns the instance a preset went to. Called before `onClose`. */
-  onApply: (pick: SpotlightPick, more: boolean) => string | null;
-  /** Closed: on what (Enter), or nothing (Esc, or a style applied). */
+  /** Apply it (`more`: Shift). Called before `onClose`. */
+  onApply: (pick: SpotlightPick, more: boolean) => void;
+  /** Closed: on what (Enter on a module, tab or control), or nothing (Esc, a preset or style applied). */
   onClose: (result: SpotlightResult | null) => void;
 }) {
   const [query, setQuery] = useState('');
@@ -206,6 +201,8 @@ export function Spotlight({
     if (panel.current && learn(panel.current)) setLearnt((n) => n + 1);
   }, [panel]);
 
+  // As it was when opened: the previews of presets and styles don't change the matches.
+  const [params] = useState(live);
   const modules = useMemo<SpotlightModule[]>(
     () =>
       MODULE_KINDS.filter((k) => hasKind({ imageFormat }, k)).flatMap((kind: ModuleKind) => {
@@ -240,8 +237,8 @@ export function Spotlight({
 
   // Once the panel shows the module (its tabs render a frame later): learn its controls,
   // and outline the match.
-  const block = (id = entry?.module?.id) =>
-    id ? panel.current?.querySelector<HTMLElement>(`[data-instance="${CSS.escape(id)}"]`) : null;
+  const block = () =>
+    entry?.module && panel.current?.querySelector<HTMLElement>(`[data-instance="${CSS.escape(entry.module.id)}"]`);
   const target = entry ? targetOf(entry) : null;
   const targetKey = JSON.stringify(target);
   useEffect(() => {
@@ -249,7 +246,8 @@ export function Spotlight({
     let raf = requestAnimationFrame(() => {
       raf = requestAnimationFrame(() => {
         const b = block();
-        if (!b || !target) return;
+        // A preset or style: the panel is left as it is.
+        if (!b || !target || entry?.apply) return;
         if (learn(b)) setLearnt((n) => n + 1);
         outlined = findTarget(b, target)?.outline ?? null;
         if (outlined) {
@@ -268,12 +266,11 @@ export function Spotlight({
   }, [focusKey, targetKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const close = (apply: boolean, more = false) => {
-    let id = apply ? entry?.module?.id : undefined;
-    const b = block(id);
-    const top = b?.getBoundingClientRect().top;
-    // A preset as a new instance: that one takes the module's place.
-    if (apply && pick) id = onApply(pick, more) ?? undefined;
-    const result = id && top !== undefined && target ? { id, top, target } : null;
+    // A preset or style is applied, and the panel goes back to where it was.
+    if (apply && pick) onApply(pick, more);
+    const b = apply && !pick ? block() : null;
+    const result =
+      b && entry?.module && target ? { id: entry.module.id, top: b.getBoundingClientRect().top, target } : null;
     onFocus(null);
     onClose(result);
   };

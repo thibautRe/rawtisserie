@@ -14,7 +14,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type Page, chromium } from 'playwright';
 import { type PreviewServer, build, preview } from 'vite';
-import { MODULE_KINDS, type ModuleKind } from '@rawtisserie/pipeline';
+import { EDIT_PARAMS_VERSION, MODULE_KINDS, type ModuleKind, defaultModuleParams } from '@rawtisserie/pipeline';
 import { MODULE_TITLES } from '../src/develop/changes.ts';
 import { SPOTLIGHT_SLIDERS, SPOTLIGHT_VIEWS } from '../src/develop/panelCatalog.ts';
 import { type SpotlightSlider, type SpotlightView, buildEntries } from '../src/develop/spotlight.ts';
@@ -170,13 +170,18 @@ test('Esc: back to where the panel was, nothing focused there; another match wit
   await page.keyboard.press('Escape');
 });
 
-test('lift: a preset, shown with its module; Esc leaves it, Enter applies it in place', async () => {
+test('lift: a preset, previewed with the panel left as it is; Esc leaves it, Enter applies it', async () => {
   const applied = page.getByText(/^Tones: preset Lift shadows/);
-  await open('lift');
+  const scroll = await asideScroll();
+  await open('');
+  // As the spotlight shows it with nothing typed.
+  const modules = await shownModules();
+  await page.keyboard.type('lift');
+  await page.waitForTimeout(300);
   const option = spotlight().getByRole('option').first();
   assert.match((await option.textContent())!, /Tones › Lift shadows/);
   assert.equal(await option.getByLabel('Preset').count(), 1);
-  assert.deepEqual(await shownModules(), ['Tones']);
+  assert.deepEqual(await shownModules(), modules);
   await shot('lift');
   await page.keyboard.press('Escape');
   await spotlight().waitFor({ state: 'detached' });
@@ -184,10 +189,11 @@ test('lift: a preset, shown with its module; Esc leaves it, Enter applies it in 
   assert.equal(await applied.count(), 0);
 
   await open('lift');
-  await enter('Tones');
+  await page.keyboard.press('Enter');
+  await spotlight().waitFor({ state: 'detached' });
   await applied.first().waitFor({ timeout: 30_000 });
   assert.equal(await applied.count(), 1);
-  assert.equal(await page.locator(':focus').getAttribute('aria-label'), 'Tones presets');
+  assert.equal(await asideScroll(), scroll);
 });
 
 test('every slider of the catalogue is where it says: the spotlight focuses each one', async () => {
@@ -273,4 +279,66 @@ test('Ctrl+Space from a focused menu button: the query has the focus, and the bu
   assert.equal(await compare.getAttribute('aria-pressed'), pressed);
   await page.keyboard.press('Escape');
   await spotlight().waitFor({ state: 'detached' });
+});
+
+test('a style that adds an instance: previewing it changes neither the panel nor the matches', async () => {
+  // Signed in, with a style of one exposure instance appended, named as its module would be.
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  own.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
+  const style = {
+    id: 'style-1',
+    name: 'Vignette edge',
+    builtIn: false,
+    type: 'style',
+    moduleKind: null,
+    payload: {
+      version: EDIT_PARAMS_VERSION,
+      modules: [
+        {
+          kind: 'exposure',
+          label: 'Vignette edge',
+          enabled: true,
+          mode: 'append',
+          params: { ...defaultModuleParams.exposure, ev: -1 },
+        },
+      ],
+    },
+  };
+  await own.route('**/api/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/auth/me')
+      return route.fulfill({ json: { user: { id: 'u', email: 'a@b.c', displayName: 'A' } } });
+    if (path === '/api/presets') return route.fulfill({ json: { presets: [style] } });
+    return route.fulfill({ status: 401, json: { error: 'unauthenticated' } });
+  });
+  await own.goto(`http://localhost:${PORT}/develop`);
+  await own.locator('input[type="file"]').setInputFiles(raw);
+  await own.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+  await own.getByRole('button', { name: 'History', exact: true }).click();
+  await own.waitForTimeout(1500);
+  const blocks = () => own.locator('aside [data-instance]').count();
+  const before = await blocks();
+  await own.keyboard.press('Control+Space');
+  await own.locator('[data-spotlight]').waitFor();
+  await own.keyboard.type('vigned');
+  const options = () => own.locator('[data-spotlight] [role="option"]').allTextContents();
+  await own.waitForTimeout(150);
+  const listed = await options();
+  assert.match(listed[0]!, /^Vignette edge/);
+  // Previewed: its instance is in the panel, which is whole, and the matches are the same.
+  await own.waitForFunction((n) => document.querySelectorAll('aside [data-instance]').length === n + 1, before);
+  await own.waitForTimeout(300);
+  assert.deepEqual(await options(), listed);
+  // Nothing of the previewed instance ("Exposure (Vignette edge)") among them.
+  assert.deepEqual(
+    listed.filter((o) => o.includes('(Vignette edge)')),
+    [],
+  );
+  await own.keyboard.press('Enter');
+  await own
+    .getByText(/^Style: Vignette edge/)
+    .first()
+    .waitFor({ timeout: 30_000 });
+  assert.equal(await blocks(), before + 1);
+  await own.close();
 });
