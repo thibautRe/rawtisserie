@@ -2166,10 +2166,10 @@ export function DeveloperView({
               overflowAnchor="none"
               css={NO_SELECT}
               onScroll={spotlight.onScroll}
-              inert={!ready || undefined}
             >
+              {/* Inert until the photo is in, its contents but not the panel: it scrolls meanwhile. */}
               {spotlight.open && (
-                <Box position="sticky" top="0" zIndex="2">
+                <Box position="sticky" top="0" zIndex="2" inert={!ready || undefined}>
                   <Spotlight
                     params={params}
                     imageFormat={metadata?.imageFormat ?? null}
@@ -2183,7 +2183,7 @@ export function DeveloperView({
                 </Box>
               )}
               <div ref={spotlight.above} data-space="above" />
-              <Box ref={spotlight.panel}>
+              <Box ref={spotlight.panel} inert={!ready || undefined}>
                 <ModulePanel
                   only={spotlight.focus}
                   revealed={spotlight.revealed}

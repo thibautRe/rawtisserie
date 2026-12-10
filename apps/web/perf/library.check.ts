@@ -604,6 +604,8 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
 }
 
 const cards = () => page.locator('[data-photo-id]');
+/** The developer's panels while its photo comes: the left one, and the modules' contents (not their panel, which scrolls). */
+const INERT_PANELS = 'aside[inert], aside > [inert]';
 const roll = () => page.locator('[data-roll-id]');
 
 async function rollIds() {
@@ -623,7 +625,13 @@ test('a photo opened from the film roll shows the developer around it before its
   await page.waitForURL(/\/versions\/v4\/develop/);
   // Its name from the film roll, the panels there (off), and where the image goes says so.
   await page.getByText('city-4.ARW', { exact: true }).waitFor();
-  assert.equal(await page.locator('aside[inert]').count(), 2);
+  assert.equal(await page.locator(INERT_PANELS).count(), 2);
+  // The modules' panel isn't, its contents are: it scrolls while the photo comes.
+  const modules = page.locator('aside:not([inert])');
+  const box = (await modules.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 400);
+  await page.waitForFunction(() => document.querySelector('aside:not([inert])')!.scrollTop > 0);
   await page.locator('[data-loading="downloading"]').waitFor();
   assert.ok((await page.locator('[data-scope-view]').boundingBox())!.width > 100);
   release();
@@ -1339,7 +1347,7 @@ test(
       recipes = { v1: defaultEditParams };
       await page.goto(`${page.url().split('/shared/')[0]}/shared/s1/versions/v1/develop${search}`);
       // Once the photo is in: until then, the panels are inert.
-      await page.waitForFunction(() => !document.querySelector('aside[inert]'), null, { timeout: 60_000 });
+      await page.waitForFunction((inert) => !document.querySelector(inert), INERT_PANELS, { timeout: 60_000 });
       await page.getByRole('button', { name: 'History', exact: true }).click();
       await page.getByText('Defaults', { exact: true }).waitFor();
     };
@@ -1535,7 +1543,7 @@ test(
       .or(page.getByText('History', { exact: true }))
       .first()
       .waitFor();
-    assert.equal(await page.locator('aside[inert]').count(), 2);
+    assert.equal(await page.locator(INERT_PANELS).count(), 2);
     await page.waitForTimeout(300);
     await page.locator('[data-roll-id="v1"]').click();
     await page.waitForURL(/\/versions\/v1\/develop/);
