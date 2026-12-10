@@ -1,5 +1,5 @@
 /** Film grain: its controls in the module panel (`ModulePanel.tsx`, see `panel.ts`). */
-import { HStack, Text } from '@chakra-ui/react';
+import { HStack, Stack, Text } from '@chakra-ui/react';
 import { GRAIN_MODES, GRAIN_RELATIVE_TO } from '@rawtisserie/pipeline';
 import { CompactTab, CompactTabs } from '../../../components/CompactTabs.tsx';
 import { ParamSlider, fmt } from '../../ParamSlider.tsx';
@@ -28,31 +28,34 @@ export function GrainControls({ e }: ControlsProps<'grain'>) {
         </CompactTabs>
       </HStack>
       <ParamSlider label="Filling" {...percent} max={0.95} {...e.bind('filling')} />
-      <ParamSlider
-        label="Crystal size"
-        min={1}
-        max={16}
-        hardMax={31}
-        step={0.1}
-        format={(v) => `${v.toFixed(1)} px`}
-        {...e.bind('size')}
-      />
-      <HStack gap="2" alignItems="baseline">
-        <Text textStyle="2xs" color="fg.subtle" flexShrink={0}>
-          Size relative to
-        </Text>
-        <CompactTabs
-          label="Grain size relative to"
-          value={e.values.relativeTo}
-          onChange={(relativeTo) => e.set({ relativeTo })}
-        >
-          {GRAIN_RELATIVE_TO.map((r) => (
-            <CompactTab key={r} value={r} title={GRAIN_RELATIVE_TITLES[r]}>
-              {GRAIN_RELATIVE_LABELS[r]}
-            </CompactTab>
-          ))}
-        </CompactTabs>
-      </HStack>
+      {/* What the size is relative to, kept with it: closer to it than to the next slider. */}
+      <Stack gap="0" pb="3">
+        <ParamSlider
+          label="Crystal size"
+          min={1}
+          max={16}
+          hardMax={31}
+          step={0.1}
+          format={(v) => `${v.toFixed(1)} px`}
+          {...e.bind('size')}
+        />
+        <HStack gap="2" alignItems="baseline">
+          <Text textStyle="2xs" color="fg.subtle" flexShrink={0}>
+            Size relative to
+          </Text>
+          <CompactTabs
+            label="Grain size relative to"
+            value={e.values.relativeTo}
+            onChange={(relativeTo) => e.set({ relativeTo })}
+          >
+            {GRAIN_RELATIVE_TO.map((r) => (
+              <CompactTab key={r} value={r} title={GRAIN_RELATIVE_TITLES[r]}>
+                {GRAIN_RELATIVE_LABELS[r]}
+              </CompactTab>
+            ))}
+          </CompactTabs>
+        </HStack>
+      </Stack>
       <ParamSlider
         label="Size variation"
         min={0}
