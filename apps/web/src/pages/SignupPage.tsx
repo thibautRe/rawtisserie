@@ -34,19 +34,14 @@ export function SignupPage() {
   return (
     <EntryLayout
       tab="signup"
-      title="The library is by invitation"
+      title="Sign up is by invitation only"
       subtitle="Storage, previews, culling and sharing for your photos, tested by invitation only while it’s polished."
     >
-      <Stack gap="3" align="center">
-        <Button colorPalette="orange" w="full" asChild>
-          <a href={INVITATION_FORM} target="_blank" rel="noreferrer">
-            Request an invitation <ExternalLink />
-          </a>
-        </Button>
-        <Text textStyle="xs" color="fg.muted" textAlign="center">
-          Invited already? Open the link you were sent to sign up.
-        </Text>
-      </Stack>
+      <Button colorPalette="orange" w="full" asChild>
+        <a href={INVITATION_FORM} target="_blank" rel="noreferrer">
+          Request an invitation <ExternalLink />
+        </a>
+      </Button>
     </EntryLayout>
   );
 }

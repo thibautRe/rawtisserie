@@ -68,13 +68,13 @@ test('signed out, without the landing page: / is the sign-in page, which says it
 
 test('signed out, the developer, signing in and signing up are tabs of one page', async () => {
   const page = await browser.newPage();
-  const tabs = async () => (await page.getByRole('tab').allTextContents()).join(', ');
+  const tabs = async () => (await page.getByRole('tab').allTextContents()).map((t) => t.trim()).join(', ');
   // The landing page's instance, by invitation: signing up is asking for one.
   await signedOut(page, true);
   await page.goto(`http://localhost:${PORT}/develop`);
   await page.getByRole('heading', { name: 'Develop a photo' }).waitFor();
   await page.getByRole('tab', { name: 'Sign up' }).waitFor();
-  assert.equal(await tabs(), 'Develop, Log in, Sign up');
+  assert.equal(await tabs(), 'Log in, Sign up, Develop');
   await page.getByRole('tab', { name: 'Log in' }).click();
   await page.waitForURL(/\/login$/);
   await page.getByRole('button', { name: 'Log in' }).waitFor();
@@ -91,6 +91,11 @@ test('signed out, the developer, signing in and signing up are tabs of one page'
     await page.getByRole('tab', { name: 'Log in' }).getAttribute('href'),
     '/login?next=%2Fsettings&invite=abc',
   );
+  // The developer's samples: one opens in the developer, framed as in the demo.
+  await page.getByRole('tab', { name: 'Develop' }).click();
+  await page.waitForURL(/\/develop$/);
+  await page.getByRole('button', { name: 'A blue car in Stockholm' }).click();
+  await page.locator('canvas').first().waitFor();
   await page.close();
 
   // Without the landing page nor sign-ups, nothing to sign up to.
@@ -99,7 +104,7 @@ test('signed out, the developer, signing in and signing up are tabs of one page'
   await closed.goto(`http://localhost:${PORT}/signup`);
   await closed.waitForURL(/\/login$/);
   await closed.getByRole('tab', { name: 'Log in' }).waitFor();
-  assert.equal((await closed.getByRole('tab').allTextContents()).join(', '), 'Develop, Log in');
+  assert.equal((await closed.getByRole('tab').allTextContents()).map((t) => t.trim()).join(', '), 'Log in, Develop');
   await closed.close();
 
   // Sign-ups open: the form, without an invitation.

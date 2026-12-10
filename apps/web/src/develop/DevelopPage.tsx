@@ -1,4 +1,4 @@
-import { Box, Button, Center, Flex, Progress, Spinner, Stack, Text } from '@chakra-ui/react';
+import { Box, Button, Center, Flex, Grid, Image, chakra, Progress, Spinner, Stack, Text } from '@chakra-ui/react';
 import {
   AUTO_RECIPE_LABEL,
   type PhotoMetadata,
@@ -6,6 +6,7 @@ import {
   normalizeEditParams,
   originalRecipe,
   startingHistory,
+  updateInstance,
 } from '@rawtisserie/pipeline';
 import { FolderOpen, LibraryBig } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -16,7 +17,6 @@ import { fetchDenoised, fetchOriginal, keepDenoised, originalByHash, originalByH
 import { scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
 import { useLibraryAccess } from '../lib/libraryAccess.tsx';
 import { useFollowVersion, useMe, usePhoto, useSaveHistory, type UploadResult } from '../api/hooks.ts';
-import { AppMenu } from '../components/AppMenu.tsx';
 import { EntryLayout } from '../components/EntryLayout.tsx';
 import { toaster } from '../components/toaster.tsx';
 import { type LibraryReturnState, libraryPath } from '../library/libraryView.ts';
@@ -43,6 +43,7 @@ import { defaultRecipeFor, preloadLensfun } from './lensfun.ts';
 import { useUserLutNames } from './luts.ts';
 import { HEADER_SIZE, HeaderLabel } from '../lib/headerSize.tsx';
 import { DEMO_LABEL, readDemo, takePickedFile, withDemo } from '../landing/handoff.ts';
+import { SAMPLES, type Sample } from '../landing/samples.ts';
 
 /**
  * A backend for the page, with the other photos multiple exposures blend in from
@@ -87,15 +88,22 @@ export function LocalDevelopPage() {
   const { data: me } = useMe();
   const navigate = useNavigate();
   // A file picked on the landing page opens at once.
-  const [file, setFile] = useState<File | null>(takePickedFile);
-  const [loaded, setLoaded] = useState<{ file: File; metadata: PhotoMetadata } | null>(null);
+  const [source, setSource] = useState<LocalSource | null>(() => {
+    const picked = takePickedFile();
+    return picked && { file: picked };
+  });
+  const file = source?.file;
+  const [loaded, setLoaded] = useState<(LocalSource & { metadata: PhotoMetadata }) | null>(null);
+  /** A sample being downloaded (`trySample`). */
+  const [fetching, setFetching] = useState<Sample | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [savingToLibrary, setSavingToLibrary] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!backend || !file) return;
+    if (!backend || !source) return;
+    const { file } = source;
     let cancelled = false;
     setLoaded(null);
     setError(null);
@@ -106,12 +114,26 @@ export function LocalDevelopPage() {
       .then((bytes) => backend.load(bytes))
       // Its first entry may use lensfun's database (`autoApplied`).
       .then(async (metadata) => (await preloadLensfun(metadata), metadata))
-      .then((metadata) => !cancelled && setLoaded({ file, metadata }))
+      .then((metadata) => !cancelled && setLoaded({ ...source, metadata }))
       .catch((err) => !cancelled && setError(err instanceof Error ? err.message : String(err)));
     return () => {
       cancelled = true;
     };
-  }, [backend, file]);
+  }, [backend, source]);
+
+  /** One of the landing page's demo samples, opened as it starts there: framed as its version is. */
+  const trySample = (sample: Sample) => {
+    setFetching(sample);
+    setError(null);
+    fetch(sample.raw)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.blob();
+      })
+      .then((blob) => setSource({ file: new File([blob], `${sample.id}.dng`), geometry: sample.geometry }))
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setFetching(null));
+  };
 
   /** Upload the file, then save the whole in-memory history to its version. */
   const saveToLibrary = async ({ entries, end }: HistorySnapshot) => {
@@ -149,7 +171,7 @@ export function LocalDevelopPage() {
       hidden
       onChange={(e) => {
         const f = e.target.files?.[0];
-        if (f) setFile(f);
+        if (f) setSource({ file: f });
         e.target.value = '';
       }}
     />
@@ -164,7 +186,7 @@ export function LocalDevelopPage() {
         metadata={loaded.metadata}
         exportInfo={fileExportInfo(loaded.file.name, loaded.metadata)}
         original={originalRecipe(loaded.metadata)}
-        initialHistory={autoApplied(loaded.metadata)}
+        initialHistory={autoApplied(loaded.metadata, loaded.geometry)}
         chooseExposure={chooseLocalPhoto}
         actions={(history) => (
           <>
@@ -187,6 +209,7 @@ export function LocalDevelopPage() {
     );
   }
 
+  if (fetching) return <Loading label={`Downloading ${fetching.title.toLowerCase()}…`} />;
   if (file && !error) return <Loading label={`Decoding ${file.name}…`} />;
 
   return (
@@ -195,11 +218,6 @@ export function LocalDevelopPage() {
       title={dragging ? 'Drop it to develop it' : 'Develop a photo'}
       // Said once: where it runs, and so where the photo stays.
       subtitle="Everything runs in your browser: your photo stays on your computer."
-      corner={
-        <Box position="absolute" top="2" left="3">
-          <AppMenu />
-        </Box>
-      }
       // The whole page takes the drop; the card shows it.
       card={{
         borderColor: dragging ? 'orange.solid' : undefined,
@@ -216,35 +234,78 @@ export function LocalDevelopPage() {
         e.preventDefault();
         setDragging(false);
         const f = e.dataTransfer.files[0];
-        if (f) setFile(f);
+        if (f) setSource({ file: f });
       }}
     >
       {picker}
       <Stack align="center" gap="4" textAlign="center">
-        <Text
+        {/* Each item whole on a line, and its dot after it: a line never starts with one. */}
+        <Flex
+          wrap="wrap"
+          justify="center"
+          columnGap="1.5"
           textStyle="xs"
           color="fg.subtle"
           fontFamily="label"
           textTransform="uppercase"
           letterSpacing="wider"
-          textWrap="balance"
         >
-          Exposure · White balance · Tones · Colour · Denoise
-        </Text>
+          {FEATURES.map((feature, i) => (
+            <Text as="span" key={feature} whiteSpace="nowrap">
+              {feature}
+              {i < FEATURES.length - 1 && ' ·'}
+            </Text>
+          ))}
+        </Flex>
         <Button colorPalette="orange" w="full" onClick={() => input.current?.click()} disabled={!backend}>
           <FolderOpen /> Open a photo
         </Button>
-        <Text textStyle="xs" color="fg.muted" textWrap="balance">
-          or drop it anywhere on this page: a RAW file from most cameras, or a JPEG, PNG, TIFF or WebP
-        </Text>
         {error && (
           <Box color="fg.error" textStyle="sm">
             Could not open this file: {error}
           </Box>
         )}
+        <Stack gap="2" w="full" pt="1">
+          <Text textStyle="xs" color="fg.muted">
+            Or try one of these
+          </Text>
+          <Grid templateColumns={`repeat(${SAMPLES.length}, 1fr)`} gap="2">
+            {SAMPLES.map((sample) => (
+              <chakra.button
+                key={sample.id}
+                type="button"
+                aria-label={sample.title}
+                title={sample.title}
+                disabled={!backend}
+                onClick={() => trySample(sample)}
+                borderRadius="md"
+                overflow="hidden"
+                aspectRatio={sample.rawAspect}
+                bg="bg.muted"
+                cursor="pointer"
+                outlineOffset="2px"
+                transition="opacity 0.15s"
+                _hover={{ opacity: 0.85 }}
+                _focusVisible={{ outline: '2px solid', outlineColor: 'orange.solid' }}
+                _disabled={{ cursor: 'default', opacity: 0.5 }}
+              >
+                <Image src={sample.thumb} alt="" w="full" h="full" objectFit="cover" loading="lazy" />
+              </chakra.button>
+            ))}
+          </Grid>
+        </Stack>
       </Stack>
     </EntryLayout>
   );
+}
+
+/** What the developer does, in short, on its page. */
+const FEATURES = ['Exposure', 'White balance', 'Tones', 'Colour', 'Denoise'];
+
+/** A local file to develop: dropped, picked, or a sample with its version's framing. */
+interface LocalSource {
+  file: File;
+  geometry?: Sample['geometry'];
 }
 
 /**
@@ -271,8 +332,10 @@ function LeaveWarning({ active }: { active: boolean }) {
  * The history a new file starts with: what the server records for a new upload
  * (`addDefaultRecipe` in the render queue). Its auto-tunes run once the image is in.
  */
-function autoApplied(metadata: PhotoMetadata): HistorySnapshot {
-  const recipe = defaultRecipeFor(metadata);
+function autoApplied(metadata: PhotoMetadata, geometry?: Sample['geometry']): HistorySnapshot {
+  let recipe = defaultRecipeFor(metadata);
+  // A sample's framing, as the landing page's demo starts it (auto-tunes run on the framed image).
+  if (geometry) recipe = updateInstance(recipe, 'geometry', 'geometry', { params: geometry });
   return { entries: [{ label: AUTO_RECIPE_LABEL, recipe, createdAt: new Date().toISOString() }], end: 1 };
 }
 
