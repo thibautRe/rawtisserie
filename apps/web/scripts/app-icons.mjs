@@ -1,8 +1,9 @@
 /**
- * The app's home-screen icons (`src/assets/app-icons/`), from the logo's small mark
- * (`src/assets/favicon.svg`) on the app's background. Run again if the mark changes:
+ * The app's home-screen icons (`src/assets/app-icons/`), from the logo's mark
+ * (`src/assets/logo.svg`, its large drawing) on the app's background. Run again if the
+ * mark changes (after `logo-svgs.ts`, which makes that file):
  *
- *   node apps/web/scripts/app-icons.mjs
+ *   node apps/web/scripts/logo-svgs.ts && node apps/web/scripts/app-icons.mjs
  *
  * `any`: the mark on a rounded square, as launchers show it; `maskable`: the background
  * to the edges, the mark inside the safe circle (80 %), for launchers that cut their own
@@ -15,7 +16,9 @@ import { fileURLToPath } from 'node:url';
 // sharp is the server's (hoisted to the root's node_modules).
 const sharp = createRequire(import.meta.url)('sharp');
 const assets = fileURLToPath(new URL('../src/assets/', import.meta.url));
-const mark = readFileSync(`${assets}favicon.svg`, 'utf8').replace(/^<!--.*?-->\s*/s, '');
+const mark = readFileSync(`${assets}logo.svg`, 'utf8')
+  .replace(/^<!--.*?-->\s*/s, '')
+  .replace(/^<svg[^>]*>|<\/svg>\s*$/g, '');
 /** The app's background (`bg` in theme.ts, dark). */
 const BG = '#1b1a19';
 

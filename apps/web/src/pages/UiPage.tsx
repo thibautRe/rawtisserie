@@ -429,25 +429,25 @@ export function UiPage() {
           title="Logo"
           guide={
             <>
-              <Code>components/Logo.tsx</Code>. The small mark is flat, for 32 px and less (icons, the menu button, the
-              favicon:
-              <Code>assets/favicon.svg</Code> is a copy of it); the large one has its photosites as shaded strips, for
-              anything bigger. The ideas behind it are on <Code>/ui/logo</Code>.
+              <Code>components/Logo.tsx</Code>. Flat, one mark at every size: below 48 px it has fewer, wider strips,
+              and up to 20 px fewer still (<Code>assets/favicon.svg</Code> is the 16 px drawing,{' '}
+              <Code>assets/logo.svg</Code> the large one, for the app icons). The ideas behind it are on{' '}
+              <Code>/ui/logo</Code>.
             </>
           }
         >
           <HStack gap="8" wrap="wrap" align="end">
-            <Example label="LogoMark small, 16–32">
+            <Example label="LogoMark 16–32">
               <HStack gap="3" align="end">
                 <LogoMark size={16} />
                 <LogoMark size={24} />
                 <LogoMark size={32} />
               </HStack>
             </Example>
-            <Example label="LogoMark large, 64–112">
+            <Example label="LogoMark 64–112">
               <HStack gap="3" align="end">
-                <LogoMark size={64} variant="large" />
-                <LogoMark size={112} variant="large" />
+                <LogoMark size={64} />
+                <LogoMark size={112} />
               </HStack>
             </Example>
             <Example label="Logo">

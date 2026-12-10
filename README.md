@@ -54,6 +54,7 @@ server start; `npm run db:migrate` runs them by hand.
 | `npm run db:schema -w @rawtisserie/server`                                   | Regenerate DB types into `apps/server/src/__generated__`    |
 | `cargo run --release --example develop -- in.ARW out.jpg 2048 [params.json]` | Develop a file from the CLI                                 |
 | `node scripts/frame-screenshot.mjs shot.png docs/images/developer.avif`      | The README's screenshot, in a window frame                  |
+| `node apps/web/scripts/logo-svgs.ts && node apps/web/scripts/app-icons.mjs`  | The favicon and home-screen icons, after the logo changes   |
 
 The golden-image tests need `./scripts/fetch-golden-raws.sh` once; see
 [Tests](docs/ARCHITECTURE.md#tests).

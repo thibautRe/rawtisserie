@@ -535,7 +535,7 @@ function Footer() {
       <Container maxW="6xl" py="10">
         <Flex direction={{ base: 'column', md: 'row' }} gap="6" justify="space-between" align={{ md: 'center' }}>
           <HStack gap="3">
-            <LogoMark size={40} variant="large" />
+            <LogoMark size={40} />
             <Stack gap="1">
               <Wordmark fontSize="20px" />
               <Tagline />

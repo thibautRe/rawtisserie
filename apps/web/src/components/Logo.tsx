@@ -1,29 +1,28 @@
 /**
- * RAWtisserie's logo (roadmap M9; the ideas that led to it are on `/ui/logo`): a drumstick
- * whose skin is a Bayer sensor, the photosites going from raw (sensor colours, at the tip)
- * to well done (towards the bone, top left), each one either raw or cooked. Two drawings of it:
- * `small` is flat (icons, the menu button, the favicon: `assets/favicon.svg` is a copy),
- * `large` has its photosites as crossing strips, shaded like threads, and lit (the login
- * page, the developer's landing).
+ * RAWtisserie's logo (roadmap M9; the ideas that led to it are on `/ui/logo`, this is
+ * 3c.5.5): a drumstick under a pie lattice, browning from crust at the top to well done
+ * at the bottom in three even bands. Flat, no shading. Smaller marks get fewer, wider
+ * strips, so a 16 px favicon still shows a weave. `assets/favicon.svg` (16 px drawing)
+ * and `assets/logo.svg` (large drawing, for the app icons) are copies made by
+ * `scripts/logo-svgs.ts`: run it again when this changes.
  */
 import { Box, HStack, Stack, Text } from '@chakra-ui/react';
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
 
-/** The meat, drawn along +x (bone towards +x), placed on the page by `MEAT_TRANSFORM`. */
-const MEAT = 'M -19 0 C -19 -16, 3 -18, 12 -8 L 19 -4 L 19 4 L 12 8 C 3 18, -19 16, -19 0 Z';
-/** Bone to the top left, meat to the bottom right. */
-const MEAT_TRANSFORM = 'translate(37 37) rotate(225)';
-
-const BAYER = { r: '#d6533a', g: '#97a446', b: '#3e6f8e' };
-/** From raw to well done. */
+/** From raw to well done; the bands use the golden half and the crust. */
 const DONENESS = ['#f2b5a4', '#eb9a6a', '#dd8237', '#b8601f', '#7d3c18'];
+const CRUST = '#f0c38a';
 const BONE = '#efdcbc';
-const EDGE = '#4a2410';
-/** Between the photosites: warmer than the outline, so the skin doesn't go dark. */
-const GROUT = '#7a3a16';
-/** The photosites' pitch and the gap between them, in 64ths of the mark. */
-const PITCH = 12;
-const GAP = 1;
+const EDGE = '#6e3415';
+/** The meat's filling, between the strips. */
+const FILLING = '#5a2c12';
+/** The outline's width, in 64ths of the mark: the same for the bone and the meat. */
+const LINE = 1.6;
+/** Bone to the top left: the bone is drawn along +x, then turned. */
+const BONE_TRANSFORM = 'translate(37 37) rotate(225)';
+/** Where the bands run, top to bottom of the meat on the page. */
+const MEAT_TOP = 22;
+const MEAT_BOTTOM = 53.5;
 
 function mix(a: string, b: string, t: number) {
   const ch = (c: string, k: number) => parseInt(c.slice(1 + 2 * k, 3 + 2 * k), 16);
@@ -31,139 +30,144 @@ function mix(a: string, b: string, t: number) {
   return `#${out.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
 
-function doneness(t: number) {
-  const x = Math.min(Math.max(t, 0), 1) * (DONENESS.length - 1);
-  const k = Math.min(Math.floor(x), DONENESS.length - 2);
-  return mix(DONENESS[k]!, DONENESS[k + 1]!, x - k);
-}
-
-/** The meat's outline as a polygon, on the page. */
-const MEAT_POLYGON = (() => {
-  const cubic = (p: number[][], steps: number) =>
-    Array.from({ length: steps }, (_, s) => {
-      const t = (s + 1) / steps;
-      const u = 1 - t;
-      return [0, 1].map(
-        (k) => u * u * u * p[0]![k]! + 3 * u * u * t * p[1]![k]! + 3 * u * t * t * p[2]![k]! + t * t * t * p[3]![k]!,
-      );
-    });
-  const local = [
-    [-19, 0],
-    ...cubic(
-      [
-        [-19, 0],
-        [-19, -16],
-        [3, -18],
-        [12, -8],
-      ],
-      24,
-    ),
-    [19, -4],
-    [19, 4],
-    [12, 8],
-    ...cubic(
-      [
-        [12, 8],
-        [3, 18],
-        [-19, 16],
-        [-19, 0],
-      ],
-      24,
-    ),
-  ];
-  const a = (225 * Math.PI) / 180;
-  return local.map(([x, y]) => [37 + x! * Math.cos(a) - y! * Math.sin(a), 37 + x! * Math.sin(a) + y! * Math.cos(a)]);
-})();
-
-function inMeat(x: number, y: number) {
-  let inside = false;
-  for (let k = 0, l = MEAT_POLYGON.length - 1; k < MEAT_POLYGON.length; l = k++) {
-    const [xk, yk] = MEAT_POLYGON[k]!;
-    const [xl, yl] = MEAT_POLYGON[l]!;
-    if (yk! > y !== yl! > y && x < ((xl! - xk!) * (y - yk!)) / (yl! - yk!) + xk!) inside = !inside;
-  }
-  return inside;
-}
-
-type Cell = { x: number; y: number; i: number; j: number; cover: number };
+/** The three bands, top to bottom: crust, golden, done; the warp a shade deeper than the weft. */
+const BANDS = {
+  weft: [CRUST, DONENESS[2]!, DONENESS[3]!],
+  warp: [mix(CRUST, DONENESS[2]!, 0.35), DONENESS[3]!, DONENESS[4]!],
+};
 
 /**
- * The photosites over the meat, square to the page, placed to leave the fewest slivers
- * along the outline; cells mostly outside are left out (the edge shows there).
+ * The meat, on the page: its top one straight line from the rounded corner by the bone to
+ * where it turns into the round body, its left side going down from that corner, leaning
+ * a little to the right, into the body without a corner.
  */
-const CELLS: Cell[] = (() => {
-  const p = PITCH;
-  const coverage = (x: number, y: number) => {
-    let n = 0;
-    for (let a = 0; a < 6; a++)
-      for (let b = 0; b < 6; b++) if (inMeat(x + ((a + 0.5) * p) / 6, y + ((b + 0.5) * p) / 6)) n++;
-    return n / 36;
-  };
-  let best: { score: number; cells: Cell[] } | null = null;
-  for (let ox = 0; ox < p; ox += p / 8) {
-    for (let oy = 0; oy < p; oy += p / 8) {
-      let score = 0;
-      const cells: Cell[] = [];
-      for (let i = 0; i * p + oy - p < 64; i++) {
-        for (let j = 0; j * p + ox - p < 64; j++) {
-          const x = ox + (j - 1) * p;
-          const y = oy + (i - 1) * p;
-          const c = coverage(x, y);
-          if (c > 0.02 && c < 0.6) score += 1 - Math.abs(c - 0.3);
-          if (c >= 0.3) cells.push({ x, y, i, j, cover: c });
-        }
-      }
-      if (!best || score < best.score) best = { score, cells };
-    }
-  }
-  const cells = best!.cells;
-  const i0 = Math.min(...cells.map((c) => c.i));
-  const j0 = Math.min(...cells.map((c) => c.j));
-  return cells.map((c) => ({ ...c, i: c.i - i0, j: c.j - j0 }));
+const MEAT = (() => {
+  const top = 24;
+  const left = 20.6;
+  const lean = 1.5;
+  const r = 2.5;
+  const f = (n: number) => +n.toFixed(2);
+  const end = { x: left + lean, y: 34.2 };
+  const len = Math.hypot(lean, end.y - top - r);
+  const c = { x: end.x + (lean / len) * 8, y: end.y + ((end.y - top - r) / len) * 8 };
+  return [
+    `M ${f(left + r)} ${top} L 34.2 ${top}`,
+    `C 47.6 ${top}, 61.7 39.1, 50.4 50.4`,
+    `C 39.1 61.7, ${f(c.x)} ${f(c.y)}, ${f(end.x)} ${end.y}`,
+    `L ${left} ${f(top + r)} Q ${left} ${top}, ${f(left + r)} ${top} Z`,
+  ].join(' ');
 })();
 
-type Channel = 'r' | 'g' | 'b';
-/** RGGB. */
-const channel = (i: number, j: number): Channel => (i % 2 ? (j % 2 ? 'b' : 'g') : j % 2 ? 'g' : 'r');
+/** The strips' pitch, in 64ths: wider when small, so a few strips fit each band. */
+const pitchFor = (size: number) => (size <= 20 ? 10.625 : size < 48 ? 8.5 : 7);
 
 /**
- * A photosite is raw (its sensor colour) or cooked, never between (blends of blue and
- * orange are grey). More are cooked towards the bone, in a scattered order.
+ * The lattice, square to the page: weft strips across, warp strips down, the weft on top
+ * where row + column is even, the filling showing in thin cuts either side of the strip on
+ * top (the weave without shading). Each strand is painted by a gradient in three even
+ * bands, cut straight across the page.
  */
-function cellColour({ x, y, i, j }: Cell) {
-  // Raw at the tip (bottom right), done by the bone (top left).
-  const t = Math.min(1, Math.max(0, (104 - (x + PITCH / 2) - (y + PITCH / 2)) / 54));
-  const scatter = ((i * 7 + j * 13 + ((i * j) % 5) * 3) % 10) / 10;
-  return t > 0.25 + scatter * 0.45 ? doneness(0.35 + 0.6 * t) : BAYER[channel(i, j)];
+function Lattice({ pitch, id }: { pitch: number; id: string }) {
+  const thread = pitch * 0.64;
+  const cut = pitch * 0.1;
+  const gradient = (strand: 'weft' | 'warp') => (
+    <linearGradient
+      id={`${id}-${strand}`}
+      gradientUnits="userSpaceOnUse"
+      x1="37"
+      y1={MEAT_TOP}
+      x2="37"
+      y2={MEAT_BOTTOM}
+    >
+      {BANDS[strand].flatMap((color, k) => [
+        <stop key={`${k}a`} offset={k / 3} stopColor={color} />,
+        <stop key={`${k}b`} offset={(k + 1) / 3} stopColor={color} />,
+      ])}
+    </linearGradient>
+  );
+  const weft = `url(#${id}-weft)`;
+  const warp = `url(#${id}-warp)`;
+  // Only the strips and crossings over the meat (x 18 to 56, y 22 to 56).
+  const near = (v: number, lo: number, hi: number) => v > lo - pitch / 2 && v < hi + pitch / 2;
+  const at = Array.from({ length: Math.ceil(40 / pitch) * 2 + 1 }, (_, k) => 37 + (k - Math.ceil(40 / pitch)) * pitch);
+  const rows = at.map((y, i) => ({ y, i })).filter(({ y }) => near(y, 22, 56));
+  const cols = at.map((x, j) => ({ x, j })).filter(({ x }) => near(x, 18, 56));
+  const w = thread;
+  const c = cut;
+  const f = (n: number) => +n.toFixed(2);
+  return (
+    <g>
+      <defs>
+        {gradient('weft')}
+        {gradient('warp')}
+      </defs>
+      <rect x="16" y="20" width="44" height="40" fill={FILLING} />
+      {rows.map(({ y, i }) => (
+        <rect key={`h${i}`} x="16" y={f(y - w / 2)} width="44" height={f(w)} fill={weft} />
+      ))}
+      {cols.map(({ x, j }) => (
+        <rect key={`v${j}`} x={f(x - w / 2)} y="20" width={f(w)} height="40" fill={warp} />
+      ))}
+      {rows.flatMap(({ y, i }) =>
+        cols.map(({ x, j }) =>
+          (i + j) % 2 === 0 ? (
+            // The weft over the warp, the filling either side of it; a little wider than the
+            // warp it covers, or the warp's edge shows as a hairline.
+            <g key={`o${i}/${j}`}>
+              <rect x={f(x - w / 2)} y={f(y - w / 2 - c)} width={f(w)} height={f(w + 2 * c)} fill={FILLING} />
+              <rect x={f(x - w / 2 - 0.3)} y={f(y - w / 2)} width={f(w + 0.6)} height={f(w)} fill={weft} />
+            </g>
+          ) : (
+            <g key={`o${i}/${j}`} fill={FILLING}>
+              <rect x={f(x - w / 2 - c)} y={f(y - w / 2)} width={f(c)} height={f(w)} />
+              <rect x={f(x + w / 2)} y={f(y - w / 2)} width={f(c)} height={f(w)} />
+            </g>
+          ),
+        ),
+      )}
+    </g>
+  );
+}
+
+/** The bone, `grow` wider all round (the outline is the bone grown by `LINE`). */
+function Bone({ fill, grow }: { fill: string; grow: number }) {
+  return (
+    <g transform={BONE_TRANSFORM} fill={fill}>
+      <line x1="14" y1="0" x2="31" y2="0" stroke={fill} strokeWidth={5.4 + 2 * grow} strokeLinecap="round" />
+      <circle cx="32" cy="-3.6" r={4.2 + grow} />
+      <circle cx="32" cy="3.6" r={4.2 + grow} />
+    </g>
+  );
+}
+
+/**
+ * The mark alone, as an SVG's content (viewBox 0 0 64 64), drawn for `size` px. `id`
+ * prefixes its clip and gradients. The outline is the shapes grown by `LINE` rather than
+ * strokes on their edges, so it's one width everywhere, the line between bone and meat too.
+ */
+export function MarkContent({ size, id }: { size: number; id: string }): ReactNode {
+  const grown = <path d={MEAT} fill={EDGE} stroke={EDGE} strokeWidth={2 * LINE} strokeLinejoin="round" />;
+  return (
+    <>
+      <defs>
+        <clipPath id={`${id}-meat`}>
+          <path d={MEAT} />
+        </clipPath>
+      </defs>
+      <Bone fill={EDGE} grow={LINE} />
+      {grown}
+      <Bone fill={BONE} grow={0} />
+      {grown}
+      <g clipPath={`url(#${id}-meat)`}>
+        <Lattice pitch={pitchFor(size)} id={id} />
+      </g>
+    </>
+  );
 }
 
 /** The logo's mark, `size` pixels square. */
-export function LogoMark({ size = 32, variant = 'small' }: { size?: number; variant?: 'small' | 'large' }) {
+export function LogoMark({ size = 32 }: { size?: number }) {
   const id = `logo-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
-  const large = variant === 'large';
-  const stretch = large ? PITCH * 0.16 : PITCH * 0.045;
-  // Large: cells reach into their neighbours' margins, crossing strips with even gaps.
-  const reach = large ? stretch : 0;
-  // The bevel is about a 64th wide whatever the cell.
-  const lit = 1.1 / PITCH;
-  const shaded = 0.9 / PITCH;
-  const bevel = (across: boolean) => (
-    <linearGradient id={`${id}-${across ? 'across' : 'down'}`} x1="0" y1="0" x2={across ? 0 : 1} y2={across ? 1 : 0}>
-      <stop offset="0" stopColor="#fff" stopOpacity="0.4" />
-      <stop offset={lit} stopColor="#fff" stopOpacity="0.4" />
-      <stop offset={lit * 1.4} stopColor="#fff" stopOpacity="0" />
-      <stop offset={1 - shaded * 1.4} stopColor="#000" stopOpacity="0" />
-      <stop offset={1 - shaded} stopColor="#000" stopOpacity="0.22" />
-      <stop offset="1" stopColor="#000" stopOpacity="0.22" />
-    </linearGradient>
-  );
-  const bone = (fill: string, grow: number) => (
-    <>
-      <rect x="15" y={-2.75 - grow} width="17" height={5.5 + 2 * grow} fill={fill} />
-      <circle cx="32" cy="-3.6" r={4.2 + grow} fill={fill} />
-      <circle cx="32" cy="3.6" r={4.2 + grow} fill={fill} />
-    </>
-  );
   return (
     // Its size inline too: inside a button, Chakra's icon styles would shrink it to the icon size.
     <svg
@@ -174,98 +178,7 @@ export function LogoMark({ size = 32, variant = 'small' }: { size?: number; vari
       focusable="false"
       style={{ flexShrink: 0, width: size, height: size }}
     >
-      <defs>
-        <clipPath id={`${id}-meat`}>
-          <path d={MEAT} transform={MEAT_TRANSFORM} />
-        </clipPath>
-        {large && (
-          <>
-            {bevel(true)}
-            {bevel(false)}
-            <radialGradient id={`${id}-light`} cx="0.38" cy="0.3" r="0.75">
-              <stop offset="0" stopColor="#fff" stopOpacity="0.22" />
-              <stop offset="0.5" stopColor="#fff" stopOpacity="0" />
-              <stop offset="1" stopColor="#000" stopOpacity="0.3" />
-            </radialGradient>
-            <linearGradient id={`${id}-bone`} gradientUnits="userSpaceOnUse" x1="0" y1="7" x2="0" y2="-7">
-              <stop offset="0" stopColor="#f8ecd6" />
-              <stop offset="1" stopColor="#d6b98c" />
-            </linearGradient>
-            <filter id={`${id}-blur`} x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="1.3" />
-            </filter>
-            <filter id={`${id}-soft`} x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="0.35" />
-            </filter>
-            <filter id={`${id}-shadow`} x="-20%" y="-20%" width="140%" height="150%">
-              <feDropShadow dx="0.4" dy="1.3" stdDeviation="1.1" floodColor="#000" floodOpacity="0.35" />
-            </filter>
-          </>
-        )}
-      </defs>
-      <g filter={large ? `url(#${id}-shadow)` : undefined}>
-        <g transform={MEAT_TRANSFORM}>
-          {bone(EDGE, GAP)}
-          {bone(large ? `url(#${id}-bone)` : BONE, 0)}
-          <path d={MEAT} fill={GROUT} />
-        </g>
-        <g clipPath={`url(#${id}-meat)`}>
-          {CELLS.map((cell) => {
-            const { x, y, i, j, cover } = cell;
-            const across = channel(i, j) !== 'g';
-            const r = across
-              ? {
-                  x: x + GAP / 2 - reach,
-                  y: y + GAP / 2 + stretch,
-                  width: PITCH - GAP + 2 * reach,
-                  height: PITCH - GAP - 2 * stretch,
-                }
-              : {
-                  x: x + GAP / 2 + stretch,
-                  y: y + GAP / 2 - reach,
-                  width: PITCH - GAP - 2 * stretch,
-                  height: PITCH - GAP + 2 * reach,
-                };
-            return (
-              <g key={`${i}-${j}`}>
-                <rect {...r} rx={PITCH * 0.13} fill={cellColour(cell)} />
-                {/* No bevel on cells mostly under the outline: their lit edge shows as a stray bar. */}
-                {large && cover > 0.6 && (
-                  <rect {...r} rx={PITCH * 0.13} fill={`url(#${id}-${across ? 'across' : 'down'})`} />
-                )}
-              </g>
-            );
-          })}
-          {large && (
-            <>
-              <rect x="19" y="18" width="40" height="42" fill={`url(#${id}-light)`} />
-              {/* Inner shadow: the outline, blurred, inside the meat. */}
-              <path
-                d={MEAT}
-                transform={MEAT_TRANSFORM}
-                fill="none"
-                stroke="#000"
-                strokeOpacity="0.4"
-                strokeWidth="3"
-                filter={`url(#${id}-blur)`}
-              />
-            </>
-          )}
-        </g>
-        <path d={MEAT} transform={MEAT_TRANSFORM} fill="none" stroke={EDGE} strokeWidth={GAP * 1.6} />
-        {large && (
-          <path
-            d="M -9 11.6 C -3 12.4, 4 11.2, 9.5 7.6"
-            transform={MEAT_TRANSFORM}
-            fill="none"
-            stroke="#fff"
-            strokeOpacity="0.7"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            filter={`url(#${id}-soft)`}
-          />
-        )}
-      </g>
+      <MarkContent size={size} id={id} />
     </svg>
   );
 }
@@ -309,7 +222,7 @@ export function Logo({
   if (stacked) {
     return (
       <Stack align="center" gap="3">
-        <LogoMark size={size === 'xl' ? 128 : 88} variant="large" />
+        <LogoMark size={size === 'xl' ? 128 : 88} />
         <Stack align="center" gap="1.5">
           <Wordmark fontSize={size === 'xl' ? '36px' : '26px'} />
           {tagline && <Tagline fontSize={size === 'xl' ? '14px' : '12px'} />}
@@ -317,8 +230,7 @@ export function Logo({
       </Stack>
     );
   }
-  // The large mark from 40 px: below that its shading is lost. With the tagline, the mark
-  // grows to the height of both lines.
+  // With the tagline, the mark grows to the height of both lines.
   const { mark, font, gap, small } = {
     md: { mark: 28, font: '19px', gap: '2', small: '11px' },
     lg: { mark: 40, font: '24px', gap: '2.5', small: '12px' },
@@ -327,7 +239,7 @@ export function Logo({
   const markSize = tagline ? Math.round(mark * 1.25) : mark;
   return (
     <HStack gap={gap} align="center">
-      <LogoMark size={markSize} variant={markSize >= 40 ? 'large' : 'small'} />
+      <LogoMark size={markSize} />
       {tagline ? (
         <Stack gap="1" align="start">
           <Wordmark fontSize={font} />
