@@ -15,7 +15,8 @@
  * does: the panel stays as it is, and the matches stay those of the recipe from when the
  * spotlight opened (a previewed style's instance isn't one). Enter applies it (`onApply`;
  * Shift, as Shift+click in their menus: a preset as a new instance, a style's modules all
- * appended), and the panel goes back to where it was, as after its menu.
+ * appended), and the panel goes back to where it was, then scrolls to a preset's module
+ * (`DeveloperView`'s `onSpotlightApply`).
  */
 import { HStack, Icon, Input, Stack, Text } from '@chakra-ui/react';
 import { Bookmark, Palette } from 'lucide-react';

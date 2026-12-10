@@ -170,9 +170,8 @@ test('Esc: back to where the panel was, nothing focused there; another match wit
   await page.keyboard.press('Escape');
 });
 
-test('lift: a preset, previewed with the panel left as it is; Esc leaves it, Enter applies it', async () => {
+test('lift: a preset, previewed with the panel left as it is; Esc leaves it, Enter applies it and scrolls to it', async () => {
   const applied = page.getByText(/^Tones: preset Lift shadows/);
-  const scroll = await asideScroll();
   await open('');
   // As the spotlight shows it with nothing typed.
   const modules = await shownModules();
@@ -188,12 +187,23 @@ test('lift: a preset, previewed with the panel left as it is; Esc leaves it, Ent
   await page.waitForTimeout(300);
   assert.equal(await applied.count(), 0);
 
+  // Tones out of sight: the panel scrolled to its end.
+  await page.evaluate(() => {
+    const aside = document.querySelector('[data-instance]')!.closest('aside')!;
+    aside.scrollTop = aside.scrollHeight;
+  });
+  const tones = (await idOf('Tones'))!;
   await open('lift');
   await page.keyboard.press('Enter');
   await spotlight().waitFor({ state: 'detached' });
   await applied.first().waitFor({ timeout: 30_000 });
   assert.equal(await applied.count(), 1);
-  assert.equal(await asideScroll(), scroll);
+  // Then scrolled to.
+  await page.waitForFunction((id) => {
+    const block = document.querySelector(`[data-instance="${id}"]`)!.getBoundingClientRect();
+    const aside = block && document.querySelector('[data-instance]')!.closest('aside')!.getBoundingClientRect();
+    return block.top >= aside.top - 1 && block.top < aside.bottom - 40;
+  }, tones);
 });
 
 test('every slider of the catalogue is where it says: the spotlight focuses each one', async () => {

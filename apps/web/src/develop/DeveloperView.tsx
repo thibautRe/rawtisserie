@@ -54,7 +54,7 @@ import type { DetachedMenu } from './detachedMenu.ts';
 import { PickOverlay } from './PickOverlay.tsx';
 import { RANGES, pickedRange } from './masks.ts';
 import { MODULE_TITLES, instanceTitle } from './changes.ts';
-import { presetTarget } from './modulePanel/chrome.tsx';
+import { presetTarget, scrollToInstance } from './modulePanel/chrome.tsx';
 import { CompareMenu } from './CompareMenu.tsx';
 import { Spotlight, type SpotlightApplies, type SpotlightPick, type SpotlightResult } from './Spotlight.tsx';
 import { useSpotlightPanel } from './useSpotlightPanel.ts';
@@ -1369,8 +1369,8 @@ export function DeveloperView({
     }),
     [presets.modulePresets, presets.styles, presets.save],
   );
-  /** What `pick` makes of `p`: the recipe and the history's label. */
-  const withPick = (p: EditParams, pick: SpotlightPick, more: boolean): [EditParams, string] | null => {
+  /** What `pick` makes of `p`: the recipe, the history's label, and the instance a preset went to. */
+  const withPick = (p: EditParams, pick: SpotlightPick, more: boolean): [EditParams, string, string?] | null => {
     if (pick.type === 'style') {
       const style = presets.styles.find((s) => s.id === pick.id);
       return style
@@ -1387,6 +1387,7 @@ export function DeveloperView({
     return [
       applyModulePreset(next, pick.kind, target, preset.payload),
       `${title}: preset ${preset.name}${asNew ? ' (new instance)' : ''}`,
+      target,
     ];
   };
   const onSpotlightPreview = useStableCallback((pick: SpotlightPick | null) =>
@@ -1400,6 +1401,9 @@ export function DeveloperView({
       setGuides(null);
     }
     commit(made[0], made[1]);
+    // A preset's module is scrolled to, once the spotlight has put the panel back.
+    const target = made[2];
+    if (target) requestAnimationFrame(() => scrollToInstance(target));
   });
   // Closed on anything, or on nothing: the recipe from before the previews (an applied one is committed).
   const onSpotlightClose = useStableCallback((result: SpotlightResult | null) => {

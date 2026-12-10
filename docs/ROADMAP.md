@@ -142,7 +142,7 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 > first. The match is previewed on the image as hovering its menu does, and like the
 > menus it leaves the panel alone: no module shown alone, nothing outlined, and Enter
 > (Shift: a preset as a new instance, a style appended) applies it and puts the panel
-> back where it was. The matches are read from the recipe as it was when the spotlight
+> back where it was, then scrolls to a preset's module. The matches are read from the recipe as it was when the spotlight
 > opened, so a previewed style's instance never joins them. Styles only with an
 > account, as their menu.
 
