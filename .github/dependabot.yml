@@ -1,0 +1,11 @@
+# The workflow's actions are pinned to commits (SonarCloud S7637): Dependabot proposes the
+# new commit, and its version in the comment, when an action releases.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

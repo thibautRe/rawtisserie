@@ -420,3 +420,9 @@ repository's Actions setting).
 
 Not in CI: `test:perf`, the slider drags' main-thread budgets, which depend on the
 machine (see the roadmap's Cross-cutting).
+
+The workflow's actions are pinned to commits (the version in a comment), and Dependabot
+(`.github/dependabot.yml`) proposes the new commits weekly, grouped in one pull request.
+
+SonarCloud analyses `main` on its own (automatic analysis, outside this workflow); its
+settings are in `.sonarcloud.properties` (the logo exploration page out of duplication).
