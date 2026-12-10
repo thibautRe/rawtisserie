@@ -10,7 +10,7 @@ import {
   Tabs,
   Text,
 } from '@chakra-ui/react';
-import { SlidersHorizontal } from 'lucide-react';
+import { Aperture } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuthConfig, useMe } from '../api/hooks.ts';
 import { libraryPath } from '../library/libraryView.ts';
@@ -37,6 +37,7 @@ export function EntryLayout({
   title,
   subtitle,
   card,
+  below,
   children,
   ...props
 }: {
@@ -45,6 +46,8 @@ export function EntryLayout({
   subtitle?: React.ReactNode;
   /** The card's own props (the developer's drop highlight). */
   card?: Card.RootProps;
+  /** Under the card (the developer's samples). */
+  below?: React.ReactNode;
 } & FlexProps) {
   const { data: me } = useMe();
   const { data: config } = useAuthConfig();
@@ -81,6 +84,7 @@ export function EntryLayout({
             </Card.Body>
           </Card.Root>
         </Stack>
+        {below}
         <HStack justify="center" gap="4" textStyle="xs">
           <ChakraLink asChild color="fg.subtle">
             <Link to="/terms">Terms</Link>
@@ -141,7 +145,7 @@ export function EntryTabs({ tab, signup, signedIn }: { tab: EntryTab; signup: bo
         <TabGroup>
           <Tabs.Trigger value="develop" px="4" asChild>
             <Link to="/develop">
-              <SlidersHorizontal /> Develop
+              <Aperture /> Develop
             </Link>
           </Tabs.Trigger>
         </TabGroup>

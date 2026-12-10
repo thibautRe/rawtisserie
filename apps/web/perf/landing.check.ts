@@ -94,8 +94,14 @@ test('signed out, the developer, signing in and signing up are tabs of one page'
   // The developer's samples: one opens in the developer, framed as in the demo.
   await page.getByRole('tab', { name: 'Develop' }).click();
   await page.waitForURL(/\/develop$/);
-  await page.getByRole('button', { name: 'A blue car in Stockholm' }).click();
+  // A link (another tab with Cmd/Ctrl); off rawtisserie.com, the demo's binned DNG.
+  const stockholm = page.getByRole('link', { name: 'A blue car in Stockholm' });
+  assert.equal(await stockholm.getAttribute('href'), '/develop?sample=stockholm');
+  await stockholm.click();
   await page.locator('canvas').first().waitFor();
+  // Back: the page it was opened from.
+  await page.goBack();
+  await page.getByRole('heading', { name: 'Develop a photo' }).waitFor();
   await page.close();
 
   // Without the landing page nor sign-ups, nothing to sign up to.

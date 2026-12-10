@@ -145,3 +145,8 @@ export function takePickedFile(): File | null {
   pickedFile = null;
   return file;
 }
+
+/** Where the public developer opens a demo sample: a link, so it can open in another tab. */
+export function samplePath(id: string): string {
+  return `/develop?sample=${encodeURIComponent(id)}`;
+}

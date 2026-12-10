@@ -451,7 +451,9 @@ documentation site) are in docs/guide/.
   rawtisserie.com's library (`landing/handoff.ts`, `SHOWCASE`): the gallery opens them in the
   developer, and the demo continues there with its settings in the address (`?demo=`, the
   `DEMO_KINDS` modules, applied to the version's first entry by `withDemo`). A sample
-  added there needs its version in that share. Unlike the app (dark), it follows the
+  added there needs its version in that share. The public developer (`/develop`) offers them too, by address
+  (`/develop?sample=`, `landing/sampleFile.ts`): their originals through that share on
+  rawtisserie.com, the binned DNGs elsewhere, with the demo's start (default recipe, the version's geometry). Unlike the app (dark), it follows the
   system's light or dark mode (`lib/documentLook.ts`), so use semantic tokens there. The
   server sends a signed-out visit to `/` the page marked `data-landing`, in the system's
   mode (`apps/server/src/landingPage.ts`), and `HomePage` then shows it without asking

@@ -298,32 +298,9 @@ function Header({ scroller }: { scroller: React.RefObject<HTMLDivElement | null>
             <Button size="sm" variant="ghost" asChild display={{ base: 'none', sm: 'inline-flex' }}>
               <Link to="/develop">Developer</Link>
             </Button>
-            {/* Its note shows on hover or focus, just below it. */}
-            <Box position="relative" className="group">
-              <Button size="sm" variant="outline" borderRadius="full" px="4" asChild aria-describedby="login-note">
-                <Link to="/login">Log in</Link>
-              </Button>
-              <Text
-                id="login-note"
-                position="absolute"
-                top="calc(100% + 3px)"
-                left="50%"
-                transform="translateX(-50%)"
-                whiteSpace="nowrap"
-                pointerEvents="none"
-                fontFamily="label"
-                fontSize="2xs"
-                textTransform="uppercase"
-                letterSpacing="wider"
-                color="fg.subtle"
-                opacity="0"
-                transition="opacity 0.15s"
-                _groupHover={{ opacity: 1 }}
-                _groupFocusWithin={{ opacity: 1 }}
-              >
-                Invite only
-              </Text>
-            </Box>
+            <Button size="sm" variant="outline" borderRadius="full" px="4" asChild>
+              <Link to="/login">Log in</Link>
+            </Button>
           </HStack>
         </Flex>
       </Container>

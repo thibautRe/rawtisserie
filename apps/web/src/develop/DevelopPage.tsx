@@ -1,4 +1,4 @@
-import { Box, Button, Center, Flex, Grid, Image, chakra, Progress, Spinner, Stack, Text } from '@chakra-ui/react';
+import { Box, Button, Card, Center, Flex, Grid, Image, Progress, Spinner, Stack, Text } from '@chakra-ui/react';
 import {
   AUTO_RECIPE_LABEL,
   type PhotoMetadata,
@@ -11,7 +11,7 @@ import {
 import { FolderOpen, LibraryBig } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../api/client.ts';
 import { fetchDenoised, fetchOriginal, keepDenoised, originalByHash, originalByHashAt } from '../api/originals.ts';
 import { scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
@@ -42,7 +42,8 @@ import { lutTable, lutTableAt } from './luts.ts';
 import { defaultRecipeFor, preloadLensfun } from './lensfun.ts';
 import { useUserLutNames } from './luts.ts';
 import { HEADER_SIZE, HeaderLabel } from '../lib/headerSize.tsx';
-import { DEMO_LABEL, readDemo, takePickedFile, withDemo } from '../landing/handoff.ts';
+import { DEMO_LABEL, readDemo, samplePath, takePickedFile, withDemo } from '../landing/handoff.ts';
+import { sampleFile } from '../landing/sampleFile.ts';
 import { SAMPLES, type Sample } from '../landing/samples.ts';
 
 /**
@@ -94,8 +95,11 @@ export function LocalDevelopPage() {
   });
   const file = source?.file;
   const [loaded, setLoaded] = useState<(LocalSource & { metadata: PhotoMetadata }) | null>(null);
-  /** A sample being downloaded (`trySample`). */
-  const [fetching, setFetching] = useState<Sample | null>(null);
+  // A demo sample, by its address (`samplePath`), so it opens in another tab too.
+  const [params] = useSearchParams();
+  const sampleId = params.get('sample');
+  const sample = useMemo(() => SAMPLES.find((s) => s.id === sampleId) ?? null, [sampleId]);
+  const [download, setDownload] = useState<{ sample: Sample; progress: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [savingToLibrary, setSavingToLibrary] = useState(false);
@@ -121,19 +125,23 @@ export function LocalDevelopPage() {
     };
   }, [backend, source]);
 
-  /** One of the landing page's demo samples, opened as it starts there: framed as its version is. */
-  const trySample = (sample: Sample) => {
-    setFetching(sample);
+  /** A sample, opened as the landing page's demo starts it: framed as its version is. */
+  useEffect(() => {
+    if (!sample) {
+      // Back from a sample's address: the page it was opened from.
+      setSource((s) => (s?.sample ? null : s));
+      setLoaded((l) => (l?.sample ? null : l));
+      return;
+    }
+    const abort = new AbortController();
     setError(null);
-    fetch(sample.raw)
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.blob();
-      })
-      .then((blob) => setSource({ file: new File([blob], `${sample.id}.dng`), geometry: sample.geometry }))
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
-      .finally(() => setFetching(null));
-  };
+    setDownload({ sample, progress: 0 });
+    sampleFile(sample, (progress) => setDownload({ sample, progress }), abort.signal)
+      .then((file) => setSource({ file, geometry: sample.geometry, sample: sample.id }))
+      .catch((err) => abort.signal.aborted || setError(err instanceof Error ? err.message : String(err)))
+      .finally(() => abort.signal.aborted || setDownload(null));
+    return () => abort.abort();
+  }, [sample]);
 
   /** Upload the file, then save the whole in-memory history to its version. */
   const saveToLibrary = async ({ entries, end }: HistorySnapshot) => {
@@ -209,7 +217,7 @@ export function LocalDevelopPage() {
     );
   }
 
-  if (fetching) return <Loading label={`Downloading ${fetching.title.toLowerCase()}…`} />;
+  if (download) return <Loading label={`Downloading “${download.sample.title}”…`} progress={download.progress} />;
   if (file && !error) return <Loading label={`Decoding ${file.name}…`} />;
 
   return (
@@ -218,6 +226,39 @@ export function LocalDevelopPage() {
       title={dragging ? 'Drop it to develop it' : 'Develop a photo'}
       // Said once: where it runs, and so where the photo stays.
       subtitle="Everything runs in your browser: your photo stays on your computer."
+      below={
+        <Stack gap="2" w="full" align="center">
+          <Text textStyle="xs" color="fg.muted">
+            Or try one of these
+          </Text>
+          <Card.Root w="full">
+            <Card.Body p="3">
+              <Grid templateColumns={`repeat(${SAMPLES.length}, 1fr)`} gap="2">
+                {SAMPLES.map((s) => (
+                  <Box
+                    key={s.id}
+                    asChild
+                    display="block"
+                    borderRadius="md"
+                    overflow="hidden"
+                    aspectRatio={s.rawAspect}
+                    bg="bg.muted"
+                    outlineOffset="2px"
+                    transition="opacity 0.15s"
+                    _hover={{ opacity: 0.85 }}
+                    _focusVisible={{ outline: '2px solid', outlineColor: 'orange.solid' }}
+                  >
+                    {/* A link: Cmd/Ctrl+click opens it in another tab. */}
+                    <Link to={samplePath(s.id)} aria-label={s.title} title={s.title}>
+                      <Image src={s.thumb} alt="" w="full" h="full" objectFit="cover" loading="lazy" />
+                    </Link>
+                  </Box>
+                ))}
+              </Grid>
+            </Card.Body>
+          </Card.Root>
+        </Stack>
+      }
       // The whole page takes the drop; the card shows it.
       card={{
         borderColor: dragging ? 'orange.solid' : undefined,
@@ -265,35 +306,6 @@ export function LocalDevelopPage() {
             Could not open this file: {error}
           </Box>
         )}
-        <Stack gap="2" w="full" pt="1">
-          <Text textStyle="xs" color="fg.muted">
-            Or try one of these
-          </Text>
-          <Grid templateColumns={`repeat(${SAMPLES.length}, 1fr)`} gap="2">
-            {SAMPLES.map((sample) => (
-              <chakra.button
-                key={sample.id}
-                type="button"
-                aria-label={sample.title}
-                title={sample.title}
-                disabled={!backend}
-                onClick={() => trySample(sample)}
-                borderRadius="md"
-                overflow="hidden"
-                aspectRatio={sample.rawAspect}
-                bg="bg.muted"
-                cursor="pointer"
-                outlineOffset="2px"
-                transition="opacity 0.15s"
-                _hover={{ opacity: 0.85 }}
-                _focusVisible={{ outline: '2px solid', outlineColor: 'orange.solid' }}
-                _disabled={{ cursor: 'default', opacity: 0.5 }}
-              >
-                <Image src={sample.thumb} alt="" w="full" h="full" objectFit="cover" loading="lazy" />
-              </chakra.button>
-            ))}
-          </Grid>
-        </Stack>
       </Stack>
     </EntryLayout>
   );
@@ -306,6 +318,8 @@ const FEATURES = ['Exposure', 'White balance', 'Tones', 'Colour', 'Denoise'];
 interface LocalSource {
   file: File;
   geometry?: Sample['geometry'];
+  /** The sample's id (`samplePath`). */
+  sample?: string;
 }
 
 /**
