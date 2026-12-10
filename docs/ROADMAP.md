@@ -135,6 +135,14 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 > so the list can't drift from the panel); buttons and selects are read from the page as
 > the panel has shown them. A first version drove the slider with the mouse, pointer locked:
 > dropped, trapping the pointer felt wrong. To try, before deciding what 2.6 is.
+>
+> **Next for the spotlight** (asked 2026-12-10, M): presets and styles as entries ("lift
+> shado" finds the built-in Lift Shadows preset), told apart from controls and from each
+> other by their icons (the presets' bookmark, the styles' menu icon). Enter applies one
+> (Shift: a preset as a new instance, as in its menu), and moving through the matches
+> could preview it as hovering does. Open: whether a preset's entry shows its module
+> alone (as a control's does) or the whole panel, and how many of them rank among
+> controls with the same words.
 
 **Required for 1.0** (decided 2026-11-21). Needs brainstorming and prototyping before
 it's planned. The idea is a primarily
