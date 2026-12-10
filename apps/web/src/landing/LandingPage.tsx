@@ -36,7 +36,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { LogoMark, Tagline, Wordmark } from '../components/Logo.tsx';
 import { useDocumentLook, useSystemLook } from '../lib/documentLook.ts';
-import { APP_TITLE, HEADLINE, LANDING_TITLE } from './copy.ts';
+import { APP_TITLE, HEADLINE, INVITATION_FORM, LANDING_TITLE } from './copy.ts';
 import { showcasePath } from './handoff.ts';
 // Screenshots of rawtisserie.com, signed in: the library at
 // https://rawtisserie.com/?tag=Socials&selected=052225a6-9c60-41ce-b8ed-09a44b2c2e06 and the
@@ -50,8 +50,6 @@ import { ShowcaseLink } from './ShowcaseLink.tsx';
 const Demo = lazy(async () => ({ default: (await import('./Demo.tsx')).Demo }));
 
 const REPOSITORY = 'https://github.com/thibautRe/rawtisserie';
-/** Where to ask for an account while the library is by invitation only (a Google form). */
-const INVITATION_FORM = 'https://forms.gle/9QYkryvZgP6NBGjW7';
 
 export function LandingPage() {
   // The app is dark; the landing page follows the system, as visitors' sites do.

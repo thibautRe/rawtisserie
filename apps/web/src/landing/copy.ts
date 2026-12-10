@@ -9,3 +9,9 @@ export const LANDING_TITLE = `RAWtisserie — ${HEADLINE.lead} ${HEADLINE.accent
 
 /** The app's title everywhere else. */
 export const APP_TITLE = 'RAWtisserie';
+
+/**
+ * Where to ask for an account while the library is by invitation only (a Google form):
+ * rawtisserie.com's, so shown only with its landing page (`AuthConfig.landingPage`).
+ */
+export const INVITATION_FORM = 'https://forms.gle/9QYkryvZgP6NBGjW7';

@@ -16,6 +16,7 @@ import { Link, Navigate, useSearchParams } from 'react-router';
 import { useAuthConfig, useInvitationCheck, useLogin, useMe, useSignup } from '../api/hooks.ts';
 import { Logo } from '../components/Logo.tsx';
 import { formatBytes } from '../lib/format.ts';
+import { INVITATION_FORM } from '../landing/copy.ts';
 
 export function LoginPage() {
   const [params] = useSearchParams();
@@ -60,7 +61,7 @@ export function LoginPage() {
                             invitation.data.storageQuota === null
                               ? 'unlimited storage'
                               : `${formatBytes(invitation.data.storageQuota)} of storage`
-                          } for your RAW files.`
+                          } for your photos.`
                         : 'Checking your invitation…'}
                   </Alert.Title>
                 </Alert.Root>
@@ -116,9 +117,18 @@ export function LoginPage() {
             </Stack>
           </Card.Body>
         </Card.Root>
-        {authConfig && (!authConfig.allowSignup || authConfig.landingPage) && !invite && mode === 'login' && (
-          <Text textStyle="sm" color="fg.muted" textAlign="center">
-            Full access to the library is by invitation only.
+        {/* Without sign-ups, an account comes with an invitation: said as /develop says it. */}
+        {authConfig && !authConfig.allowSignup && !invite && (
+          <Text textStyle="sm" color="fg.muted" textAlign="center" textWrap="balance">
+            No account yet? The library is by invitation only for now.
+            {authConfig.landingPage && (
+              <>
+                {' '}
+                <ChakraLink href={INVITATION_FORM} target="_blank" rel="noreferrer" color="orange.fg">
+                  Request an invitation
+                </ChakraLink>
+              </>
+            )}
           </Text>
         )}
         {(authConfig?.allowSignup || invite) && (
@@ -131,9 +141,9 @@ export function LoginPage() {
         )}
         <Box textAlign="center">
           <Text textStyle="sm" color="fg.muted">
-            Just want to develop a RAW file?{' '}
+            The developer needs no account.{' '}
             <ChakraLink asChild color="orange.fg">
-              <Link to="/develop">Open the developer</Link>
+              <Link to="/develop">Open it</Link>
             </ChakraLink>
           </Text>
           <HStack justify="center" gap="4" mt="3" textStyle="xs">

@@ -3,7 +3,6 @@ import {
   Button,
   Center,
   Flex,
-  HStack,
   Heading,
   Link as ChakraLink,
   Progress,
@@ -19,7 +18,7 @@ import {
   originalRecipe,
   startingHistory,
 } from '@rawtisserie/pipeline';
-import { FolderOpen, LibraryBig, ShieldCheck } from 'lucide-react';
+import { FolderOpen, LibraryBig } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
@@ -27,7 +26,7 @@ import { api } from '../api/client.ts';
 import { fetchDenoised, fetchOriginal, keepDenoised, originalByHash, originalByHashAt } from '../api/originals.ts';
 import { scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
 import { useLibraryAccess } from '../lib/libraryAccess.tsx';
-import { useFollowVersion, useMe, usePhoto, useSaveHistory, type UploadResult } from '../api/hooks.ts';
+import { useAuthConfig, useFollowVersion, useMe, usePhoto, useSaveHistory, type UploadResult } from '../api/hooks.ts';
 import { AppMenu } from '../components/AppMenu.tsx';
 import { Logo } from '../components/Logo.tsx';
 import { toaster } from '../components/toaster.tsx';
@@ -55,6 +54,7 @@ import { defaultRecipeFor, preloadLensfun } from './lensfun.ts';
 import { useUserLutNames } from './luts.ts';
 import { HEADER_SIZE, HeaderLabel } from '../lib/headerSize.tsx';
 import { DEMO_LABEL, readDemo, takePickedFile, withDemo } from '../landing/handoff.ts';
+import { INVITATION_FORM } from '../landing/copy.ts';
 
 /**
  * A backend for the page, with the other photos multiple exposures blend in from
@@ -97,6 +97,7 @@ function Loading({ label, progress }: { label: string; progress?: number }) {
 export function LocalDevelopPage() {
   const backend = useLocalBackend(localExposure);
   const { data: me } = useMe();
+  const { data: authConfig } = useAuthConfig();
   const navigate = useNavigate();
   // A file picked on the landing page opens at once.
   const [file, setFile] = useState<File | null>(takePickedFile);
@@ -239,19 +240,20 @@ export function LocalDevelopPage() {
           bg={dragging ? 'orange.subtle' : undefined}
           transition="background 0.15s, border-color 0.15s"
         >
-          <Heading size="2xl">{dragging ? 'Drop it to develop it' : 'Develop a RAW file'}</Heading>
+          <Heading size="2xl">{dragging ? 'Drop it to develop it' : 'Develop a photo'}</Heading>
+          {/* Said once: where it runs, and so where the photo stays. */}
           <Text color="fg.muted" textWrap="balance">
-            A fast RAW developer that runs right in your browser.
+            Everything runs in your browser: your photo stays on your computer.
           </Text>
           <Text textStyle="xs" color="fg.subtle" fontFamily="label" textTransform="uppercase" letterSpacing="wider">
             Exposure · White balance · Tones · Colour · Denoise
           </Text>
           <Stack align="center" gap="2" pt="2">
             <Button colorPalette="orange" size="lg" onClick={() => input.current?.click()} disabled={!backend}>
-              <FolderOpen /> Open a RAW file
+              <FolderOpen /> Open a photo
             </Button>
-            <Text textStyle="xs" color="fg.subtle">
-              or drop it anywhere on this page
+            <Text textStyle="xs" color="fg.subtle" textWrap="balance">
+              or drop it anywhere on this page: a RAW file from most cameras, or a JPEG, PNG, TIFF or WebP
             </Text>
           </Stack>
           {error && (
@@ -260,21 +262,30 @@ export function LocalDevelopPage() {
             </Box>
           )}
         </Stack>
-        <Stack align="center" gap="1.5">
-          <HStack gap="1.5" textStyle="xs" color="fg.subtle">
-            <ShieldCheck size={13} aria-hidden />
-            <Text>Your photo never leaves your computer.</Text>
-          </HStack>
-          {/* Signed out (null; undefined is still asking): the library is what an account is for. */}
-          {me === null && (
-            <Text textStyle="xs" color="fg.subtle">
-              Want a library for your photos?{' '}
-              <ChakraLink asChild color="orange.fg">
-                <Link to="/login">Log in</Link>
-              </ChakraLink>
-            </Text>
-          )}
-        </Stack>
+        {/* Signed out (null; undefined is still asking): the library is what an account is
+            for, and the sign-in page says the same about how to get one. */}
+        {me === null && authConfig && (
+          <Text textStyle="xs" color="fg.subtle" textAlign="center" textWrap="balance">
+            {authConfig.allowSignup ? (
+              'Want a library for your photos? '
+            ) : (
+              <>
+                The library, to keep and share your photos, is by invitation only for now.{' '}
+                {authConfig.landingPage && (
+                  <>
+                    <ChakraLink href={INVITATION_FORM} target="_blank" rel="noreferrer" color="orange.fg">
+                      Request an invitation
+                    </ChakraLink>
+                    {' · '}
+                  </>
+                )}
+              </>
+            )}
+            <ChakraLink asChild color="orange.fg">
+              <Link to="/login">Log in</Link>
+            </ChakraLink>
+          </Text>
+        )}
       </Stack>
     </Center>
   );

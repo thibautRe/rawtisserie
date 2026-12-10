@@ -59,7 +59,7 @@ test('signed out, without the landing page: / is the sign-in page, which says it
   await page.goto(`http://localhost:${PORT}/`);
   await page.waitForURL(/\/login\?next=%2F$/);
   await page
-    .getByText(/Full access to the library is by invitation only/)
+    .getByText(/The library is by invitation only/)
     .first()
     .waitFor();
   await page.close();
