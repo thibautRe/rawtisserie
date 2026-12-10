@@ -68,6 +68,7 @@ import { VersionList } from '../library/VersionList.tsx';
 import { FilmRoll } from '../library/FilmRoll.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { Logo, LogoMark } from '../components/Logo.tsx';
+import { EntryTabs } from '../components/EntryLayout.tsx';
 
 /** The font tokens (`theme.ts`): which family, what for, and how to apply. */
 const FONT_ROLES = [
@@ -576,6 +577,11 @@ export function UiPage() {
                   </CompactTabs>
                 </HStack>
               </Panel>
+            </Example>
+            <Example label="Entry tabs — the pages signed out (/develop, /login, /signup), each its own address">
+              <Box w="sm">
+                <EntryTabs tab="login" signup />
+              </Box>
             </Example>
             <Example label="Segmented control — a choice of value (filters, style modes)">
               <Panel>

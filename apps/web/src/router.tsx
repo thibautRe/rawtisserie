@@ -5,6 +5,7 @@ import { LibraryDevelopPage, LocalDevelopPage } from './develop/DevelopPage.tsx'
 import { LibraryPage } from './library/LibraryPage.tsx';
 import { HomePage } from './pages/HomePage.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
+import { SignupPage } from './pages/SignupPage.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
 
 export const router = createBrowserRouter([
@@ -12,6 +13,8 @@ export const router = createBrowserRouter([
     element: <AppShell />,
     children: [
       { path: '/login', element: <LoginPage /> },
+      // With an invitation or open sign-ups; else how to ask for an invitation, or /login.
+      { path: '/signup', element: <SignupPage /> },
       // The developer works on local files without an account: nothing is uploaded.
       { path: '/develop', element: <LocalDevelopPage /> },
       // The UI's building blocks on one page (fonts loaded there only).

@@ -1,15 +1,4 @@
-import {
-  Box,
-  Button,
-  Center,
-  Flex,
-  Heading,
-  Link as ChakraLink,
-  Progress,
-  Spinner,
-  Stack,
-  Text,
-} from '@chakra-ui/react';
+import { Box, Button, Center, Flex, Progress, Spinner, Stack, Text } from '@chakra-ui/react';
 import {
   AUTO_RECIPE_LABEL,
   type PhotoMetadata,
@@ -26,9 +15,9 @@ import { api } from '../api/client.ts';
 import { fetchDenoised, fetchOriginal, keepDenoised, originalByHash, originalByHashAt } from '../api/originals.ts';
 import { scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
 import { useLibraryAccess } from '../lib/libraryAccess.tsx';
-import { useAuthConfig, useFollowVersion, useMe, usePhoto, useSaveHistory, type UploadResult } from '../api/hooks.ts';
+import { useFollowVersion, useMe, usePhoto, useSaveHistory, type UploadResult } from '../api/hooks.ts';
 import { AppMenu } from '../components/AppMenu.tsx';
-import { Logo } from '../components/Logo.tsx';
+import { EntryLayout } from '../components/EntryLayout.tsx';
 import { toaster } from '../components/toaster.tsx';
 import { type LibraryReturnState, libraryPath } from '../library/libraryView.ts';
 import { PHOTO_ACCEPT, versionLabel } from '../lib/format.ts';
@@ -54,7 +43,6 @@ import { defaultRecipeFor, preloadLensfun } from './lensfun.ts';
 import { useUserLutNames } from './luts.ts';
 import { HEADER_SIZE, HeaderLabel } from '../lib/headerSize.tsx';
 import { DEMO_LABEL, readDemo, takePickedFile, withDemo } from '../landing/handoff.ts';
-import { INVITATION_FORM } from '../landing/copy.ts';
 
 /**
  * A backend for the page, with the other photos multiple exposures blend in from
@@ -97,7 +85,6 @@ function Loading({ label, progress }: { label: string; progress?: number }) {
 export function LocalDevelopPage() {
   const backend = useLocalBackend(localExposure);
   const { data: me } = useMe();
-  const { data: authConfig } = useAuthConfig();
   const navigate = useNavigate();
   // A file picked on the landing page opens at once.
   const [file, setFile] = useState<File | null>(takePickedFile);
@@ -203,10 +190,23 @@ export function LocalDevelopPage() {
   if (file && !error) return <Loading label={`Decoding ${file.name}…`} />;
 
   return (
-    <Center
-      h="full"
-      p="6"
-      position="relative"
+    <EntryLayout
+      tab="develop"
+      title={dragging ? 'Drop it to develop it' : 'Develop a photo'}
+      // Said once: where it runs, and so where the photo stays.
+      subtitle="Everything runs in your browser: your photo stays on your computer."
+      corner={
+        <Box position="absolute" top="2" left="3">
+          <AppMenu />
+        </Box>
+      }
+      // The whole page takes the drop; the card shows it.
+      card={{
+        borderColor: dragging ? 'orange.solid' : undefined,
+        borderStyle: dragging ? 'dashed' : undefined,
+        bg: dragging ? 'orange.subtle' : undefined,
+        transition: 'background 0.15s, border-color 0.15s',
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -220,74 +220,30 @@ export function LocalDevelopPage() {
       }}
     >
       {picker}
-      <Box position="absolute" top="2" left="3">
-        <AppMenu />
-      </Box>
-      <Stack align="center" gap="6" w="full" maxW="lg">
-        {/* The name above the drop zone, modest: the drop zone is what this page is for. */}
-        <Logo size="lg" tagline />
-        <Stack
-          align="center"
-          gap="4"
-          textAlign="center"
-          w="full"
-          px={{ base: '6', md: '12' }}
-          py={{ base: '8', md: '10' }}
-          borderWidth="2px"
-          borderStyle="dashed"
-          borderRadius="xl"
-          borderColor={dragging ? 'orange.solid' : 'border'}
-          bg={dragging ? 'orange.subtle' : undefined}
-          transition="background 0.15s, border-color 0.15s"
+      <Stack align="center" gap="4" textAlign="center">
+        <Text
+          textStyle="xs"
+          color="fg.subtle"
+          fontFamily="label"
+          textTransform="uppercase"
+          letterSpacing="wider"
+          textWrap="balance"
         >
-          <Heading size="2xl">{dragging ? 'Drop it to develop it' : 'Develop a photo'}</Heading>
-          {/* Said once: where it runs, and so where the photo stays. */}
-          <Text color="fg.muted" textWrap="balance">
-            Everything runs in your browser: your photo stays on your computer.
-          </Text>
-          <Text textStyle="xs" color="fg.subtle" fontFamily="label" textTransform="uppercase" letterSpacing="wider">
-            Exposure · White balance · Tones · Colour · Denoise
-          </Text>
-          <Stack align="center" gap="2" pt="2">
-            <Button colorPalette="orange" size="lg" onClick={() => input.current?.click()} disabled={!backend}>
-              <FolderOpen /> Open a photo
-            </Button>
-            <Text textStyle="xs" color="fg.subtle" textWrap="balance">
-              or drop it anywhere on this page: a RAW file from most cameras, or a JPEG, PNG, TIFF or WebP
-            </Text>
-          </Stack>
-          {error && (
-            <Box color="fg.error" textStyle="sm">
-              Could not open this file: {error}
-            </Box>
-          )}
-        </Stack>
-        {/* Signed out (null; undefined is still asking): the library is what an account is
-            for, and the sign-in page says the same about how to get one. */}
-        {me === null && authConfig && (
-          <Text textStyle="xs" color="fg.subtle" textAlign="center" textWrap="balance">
-            {authConfig.allowSignup ? (
-              'Want a library for your photos? '
-            ) : (
-              <>
-                The library, to keep and share your photos, is by invitation only for now.{' '}
-                {authConfig.landingPage && (
-                  <>
-                    <ChakraLink href={INVITATION_FORM} target="_blank" rel="noreferrer" color="orange.fg">
-                      Request an invitation
-                    </ChakraLink>
-                    {' · '}
-                  </>
-                )}
-              </>
-            )}
-            <ChakraLink asChild color="orange.fg">
-              <Link to="/login">Log in</Link>
-            </ChakraLink>
-          </Text>
+          Exposure · White balance · Tones · Colour · Denoise
+        </Text>
+        <Button colorPalette="orange" w="full" onClick={() => input.current?.click()} disabled={!backend}>
+          <FolderOpen /> Open a photo
+        </Button>
+        <Text textStyle="xs" color="fg.muted" textWrap="balance">
+          or drop it anywhere on this page: a RAW file from most cameras, or a JPEG, PNG, TIFF or WebP
+        </Text>
+        {error && (
+          <Box color="fg.error" textStyle="sm">
+            Could not open this file: {error}
+          </Box>
         )}
       </Stack>
-    </Center>
+    </EntryLayout>
   );
 }
 

@@ -42,7 +42,7 @@ const NUMERIC = { fontFamily: 'numeric', fontVariantNumeric: 'tabular-nums' } as
 const formatDate = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : null;
 const formatQuota = (quota: number | null) => (quota === null ? 'Unlimited' : formatBytes(quota));
-const invitationLink = (code: string) => `${location.origin}/login?invite=${code}`;
+const invitationLink = (code: string) => `${location.origin}/signup?invite=${code}`;
 
 async function copyLink(code: string) {
   await navigator.clipboard.writeText(invitationLink(code));

@@ -90,8 +90,8 @@ wait and throughput over 24 hours and 7 days, from the hourly `render_stats` tab
 has no admin, so the first one comes from the command line:
 
 ```sh
-docker compose exec app node apps/server/src/scripts/invite.ts      # prints /login?invite=…
-# sign up at https://<domain>/login?invite=…, then:
+docker compose exec app node apps/server/src/scripts/invite.ts      # prints /signup?invite=…
+# sign up at https://<domain>/signup?invite=…, then:
 docker compose exec app node apps/server/src/scripts/user-admin.ts you@example.com
 ```
 

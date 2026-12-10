@@ -34,4 +34,4 @@ await db.dispose();
 console.log(
   `Invitation for ${uses} account${uses === 1 ? '' : 's'}, ${quotaGb === null ? 'unlimited storage' : `${quotaGb} GB each`}:`,
 );
-console.log(`  /login?invite=${code}`);
+console.log(`  /signup?invite=${code}`);

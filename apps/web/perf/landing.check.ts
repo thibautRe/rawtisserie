@@ -35,11 +35,12 @@ after(async () => {
 });
 
 /** A page signed out, on an instance with the landing page or not, and invitations only. */
-async function signedOut(page: Page, landingPage: boolean) {
+async function signedOut(page: Page, landingPage: boolean, allowSignup = false) {
   await page.route('**/api/**', (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/auth/me') return route.fulfill({ status: 401, json: { error: 'Not logged in' } });
-    if (path === '/api/auth/config') return route.fulfill({ json: { allowSignup: false, landingPage } });
+    if (path === '/api/auth/config') return route.fulfill({ json: { allowSignup, landingPage } });
+    if (path.startsWith('/api/auth/invitations/')) return route.fulfill({ json: { storageQuota: null } });
     return route.fulfill({ status: 404, json: { error: 'not found' } });
   });
 }
@@ -63,6 +64,50 @@ test('signed out, without the landing page: / is the sign-in page, which says it
     .first()
     .waitFor();
   await page.close();
+});
+
+test('signed out, the developer, signing in and signing up are tabs of one page', async () => {
+  const page = await browser.newPage();
+  const tabs = async () => (await page.getByRole('tab').allTextContents()).join(', ');
+  // The landing page's instance, by invitation: signing up is asking for one.
+  await signedOut(page, true);
+  await page.goto(`http://localhost:${PORT}/develop`);
+  await page.getByRole('heading', { name: 'Develop a photo' }).waitFor();
+  await page.getByRole('tab', { name: 'Sign up' }).waitFor();
+  assert.equal(await tabs(), 'Develop, Log in, Sign up');
+  await page.getByRole('tab', { name: 'Log in' }).click();
+  await page.waitForURL(/\/login$/);
+  await page.getByRole('button', { name: 'Log in' }).waitFor();
+  await page.getByRole('tab', { name: 'Sign up' }).click();
+  await page.waitForURL(/\/signup$/);
+  const invitation = page.getByRole('link', { name: 'Request an invitation' });
+  assert.equal(await invitation.getAttribute('href'), 'https://forms.gle/9QYkryvZgP6NBGjW7');
+  if (shots) await page.screenshot({ path: `${shots}/signup-invitation.png` });
+  // An invitation link, as /admin made them before /signup: its sign-up form, `next` kept.
+  await page.goto(`http://localhost:${PORT}/login?invite=abc&next=%2Fsettings`);
+  await page.waitForURL(/\/signup\?invite=abc&next=%2Fsettings$/);
+  await page.getByText(/You’re invited, with unlimited storage/).waitFor();
+  assert.equal(
+    await page.getByRole('tab', { name: 'Log in' }).getAttribute('href'),
+    '/login?next=%2Fsettings&invite=abc',
+  );
+  await page.close();
+
+  // Without the landing page nor sign-ups, nothing to sign up to.
+  const closed = await browser.newPage();
+  await signedOut(closed, false);
+  await closed.goto(`http://localhost:${PORT}/signup`);
+  await closed.waitForURL(/\/login$/);
+  await closed.getByRole('tab', { name: 'Log in' }).waitFor();
+  assert.equal((await closed.getByRole('tab').allTextContents()).join(', '), 'Develop, Log in');
+  await closed.close();
+
+  // Sign-ups open: the form, without an invitation.
+  const open = await browser.newPage();
+  await signedOut(open, false, true);
+  await open.goto(`http://localhost:${PORT}/signup`);
+  await open.getByRole('button', { name: 'Create account' }).waitFor();
+  await open.close();
 });
 
 test('served as the landing page, it shows without waiting for the API, in the system’s mode', async () => {
