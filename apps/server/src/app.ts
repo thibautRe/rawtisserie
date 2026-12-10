@@ -8,7 +8,7 @@ import { ZodError } from 'zod';
 import { accountRoutes } from './accounts/routes.ts';
 import { authPlugin, authRoutes } from './auth/routes.ts';
 import { config } from './config.ts';
-import { isLandingVisit, landingHtml } from './landingPage.ts';
+import { isLandingVisit, isPageRequest, landingHtml } from './landingPage.ts';
 import { SESSION_COOKIE } from './auth/sessions.ts';
 import { exportRoutes } from './exports/routes.ts';
 import { ExportRunner, exportLinkRoutes, serverExportRoutes } from './exports/server.ts';
@@ -133,7 +133,7 @@ export async function buildApp() {
     app.setNotFoundHandler((request, reply) => {
       // Not index.html for a file that isn't there (asked for by a page from a build gone
       // for KEEP_DAYS): a 404 fails clearly.
-      if (request.method === 'GET' && !request.url.startsWith('/api/') && !request.url.startsWith('/assets/')) {
+      if (isPageRequest(request.method, request.url)) {
         // Never in a frame: a page could hide its buttons under its own (the OAuth consent page's).
         reply.header('x-frame-options', 'DENY').header('content-security-policy', "frame-ancestors 'none'");
         // `/` is the landing page or the app's page by the session cookie.

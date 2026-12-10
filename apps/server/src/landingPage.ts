@@ -20,3 +20,10 @@ export function landingHtml(index: string): string {
 /** Whether a request for the app's page is a signed-out visit to the landing page. */
 export const isLandingVisit = (url: string, hasSession: boolean, landingPage: boolean) =>
   landingPage && url === '/' && !hasSession;
+
+/**
+ * Whether a request no route took gets the app's page: a GET or a HEAD (link checkers,
+ * uptime monitors: the same answer without its body), outside the API and the assets.
+ */
+export const isPageRequest = (method: string, url: string) =>
+  (method === 'GET' || method === 'HEAD') && !url.startsWith('/api/') && !url.startsWith('/assets/');
