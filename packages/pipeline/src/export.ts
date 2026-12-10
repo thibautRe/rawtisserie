@@ -352,6 +352,20 @@ export const FILENAME_TOKENS: { token: string; description: string }[] = [
 /** Characters file systems refuse, and control characters. */
 // eslint-disable-next-line no-control-regex
 const UNSAFE = /[\\/:*?"<>|\u0000-\u001f\u007f]/g;
+
+/**
+ * Without the separators (`-`, `_`, spaces and dots) at either end. A loop rather than
+ * `/[-_ .]+$/`, whose backtracking is quadratic on a long run of them that doesn't end
+ * the name (the export worker names files on the server too).
+ */
+function trimSeparators(name: string): string {
+  const separator = (c: string) => c === '-' || c === '_' || c === ' ' || c === '.';
+  let start = 0;
+  let end = name.length;
+  while (start < end && separator(name[start]!)) start++;
+  while (end > start && separator(name[end - 1]!)) end--;
+  return name.slice(start, end);
+}
 const SEPARATORS = /[-_ .]/;
 
 /**
@@ -390,9 +404,7 @@ export function exportFilename(pattern: string, fields: FilenameFields, extensio
     else if (SEPARATORS.test(out.slice(-1)) && (!rest || SEPARATORS.test(rest[0]!))) out = out.slice(0, -1);
   }
   out += rest;
-  const name = out
-    .replace(UNSAFE, '_')
-    .replace(/^[-_ .]+|[-_ .]+$/g, '')
-    .slice(0, 200);
+  // Trimmed again once cut: the cut may end on separators.
+  const name = trimSeparators(trimSeparators(out.replace(UNSAFE, '_')).slice(0, 200));
   return `${name || values.name || 'export'}.${extension}`;
 }

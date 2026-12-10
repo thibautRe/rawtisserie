@@ -496,7 +496,7 @@ async function drawn(
     root.type & TYPE_GROUP
       ? ((await points(root, GROUP_POINT)) ?? [])
       : [{ formid: root.id, state: STATE_USE | 8, opacity: 1 }];
-  for (const [i, m] of members.entries()) {
+  for (const m of members) {
     const state = m.state as number;
     if (!(state & STATE_USE)) continue;
     const form = byId.get(m.formid as number);
@@ -517,7 +517,7 @@ async function drawn(
     }
     const key = `dt${form.id}`;
     out.shapes[key] = s.shape;
-    out.drawn.push({ shape: key, op: OPS.find(([bit]) => state & bit)?.[1] ?? (i === 0 ? 'union' : 'union') });
+    out.drawn.push({ shape: key, op: OPS.find(([bit]) => state & bit)?.[1] ?? 'union' }); // Darktable's default mode, the first member's too.
   }
   return out;
 }

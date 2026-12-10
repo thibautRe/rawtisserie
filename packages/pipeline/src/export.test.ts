@@ -173,6 +173,13 @@ test('file names', () => {
   assert.equal(exportFilename('{NAME} {nope}', fields, 'jpg'), 'DSC01234 {nope}.jpg');
   assert.equal(exportFilename('{lens}', fields, 'jpg'), 'DSC01234.jpg');
   assert.equal(exportFilename('../{rating}', fields, 'jpg'), 'DSC01234.jpg');
+  // Separators trimmed at both ends only, quickly however many (a run of them was quadratic).
+  assert.equal(exportFilename(' -_.{name}. -_ x ._', fields, 'jpg'), 'DSC01234. -_ x.jpg');
+  const title = `a${' '.repeat(100_000)}!`;
+  const start = performance.now();
+  // Cut to 200 characters, its end trimmed again.
+  assert.equal(exportFilename('{title}', { ...fields, title }, 'jpg'), 'a.jpg');
+  assert.ok(performance.now() - start < 100, `${performance.now() - start} ms`);
 });
 
 test('built-in export presets are valid settings, with ids of their own', () => {

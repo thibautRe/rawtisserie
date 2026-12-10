@@ -100,7 +100,7 @@ export function ratingSet(params: URLSearchParams): number[] {
     .getAll('rating')
     .map(Number)
     .filter((n) => RATINGS.includes(n));
-  if (exact.length) return [...new Set(exact)].sort();
+  if (exact.length) return [...new Set(exact)].sort((a, b) => a - b);
   const min = Number(params.get('ratingMin') ?? 0);
   return min > 0 ? RATINGS.filter((n) => n >= min) : [];
 }
