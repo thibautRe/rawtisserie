@@ -240,6 +240,8 @@ test('sliders stay bound to their instance through adding, moving and deleting',
 
   // A kind without an instance has no menu yet; editing adds the instance.
   assert.ok(await menu('Glow').isDisabled());
+  // Off and unchanged, it's folded: open it first.
+  await page.locator('[data-instance="glow"] button[title="Show its settings"]').click();
   await set('Glow', '1');
   await pick('Glow', /New instance/);
   assert.equal(await read('Glow 1'), 1);

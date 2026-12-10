@@ -1,6 +1,13 @@
 /** Geometry (crop, rotation, perspective): its controls in the module panel (`ModulePanel.tsx`, see `panel.ts`). */
 import { Button, ButtonGroup, HStack, IconButton, Input, NativeSelect } from '@chakra-ui/react';
-import { ArrowLeftRight, Crop, TrianglesCenterlineDashedVertical, RotateCcwSquare, RotateCwSquare } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Crop,
+  Ruler,
+  TrianglesCenterlineDashedVertical,
+  RotateCcwSquare,
+  RotateCwSquare,
+} from 'lucide-react';
 import { ASPECTS, aspectLabel, isCropped, parseAspect } from '../../aspect.ts';
 import { ParamSlider, fmt } from '../../ParamSlider.tsx';
 import { SelectRow } from '../chrome.tsx';
@@ -9,17 +16,51 @@ import { AutoCropSelect, PerspectiveTools, flipRatioText } from '../geometry.tsx
 import { type ControlsProps, type ModulePanelProps, usePanel } from '../panel.ts';
 import { defaultModuleParams } from '@rawtisserie/pipeline';
 
+/** Geometry's header buttons: crop and guides, which stay at hand while the module is folded. */
+export function GeometryActions({
+  cropping,
+  guides,
+}: ControlsProps<'geometry', Pick<ModulePanelProps, 'cropping' | 'aspect' | 'guides' | 'fittingPerspective'>>) {
+  const { latest } = usePanel();
+  return (
+    <>
+      <IconButton
+        aria-label="Crop"
+        title={cropping ? 'Cropping…' : 'Crop'}
+        size="2xs"
+        variant={cropping ? 'solid' : 'ghost'}
+        colorPalette={cropping ? 'orange' : 'gray'}
+        onClick={() => latest.current.onStartCrop()}
+      >
+        <Crop />
+      </IconButton>
+      <IconButton
+        aria-label="Guides"
+        title={
+          guides
+            ? 'Editing guides…'
+            : 'Guides: show the lines found in the image, pick those that should be straight, or draw your own'
+        }
+        size="2xs"
+        variant={guides ? 'solid' : 'ghost'}
+        colorPalette={guides ? 'orange' : 'gray'}
+        onClick={() => latest.current.onStartGuides()}
+      >
+        <Ruler />
+      </IconButton>
+    </>
+  );
+}
+
 export function GeometryControls({
   e,
-  cropping,
   aspect,
-  guides,
   fittingPerspective,
 }: ControlsProps<'geometry', Pick<ModulePanelProps, 'cropping' | 'aspect' | 'guides' | 'fittingPerspective'>>) {
   const { latest } = usePanel();
   return (
     <>
-      <HStack justify="space-between">
+      <HStack>
         <ButtonGroup size="xs" variant="outline" attached>
           <IconButton aria-label="Rotate left" onClick={() => e.set({ rotation: (e.values.rotation + 3) % 4 })}>
             <RotateCcwSquare />
@@ -35,14 +76,6 @@ export function GeometryControls({
             <TrianglesCenterlineDashedVertical />
           </IconButton>
         </ButtonGroup>
-        <Button
-          size="xs"
-          variant={cropping ? 'solid' : 'outline'}
-          colorPalette={cropping ? 'orange' : 'gray'}
-          onClick={() => latest.current.onStartCrop()}
-        >
-          <Crop /> {cropping ? 'Cropping…' : 'Crop'}
-        </Button>
       </HStack>
       <HStack>
         <SelectRow label="Aspect">
@@ -107,12 +140,7 @@ export function GeometryControls({
         format={(v) => `${v.toFixed(1)}°`}
         {...e.bind('angle')}
       />
-      <PerspectiveTools
-        guides={guides}
-        fitting={fittingPerspective}
-        onGuides={() => latest.current.onStartGuides()}
-        onFit={(mode) => latest.current.onFitPerspective(mode)}
-      />
+      <PerspectiveTools fitting={fittingPerspective} onFit={(mode) => latest.current.onFitPerspective(mode)} />
       <ParamSlider label="Vertical" min={-40} max={40} step={0.1} format={degrees} {...e.bind('vertical')} />
       <ParamSlider label="Horizontal" min={-40} max={40} step={0.1} format={degrees} {...e.bind('horizontal')} />
       <ParamSlider label="Shear" min={-0.5} max={0.5} step={0.005} format={(v) => v.toFixed(3)} {...e.bind('shear')} />

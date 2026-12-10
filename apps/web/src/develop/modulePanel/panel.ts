@@ -122,6 +122,11 @@ export interface ModulePanelProps {
    * Only this instance (the kind, for its future one), showing these views (tabs): the
    * spotlight's (roadmap 2.6).
    */
+  /**
+   * The instance the spotlight is closing on, which it focuses a control of: shown unfolded
+   * for that render even if it's off and unchanged (the focus then keeps it so).
+   */
+  revealed?: string | null;
   only?: PanelFocus | null;
 }
 

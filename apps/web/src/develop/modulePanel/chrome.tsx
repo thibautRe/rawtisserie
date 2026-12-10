@@ -8,7 +8,17 @@ import {
   type PrimaryName,
   addInstance,
 } from '@rawtisserie/pipeline';
-import { ArrowDown, ArrowUp, EllipsisVertical, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  EllipsisVertical,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
 import { memo, useId } from 'react';
 import { type RangeKey } from '../masks.ts';
 import { type BalancePage, type CalibrationPage, type MixerView, SPOTLIGHT_VIEWS } from '../panelCatalog.ts';
@@ -128,6 +138,8 @@ export function Module({
   actions,
   onToggle,
   onReset,
+  fold,
+  onFocusControls,
   children,
 }: {
   /** Marks the block, to find it (`data-instance`), with the views it shows (`data-views`). */
@@ -142,12 +154,42 @@ export function Module({
   actions?: React.ReactNode;
   onToggle: (enabled: boolean) => void;
   onReset: () => void;
+  /**
+   * For a module that's off and unchanged: whether it shows its header only, and how its
+   * title unfolds or folds it. Absent otherwise (always unfolded).
+   */
+  fold?: { collapsed: boolean; onChange: (collapsed: boolean) => void };
+  /** The focus went into the controls (the spotlight's Enter does it). */
+  onFocusControls?: () => void;
   children: React.ReactNode;
 }) {
+  const Chevron = fold?.collapsed ? ChevronRight : ChevronDown;
+  const heading = (
+    <Heading
+      size="xs"
+      fontSize="xs"
+      fontWeight="bold"
+      fontFamily="label"
+      textTransform="uppercase"
+      letterSpacing="wider"
+      // Only an active module's edits change the image.
+      color={modified && enabled ? 'orange.fg' : 'fg.muted'}
+    >
+      {title}
+    </Heading>
+  );
   return (
     // A block a shade lighter than the panel's background, with gaps between them, shows
     // where each module starts and ends.
-    <Stack gap="1.5" px="3" pb="3" bg="bg.panel" data-instance={instanceId} data-views={viewState}>
+    <Stack
+      gap="1.5"
+      px="3"
+      pb={fold?.collapsed ? '2' : '3'}
+      bg="bg.panel"
+      data-instance={instanceId}
+      data-views={viewState}
+      data-collapsed={fold?.collapsed || undefined}
+    >
       {/* Stays at the top of the panel while its module is scrolled through (its block
           holds it, so the next module’s header takes over), over its sliders, under the spotlight. */}
       <HStack
@@ -160,18 +202,24 @@ export function Module({
         zIndex="1"
         bg="bg.panel"
       >
-        <Heading
-          size="xs"
-          fontSize="xs"
-          fontWeight="bold"
-          fontFamily="label"
-          textTransform="uppercase"
-          letterSpacing="wider"
-          // Only an active module's edits change the image.
-          color={modified && enabled ? 'orange.fg' : 'fg.muted'}
-        >
-          {title}
-        </Heading>
+        {fold ? (
+          <HStack
+            as="button"
+            gap="1"
+            minW="0"
+            cursor="pointer"
+            color="fg.subtle"
+            _hover={{ color: 'fg.muted' }}
+            aria-expanded={!fold.collapsed}
+            title={fold.collapsed ? 'Show its settings' : 'Hide its settings'}
+            onClick={() => fold.onChange(!fold.collapsed)}
+          >
+            {heading}
+            <Chevron size="12" />
+          </HStack>
+        ) : (
+          heading
+        )}
         <HStack gap="1">
           {menu}
           {actions}
@@ -191,7 +239,14 @@ export function Module({
           </Switch.Root>
         </HStack>
       </HStack>
-      <Stack gap="1.5" opacity={enabled ? 1 : 0.5}>
+      {/* Folded, the controls stay in the page, hidden: the spotlight finds them there. */}
+      <Stack
+        gap="1.5"
+        opacity={enabled ? 1 : 0.5}
+        // Not undefined: Stack would lose its flex, and with it the gaps.
+        display={fold?.collapsed ? 'none' : 'flex'}
+        onFocus={onFocusControls}
+      >
         {children}
       </Stack>
     </Stack>
@@ -317,6 +372,8 @@ export interface InstanceView {
   maskOpen: boolean;
   /** Mask ranges as they were when switched off, to bring back when switched on. */
   maskRanges: Partial<Record<RangeKey, MaskRange>>;
+  /** Unfolded by hand, though off and unchanged (such a module shows its header only). */
+  expanded: boolean;
 }
 
 export const DEFAULT_VIEW: InstanceView = {
@@ -334,6 +391,7 @@ export const DEFAULT_VIEW: InstanceView = {
   angles: {},
   maskOpen: false,
   maskRanges: {},
+  expanded: false,
 };
 
 /** Scroll a spot's row into view within its list (but not the panel). */

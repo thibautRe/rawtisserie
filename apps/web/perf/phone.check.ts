@@ -181,6 +181,13 @@ const exposure = () =>
 const exposureValue = async () => Number.parseFloat((await exposure().locator('button').textContent())!);
 const exposureTrack = async () => (await exposure().locator('[data-part="control"]').boundingBox())!;
 const panelScroll = () => modules().evaluate((el) => el.scrollTop);
+/** Back to the top of the controls once a swipe's momentum has stopped (it would move them again). */
+const panelToTop = async () => {
+  for (let last = -1, now = await panelScroll(); now !== last; last = now, now = await panelScroll())
+    await page.waitForTimeout(150);
+  await modules().evaluate((el) => el.scrollTo(0, 0));
+  await page.waitForTimeout(100);
+};
 
 test('a finger scrolls the controls over a slider; a tap on its track sets it there', async () => {
   const before = await exposureValue();
@@ -190,8 +197,7 @@ test('a finger scrolls the controls over a slider; a tap on its track sets it th
   await swipe(line([track.x + track.width * 0.2, y], [track.x + track.width * 0.2 + 12, y - 200]));
   assert.ok((await panelScroll()) > 50, 'the controls did not scroll');
   assert.equal(await exposureValue(), before, 'the scroll moved the slider');
-  await modules().evaluate((el) => el.scrollTo(0, 0));
-  await page.waitForTimeout(200);
+  await panelToTop();
   // A tap on its label: nothing.
   const label = (await exposure().locator('[data-part="label"]').boundingBox())!;
   await swipe([[label.x + 10, label.y + label.height / 2]]);
@@ -218,10 +224,8 @@ test('a finger dragging sideways moves the slider by as much, from where it was,
   // From the label, above the track: the same, another fifth. To the right: the label is
   // at the screen's left edge, and a finger past it (points off the page) is delivered or
   // not depending on timing.
-  // The panel may have scrolled a little by now, sliding the label under the module's sticky
-  // header: back to the top, where it shows whole.
-  await modules().evaluate((el) => el.scrollTo(0, 0));
-  await page.waitForTimeout(200);
+  // Scrolled, the label would slide under the module's sticky header.
+  await panelToTop();
   const label = (await exposure().locator('[data-part="label"]').boundingBox())!;
   const ly = label.y + label.height / 2;
   await swipe(line([label.x + 10, ly], [label.x + 10 + track.width * 0.2, ly]));

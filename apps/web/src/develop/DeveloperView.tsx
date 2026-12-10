@@ -2126,6 +2126,7 @@ export function DeveloperView({
               <Box ref={spotlight.panel}>
                 <ModulePanel
                   only={spotlight.focus}
+                  revealed={spotlight.revealed}
                   params={params}
                   denoise={denoise}
                   lensCorrection={metadata?.lensCorrection ?? null}

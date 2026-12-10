@@ -1564,6 +1564,8 @@ test('a multiple exposure blends in a photo picked from the library (4.16)', { s
   await page.goto(`${URL_}/versions/v1/develop`);
   await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
   const developing = page.url();
+  // Off and unchanged, the module is folded: open it first.
+  await page.locator('[data-instance="multipleExposure"] button[title="Show its settings"]').click();
   const choose = page.locator('[data-exposure-photo]');
   await choose.scrollIntoViewIfNeeded();
   await choose.click();
@@ -1605,6 +1607,9 @@ test('a multiple exposure blends in a photo picked from the library (4.16)', { s
   await page.reload();
   await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
   listed.length = 0;
+  // Folded again, if the reload left it off and unchanged.
+  const fold = page.locator('[data-instance="multipleExposure"][data-collapsed] button[title="Show its settings"]');
+  if (await fold.count()) await fold.click();
   await choose.click();
   await page.waitForFunction(() => document.querySelector('[role="dialog"] [data-photo-id]'));
   assert.ok(
@@ -1621,6 +1626,8 @@ test("on a phone, the photo picker's filters open their presets", { skip: !exist
   originals = { p1: RAW, p3: RAW };
   await page.goto(`${URL_}/versions/v1/develop`);
   await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+  // Off and unchanged, the module is folded: open it first.
+  await page.locator('[data-instance="multipleExposure"] button[title="Show its settings"]').click();
   const choose = page.locator('[data-exposure-photo]');
   await choose.scrollIntoViewIfNeeded();
   await choose.tap();

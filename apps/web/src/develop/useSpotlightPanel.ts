@@ -14,6 +14,8 @@ import { useStableCallback } from './useStableCallback.ts';
 export function useSpotlightPanel() {
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState<PanelFocus | null>(null);
+  // The instance closed on, unfolded until its control has the focus (`ModulePanel`'s `revealed`).
+  const [revealed, setRevealed] = useState<string | null>(null);
   const aside = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const above = useRef<HTMLDivElement>(null);
@@ -28,6 +30,7 @@ export function useSpotlightPanel() {
   });
   const onClose = useStableCallback((result: SpotlightResult | null) => {
     closing.current = { result };
+    setRevealed(result?.id ?? null);
     setOpen(false);
   });
 
@@ -71,6 +74,7 @@ export function useSpotlightPanel() {
     if (top > most) below.current!.style.height = `${space(below.current) + top - most}px`;
     box.scrollTop = top;
     findTarget(block, result.target)?.focus.focus({ preventScroll: true });
+    setRevealed(null);
   }, [open]);
 
   /** Empty space scrolled out of sight goes, without moving what's shown. */
@@ -86,7 +90,7 @@ export function useSpotlightPanel() {
     if (b && box.scrollTop + box.clientHeight <= box.scrollHeight - b) below.current!.style.height = '';
   });
 
-  return { open, show, onClose, focus, setFocus, aside, panel, above, below, onScroll };
+  return { open, show, onClose, focus, setFocus, revealed, aside, panel, above, below, onScroll };
 }
 
 /** What opens the spotlight: Ctrl/⌘+P, Ctrl/⌘+K (by physical key) or Ctrl+Space. */

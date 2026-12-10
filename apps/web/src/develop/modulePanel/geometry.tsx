@@ -1,6 +1,5 @@
 import { Button, ButtonGroup, HStack, NativeSelect, Text } from '@chakra-ui/react';
 import { type AutoCrop } from '@rawtisserie/pipeline';
-import { Ruler } from 'lucide-react';
 import { memo } from 'react';
 import { parseAspect } from '../aspect.ts';
 import type { PerspectiveFit } from '../protocol.ts';
@@ -12,37 +11,16 @@ import { SelectRow } from './chrome.tsx';
  * on the focused select jumps to the option starting with the typed letters.
  */
 /**
- * Geometry's perspective header (the guides button) and fit buttons. Memoised, like
+ * Geometry's perspective title and fit buttons (the guides are in the module's header). Memoised, like
  * `InstanceMenu`: handlers go through `latest` and are left out when comparing, so that
  * dragging the geometry sliders doesn't restyle these.
  */
 export const PerspectiveTools = memo(
-  ({
-    guides,
-    fitting,
-    onGuides,
-    onFit,
-  }: {
-    guides: boolean;
-    fitting: PerspectiveFit | null;
-    onGuides: () => void;
-    onFit: (mode: PerspectiveFit) => void;
-  }) => (
+  ({ fitting, onFit }: { fitting: PerspectiveFit | null; onFit: (mode: PerspectiveFit) => void }) => (
     <>
-      <HStack justify="space-between" pt="1">
-        <Text textStyle="2xs" fontWeight="medium" color="fg.muted">
-          Perspective
-        </Text>
-        <Button
-          size="xs"
-          variant={guides ? 'solid' : 'outline'}
-          colorPalette={guides ? 'orange' : 'gray'}
-          title="Show the lines found in the image: pick those that should be straight, or draw your own"
-          onClick={onGuides}
-        >
-          <Ruler /> {guides ? 'Editing guides…' : 'Guides'}
-        </Button>
-      </HStack>
+      <Text textStyle="2xs" fontWeight="medium" color="fg.muted" pt="1">
+        Perspective
+      </Text>
       <HStack gap="2">
         <Text textStyle="xs" color="fg.muted" w="20" flexShrink={0}>
           Fit
@@ -64,7 +42,7 @@ export const PerspectiveTools = memo(
       </HStack>
     </>
   ),
-  (a, b) => a.guides === b.guides && a.fitting === b.fitting,
+  (a, b) => a.fitting === b.fitting,
 );
 
 /** Geometry's auto-crop mode ('off' is offered only when set). Memoised like `PerspectiveTools`. */

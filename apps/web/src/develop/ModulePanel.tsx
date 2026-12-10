@@ -61,7 +61,7 @@ import { GlowControls } from './modulePanel/modules/glow.tsx';
 import { GrainControls } from './modulePanel/modules/grain.tsx';
 import { DiffuseControls } from './modulePanel/modules/diffuse.tsx';
 import { LensControls } from './modulePanel/modules/lens.tsx';
-import { GeometryControls } from './modulePanel/modules/geometry.tsx';
+import { GeometryActions, GeometryControls } from './modulePanel/modules/geometry.tsx';
 import { RetouchControls } from './modulePanel/modules/retouch.tsx';
 import { MultipleExposureControls } from './modulePanel/modules/multipleExposure.tsx';
 import { RawDenoiseControls } from './modulePanel/modules/rawDenoise.tsx';
@@ -76,6 +76,9 @@ import {
 } from './modulePanel/panel.ts';
 
 type Props = ModulePanelProps;
+
+/** Kinds folded to their header even when on or changed: their settings rarely matter. */
+const ALWAYS_FOLDABLE: readonly ModuleKind[] = ['lens'];
 
 export const ModulePanel = memo(function ModulePanel(props: Props) {
   const {
@@ -296,7 +299,21 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
       return (
         <Section
           key={id}
-          deps={[m, position, count, title, views[id], presets, canSave, original, ...maskDeps, ...pickDeps, ...deps]}
+          deps={[
+            m,
+            position,
+            count,
+            title,
+            views[id],
+            presets,
+            canSave,
+            original,
+            only?.id === id,
+            props.revealed === id,
+            ...maskDeps,
+            ...pickDeps,
+            ...deps,
+          ]}
           render={() => {
             const e = editor(kind, m, position, title);
             const mask = m?.mask;
@@ -343,13 +360,30 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
                 } else commit((p) => updateMask(p, kind, id, { enabled: false }), `${title}: mask off`);
               }
             };
+            const enabled = m?.enabled ?? false;
+            const modified = isInstanceModified(params, kind, id, original);
+            // Off with its default settings and no mask (or a kind whose settings rarely
+            // matter): the header only, unless unfolded by hand or shown by the spotlight.
+            const foldable =
+              ALWAYS_FOLDABLE.includes(kind) ||
+              (!enabled && (!m || (!m.mask && JSON.stringify(m.params) === JSON.stringify(e.defaults))));
             return (
               <Module
                 instanceId={id}
                 viewState={spotlightViewState(kind, e.view)}
                 title={title}
-                enabled={m?.enabled ?? false}
-                modified={isInstanceModified(params, kind, id, original)}
+                enabled={enabled}
+                modified={modified}
+                fold={
+                  foldable
+                    ? {
+                        collapsed: !e.view.expanded && only?.id !== id && props.revealed !== id,
+                        onChange: (collapsed) => e.setView({ expanded: !collapsed }),
+                      }
+                    : undefined
+                }
+                // The spotlight's Enter focuses a control: it stays unfolded once the spotlight closes.
+                onFocusControls={foldable && !e.view.expanded ? () => e.setView({ expanded: true }) : undefined}
                 onToggle={(on) =>
                   commit((p) => updateInstance(p, kind, id, { enabled: on, params: m ? undefined : e.defaults }))
                 }
@@ -400,7 +434,14 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
                             const next = addInstance(before, id);
                             commit(() => next);
                             const added = next.modules.find((m) => !before.modules.some((o) => o.id === m.id));
-                            if (added) scrollToInstance(added.id);
+                            if (added) {
+                              // Shown open, though off and unchanged: it was added to be edited.
+                              setViews((v) => ({
+                                ...v,
+                                [added.id]: { ...DEFAULT_VIEW, ...v[added.id], expanded: true },
+                              }));
+                              scrollToInstance(added.id);
+                            }
                           } else if (action === 'rename') setRenaming(id);
                           else if (action === 'up') commit((p) => moveInstance(p, id, -1));
                           else if (action === 'down') commit((p) => moveInstance(p, id, 1));
@@ -492,7 +533,7 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
 
         {sections('lens', LensControls, { lensCorrection, lensShot })}
 
-        {sections('geometry', GeometryControls, { cropping, aspect, guides, fittingPerspective })}
+        {sections('geometry', GeometryControls, { cropping, aspect, guides, fittingPerspective }, GeometryActions)}
         {sections('retouch', RetouchControls, { shapeUi, spotShapes })}
         {sections('multipleExposure', MultipleExposureControls, { missingExposures })}
         {sections('rawDenoise', RawDenoiseControls, { denoise, iso })}
