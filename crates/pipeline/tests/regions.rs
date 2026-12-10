@@ -7,7 +7,9 @@
 use std::path::Path;
 
 use rawtisserie_pipeline::ops::clipping::{DisplayClipping, MaskPart, MaskView, Overlays};
-use rawtisserie_pipeline::params::{AutoCrop, ContrastEqualizer, Diffuse, Geometry, Glow, GlowShape, Grain, GrainMode};
+use rawtisserie_pipeline::params::{
+    AutoCrop, ContrastEqualizer, Diffuse, Geometry, Glow, GlowShape, Grain, GrainMode, GrainRelativeTo,
+};
 use rawtisserie_pipeline::{Developer, EditParams, Quality, Region, RenderSize, Rgba8};
 
 fn developer() -> Developer {
@@ -156,6 +158,7 @@ fn regions_match_the_whole_render() {
     // Grain: a tile placed by frame position, under cells fixed in the frame.
     let mut grainy = p.clone();
     grainy.add(Grain { mode: GrainMode::Color, filling: 0.6, size: 9.0, ..Grain::default() });
+    grainy.add(Grain { relative_to: GrainRelativeTo::Output, size: 2.0, ..Grain::default() });
     check("grain", &grainy, RenderSize::fit(1500, 1500));
 
     // Perspective: a homography, framed each way (black borders when not auto-cropped).

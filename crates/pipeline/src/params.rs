@@ -1713,8 +1713,13 @@ pub struct Grain {
     /// Share of each layer's surface the crystals cover, 0 … 0.95. Sparse crystals make
     /// strong grain; a layer nearly full catches all the light, and the grain gets finer.
     pub filling: f32,
-    /// Mean crystal diameter, in full-resolution pixels, 1 … 31.
+    /// Mean crystal diameter, 1 … 31: in full-resolution pixels, or in output pixels
+    /// (see `relative_to`).
     pub size: f32,
+    /// What the grain is sized against: the photo (reduced renders and exports show
+    /// the full-size grain averaged down, as a scan would), or the output (the same
+    /// grain in pixels at every size: it stays visible in small exports).
+    pub relative_to: GrainRelativeTo,
     /// Crystal layers stacked through the emulsion, 1 … 64 (rounded). More layers
     /// average the grain out.
     pub layers: f32,
@@ -1737,6 +1742,7 @@ impl Default for Grain {
             mode: GrainMode::Mono,
             filling: 0.6,
             size: 4.0,
+            relative_to: GrainRelativeTo::Photo,
             layers: 30.0,
             size_variation: 0.25,
             capture: 0.0,
@@ -1744,6 +1750,17 @@ impl Default for Grain {
             colorfulness: 0.67,
         }
     }
+}
+
+/// [`Grain::relative_to`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GrainRelativeTo {
+    /// Sizes in full-resolution pixels, like every spatial parameter.
+    #[default]
+    Photo,
+    /// Sizes in the render's pixels, whatever its scale.
+    Output,
 }
 
 /// [`Grain::mode`].

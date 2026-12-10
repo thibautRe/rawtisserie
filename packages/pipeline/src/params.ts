@@ -173,8 +173,13 @@ export interface ModuleParams {
     mode: GrainMode;
     /** Share of each layer's surface the crystals cover, 0 … 0.95: sparse crystals make strong grain, a full layer finer grain. */
     filling: number;
-    /** Mean crystal diameter, in full-resolution pixels, 1 … 31. */
+    /** Mean crystal diameter, 1 … 31: in full-resolution pixels, or output pixels (`relativeTo`). */
     size: number;
+    /**
+     * What the grain is sized against: the photo (reduced renders and exports show the full-size
+     * grain averaged down) or the output (the same grain in pixels at every size, visible in small exports).
+     */
+    relativeTo: GrainRelativeTo;
     /** Crystal layers stacked through the emulsion, 1 … 64 (whole): more average the grain out. */
     layers: number;
     /** Spread of the crystals' sizes (the standard deviation of their log), 0 … 2. */
@@ -520,6 +525,9 @@ export type GlowShape = (typeof GLOW_SHAPES)[number];
 /** Black and white grain, or grain per colour layer. Mirrors `GrainMode`. */
 export const GRAIN_MODES = ['mono', 'color'] as const;
 export type GrainMode = (typeof GRAIN_MODES)[number];
+/** What grain is sized against. Mirrors `GrainRelativeTo`. */
+export const GRAIN_RELATIVE_TO = ['photo', 'output'] as const;
+export type GrainRelativeTo = (typeof GRAIN_RELATIVE_TO)[number];
 export const CURVE_CHANNELS = ['linked', 'independent'] as const;
 export type CurveChannels = (typeof CURVE_CHANNELS)[number];
 /** What a linked tone curve reads, scaled so that a grey's is its value. Mirrors `RgbNorm`. */
@@ -917,6 +925,7 @@ export const defaultModuleParams: { readonly [K in ModuleKind]: ModuleParams[K] 
     mode: 'mono',
     filling: 0.6,
     size: 4,
+    relativeTo: 'photo',
     layers: 30,
     sizeVariation: 0.25,
     capture: 0,
@@ -1507,6 +1516,7 @@ export function moduleParams<K extends ModuleKind>(kind: K, input: unknown): Mod
   if (kind === 'grain') {
     const g = params as ModuleParams['grain'];
     if (!GRAIN_MODES.includes(g.mode)) g.mode = defaultModuleParams.grain.mode;
+    if (!GRAIN_RELATIVE_TO.includes(g.relativeTo)) g.relativeTo = defaultModuleParams.grain.relativeTo;
   }
   if (kind === 'lens') {
     const lensfun = lensfunParams(isObject(input) ? input.lensfun : undefined);

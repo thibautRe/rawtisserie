@@ -30,6 +30,9 @@
 //!   (`detiled`). Grain larger than [`MAX_SIZE`] is simulated on a coarser tile (as
 //!   many crystals per tile), sampled the same way.
 //!
+//! Grain relative to the output ([`GrainRelativeTo::Output`]) is all of the above with
+//! output pixels taken for full-resolution ones: the same grain, in pixels, at every scale.
+//!
 //! The stage is the last spatial one (before exposure, in linear Rec.2020): grain is in
 //! the negative, so the point modules after it (exposure, colour, the tone curve, filmic)
 //! shape it as a print would, and dragging them never simulates again. The grain at a
@@ -62,7 +65,7 @@ use std::rc::Rc;
 
 use crate::image::Image;
 use crate::ops::filters;
-use crate::params::{Grain, GrainMode};
+use crate::params::{Grain, GrainMode, GrainRelativeTo};
 
 /// Crystal shapes drawn for each layer; each crystal picks one.
 const BANK: usize = 16;
@@ -113,8 +116,10 @@ struct Emulsion {
 }
 
 impl GrainOp {
-    /// `scale`: output pixels per full-resolution pixel.
+    /// `scale`: output pixels per full-resolution pixel. Grain relative to the output
+    /// is simulated and placed in output pixels, as if at full size.
     pub fn new(p: &Grain, scale: f32) -> Self {
+        let scale = if p.relative_to == GrainRelativeTo::Output { 1.0 } else { scale };
         let color = p.mode == GrainMode::Color;
         let size = p.size.clamp(1.0, 31.0);
         let emulsion = Emulsion {
@@ -746,6 +751,20 @@ mod tests {
         let (_, sd_half) = stats(&b.pixels.iter().map(|p| p[0]).collect::<Vec<_>>());
         assert!(sd_binned < sd_full);
         assert!((sd_half / sd_binned - 1.0).abs() < 0.1, "{sd_half} {sd_binned}");
+    }
+
+    #[test]
+    fn grain_relative_to_the_output_is_the_same_at_every_scale() {
+        let p = Grain { relative_to: GrainRelativeTo::Output, ..Grain::default() };
+        let render = |scale: f32| {
+            let mut img = Image::new(96, 96);
+            img.pixels.fill([0.5; 3]);
+            GrainOp::new(&p, scale).apply(&mut img, (40, 30));
+            img.pixels
+        };
+        assert_eq!(render(1.0), render(0.25));
+        // And its reach doesn't shrink with the scale.
+        assert_eq!(GrainOp::new(&p, 0.25).reach(), GrainOp::new(&p, 1.0).reach());
     }
 
     #[test]

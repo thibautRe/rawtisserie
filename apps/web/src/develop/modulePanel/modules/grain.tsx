@@ -1,9 +1,15 @@
 /** Film grain: its controls in the module panel (`ModulePanel.tsx`, see `panel.ts`). */
 import { HStack, Text } from '@chakra-ui/react';
-import { GRAIN_MODES } from '@rawtisserie/pipeline';
+import { GRAIN_MODES, GRAIN_RELATIVE_TO } from '@rawtisserie/pipeline';
 import { CompactTab, CompactTabs } from '../../../components/CompactTabs.tsx';
 import { ParamSlider, fmt } from '../../ParamSlider.tsx';
-import { GRAIN_MODE_LABELS, GRAIN_MODE_TITLES, percent } from '../curves.ts';
+import {
+  GRAIN_MODE_LABELS,
+  GRAIN_MODE_TITLES,
+  GRAIN_RELATIVE_LABELS,
+  GRAIN_RELATIVE_TITLES,
+  percent,
+} from '../curves.ts';
 import { type ControlsProps } from '../panel.ts';
 
 export function GrainControls({ e }: ControlsProps<'grain'>) {
@@ -31,6 +37,22 @@ export function GrainControls({ e }: ControlsProps<'grain'>) {
         format={(v) => `${v.toFixed(1)} px`}
         {...e.bind('size')}
       />
+      <HStack gap="2" alignItems="baseline">
+        <Text textStyle="2xs" color="fg.subtle" flexShrink={0}>
+          Size relative to
+        </Text>
+        <CompactTabs
+          label="Grain size relative to"
+          value={e.values.relativeTo}
+          onChange={(relativeTo) => e.set({ relativeTo })}
+        >
+          {GRAIN_RELATIVE_TO.map((r) => (
+            <CompactTab key={r} value={r} title={GRAIN_RELATIVE_TITLES[r]}>
+              {GRAIN_RELATIVE_LABELS[r]}
+            </CompactTab>
+          ))}
+        </CompactTabs>
+      </HStack>
       <ParamSlider
         label="Size variation"
         min={0}

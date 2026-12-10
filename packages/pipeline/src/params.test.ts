@@ -305,7 +305,7 @@ const samples: unknown[] = [
     version: 8,
     modules: [
       { kind: 'grain', params: { mode: 'color', filling: 0.85, layers: 12 } },
-      { kind: 'grain', params: { size: 8, capture: -0.5 }, mask: { luminance: [-2, 0, 8, 8] } },
+      { kind: 'grain', params: { size: 8, capture: -0.5, relativeTo: 'output' }, mask: { luminance: [-2, 0, 8, 8] } },
     ],
   },
   // Retouch spots and their shapes: spots without a shape and unused shapes go.

@@ -1,6 +1,7 @@
 import {
   type GlowShape,
   type GrainMode,
+  type GrainRelativeTo,
   type Bleach,
   EQUALIZER_CURVES,
   type EqualizerCurve,
@@ -74,6 +75,12 @@ export const GRAIN_MODE_LABELS: Record<GrainMode, string> = { mono: 'B&W', color
 export const GRAIN_MODE_TITLES: Record<GrainMode, string> = {
   mono: 'One grain over every channel: black and white film',
   color: 'Blue, green and red sensitive layers, each with its own crystals',
+};
+/** What grain is sized against, as the tabs show it. */
+export const GRAIN_RELATIVE_LABELS: Record<GrainRelativeTo, string> = { photo: 'Photo', output: 'Output' };
+export const GRAIN_RELATIVE_TITLES: Record<GrainRelativeTo, string> = {
+  photo: 'Crystals sized in the photo’s pixels: smaller renders and exports show the full-size grain scaled down',
+  output: 'Crystals sized in the output’s pixels: the same grain at every zoom level and export size',
 };
 /** Glow radius: fine at the small radii of halation, coarse up to large blooms. */
 export const GLOW_RADIUS_CURVE = sinhCurve(500, 3);

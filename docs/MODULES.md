@@ -101,7 +101,11 @@ Grain is the last spatial stage, before exposure: the negative's grain, which th
 modules after it shape as a print would, without simulating again when they change. Other
 deviations (each layer printed at once, so that the order of the crystals doesn't matter;
 the exposure restored from the tile's mean; colourfulness relative to each channel) are
-listed in the module. Ansel's default (25 % filling) is the "B&W grain" preset; ours is a
+listed in the module. Crystal sizes are in the photo's pixels, like every spatial
+parameter, so a reduced render or export shows the full-size grain scaled down (as a scan
+would); **Size relative to: Output** sizes them in the render's pixels instead, the same
+grain at every zoom level and export size, which keeps it visible in small exports. Ansel's
+default (25 % filling) is the "B&W grain" preset; ours is a
 milder 60 %.
 
 ## Retouch
