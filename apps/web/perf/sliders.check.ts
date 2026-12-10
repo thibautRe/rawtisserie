@@ -294,7 +294,9 @@ test('instances of a module do not affect each other', async () => {
     await page.getByRole('menuitem', { name: /New instance/ }).click();
     await settle();
   };
-  const sliders = (title: string) => section(title).locator('[data-scope="slider"][data-part="root"]');
+  // Those shown: colour balance hides chroma or saturation.
+  const sliders = (title: string) =>
+    section(title).locator('[data-scope="slider"][data-part="root"]').filter({ visible: true });
 
   // Every slider of the second instance moves it and leaves the first alone.
   for (const kind of ['Exposure', 'Color calibration', 'Color balance', 'Contrast equalizer', 'Color primaries']) {
