@@ -466,7 +466,8 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
 
   return (
     <PanelContext value={api}>
-      <Stack gap="1.5" py="1.5">
+      {/* No gap above the first module (a dark line there); room below the last to scroll it up. */}
+      <Stack gap="1.5" pb={props.only ? '1.5' : '50vh'}>
         {sections('exposure', ExposureControls, {})}
 
         {sections('colorCalibration', ColorCalibrationControls, { asShotIlluminant, detecting })}
