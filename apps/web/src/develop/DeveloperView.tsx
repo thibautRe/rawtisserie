@@ -2112,7 +2112,7 @@ export function DeveloperView({
               inert={!ready || undefined}
             >
               {spotlight.open && (
-                <Box position="sticky" top="0" zIndex="1">
+                <Box position="sticky" top="0" zIndex="2">
                   <Spotlight
                     params={params}
                     imageFormat={metadata?.imageFormat ?? null}

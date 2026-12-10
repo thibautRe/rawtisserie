@@ -147,8 +147,19 @@ export function Module({
   return (
     // A block a shade lighter than the panel's background, with gaps between them, shows
     // where each module starts and ends.
-    <Stack gap="1.5" px="3" pt="2" pb="3" bg="bg.panel" data-instance={instanceId} data-views={viewState}>
-      <HStack justify="space-between" h="6">
+    <Stack gap="1.5" px="3" pb="3" bg="bg.panel" data-instance={instanceId} data-views={viewState}>
+      {/* Stays at the top of the panel while its module is scrolled through (its block
+          holds it, so the next module’s header takes over), over its sliders, under the spotlight. */}
+      <HStack
+        justify="space-between"
+        h="6"
+        boxSizing="content-box"
+        pt="2"
+        position="sticky"
+        top="0"
+        zIndex="1"
+        bg="bg.panel"
+      >
         <Heading
           size="xs"
           fontSize="xs"

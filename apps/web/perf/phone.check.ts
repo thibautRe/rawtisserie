@@ -218,6 +218,10 @@ test('a finger dragging sideways moves the slider by as much, from where it was,
   // From the label, above the track: the same, another fifth. To the right: the label is
   // at the screen's left edge, and a finger past it (points off the page) is delivered or
   // not depending on timing.
+  // The panel may have scrolled a little by now, sliding the label under the module's sticky
+  // header: back to the top, where it shows whole.
+  await modules().evaluate((el) => el.scrollTo(0, 0));
+  await page.waitForTimeout(200);
   const label = (await exposure().locator('[data-part="label"]').boundingBox())!;
   const ly = label.y + label.height / 2;
   await swipe(line([label.x + 10, ly], [label.x + 10 + track.width * 0.2, ly]));
