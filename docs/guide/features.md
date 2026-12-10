@@ -148,6 +148,8 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
   inpainting and softening.
 - Contrast equalizer: contrast and denoise by detail size.
 - Glow: bloom, halation and diffusion-filter looks.
+- Film grain: black and white or colour, from the size, number and layers of the film's
+  crystals (Ansel's model), the same at every zoom level and in exports.
 - Multiple exposure: blend another photo into this one (added, averaged, or the lighter or
   darker of the two, with a soft transition), balance their exposures, and turn or mirror it.
   A mask keeps the other photo to part of this one (its ranges read this photo).

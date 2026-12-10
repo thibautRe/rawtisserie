@@ -58,6 +58,7 @@ import { ContrastEqualizerControls } from './modulePanel/modules/contrastEqualiz
 import { FilmicControls, FilmicActions } from './modulePanel/modules/filmic.tsx';
 import { LutControls } from './modulePanel/modules/lut.tsx';
 import { GlowControls } from './modulePanel/modules/glow.tsx';
+import { GrainControls } from './modulePanel/modules/grain.tsx';
 import { DiffuseControls } from './modulePanel/modules/diffuse.tsx';
 import { LensControls } from './modulePanel/modules/lens.tsx';
 import { GeometryControls } from './modulePanel/modules/geometry.tsx';
@@ -483,6 +484,8 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
         {sections('lut', LutControls, { luts, missingLuts })}
 
         {sections('glow', GlowControls, {})}
+
+        {sections('grain', GrainControls, {})}
 
         {sections('diffuse', DiffuseControls, {})}
 

@@ -7,7 +7,7 @@ use std::time::Instant;
 use rawtisserie_pipeline::ops::clipping::{DisplayClipping, Overlays};
 use rawtisserie_pipeline::params::{
     BlendMode, ColorBalance, ColorCalibration, ColorPrimaries, ContrastEqualizer, Diffuse, DrawnShape, EditParams,
-    Exposure, Filmic, Geometry, Glow, GlowShape, Illuminant, Mask, Module, Shape, ToneCurve,
+    Exposure, Filmic, Geometry, Glow, GlowShape, Grain, GrainMode, Illuminant, Mask, Module, Shape, ToneCurve,
 };
 use rawtisserie_pipeline::{Developer, Quality, Region, RenderSize};
 
@@ -204,6 +204,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     time("glow, motion at 30° (full)", &mut dev, &p);
     p.modules[glow].enabled = false;
+
+    // Grain: drag the filling at draft size (a simulation each), release; colour grain;
+    // then exposure over it (the grain is cached with the spatial stages).
+    let grain = p.add(Grain::default());
+    for i in 0..3 {
+        if let Module::Grain(g) = &mut p.modules[grain].module {
+            g.filling = 0.3 + 0.05 * i as f32;
+        }
+        let t = Instant::now();
+        let img = dev.render(&p, draft, Quality::Interactive);
+        println!(
+            "{:<34} {:>7.1} ms  ({}×{})",
+            "grain drag (draft)",
+            t.elapsed().as_secs_f64() * 1e3,
+            img.width,
+            img.height
+        );
+    }
+    time("grain release (full)", &mut dev, &p);
+    if let Module::Grain(g) = &mut p.modules[grain].module {
+        (g.mode, g.filling) = (GrainMode::Color, 0.85);
+    }
+    time("grain, colour (full)", &mut dev, &p);
+    p.get_mut::<Exposure>().ev += 0.1;
+    time("exposure slider with grain", &mut dev, &p);
+    p.modules[grain].enabled = false;
 
     // Diffuse or sharpen, with some of Ansel's presets: one iteration, then many.
     let deblur = Diffuse {

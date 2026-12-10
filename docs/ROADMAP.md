@@ -78,7 +78,7 @@ launch, is done), 4.2's auto-apply rules.
    subjects, which 8.9's focus area waits for.
 5. **Possible directions, from an agent editing through MCP** (2026-11-30, not planned):
    what it missed for a film look, kept as ideas to weigh rather than commitments.
-   - **Film grain**: the largest gap for film looks (a new module, after filmic).
+   - ~~**Film grain**~~: done 2026-12-10 (4.19), before exposure rather than after filmic.
    - **Colour wheels for colour balance's ranges**: a hue and strength per range (like
      darktable's 4 ways tab), as another way to set the shadows/mid-tones/highlights
      mixers, which are powerful but hard to aim. A view of the same parameters, not a
@@ -240,6 +240,10 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 - [4.18 Source masks for glow and diffuse](ROADMAP-ARCHIVE.md#418-source-masks-for-glow-and-diffuse-sm--done).
   Later, if wanted: the same for the contrast equalizer (it works on log luminance, where
   a masked-out source has no meaning as it is).
+- [4.19 Film grain](ROADMAP-ARCHIVE.md#419-film-grain-l--done). Later, if wanted:
+  grain that follows the exposure (real film's is coarser in the shadows of a negative;
+  Ansel's model, homogeneous, isn't), and a smaller tile while a grain slider is dragged
+  (each step simulates again: 70–170 ms natively).
 
 ### 4.2 Presets (M) — partly done
 

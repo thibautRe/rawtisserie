@@ -168,6 +168,8 @@ modules! {
     ContrastEqualizer,
     /// Light spreading from the highlights (bloom, halation), added to the image.
     Glow,
+    /// Film grain, the last spatial stage: the image made of silver-halide crystals.
+    Grain,
     /// Point stage (one fused pass), in linear Rec.2020.
     Exposure,
     /// White balance (chromatic adaptation) and channel mixing.
@@ -212,6 +214,7 @@ impl ModuleKind {
                 | ModuleKind::Diffuse
                 | ModuleKind::ContrastEqualizer
                 | ModuleKind::Glow
+                | ModuleKind::Grain
                 | ModuleKind::Exposure
                 | ModuleKind::ColorCalibration
                 | ModuleKind::ColorBalance
@@ -567,7 +570,7 @@ fn migrate_filmic(json: &mut Value) {
 /// to `balance`, and half of it to the exposure that follows, which gives the same image
 /// (every blend scales with its inputs): added to the first enabled exposure instance when
 /// it's a plain gain (no mask, no black offset), or else in an instance of its own just
-/// before it. Spatial modules between them (diffuse, contrast equalizer, glow) then see
+/// before it. Spatial modules between them (diffuse, contrast equalizer, glow, grain) then see
 /// the base that much darker. Only an enabled instance with a photo renders, so only one
 /// moves the exposure. Must match `migrateMultipleExposure` in TS.
 fn migrate_multiple_exposure(json: &mut Value) {
@@ -1697,6 +1700,61 @@ pub enum GlowShape {
     Streak,
     /// Along an axis, one way: a trail, as if the lights moved.
     Motion,
+}
+
+/// Film grain (see [`crate::ops::grain`]): the image as layers of silver-halide crystals
+/// would print it, after Ansel's photographic grain. Strength comes from the crystals:
+/// fewer, larger and sparser ones make coarser grain.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Grain {
+    /// One grain for all channels (black and white film), or one per colour layer.
+    pub mode: GrainMode,
+    /// Share of each layer's surface the crystals cover, 0 … 0.95. Sparse crystals make
+    /// strong grain; a layer nearly full catches all the light, and the grain gets finer.
+    pub filling: f32,
+    /// Mean crystal diameter, in full-resolution pixels, 1 … 31.
+    pub size: f32,
+    /// Crystal layers stacked through the emulsion, 1 … 64 (rounded). More layers
+    /// average the grain out.
+    pub layers: f32,
+    /// Spread of the crystals' sizes (the standard deviation of their log), 0 … 2.
+    pub size_variation: f32,
+    /// How much of the light each crystal catches, EV around a layer's share
+    /// (1 / layers), -1 … 1. More makes the first layers catch most of it: finer grain.
+    pub capture: f32,
+    /// Colour grain only: how often the colour layers' crystals are born at the same
+    /// places, 0 … 1. Less makes the grain more colourful.
+    pub correlation: f32,
+    /// Colour grain only: how much of the grain's colour is kept, 0 (grey grain on
+    /// colour layers) … 1.
+    pub colorfulness: f32,
+}
+
+impl Default for Grain {
+    fn default() -> Self {
+        Self {
+            mode: GrainMode::Mono,
+            filling: 0.6,
+            size: 4.0,
+            layers: 30.0,
+            size_variation: 0.25,
+            capture: 0.0,
+            correlation: 0.67,
+            colorfulness: 0.67,
+        }
+    }
+}
+
+/// [`Grain::mode`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GrainMode {
+    /// One grain over every channel: black and white film.
+    #[default]
+    Mono,
+    /// Blue, green and red sensitive layers, each with its own crystals.
+    Color,
 }
 
 /// Filmic RGB tone mapping (scene-referred → display-referred), after Ansel.

@@ -27,7 +27,7 @@ RAW ─▶ decode ─▶ demosaic/bin ─▶ D65 white balance ─▶ camera →
     ─▶ retouch spots (heal, clone, fill, blur, inpaint), in place          cached: with the base
     ─▶ geometry (lens, orientation, straighten, perspective, crop, resample) cached: per output size
        └ drawn parts of masks, through the same geometry, feathered          cached: per output size
-    ─▶ diffuse ─▶ contrast equalizer ─▶ glow                                cached: per output size
+    ─▶ diffuse ─▶ contrast equalizer ─▶ glow ─▶ film grain                  cached: per output size
     ─▶ exposure ─▶ colour calibration ─▶ colour balance
     ─▶ colour primaries ─▶ filmic (AgX) ─▶ creative LUTs ─▶ sRGB            one fused pass, always re-run
 ```
@@ -55,7 +55,7 @@ While a slider is being dragged, the UI asks for a draft. If the full-size spati
 stages are already cached (any colour or tone slider), the pipeline worker renders full
 size instead and splits the per-pixel stages across a pool of workers
 (`develop/pointPool.ts`), each holding a strip of the cached image. Only spatial edits
-(geometry, diffuse, equalizer curves, glow) fall back to the draft. See
+(geometry, diffuse, equalizer curves, glow, grain) fall back to the draft. See
 [PERFORMANCE.md](PERFORMANCE.md) for measurements and what didn't work.
 
 Zoomed in, the developer renders only the visible region at the zoom level (at most
@@ -73,8 +73,9 @@ tile of a photo, ~65 ms each after that. Tiles the loupe moved away from are dro
 before they're rendered, and the browser caches the rest under the recipe's revision.
 
 Previews bin photosites ("superpixel") down to roughly the output size instead of
-demosaicing at full resolution. Spatial parameters (diffuse and glow radii) are
-expressed in full-resolution pixels, so previews match full-size exports.
+demosaicing at full resolution. Spatial parameters (diffuse and glow radii, grain size) are
+expressed in full-resolution pixels, so previews match full-size exports. Film grain is
+simulated at full resolution once per setting, on a tile, and averaged down for previews.
 
 `cargo run --release --example bench -- photo.ARW 2400` prints timings for typical
 interactions. `npm run test:perf -w @rawtisserie/web` measures slider drags in a real

@@ -11,6 +11,7 @@ pub mod filmic;
 pub mod filters;
 pub mod geometry;
 pub mod glow;
+pub mod grain;
 pub mod lines;
 pub mod lut;
 pub mod mask;

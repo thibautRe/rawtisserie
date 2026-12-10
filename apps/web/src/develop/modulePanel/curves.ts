@@ -1,5 +1,6 @@
 import {
   type GlowShape,
+  type GrainMode,
   type Bleach,
   EQUALIZER_CURVES,
   type EqualizerCurve,
@@ -67,6 +68,12 @@ export const GLOW_SHAPE_TITLES: Record<GlowShape, string> = {
   round: 'Around the lights, the same in every direction',
   streak: 'Along an axis, both ways: an anamorphic lens’s streaks',
   motion: 'Along an axis, one way: a trail, as if the lights moved',
+};
+/** Grain modes, as the tabs show them. */
+export const GRAIN_MODE_LABELS: Record<GrainMode, string> = { mono: 'B&W', color: 'Color' };
+export const GRAIN_MODE_TITLES: Record<GrainMode, string> = {
+  mono: 'One grain over every channel: black and white film',
+  color: 'Blue, green and red sensitive layers, each with its own crystals',
 };
 /** Glow radius: fine at the small radii of halation, coarse up to large blooms. */
 export const GLOW_RADIUS_CURVE = sinhCurve(500, 3);

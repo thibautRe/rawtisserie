@@ -1261,6 +1261,38 @@ serve elsewhere later (choosing a photo for anything else that refers to one).
 > shape reading such a mask gets the source mask. In the editor, a switch at the top of
 > the mask's Blending group ("Mask where the light comes from", "Mask what spreads").
 
+### 4.19 Film grain (L) — done
+
+> **Done** 2026-12-10, from the agent's ideas (2026-11-30: "the largest gap for film
+> looks"). After Ansel's photographic grain (`crystgrain.c`), whose simulation is slow in
+> Ansel already (~0.3–0.5 s per megapixel natively, single-threaded, at every render) and
+> can't render a region on its own (a crystal depends on everything printed before it in
+> raster order). A study against a port of it (mono, on a 24 MP photo) found two
+> shortcuts, now `ops/grain.rs`:
+>
+> - The model is homogeneous in the light, so on even light it is `I · G`, `G` the grain
+>   of a flat field, the same for every photo. `I · G` alone keeps the photo's digital
+>   sharpness (crystals average the light under them: that's the film look), but
+>   `(I ⊛ K) · G`, `K` a Gaussian as wide as the simulation's response to an impulse, is
+>   within 0.03–0.055 EV of the simulation on the photo, and looks the same at 1:1.
+> - At Ansel's default (25 % filling) the crystals never run out of light, and the grain
+>   is independent shot noise; at high filling (his colour preset, 85 %) the depletion
+>   makes it much finer (relative deviation 0.07 against 0.19 without it), so it stays.
+>   Printing each layer at once from what the previous layers left (rather than in raster
+>   order) gives the same statistics and makes the tile wrap.
+>
+> `G` is a 512² wrapping tile simulated once per setting (70 ms mono, 170 ms colour at
+> 85 %, natively), kept per thread; renders box-average it (from reductions of it) under
+> each output pixel, so previews show the full-size grain averaged rather than Ansel's
+> sub-pixel crystals (stronger and whiter than averaged). Repeated plainly, the tile
+> showed a lattice on flat areas at reduced sizes: cells fixed in the frame each show it
+> from a random offset, cross-fading with a variance-preserving blend. It's the last
+> spatial stage (cached; regions match: `tests/regions.rs`), before exposure, where the
+> negative's grain belongs, rather than after filmic as first thought: the point modules
+> shape it as a print would, and exposure, colour and tone drags never simulate again
+> (`bench.rs`: as fast with grain as without). Maskable. Default filling 60 % (milder
+> than Ansel's); presets Fine and Coarse grain, and Ansel's B&W and Color grain.
+
 ## M7 — Hosted service: storage, quotas, history size (L–XL overall)
 
 ### 7.1 Object storage backend (M) — done

@@ -77,6 +77,33 @@ relative to luminance instead of Lab, so exposure only shifts the residual, and 
 are decomposed separately, and a neutral one is skipped. Thresholds and edge weights
 are converted from Lab units at about 12 L* per EV and 50 a*b* per unit of colour.
 
+## Film grain
+
+`ops/grain.rs` follows Ansel's photographic grain (`crystgrain.c`): layers of
+silver-halide crystals (random polygons, a Poisson process covering `filling` of each
+layer) each print the mean of the light left over their surface, taking it from the layers
+below. Simulated on the photo, that's dozens of passes over every pixel at every render,
+and a pixel depends on everything printed before it in the image. The module takes two
+shortcuts, checked against a port of Ansel's simulation on photos:
+
+- The model is homogeneous (twice the light prints twice the tones), so on even light it
+  is the light times the grain of a flat field. Where the light varies within a crystal,
+  the crystal averages it: the photo blurred by the measured width of the response to an
+  impulse, times the flat field's grain, is within 0.03 EV (25 % filling) to 0.055 EV
+  (85 %) of the simulation on the photo (blurred 3 × 3). The flat field's grain alone,
+  without the blur, keeps the photo's digital sharpness.
+- The flat field's grain is one wrapping tile (512² pixels), simulated once per setting
+  (70–170 ms natively) and kept. Renders average it under each output pixel, from cells
+  fixed in the frame that each show it from a random offset and cross-fade (keeping its
+  variance), so that it doesn't repeat. Larger grain is simulated on a coarser tile.
+
+Grain is the last spatial stage, before exposure: the negative's grain, which the point
+modules after it shape as a print would, without simulating again when they change. Other
+deviations (each layer printed at once, so that the order of the crystals doesn't matter;
+the exposure restored from the tile's mean; colourfulness relative to each channel) are
+listed in the module. Ansel's default (25 % filling) is the "B&W grain" preset; ours is a
+milder 60 %.
+
 ## Retouch
 
 `ops/retouch.rs` follows Ansel's `retouch` and `heal`: spots heal (copy the source, then

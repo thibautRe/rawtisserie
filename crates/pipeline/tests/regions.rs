@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use rawtisserie_pipeline::ops::clipping::{DisplayClipping, MaskPart, MaskView, Overlays};
-use rawtisserie_pipeline::params::{AutoCrop, ContrastEqualizer, Diffuse, Geometry, Glow, GlowShape};
+use rawtisserie_pipeline::params::{AutoCrop, ContrastEqualizer, Diffuse, Geometry, Glow, GlowShape, Grain, GrainMode};
 use rawtisserie_pipeline::{Developer, EditParams, Quality, Region, RenderSize, Rgba8};
 
 fn developer() -> Developer {
@@ -153,6 +153,11 @@ fn regions_match_the_whole_render() {
     });
     check("diffuse", &diffused, RenderSize::fit(1500, 1500));
 
+    // Grain: a tile placed by frame position, under cells fixed in the frame.
+    let mut grainy = p.clone();
+    grainy.add(Grain { mode: GrainMode::Color, filling: 0.6, size: 9.0, ..Grain::default() });
+    check("grain", &grainy, RenderSize::fit(1500, 1500));
+
     // Perspective: a homography, framed each way (black borders when not auto-cropped).
     let g = p.get_mut::<Geometry>();
     (g.vertical, g.horizontal, g.shear, g.aspect) = (14.0, -6.0, 0.04, 0.2);
@@ -185,6 +190,9 @@ fn full_resolution_regions_match() {
     wide.get_mut::<Geometry>().crop = rawtisserie_pipeline::params::Crop { x: 0.2, y: 0.2, width: 0.6, height: 0.5 };
     wide.add(Glow { threshold: 0.0, radius: 1000.0, ..Glow::default() });
     check("100 %, wide glow", &wide, RenderSize::FULL);
+    let mut grainy = p.clone();
+    grainy.add(Grain::default());
+    check("100 %, grain", &grainy, RenderSize::FULL);
     check("100 %, diffuse", &p, RenderSize::FULL);
     // Many iterations at full size: the margin is much less than the reach
     // (`DiffuseOp::reach`). Ansel's "lens deblur: medium".

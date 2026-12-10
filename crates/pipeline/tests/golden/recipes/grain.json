@@ -1,0 +1,18 @@
+{
+  "size": 600,
+  "recipe": {
+    "version": 8,
+    "modules": [
+      { "kind": "grain", "params": { "filling": 0.4, "size": 6, "layers": 24, "sizeVariation": 0.4, "capture": 0.5 } },
+      { "id": "color", "kind": "grain",
+        "params": { "mode": "color", "filling": 0.85, "size": 3, "correlation": 0.5, "colorfulness": 0.8 },
+        "mask": { "drawn": [{ "shape": "half" }], "feather": 20 } },
+      { "kind": "exposure", "params": { "ev": 0.7 } },
+      { "kind": "colorCalibration" },
+      { "kind": "filmic" }
+    ],
+    "shapes": {
+      "half": { "type": "gradient", "anchor": [0.5, 0.5], "angle": 0, "feather": 0.1 }
+    }
+  }
+}

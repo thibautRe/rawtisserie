@@ -163,6 +163,29 @@ export interface ModuleParams {
     /** Spread across a streak or motion glow, a fraction of its spread along; 0 … 1. */
     thickness: number;
   };
+  /**
+   * Film grain: the image as layers of silver-halide crystals would print it, after
+   * Ansel's photographic grain. Strength comes from the crystals: fewer, larger and
+   * sparser ones make coarser grain. See `ops/grain.rs`.
+   */
+  grain: {
+    /** One grain for all channels (black and white film), or one per colour layer. */
+    mode: GrainMode;
+    /** Share of each layer's surface the crystals cover, 0 … 0.95: sparse crystals make strong grain, a full layer finer grain. */
+    filling: number;
+    /** Mean crystal diameter, in full-resolution pixels, 1 … 31. */
+    size: number;
+    /** Crystal layers stacked through the emulsion, 1 … 64 (whole): more average the grain out. */
+    layers: number;
+    /** Spread of the crystals' sizes (the standard deviation of their log), 0 … 2. */
+    sizeVariation: number;
+    /** Light each crystal catches, EV around a layer's share (1 / layers), -1 … 1: more is finer grain. */
+    capture: number;
+    /** Colour grain only: how often the colour layers' crystals are born at the same places, 0 … 1; less is more colourful. */
+    correlation: number;
+    /** Colour grain only: how much of the grain's colour is kept, 0 (grey) … 1. */
+    colorfulness: number;
+  };
   exposure: {
     /** Exposure compensation, EV. */
     ev: number;
@@ -494,6 +517,9 @@ export type ToneCurveCurve = (typeof TONE_CURVE_CURVES)[number];
 /** How a glow spreads. Mirrors `GlowShape`. */
 export const GLOW_SHAPES = ['round', 'streak', 'motion'] as const;
 export type GlowShape = (typeof GLOW_SHAPES)[number];
+/** Black and white grain, or grain per colour layer. Mirrors `GrainMode`. */
+export const GRAIN_MODES = ['mono', 'color'] as const;
+export type GrainMode = (typeof GRAIN_MODES)[number];
 export const CURVE_CHANNELS = ['linked', 'independent'] as const;
 export type CurveChannels = (typeof CURVE_CHANNELS)[number];
 /** What a linked tone curve reads, scaled so that a grey's is its value. Mirrors `RgbNorm`. */
@@ -549,6 +575,7 @@ export const MODULE_KINDS = [
   'diffuse',
   'contrastEqualizer',
   'glow',
+  'grain',
   'exposure',
   'colorCalibration',
   'colorBalance',
@@ -568,6 +595,7 @@ export const MODULE_TITLES: Readonly<Record<ModuleKind, string>> = {
   diffuse: 'Diffuse or sharpen',
   contrastEqualizer: 'Contrast equalizer',
   glow: 'Glow',
+  grain: 'Film grain',
   exposure: 'Exposure',
   colorCalibration: 'Color calibration',
   colorBalance: 'Color balance',
@@ -614,6 +642,7 @@ export const MASKABLE_KINDS: readonly ModuleKind[] = [
   'diffuse',
   'contrastEqualizer',
   'glow',
+  'grain',
   'exposure',
   'colorCalibration',
   'colorBalance',
@@ -883,6 +912,16 @@ export const defaultModuleParams: { readonly [K in ModuleKind]: ModuleParams[K] 
     shape: 'round',
     angle: 0,
     thickness: 0.05,
+  },
+  grain: {
+    mode: 'mono',
+    filling: 0.6,
+    size: 4,
+    layers: 30,
+    sizeVariation: 0.25,
+    capture: 0,
+    correlation: 0.67,
+    colorfulness: 0.67,
   },
   // Ansel's default push for RAW files.
   exposure: { ev: 0.7, black: 0 },
@@ -1465,6 +1504,10 @@ export function moduleParams<K extends ModuleKind>(kind: K, input: unknown): Mod
     const g = params as ModuleParams['glow'];
     if (!GLOW_SHAPES.includes(g.shape)) g.shape = defaultModuleParams.glow.shape;
   }
+  if (kind === 'grain') {
+    const g = params as ModuleParams['grain'];
+    if (!GRAIN_MODES.includes(g.mode)) g.mode = defaultModuleParams.grain.mode;
+  }
   if (kind === 'lens') {
     const lensfun = lensfunParams(isObject(input) ? input.lensfun : undefined);
     if (lensfun) (params as ModuleParams['lens']).lensfun = lensfun;
@@ -1742,7 +1785,7 @@ function migrateFilmic(raw: Record<string, unknown>) {
  * to `balance`, and half of it to the exposure that follows, which gives the same image
  * (every blend scales with its inputs): added to the first enabled exposure instance when
  * it's a plain gain (no mask, no black offset), or else in an instance of its own just
- * before it. Spatial modules between them (diffuse, contrast equalizer, glow) then see
+ * before it. Spatial modules between them (diffuse, contrast equalizer, glow, grain) then see
  * the base that much darker. Mirrors `migrate_multiple_exposure`.
  */
 function migrateMultipleExposure(raw: Record<string, unknown>) {

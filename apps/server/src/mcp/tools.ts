@@ -33,8 +33,8 @@ module's input. Measure an area with measure_photo, or look at a channel with vi
 edge-aware feathering makes a rough shape follow the subject's edges. Check the mask with view_photo's show before
 judging the edit.
 Modules always run in this order, whatever their place in a list: raw denoise, multiple exposure, retouch, lens,
-geometry (crop), diffuse, contrast equalizer, glow, exposure, colour calibration (white balance, channel mixer), colour
-balance, colour primaries, tone curve, filmic (tone mapping to the display), LUT. A module's mask and measures read its
+geometry (crop), diffuse, contrast equalizer, glow, film grain, exposure, colour calibration (white balance, channel
+mixer), colour balance, colour primaries, tone curve, filmic (tone mapping to the display), LUT. A module's mask and measures read its
 input, what the modules before it made: before colour calibration, colours are as shot; a mask can only reuse the mask
 of a module that runs earlier. To try a look without touching a photo, duplicate it first (create_version).
 Some looks have no module of their own: a vignette is the built-in Vignette preset of exposure (list_presets), halation

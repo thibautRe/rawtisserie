@@ -831,6 +831,41 @@ export const BUILTIN_PRESETS: readonly ModulePreset[] = [
     angle: 0,
     thickness: 0.05,
   }),
+  // Film grain: fine and coarse black and white grain, and Ansel's two presets.
+  builtIn('grain', 'fine', 'Fine grain', {
+    mode: 'mono',
+    filling: 0.75,
+    size: 3,
+    layers: 30,
+    sizeVariation: 0.25,
+    capture: 0,
+  }),
+  builtIn('grain', 'coarse', 'Coarse grain', {
+    mode: 'mono',
+    filling: 0.4,
+    size: 8,
+    layers: 20,
+    sizeVariation: 0.4,
+    capture: 0,
+  }),
+  builtIn('grain', 'bw', 'B&W grain', {
+    mode: 'mono',
+    filling: 0.25,
+    size: 4,
+    layers: 30,
+    sizeVariation: 0.25,
+    capture: 0,
+  }),
+  builtIn('grain', 'color', 'Color grain', {
+    mode: 'color',
+    filling: 0.85,
+    size: 4,
+    layers: 30,
+    sizeVariation: 0.25,
+    capture: 0,
+    correlation: 0.67,
+    colorfulness: 0.67,
+  }),
   // Darker shadows and brighter highlights around middle grey (nodes every 1.5 EV from
   // -9 EV), back to no change at the ends.
   // Contrast is global: preserving detail would move whole areas and leave their texture.

@@ -33,6 +33,7 @@ export const PANEL_ORDER: readonly ModuleKind[] = [
   'filmic',
   'lut',
   'glow',
+  'grain',
   'diffuse',
   'lens',
   'geometry',
@@ -310,6 +311,11 @@ export const SPOTLIGHT_SLIDERS: Partial<Record<ModuleKind, SpotlightSlider[]>> =
     { label: 'Angle', conditional: 'a shape other than round' },
     { label: 'Thickness', conditional: 'a shape other than round' },
     ...sliders(['Strength', 'Tint hue', 'Tint saturation']),
+  ],
+  grain: [
+    ...sliders(['Filling', 'Crystal size', 'Size variation', 'Layers', 'Capture']),
+    { label: 'Layer correlation', conditional: 'colour grain' },
+    { label: 'Colorfulness', conditional: 'colour grain' },
   ],
   diffuse: [
     ...sliders(['Iterations', 'Central radius', 'Radius span']),

@@ -472,6 +472,13 @@ documentation site) are in docs/guide/.
   (`MixerTarget`, `develop/modulePanel/mixer.ts`). Its per-pixel grading is split into short branch-free
   loops over 64-pixel chunks so they vectorise: keep it that way. The tone curve and the contrast equalizer draw with `curveAt` (`develop/curve.ts`), which mirrors `equalizer::curve`. Upstream sources:
   github.com/aurelienpierreeng/ansel, `src/iop/` and `src/pixel/colorequal_shared.c`.
+- Film grain (`ops/grain.rs`, roadmap 4.19) follows Ansel's `crystgrain.c`, simulated once
+  per setting on a flat field (a wrapping tile, cached per thread) and applied as the
+  photo blurred by the measured response times that grain: the model is homogeneous, and
+  the module docs list how that was checked. Keep the tile's simulation independent of the
+  photo and the render (its cache is keyed by the parameters alone), and the grain at a
+  frame pixel a function of its place (cells and offsets hashed from the frame, never the
+  region), or previews, regions and exports stop agreeing.
 - `rcd.rs` is Ansel's RCD demosaic (`src/iop/demosaic/rcd.c`, same license), for Bayer
   sensors at full resolution (`demosaic.rs`; downscaled bases are binned), and
   `markesteijn.rs` its Markesteijn 1-pass (`markesteijn.c`) for X-Trans. Both keep
