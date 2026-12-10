@@ -1223,8 +1223,9 @@ const FILLING = '#5a2c12';
 const pageSkin = (children: ReactNode) => <g transform="rotate(-225) translate(-37 -37)">{children}</g>;
 
 /** Where the meat is on the page, top to bottom, for ramps lit from the top. */
-const MEAT_TOP = 17;
-const MEAT_BOTTOM = 59;
+// Measured from the outline (20.7 to 54.6), the outline's stroke taken off.
+const MEAT_TOP = 22;
+const MEAT_BOTTOM = 53.5;
 const fromTop = (y: number) => Math.min(1, Math.max(0, (y - MEAT_TOP) / (MEAT_BOTTOM - MEAT_TOP)));
 
 /** The strips' pitch at a size: `base` from 48 px, wider below so a 16 px icon has three or four strips. */
@@ -1240,6 +1241,7 @@ type Piece = { strand: 'weft' | 'warp'; i: number; j: number; x: number; y: numb
  * `cut`: the filling shown either side of the strip on top, where the other dives under:
  * the weave without any shading. `bias`: turned 45°. `ramp`: a strand painted by a
  * gradient from the meat's top (0) to its bottom (1) instead, smooth along the strips.
+ * `steps`: that gradient in as many even bands, cut across the strips.
  */
 function Lattice({
   pitch,
@@ -1249,6 +1251,7 @@ function Lattice({
   filling = FILLING,
   color = () => FILLING,
   ramp = {},
+  steps,
 }: {
   pitch: number;
   thread?: number;
@@ -1257,6 +1260,7 @@ function Lattice({
   filling?: string;
   color?: (piece: Piece) => string;
   ramp?: Partial<Record<Piece['strand'], (t: number) => string>>;
+  steps?: number;
 }) {
   const id = useSvgId('ramp');
   // Down the page whatever the lattice's turn: the gradient turns back with it.
@@ -1274,9 +1278,12 @@ function Lattice({
         y2={MEAT_BOTTOM}
         gradientTransform={bias ? 'rotate(-45 37 37)' : undefined}
       >
-        {Array.from({ length: 9 }, (_, k) => (
-          <stop key={k} offset={k / 8} stopColor={paint(k / 8)} />
-        ))}
+        {steps
+          ? Array.from({ length: steps }, (_, k) => [
+              <stop key={`${k}a`} offset={k / steps} stopColor={paint((k + 0.5) / steps)} />,
+              <stop key={`${k}b`} offset={(k + 1) / steps} stopColor={paint((k + 0.5) / steps)} />,
+            ])
+          : Array.from({ length: 9 }, (_, k) => <stop key={k} offset={k / 8} stopColor={paint(k / 8)} />)}
       </linearGradient>,
     ];
   });
@@ -1417,6 +1424,37 @@ const BANDS = {
   warp: [mix(CRUST, DONENESS[2], 0.35), DONENESS[3], DONENESS[4]],
 };
 const banded = ({ strand, y }: Piece) => BANDS[strand][Math.min(2, Math.floor(fromTop(y) * 3))]!;
+
+// ——— Round 8: 3c.2.3's bands, even ———
+//
+// 3c.2.3 coloured each strip piece by where its middle was, so at small sizes, with few
+// wide strips, a band was one piece here and two there. These cut the bands on the page
+// instead (`steps`): even, straight across, whatever the strips.
+
+/** The bands' colours as a ramp, sampled in the middle of each band. */
+const bandRamp = (tones: { weft: string[]; warp: string[] }) => ({
+  weft: (t: number) => tones.weft[Math.min(tones.weft.length - 1, Math.floor(t * tones.weft.length))]!,
+  warp: (t: number) => tones.warp[Math.min(tones.warp.length - 1, Math.floor(t * tones.warp.length))]!,
+});
+const THREE = bandRamp(BANDS);
+const FOUR = bandRamp({
+  weft: [CRUST, mix(CRUST, DONENESS[2], 0.6), DONENESS[2], DONENESS[3]],
+  warp: [mix(CRUST, DONENESS[2], 0.35), DONENESS[2], DONENESS[3], DONENESS[4]],
+});
+/** Wider at small sizes, but less than round 7's `pitchFor`. */
+const gentlePitch = (size: number, base: number) => (size <= 20 ? base * 1.25 : base);
+
+const EEven = flat('Three even bands', () => <Lattice pitch={8.5} ramp={THREE} steps={3} />);
+const EGentle = flat('Three even bands, a little wider small', (s) => (
+  <Lattice pitch={gentlePitch(s, 8.5)} ramp={THREE} steps={3} />
+));
+const EFine = flat('Three even bands, finer', () => <Lattice pitch={7} ramp={THREE} steps={3} />);
+const EFour = flat('Four even bands', () => <Lattice pitch={7.5} ramp={FOUR} steps={4} />);
+const EBias = flat('Three even bands, on the bias', () => <Lattice pitch={8} bias ramp={THREE} steps={3} />);
+/** Below 24 px, no cuts: solid strips, so the bands are all that's left to read. */
+const ESolidSmall = flat('Three even bands, solid when small', (s) => (
+  <Lattice pitch={7.5} cut={s < 24 ? 0 : 0.1} thread={s < 24 ? 0.7 : 0.64} ramp={THREE} steps={3} />
+));
 
 const CTopDown = flat('Raw to done, from the top', (s) => <Lattice pitch={pitchFor(s, 8.5)} ramp={topDown} />);
 const CGolden = flat('Golden from the top', (s) => <Lattice pitch={pitchFor(s, 8.5)} ramp={goldenWoven} />);
@@ -1634,6 +1672,32 @@ const FOCUS: Direction[] = [
 ];
 
 /** Round 7: 3a, 3c and 3f again, flat and warm (see the note above `Lattice`). */
+/** Round 8: 3c.2.3, the favourite of round 7, with even bands. */
+const ROUND8: Direction[] = [
+  {
+    id: 'even-bands',
+    prefix: '3c.3.',
+    large: true,
+    compareSizes: true,
+    name: '3c Three bands, even',
+    idea: (
+      <>
+        3c.2.3 kept for its contrast, its bands made even: cut straight across the page in equal heights rather than
+        following the strips, and smaller strips at small sizes so each band holds a few of them.
+      </>
+    ),
+    variants: [
+      { name: 'As it was', note: '3c.2.3, for comparison.', Mark: CBands },
+      { name: 'Even', note: 'Three equal bands, the same strips at every size.', Mark: EEven, fresh: true },
+      { name: 'A little wider small', note: 'Strips a quarter wider at 16 and 20 px.', Mark: EGentle, fresh: true },
+      { name: 'Finer', note: 'Narrower strips: more of them in each band.', Mark: EFine, fresh: true },
+      { name: 'Four bands', note: 'Crust, light golden, golden, done.', Mark: EFour, fresh: true },
+      { name: 'On the bias', note: 'Even bands over a 45° lattice.', Mark: EBias, fresh: true },
+      { name: 'Solid when small', note: 'No cuts below 24 px: only the bands.', Mark: ESolidSmall, fresh: true },
+    ],
+  },
+];
+
 const ROUND7: Direction[] = [
   {
     id: 'pastry',
@@ -2030,7 +2094,7 @@ export function LogoPage() {
           <HStack justify="space-between" wrap="wrap" gap="3">
             <HStack gap="5" wrap="wrap">
               <Heading size="md">🍗 Logo ideas</Heading>
-              {ROUND7.map((d) => (
+              {[...ROUND8, ...ROUND7].map((d) => (
                 <Link key={d.id} href={`#${d.id}`} textStyle="sm" color="fg.muted">
                   {d.name}
                 </Link>
@@ -2051,10 +2115,11 @@ export function LogoPage() {
       <Container maxW="7xl" pb="16">
         <Stack gap="4" py="8" borderBottomWidth="1px">
           <Text textStyle="md" maxW="3xl">
-            Seventh round: a different direction from the logo in the app (round 6’s), whose volume looks plastic large
-            and whose green photosites look like rot small. Back to 3a, 3c and 3f: flat (no glint, no shadow, the weave
-            told by the filling in thin cuts), warm tones only, and fewer, wider strips as the mark gets smaller. The
-            earlier rounds are folded below. New variants are marked “new”.
+            Eighth round: 3c.2.3’s three bands, made even. Below it, the seventh round: a different direction from the
+            logo in the app (round 6’s), whose volume looks plastic large and whose green photosites look like rot
+            small. Back to 3a, 3c and 3f: flat (no glint, no shadow, the weave told by the filling in thin cuts), warm
+            tones only, and fewer, wider strips as the mark gets smaller. The earlier rounds are folded below. New
+            variants are marked “new”.
           </Text>
           <HStack gap="6" wrap="wrap">
             <Stack gap="1">
@@ -2079,7 +2144,7 @@ export function LogoPage() {
             </Stack>
           </HStack>
         </Stack>
-        {ROUND7.map((d) => (
+        {[...ROUND8, ...ROUND7].map((d) => (
           <DirectionBlock key={d.id} direction={d} number={d.prefix} />
         ))}
         <Earlier id="rounds-4-6" title="Rounds 4 to 6: 3c, 3d and 3j iterated, up to the logo in the app">
