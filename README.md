@@ -44,17 +44,18 @@ server start; `npm run db:migrate` runs them by hand.
 
 ### Useful commands
 
-| Command                                                                      | What it does                                                |
-| ---------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `npm run build:wasm`                                                         | Rebuild the WebAssembly pipeline (`packages/pipeline/wasm`) |
-| `npm run build`                                                              | wasm + production web build (served by the API server)      |
-| `npm test`                                                                   | Rust tests + TS tests                                       |
-| `npm run typecheck`                                                          | TypeScript in every workspace                               |
-| `npm run format`                                                             | Prettier on everything (CI runs `npm run format:check`)     |
-| `npm run db:schema -w @rawtisserie/server`                                   | Regenerate DB types into `apps/server/src/__generated__`    |
-| `cargo run --release --example develop -- in.ARW out.jpg 2048 [params.json]` | Develop a file from the CLI                                 |
-| `node scripts/frame-screenshot.mjs shot.png docs/images/developer.avif`      | The README's screenshot, in a window frame                  |
-| `node apps/web/scripts/logo-svgs.ts && node apps/web/scripts/app-icons.mjs`  | The favicon and home-screen icons, after the logo changes   |
+| Command                                                                      | What it does                                                                                  |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `npm run build:wasm`                                                         | Rebuild the WebAssembly pipeline (`packages/pipeline/wasm`)                                   |
+| `npm run build`                                                              | wasm + production web build (served by the API server)                                        |
+| `npm test`                                                                   | Rust tests + TS tests                                                                         |
+| `npm run typecheck`                                                          | TypeScript in every workspace                                                                 |
+| `npm run format`                                                             | Prettier on everything (CI runs `npm run format:check`)                                       |
+| `npm run db:schema -w @rawtisserie/server`                                   | Regenerate DB types into `apps/server/src/__generated__`                                      |
+| `cargo run --release --example develop -- in.ARW out.jpg 2048 [params.json]` | Develop a file from the CLI                                                                   |
+| `node scripts/app-screenshots.mjs`                                           | The landing page's and the README's screenshots, from rawtisserie.com (you sign in each time) |
+| `node scripts/frame-screenshot.mjs shot.png docs/images/developer.avif`      | The README's screenshot, in a window frame                                                    |
+| `node apps/web/scripts/logo-svgs.ts && node apps/web/scripts/app-icons.mjs`  | The favicon and home-screen icons, after the logo changes                                     |
 
 The golden-image tests need `./scripts/fetch-golden-raws.sh` once; see
 [Tests](docs/ARCHITECTURE.md#tests).

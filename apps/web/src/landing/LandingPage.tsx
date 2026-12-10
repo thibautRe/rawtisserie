@@ -42,6 +42,7 @@ import { showcasePath } from './handoff.ts';
 // https://rawtisserie.com/?tag=Socials&selected=052225a6-9c60-41ce-b8ed-09a44b2c2e06 and the
 // developer at https://rawtisserie.com/versions/052225a6-9c60-41ce-b8ed-09a44b2c2e06/develop
 // (a Retina capture of the whole window, 3024 px wide, resized to 1600 and encoded as AVIF).
+// `node scripts/app-screenshots.mjs` takes them again, and the README's.
 import developerScreen from './screens/developer.avif';
 import libraryScreen from './screens/library.avif';
 import { GALLERY_ROWS, GALLERY_ROWS_NARROW, type Photo, SAMPLES } from './samples.ts';
