@@ -1318,7 +1318,8 @@ function Lattice({
         over.push(
           <g key={`o${i}/${j}`}>
             {c > 0 && <rect x={cx - w / 2} y={cy - w / 2 - c} width={w} height={w + 2 * c} fill={filling} />}
-            <rect x={cx - w / 2 - 0.01} y={cy - w / 2} width={w + 0.02} height={w} fill={weft} />
+            {/* Wider than the warp it covers, onto its own strip: flush, the warp's edge showed as a hairline. */}
+            <rect x={cx - w / 2 - 0.3} y={cy - w / 2} width={w + 0.6} height={w} fill={weft} />
           </g>,
         );
       } else if (c > 0) {
@@ -1455,6 +1456,105 @@ const EBias = flat('Three even bands, on the bias', () => <Lattice pitch={8} bia
 const ESolidSmall = flat('Three even bands, solid when small', (s) => (
   <Lattice pitch={7.5} cut={s < 24 ? 0 : 0.1} thread={s < 24 ? 0.7 : 0.64} ramp={THREE} steps={3} />
 ));
+
+// ——— Round 9: 3c.3.2 small and 3c.3.3 large, on a new silhouette ———
+
+/** 3c.3.2's strips up to 20 px, 3c.3.3's from 48, round 7's in between. */
+const keptPitch = (size: number) => (size <= 20 ? 8.5 * 1.25 : size < 48 ? 8.5 : 7);
+const keptSkin = (size: number) => <Lattice pitch={keptPitch(size)} ramp={THREE} steps={3} />;
+
+/**
+ * The meat, drawn along +x like `MEAT`, with a neck that curves into the bone rather than
+ * meeting it at a corner, and rounded corners at its end. `slant`: the end cut at an
+ * angle, its page-left side (local -y) reaching further up the bone.
+ */
+function meatOutline(slant = 0) {
+  // The body as `MEAT`'s, carried on into the taper without a corner (the control points
+  // either side of (12, ∓8) are in line), the taper ending ±3.9 wide, its corners rounded.
+  const top = 19.6 + slant;
+  const bottom = 19.6 - slant;
+  const f = (n: number) => +n.toFixed(2);
+  return [
+    'M -19 0',
+    'C -19 -16, 3 -18, 12 -8',
+    `C 14.2 -5.6, ${f(top - 3.5)} -4.1, ${f(top - 1.3)} -3.9`,
+    `Q ${f(top)} -3.8, ${f(top)} -2.4`,
+    `L ${f(bottom)} 2.4`,
+    `Q ${f(bottom)} 3.8, ${f(bottom - 1.3)} 3.9`,
+    `C ${f(bottom - 3.5)} 4.1, 14.2 5.6, 12 8`,
+    'C 3 18, -19 16, -19 0 Z',
+  ].join(' ');
+}
+
+/**
+ * The drumstick redrawn: one outline of width `line` all round (bone and meat alike, and
+ * between them), drawn as the shapes grown by it rather than by strokes on their edges,
+ * so nothing light shows through where they meet.
+ */
+function Drumstick2({
+  skin,
+  edge = '#6e3415',
+  line = 1.6,
+  slant = 0,
+}: {
+  skin: ReactNode;
+  edge?: string;
+  line?: number;
+  slant?: number;
+}) {
+  const id = useSvgId('meat');
+  const meat = meatOutline(slant);
+  // The shaft flares where it leaves the meat, so its outline runs into the meat's
+  // without a notch: from the end's width (±3.9) to its own (±2.7) in an S.
+  const top = 19.6 + slant;
+  const bottom = 19.6 - slant;
+  const shaft = [
+    `M ${top - 1} -3.9 C ${top + 1} -3.9, ${top + 1.5} -2.7, ${top + 3.5} -2.7`,
+    `L 31 -2.7 L 31 2.7 L ${bottom + 3.5} 2.7`,
+    `C ${bottom + 1.5} 2.7, ${bottom + 1} 3.9, ${bottom - 1} 3.9 Z`,
+  ].join(' ');
+  const bone = (fill: string, grow: number) => (
+    <g fill={fill}>
+      <path d={shaft} stroke={grow ? fill : undefined} strokeWidth={2 * grow} strokeLinejoin="round" />
+      <circle cx="32" cy="-3.6" r={4.2 + grow} />
+      <circle cx="32" cy="3.6" r={4.2 + grow} />
+    </g>
+  );
+  const grown = <path d={meat} fill={edge} stroke={edge} strokeWidth={2 * line} strokeLinejoin="round" />;
+  return (
+    <g transform={MEAT_TRANSFORM}>
+      <defs>
+        <clipPath id={id}>
+          <path d={meat} />
+        </clipPath>
+      </defs>
+      {bone(edge, line)}
+      {grown}
+      {bone(BONE, 0)}
+      {/* Again over the bone: the line between them, as wide as the rest. */}
+      {grown}
+      <g clipPath={`url(#${id})`}>{skin}</g>
+    </g>
+  );
+}
+
+function kept(label: string, props: { line?: number; slant?: number } = {}) {
+  return function KeptMark({ size = 64 }: MarkProps) {
+    return (
+      <Svg size={size} label={label}>
+        <Drumstick2 skin={pageSkin(keptSkin(size))} {...props} />
+      </Svg>
+    );
+  };
+}
+
+const KOld = flat('Three even bands, kept, old outline', keptSkin);
+const KNew = kept('Three even bands, new outline');
+const KSlant = kept('Three even bands, slanted end', { slant: 1.4 });
+const KSlantMore = kept('Three even bands, more slanted end', { slant: 2.6 });
+const KSlantOther = kept('Three even bands, slanted the other way', { slant: -1.4 });
+const KThin = kept('Three even bands, slanted, thinner outline', { slant: 1.4, line: 1.3 });
+const KThick = kept('Three even bands, slanted, thicker outline', { slant: 1.4, line: 2 });
 
 const CTopDown = flat('Raw to done, from the top', (s) => <Lattice pitch={pitchFor(s, 8.5)} ramp={topDown} />);
 const CGolden = flat('Golden from the top', (s) => <Lattice pitch={pitchFor(s, 8.5)} ramp={goldenWoven} />);
@@ -1673,6 +1773,48 @@ const FOCUS: Direction[] = [
 
 /** Round 7: 3a, 3c and 3f again, flat and warm (see the note above `Lattice`). */
 /** Round 8: 3c.2.3, the favourite of round 7, with even bands. */
+/** Round 9: the strips chosen in round 8, and the silhouette reworked. */
+const ROUND9: Direction[] = [
+  {
+    id: 'silhouette',
+    prefix: '3c.4.',
+    large: true,
+    compareSizes: true,
+    name: '3c Three bands: the silhouette',
+    idea: (
+      <>
+        3c.3.2’s strips up to 20 px and 3c.3.3’s from 48 px, on a redrawn drumstick: one outline width for the bone and
+        the meat, a neck that curves into the bone instead of meeting it at a corner, rounded corners at the meat’s end,
+        and that end cut at a slant. No hairlines left in the lattice or where the bone starts.
+      </>
+    ),
+    variants: [
+      { name: 'Old outline', note: 'The kept strips on round 8’s drumstick, for comparison.', Mark: KOld },
+      { name: 'New outline', note: 'One width all round, a curved neck, the end square.', Mark: KNew, fresh: true },
+      {
+        name: 'Slanted end',
+        note: 'The end cut at an angle, its left side further up the bone.',
+        Mark: KSlant,
+        fresh: true,
+      },
+      { name: 'More slanted', note: 'The same, cut steeper.', Mark: KSlantMore, fresh: true },
+      {
+        name: 'The other way',
+        note: 'Slanted the other way, in case that’s the one: the right side further up the bone.',
+        Mark: KSlantOther,
+        fresh: true,
+      },
+      { name: 'Thinner outline', note: 'Slanted, the outline a fifth thinner.', Mark: KThin, fresh: true },
+      {
+        name: 'Thicker outline',
+        note: 'Slanted, the outline a quarter thicker: for small sizes.',
+        Mark: KThick,
+        fresh: true,
+      },
+    ],
+  },
+];
+
 const ROUND8: Direction[] = [
   {
     id: 'even-bands',
@@ -2094,7 +2236,7 @@ export function LogoPage() {
           <HStack justify="space-between" wrap="wrap" gap="3">
             <HStack gap="5" wrap="wrap">
               <Heading size="md">🍗 Logo ideas</Heading>
-              {[...ROUND8, ...ROUND7].map((d) => (
+              {[...ROUND9, ...ROUND8, ...ROUND7].map((d) => (
                 <Link key={d.id} href={`#${d.id}`} textStyle="sm" color="fg.muted">
                   {d.name}
                 </Link>
@@ -2115,11 +2257,11 @@ export function LogoPage() {
       <Container maxW="7xl" pb="16">
         <Stack gap="4" py="8" borderBottomWidth="1px">
           <Text textStyle="md" maxW="3xl">
-            Eighth round: 3c.2.3’s three bands, made even. Below it, the seventh round: a different direction from the
-            logo in the app (round 6’s), whose volume looks plastic large and whose green photosites look like rot
-            small. Back to 3a, 3c and 3f: flat (no glint, no shadow, the weave told by the filling in thin cuts), warm
-            tones only, and fewer, wider strips as the mark gets smaller. The earlier rounds are folded below. New
-            variants are marked “new”.
+            Ninth round: the bands kept from the eighth, on a redrawn silhouette. Then the eighth (3c.2.3’s three bands,
+            made even) and, the seventh round: a different direction from the logo in the app (round 6’s), whose volume
+            looks plastic large and whose green photosites look like rot small. Back to 3a, 3c and 3f: flat (no glint,
+            no shadow, the weave told by the filling in thin cuts), warm tones only, and fewer, wider strips as the mark
+            gets smaller. The earlier rounds are folded below. New variants are marked “new”.
           </Text>
           <HStack gap="6" wrap="wrap">
             <Stack gap="1">
@@ -2144,7 +2286,7 @@ export function LogoPage() {
             </Stack>
           </HStack>
         </Stack>
-        {[...ROUND8, ...ROUND7].map((d) => (
+        {[...ROUND9, ...ROUND8, ...ROUND7].map((d) => (
           <DirectionBlock key={d.id} direction={d} number={d.prefix} />
         ))}
         <Earlier id="rounds-4-6" title="Rounds 4 to 6: 3c, 3d and 3j iterated, up to the logo in the app">
