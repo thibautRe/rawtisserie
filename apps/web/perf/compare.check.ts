@@ -34,6 +34,10 @@ before(async () => {
   server = await preview({ root, logLevel: 'warn', preview: { port: PORT, strictPort: true } });
   browser = await chromium.launch({ channel: 'chromium' });
   page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  // Assessment mode is on by default: these start without it, and turn it on to test it.
+  await page.addInitScript(() => {
+    if (localStorage.getItem('developer.assessment') === null) localStorage.setItem('developer.assessment', '0');
+  });
   page.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
   await page.route('**/api/**', (route) => route.fulfill({ status: 401, json: { error: 'unauthenticated' } }));
   await page.goto(`http://localhost:${PORT}/develop`);

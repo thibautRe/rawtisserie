@@ -404,8 +404,15 @@ export function DeveloperView({
         : null;
   // ISO 12646 colour assessment: a white frame around a smaller image on neutral grey.
   const zen = useZen();
-  const [assessment, setAssessment] = useState(() => localStorage.getItem('developer.assessment') === '1');
-  useEffect(() => localStorage.setItem('developer.assessment', assessment ? '1' : '0'), [assessment]);
+  // The user's choice, remembered; none yet: on, but on phones (`assessment` below), where
+  // the frame and surround would shrink an image that's small already.
+  const [assessmentChoice, setAssessmentChoice] = useState<boolean | null>(() => {
+    const saved = localStorage.getItem('developer.assessment');
+    return saved === null ? null : saved === '1';
+  });
+  useEffect(() => {
+    if (assessmentChoice !== null) localStorage.setItem('developer.assessment', assessmentChoice ? '1' : '0');
+  }, [assessmentChoice]);
   const [clipping, setClipping] = useClippingSettings();
   // Where the photo is in focus (roadmap 8.9): measured by the worker the first time it's shown.
   const [showFocus, setShowFocus] = useState(() => localStorage.getItem('developer.focus') === '1');
@@ -426,6 +433,12 @@ export function DeveloperView({
   // Phones (roadmap 10.2): the image above the controls (beside them, held sideways), and
   // in the controls' place the scopes or the history when the header's buttons ask.
   const phone = usePhoneLayout();
+  const assessment = assessmentChoice ?? !phone;
+  const setAssessment = useCallback(
+    (next: boolean | ((on: boolean) => boolean)) =>
+      setAssessmentChoice((choice) => (typeof next === 'function' ? next(choice ?? !phone) : next)),
+    [phone],
+  );
   const [phonePanel, setPhonePanel] = useState<PhonePanel>('modules');
   const showPhonePanel = useCallback((panel: PhonePanel) => setPhonePanel(panel), []);
   const scopesShown = phone ? phonePanel === 'scopes' : scopes.open;
