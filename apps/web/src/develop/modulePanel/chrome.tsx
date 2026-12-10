@@ -366,6 +366,11 @@ export interface InstanceView {
   balance: BalancePage;
   /** The range whose mixer colour balance shows. */
   balanceRange: ToneRange;
+  /**
+   * Colour balance's colour group shown while its recipe uses one of chroma and saturation
+   * at most (with both, both show).
+   */
+  balanceColor: 'saturation' | 'chroma';
   /** Angles remembered while their magnitude is zero (see `MIXER_ANGLES`). */
   angles: Record<string, number>;
   /** The mask editor is open (when the instance has a mask): folded until opened, or a mask is added. */
@@ -388,6 +393,7 @@ export const DEFAULT_VIEW: InstanceView = {
   mixer: 'primaries',
   balance: 'master',
   balanceRange: 'shadows',
+  balanceColor: 'saturation',
   angles: {},
   maskOpen: false,
   maskRanges: {},

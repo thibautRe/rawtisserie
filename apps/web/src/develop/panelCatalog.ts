@@ -260,11 +260,12 @@ export const SPOTLIGHT_SLIDERS: Partial<Record<ModuleKind, SpotlightSlider[]>> =
   ],
   colorBalance: [
     ...sliders(['Hue shift', 'Vibrance'], { balance: 'master' }),
+    // Chroma shows instead of saturation when switched to, or used.
     ...grouped(
       BALANCE_GRADING.map((g) => g.title),
       GRADING_LABELS,
       { balance: 'master' },
-    ),
+    ).map((s) => (s.group === 'Chroma' ? { ...s, conditional: 'chroma switched on' } : s)),
     ...TONE_RANGES.flatMap((r) => [
       ...sliders(['Temperature'], { balance: 'mixer', balanceRange: r }),
       ...mixerSliders({ balance: 'mixer', balanceRange: r }),

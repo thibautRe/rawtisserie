@@ -1,5 +1,5 @@
 /** Colour balance: its controls in the module panel (`ModulePanel.tsx`, see `panel.ts`). */
-import { Box, Button, ButtonGroup, HStack, Text } from '@chakra-ui/react';
+import { Box, Button, ButtonGroup, HStack, Stack, Text } from '@chakra-ui/react';
 import { CompactTab, CompactTabs } from '../../../components/CompactTabs.tsx';
 import {
   type MixerRows,
@@ -10,7 +10,6 @@ import {
   TEMPERATURE_MAX,
   TEMPERATURE_MIN,
 } from '@rawtisserie/pipeline';
-import { Fragment } from 'react';
 import { ParamSlider, fmt } from '../../ParamSlider.tsx';
 import {
   BALANCE_GRADING,
@@ -39,6 +38,12 @@ import { type ControlsProps, type Editor, type ModulePanelProps, usePanel } from
 import { useRef } from 'react';
 
 type BalanceEditor = Editor<'colorBalance'>;
+
+/** Colour balance's colour grading, as its switch names it (`BALANCE_GRADING` explains each). */
+const COLOR_MODES = [
+  { key: 'saturation', title: 'Saturation', hint: 'Perceptual saturation (darktable UCS): the default' },
+  { key: 'chroma', title: 'Chroma', hint: 'Linear chroma (Filmlight Yrg): its values move over when switched' },
+] as const;
 import { MixerControls } from '../MixerControls.tsx';
 
 export function ColorBalanceControls({
@@ -118,6 +123,20 @@ export function ColorBalanceControls({
   const v = e.values;
   const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
   const shown = rangeView?.id === e.id ? rangeView.range : null;
+  // Chroma and saturation do much the same: one shows, with a switch between them that
+  // moves the values over. A recipe using both shows both (no switch).
+  const chromaSet = differs(v.chroma, e.defaults.chroma);
+  const saturationSet = differs(v.saturation, e.defaults.saturation);
+  const bothColors = chromaSet && saturationSet;
+  const colorMode = chromaSet ? 'chroma' : saturationSet ? 'saturation' : e.view.balanceColor;
+  const shownGroup = (key: (typeof BALANCE_GRADING)[number]['key']) =>
+    key === 'brilliance' || bothColors || key === colorMode;
+  const switchColor = (to: 'saturation' | 'chroma') => {
+    e.setView({ balanceColor: to });
+    if (to === colorMode || !(chromaSet || saturationSet)) return;
+    const now = e.current();
+    latest.current.onCommit(e.edit({ [to]: [...now[colorMode]], [colorMode]: [...e.defaults[colorMode]] }));
+  };
   return (
     <>
       <PageTabs
@@ -143,19 +162,31 @@ export function ColorBalanceControls({
           />
           <ParamSlider label="Vibrance" min={-1} max={1} step={0.01} {...e.bind('vibrance')} />
           {BALANCE_GRADING.map((g) => (
-            <Fragment key={g.key}>
-              <Text
-                textStyle="xs"
-                fontFamily="label"
-                fontWeight="medium"
-                textTransform="uppercase"
-                letterSpacing="wider"
-                color="fg.subtle"
-                pt="2"
-                title={g.hint}
-              >
-                {g.title}
-              </Text>
+            // The group not shown stays in the page, hidden: the spotlight counts groups there.
+            <Stack key={g.key} gap="1.5" display={shownGroup(g.key) ? 'flex' : 'none'}>
+              <HStack justify="space-between" pt="2">
+                <Text
+                  textStyle="xs"
+                  fontFamily="label"
+                  fontWeight="medium"
+                  textTransform="uppercase"
+                  letterSpacing="wider"
+                  color="fg.subtle"
+                  title={g.hint}
+                >
+                  {/* With the switch, it names the group: the switch says which. */}
+                  {!bothColors && g.key !== 'brilliance' ? 'Color' : g.title}
+                </Text>
+                {!bothColors && g.key !== 'brilliance' && (
+                  <CompactTabs label="Color grading" value={colorMode} onChange={switchColor}>
+                    {COLOR_MODES.map((m) => (
+                      <CompactTab key={m.key} value={m.key} title={m.hint}>
+                        {m.title}
+                      </CompactTab>
+                    ))}
+                  </CompactTabs>
+                )}
+              </HStack>
               {GRADING_LABELS.map((label, i) => (
                 <ParamSlider
                   key={`${g.key}-${i}`}
@@ -169,7 +200,7 @@ export function ColorBalanceControls({
                   {...bindGrading(e, g.key, i)}
                 />
               ))}
-            </Fragment>
+            </Stack>
           ))}
         </>
       )}
