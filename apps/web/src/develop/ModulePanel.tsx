@@ -1,4 +1,4 @@
-import { Stack } from '@chakra-ui/react';
+import { Stack, Text } from '@chakra-ui/react';
 import {
   type EditParams,
   type ModuleInstance,
@@ -28,6 +28,7 @@ import {
 } from '@rawtisserie/pipeline';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RenameDialog } from '../components/RenameDialog.tsx';
+import { commandLabel } from '../lib/keys.ts';
 import { MODULE_TITLES, instanceTitle } from './changes.ts';
 import type { PresetInput } from '../api/hooks.ts';
 import { NO_PRESETS, PresetMenu, SavePresetDialog } from './presets.tsx';
@@ -537,6 +538,18 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
         {sections('retouch', RetouchControls, { shapeUi, spotShapes })}
         {sections('multipleExposure', MultipleExposureControls, { missingExposures })}
         {sections('rawDenoise', RawDenoiseControls, { denoise, iso })}
+        {/* In the room below the last module: how to reach any control (not without a keyboard). */}
+        {!props.only && (
+          <Text
+            textStyle="xs"
+            color="fg.subtle"
+            textAlign="center"
+            pt="6"
+            css={{ '@media (hover: none)': { display: 'none' } }}
+          >
+            {commandLabel('Ctrl+K')} for quick access
+          </Text>
+        )}
         <RenameDialog
           title={`Rename ${renamed ? MODULE_TITLES[renamed.kind].toLowerCase() : 'module'}`}
           hint="Leave empty to number it automatically."
