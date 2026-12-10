@@ -14,7 +14,7 @@ repo=https://raw.githubusercontent.com/aurelienpierreeng/ansel-denoise
 while read -r sha rev id; do
   if [ ! -f "$dir/$id.anselnn" ]; then
     echo "fetching $id"
-    curl -fsSL --retry 3 -o "$dir/$id.anselnn.part" "$repo/$rev/models/$id.anselnn"
+    curl -fsSL --proto '=https' --retry 3 -o "$dir/$id.anselnn.part" "$repo/$rev/models/$id.anselnn"
     mv "$dir/$id.anselnn.part" "$dir/$id.anselnn"
   fi
   echo "$sha  $dir/$id.anselnn" | sha256sum --quiet -c -

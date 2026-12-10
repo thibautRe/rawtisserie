@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl \
   && rm -rf /var/lib/apt/lists/*
 RUN rustup target add wasm32-unknown-unknown \
   && dir="wasm-bindgen-$WASM_BINDGEN_VERSION-$(uname -m)-unknown-linux-musl" \
-  && curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$WASM_BINDGEN_VERSION/$dir.tar.gz" \
+  && curl -fsSL --proto '=https' "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$WASM_BINDGEN_VERSION/$dir.tar.gz" \
     | tar xz --strip-components=1 -C /usr/local/bin "$dir/wasm-bindgen"
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./

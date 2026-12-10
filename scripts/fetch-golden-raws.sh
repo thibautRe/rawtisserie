@@ -10,7 +10,7 @@ grep -v '^#' raws.txt | while read -r sha name url; do
   [ -n "$sha" ] || continue
   if [ ! -f "raws/$name" ]; then
     echo "fetching $name"
-    curl -fL --retry 3 -o "raws/$name.part" "$url"
+    curl -fL --proto '=https' --retry 3 -o "raws/$name.part" "$url"
     mv "raws/$name.part" "raws/$name"
   fi
   echo "$sha  raws/$name" | sha256sum --quiet -c -
