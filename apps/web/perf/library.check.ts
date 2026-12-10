@@ -3098,6 +3098,9 @@ test("on a phone, another version picked in the loupe's details is the one it sh
   await details.getByRole('button', { name: 'Version 3' }).click();
   await page.getByText('3 / 3').waitFor();
   await details.locator('[aria-current]', { hasText: 'Version 3' }).waitFor();
+  // The developer at hand below its name: a link to it.
+  // (Version 3 is v5.)
+  assert.equal(await details.getByRole('link', { name: 'Develop' }).getAttribute('href'), '/versions/v5/develop');
   // A new loupe on it, in the same entry of the history: Back closes it.
   await page.goBack();
   await page.getByText('3 / 3').waitFor({ state: 'detached' });

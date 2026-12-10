@@ -30,7 +30,7 @@ import {
   Focus,
   Info,
   LayoutGrid,
-  SlidersHorizontal,
+  Aperture,
   Star,
   X,
 } from 'lucide-react';
@@ -54,7 +54,8 @@ import { TileLoader } from './tileLoader.ts';
 import { useTagShortcuts } from './useTagShortcuts.tsx';
 import { toaster } from '../components/toaster.tsx';
 import { displayTag } from '../lib/tags.ts';
-import { useLibraryScope } from '../lib/libraryScope.tsx';
+import { developPath, useLibraryScope } from '../lib/libraryScope.tsx';
+import { Link } from 'react-router';
 
 interface Props {
   /** What the library lists now (it may have dropped photos rated out of its filters). */
@@ -409,8 +410,11 @@ export function Loupe({
                       <Menu.ItemIndicator />
                     </Menu.CheckboxItem>
                     {onDevelop && (
-                      <Menu.Item value="develop" onSelect={() => onDevelop(photo.id)}>
-                        <SlidersHorizontal /> Develop
+                      // A link: Cmd/Ctrl+click develops it in another tab.
+                      <Menu.Item value="develop" asChild>
+                        <Link to={developPath(scope, photo.id)}>
+                          <Aperture /> Develop
+                        </Link>
                       </Menu.Item>
                     )}
                     <Menu.Item value="hide" onSelect={() => setShowInfo(false)}>
@@ -469,9 +473,11 @@ export function Loupe({
                   color="white"
                   aria-label="Develop (D)"
                   title="Develop (D)"
-                  onClick={() => onDevelop(photo.id)}
+                  asChild
                 >
-                  <SlidersHorizontal />
+                  <Link to={developPath(scope, photo.id)}>
+                    <Aperture />
+                  </Link>
                 </IconButton>
               )}
               <IconButton

@@ -36,7 +36,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { useCollections, useInstances, usePhoto, useUpdatePhoto } from '../api/hooks.ts';
 import { useLibraryAccess } from '../lib/libraryAccess.tsx';
 import { developPath, useLibraryScope } from '../lib/libraryScope.tsx';
@@ -70,7 +70,7 @@ import { useEditPreview } from './useEditPreview.ts';
 import { LABEL_COLORS } from './FilterSidebar.tsx';
 import { BLOCKS_PROPS, PanelBlock } from './PanelBlock.tsx';
 import { commandLabel } from '../lib/keys.ts';
-import { ShowInRow, type ShowIn } from './ShowIn.tsx';
+import { FilterLink, ShowInRow, type ShowIn } from './ShowIn.tsx';
 import { EditableTags, PhotoTags, TagList } from './PhotoTags.tsx';
 import { VersionList } from './VersionList.tsx';
 import { WaitSpinner } from '../components/WaitSpinner.tsx';
@@ -142,19 +142,14 @@ export function CollectionName({
       <Box color="fg.muted" flexShrink={0}>
         <Folder size={12} />
       </Box>
-      <Text
-        as="button"
-        textStyle="xs"
-        truncate
-        textAlign="start"
-        cursor="pointer"
-        _hover={{ textDecoration: 'underline' }}
-        focusRing="outside"
+      <FilterLink
+        filterKey="collection"
+        value={id}
+        onShow={() => onShow(id)}
         title={`Show the photos in ${displayCollection(path)}`}
-        onClick={() => onShow(id)}
       >
         {displayCollection(path)}
-      </Text>
+      </FilterLink>
     </ShowInRow>
   );
 }
@@ -415,7 +410,6 @@ function SinglePanel({
     : listPhoto;
   const preview = useEditPreview(detail, PREVIEW_SIZE, PREVIEW_SIZE);
   const update = useUpdatePhoto();
-  const navigate = useNavigate();
   const save = (patch: PhotoPatch) => {
     onKeep([photo.id]);
     update.mutate({ id: photo.id, patch });
@@ -489,8 +483,7 @@ function SinglePanel({
           {(access.edit || access.originals) && (
             <Menu.Root
               onSelect={({ value }) => {
-                if (value === 'develop') void navigate(developPath(scope, photo.id));
-                else if (value === 'export') onExport();
+                if (value === 'export') onExport();
                 else if (value === 'duplicate' || value === 'original') onDuplicate(value === 'original');
                 else if (value === 'delete') onDelete([photo]);
                 else if (value === 'share') onShare();
@@ -506,8 +499,11 @@ function SinglePanel({
                 <Menu.Positioner>
                   <Menu.Content minW="56">
                     {access.originals && (
-                      <Menu.Item value="develop">
-                        <Aperture /> Develop <Menu.ItemCommand>D</Menu.ItemCommand>
+                      // A link: Cmd/Ctrl+click develops it in another tab.
+                      <Menu.Item value="develop" asChild>
+                        <Link to={developPath(scope, photo.id)}>
+                          <Aperture /> Develop <Menu.ItemCommand>D</Menu.ItemCommand>
+                        </Link>
                       </Menu.Item>
                     )}
                     {/* Through a share, export reads its originals: only if it gives them. */}
@@ -562,6 +558,15 @@ function SinglePanel({
             </Menu.Root>
           )}
         </HStack>
+        {/* Under the loupe on phones, whose bar has no room for Develop: the developer at
+            hand (a link: another tab with Cmd/Ctrl elsewhere). */}
+        {inLoupe && access.originals && (
+          <Button size={{ base: 'sm', md: 'xs' }} variant="outline" w="full" asChild>
+            <Link to={developPath(scope, photo.id)}>
+              <Aperture /> Develop
+            </Link>
+          </Button>
+        )}
 
         {!inLoupe && access.metadata && (
           <Culling

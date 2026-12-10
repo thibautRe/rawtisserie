@@ -2,7 +2,7 @@ import { buttonKey, isTyping } from '../lib/keys.ts';
 import { Box, Button, Center, Flex, HStack, Heading, IconButton, Spinner, Stack, Text } from '@chakra-ui/react';
 import { ChevronRight, Folder, Maximize, Tag, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useCollections, useDeleteForever, useRestoreFromTrash, useTrashPhotos } from '../api/hooks.ts';
 import { collectionPath, displayCollection } from '../lib/collections.ts';
 import { displayTag } from '../lib/tags.ts';
@@ -47,15 +47,10 @@ export function TrashPage() {
   const summary = trash.summary;
   const everything = summary?.everything ?? total;
   const grid = useGridSelection(items, undefined, { pending: trash.isPending });
-  const navigate = useNavigate();
   /** That filter alone (a tag's or collection's click): an entry in the browser's history. */
   const showFilter = useCallback(
     (key: FilterKey, value: string) => setAddress(new URLSearchParams({ [key]: value })),
     [setAddress],
-  );
-  const showInLibrary = useCallback(
-    (key: FilterKey, value: string) => navigate(`/?${new URLSearchParams({ [key]: value })}`),
-    [navigate],
   );
   const clearFilter = (key: FilterKey, value: string) =>
     setAddress((prev) => {
@@ -297,7 +292,6 @@ export function TrashPage() {
           onRestore={onRestore}
           onDelete={setConfirming}
           onShowFilter={showFilter}
-          onShowInLibrary={showInLibrary}
         />
       </PanelDrawer>
 
@@ -333,7 +327,6 @@ export function TrashPage() {
                     onRestore={onRestore}
                     onDelete={setConfirming}
                     onShowFilter={showFilter}
-                    onShowInLibrary={showInLibrary}
                     inLoupe
                   />
                 )

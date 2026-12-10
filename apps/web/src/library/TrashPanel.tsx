@@ -20,8 +20,6 @@ interface Props {
   onDelete: (items: TrashItem[]) => void;
   /** Show the trash's photos with a tag, or in a collection (and those under it). */
   onShowFilter: (key: 'tag' | 'collection', value: string) => void;
-  /** Show the library's, from a tag's or collection's menu. */
-  onShowInLibrary: (key: 'tag' | 'collection', value: string) => void;
   /** Under the loupe (phones): without the preview, which the loupe shows. */
   inLoupe?: boolean;
 }
@@ -30,17 +28,7 @@ interface Props {
  * The trash's side panel, in the library's place: what's selected, when it goes, and what
  * to do with it; and, for one photo, what the library's panel shows of it, read-only.
  */
-export function TrashPanel({
-  selected,
-  total,
-  bytes,
-  days,
-  onRestore,
-  onDelete,
-  onShowFilter,
-  onShowInLibrary,
-  inLoupe,
-}: Props) {
+export function TrashPanel({ selected, total, bytes, days, onRestore, onDelete, onShowFilter, inLoupe }: Props) {
   if (!selected.length) {
     return (
       <Stack {...PANEL_PROPS} bg="bg.panel" p="4" justify="center" align="center" color="fg.muted" textAlign="center">
@@ -87,7 +75,7 @@ export function TrashPanel({
   }
 
   const item = selected[0]!;
-  const showIn: ShowIn = { here: 'Show in the trash', library: onShowInLibrary };
+  const showIn: ShowIn = { here: 'Show in the trash' };
   const by = trashedByText(item.trashedBy);
   return (
     <Stack {...PANEL_PROPS} {...BLOCKS_PROPS}>

@@ -3,7 +3,7 @@ import { Pencil, Tag, Trash2 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { displayTag, normalizeTag } from '../lib/tags.ts';
 import { useTagCompletion } from './TagCompletion.tsx';
-import { ShowInRow, type ShowIn } from './ShowIn.tsx';
+import { FilterLink, ShowInRow, type ShowIn } from './ShowIn.tsx';
 
 /** One photo's tags, completed from the library's. */
 export function PhotoTags({
@@ -219,20 +219,15 @@ export function TagList({
             <Box color="fg.muted" flexShrink={0}>
               <Tag size={12} />
             </Box>
-            <Text
-              as="button"
+            <FilterLink
+              filterKey="tag"
+              value={tag}
+              onShow={() => onShow(tag)}
               minW="0"
-              truncate
-              textAlign="start"
-              textStyle="xs"
-              cursor="pointer"
-              _hover={{ textDecoration: 'underline' }}
-              focusRing="outside"
               title={`Show the photos with ${displayTag(tag)}`}
-              onClick={() => onShow(tag)}
             >
               {displayTag(tag)}
-            </Text>
+            </FilterLink>
             {onEdit && (
               <IconButton
                 size="2xs"
