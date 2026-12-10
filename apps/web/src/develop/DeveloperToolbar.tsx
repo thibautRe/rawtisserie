@@ -1,9 +1,19 @@
 import { Button, HStack, IconButton, Menu, Portal, Spinner, Stack, Text } from '@chakra-ui/react';
 import { type PhotoMetadata } from '@rawtisserie/pipeline';
-import { Activity, ChevronLeft, Download, Ellipsis, History, Palette, SplitSquareHorizontal } from 'lucide-react';
+import {
+  Activity,
+  ChevronLeft,
+  Download,
+  Ellipsis,
+  History,
+  Palette,
+  Redo2,
+  SplitSquareHorizontal,
+  Undo2,
+} from 'lucide-react';
 import { memo } from 'react';
 import { AppMenu } from '../components/AppMenu.tsx';
-import { captureLine } from '../lib/format.ts';
+import { captureLine, formatAperture, formatExposureTime, formatFocal, formatIso } from '../lib/format.ts';
 import { ZEN_HIDE } from './zen.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { HEADER_SIZE, HIDE_HEADER_LABELS, HeaderLabel } from '../lib/headerSize.tsx';
@@ -25,6 +35,7 @@ export const Toolbar = memo(function Toolbar({
   panel = null,
   onPanel,
   onMenu,
+  undo,
 }: {
   filename: string;
   metadata: PhotoMetadata | null;
@@ -48,7 +59,17 @@ export const Toolbar = memo(function Toolbar({
   onPanel?: (panel: PhonePanel) => void;
   /** On a phone: opens the styles' or Compare's menu (`styles` and `compare`, detached). */
   onMenu?: (menu: PhoneMenu) => void;
+  /** On a phone, undo and redo in the header: there's no keyboard for their shortcuts. */
+  undo?: { canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void };
 }) {
+  // The settings only, condensed (`35mm ƒ/9 1/8 ISO 100`): room for the header's buttons. The
+  // whole line, lens and camera included, on hover.
+  const settings = [
+    formatFocal(metadata?.focalLength)?.replace(' ', ''),
+    formatAperture(metadata?.fNumber),
+    formatExposureTime(metadata?.exposureTime),
+    formatIso(metadata?.iso),
+  ].filter(Boolean);
   const exif = captureLine({
     focalLength: metadata?.focalLength ?? null,
     fNumber: metadata?.fNumber ?? null,
@@ -86,11 +107,33 @@ export const Toolbar = memo(function Toolbar({
           {versions}
         </HStack>
         <Text textStyle="2xs" fontFamily="numeric" color="fg.muted" truncate title={exif.join(' · ')}>
-          {exif.join(' · ')}
+          {settings.join('\u2002')}
         </Text>
       </Stack>
       {phone ? (
         <HStack gap="0" inert={loading || undefined}>
+          {undo && (
+            <>
+              <IconButton
+                size={HEADER_SIZE}
+                variant="ghost"
+                aria-label="Undo"
+                disabled={!undo.canUndo}
+                onClick={undo.onUndo}
+              >
+                <Undo2 />
+              </IconButton>
+              <IconButton
+                size={HEADER_SIZE}
+                variant="ghost"
+                aria-label="Redo"
+                disabled={!undo.canRedo}
+                onClick={undo.onRedo}
+              >
+                <Redo2 />
+              </IconButton>
+            </>
+          )}
           {actions}
           <PhoneMenu
             panel={panel}

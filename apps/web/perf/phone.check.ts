@@ -90,9 +90,15 @@ test('portrait: the image above the controls, the status bar at the bottom', asy
   const status = await box('[data-status-bar]');
   assert.ok(Math.abs(status.y + status.height - PORTRAIT.height) <= 1, 'the status bar is not at the bottom');
   assert.ok(status.y >= panel.y + panel.height - 1, 'the status bar is not below the controls');
-  // No zen. The header has the app's menu (here, no library to go back to) and its own.
+  // No zen. The header has the app's menu (here, no library to go back to), undo and redo
+  // (no keyboard for their shortcuts), and its own menu.
   assert.equal(await page.getByRole('button', { name: /distraction-free/i }).count(), 0);
-  assert.equal(await header().getByRole('button').count(), 2);
+  assert.deepEqual(
+    await header()
+      .getByRole('button')
+      .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))),
+    ['RAWtisserie menu', 'Undo', 'Redo', 'Developer menu'],
+  );
   await shot('portrait');
 });
 
@@ -294,6 +300,13 @@ test('a preset is applied as a new instance from its + (no Shift on a phone)', a
     (n) => document.querySelectorAll('button[aria-label$=" presets"]').length === n + 1,
     before,
   );
+  // Undone and redone from the header.
+  const count = (n: number) =>
+    page.waitForFunction((n) => document.querySelectorAll('button[aria-label$=" presets"]').length === n, n);
+  await header().getByRole('button', { name: 'Undo' }).tap();
+  await count(before);
+  await header().getByRole('button', { name: 'Redo' }).tap();
+  await count(before + 1);
 });
 
 test('the crop bar is above the controls, the image left whole', async () => {

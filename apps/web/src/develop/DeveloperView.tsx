@@ -944,6 +944,10 @@ export function DeveloperView({
   const onReset = useStableCallback(() => setConfirmReset(true));
   const onUndo = useStableCallback(() => goto(history.end - 1));
   const onRedo = useStableCallback(() => goto(history.end + 1));
+  const canUndo = history.end > 0;
+  const canRedo = history.end < history.entries.length;
+  // The phone header's undo and redo: a new object only when one of them turns on or off.
+  const phoneUndo = useMemo(() => ({ canUndo, canRedo, onUndo, onRedo }), [canUndo, canRedo, onUndo, onRedo]);
 
   // ── Crop ──
   const frameAspect = frame ? frame.fullWidth / frame.fullHeight : 1;
@@ -1885,6 +1889,7 @@ export function DeveloperView({
                 panel={phone ? phonePanel : null}
                 onPanel={showPhonePanel}
                 onMenu={setPhoneMenu}
+                undo={phone ? phoneUndo : undefined}
               />
               {metadata && (
                 <ImportNotice
