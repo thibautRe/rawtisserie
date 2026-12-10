@@ -207,7 +207,8 @@ export const ScopePanel = memo(function ScopePanel({ settings, onChange, width, 
               {zoom}×
             </Button>
           )}
-          <ButtonGroup size="2xs" variant="outline" attached>
+          {/* The active mode subtle, as the UI's other toggles: orange is for tools and the primary action. */}
+          <ButtonGroup size="2xs" variant="ghost" attached>
             {MODES.map(({ mode: m, label, icon: Icon }) => {
               const on = open && mode === m;
               return (
@@ -216,8 +217,7 @@ export const ScopePanel = memo(function ScopePanel({ settings, onChange, width, 
                   aria-label={label}
                   aria-pressed={on}
                   title={label}
-                  variant={on ? 'solid' : 'outline'}
-                  colorPalette={on ? 'orange' : 'gray'}
+                  variant={on ? 'subtle' : 'ghost'}
                   onClick={() => onChange({ mode: m, open: true })}
                 >
                   <Icon />
