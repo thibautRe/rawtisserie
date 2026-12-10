@@ -9,8 +9,16 @@
  * Modules, tabs and sliders are known up front (`panelCatalog.ts`). Other controls
  * (buttons, selects) are found in the page: those of every module as the panel shows them
  * when it opens, then those of each module it shows (`seen`, kept for the tab's session).
+ *
+ * Presets and styles are there too ("lift" for Tones › Lift shadows), with their menus'
+ * icons. The one chosen is shown on the image (`onPreview`), with a preset's module alone
+ * in the panel; Enter applies it (`onApply`; Shift, as Shift+click in their menus: a preset
+ * as a new instance, a style's modules all appended). After a preset, its module keeps its
+ * place, as after a control, and its presets button has the focus; after a style, the
+ * panel goes back to where it was.
  */
-import { HStack, Input, Stack, Text } from '@chakra-ui/react';
+import { HStack, Icon, Input, Stack, Text } from '@chakra-ui/react';
+import { Bookmark, Palette } from 'lucide-react';
 import { type EditParams, MODULE_KINDS, type ModuleKind, hasKind } from '@rawtisserie/pipeline';
 import { type RefObject, useEffect, useMemo, useState } from 'react';
 import { MODULE_TITLES, instanceTitle } from './changes.ts';
@@ -18,6 +26,7 @@ import type { PanelFocus } from './modulePanel/chrome.tsx';
 import { SPOTLIGHT_SLIDERS, SPOTLIGHT_VIEWS } from './panelCatalog.ts';
 import {
   type ShownControls,
+  type SpotlightApply,
   type SpotlightControl,
   type SpotlightEntry,
   type SpotlightModule,
@@ -33,6 +42,16 @@ const SHOWN = 7;
 
 /** What Enter focuses, found again once the whole panel is back. */
 export type SpotlightTarget = { control: SpotlightControl } | { tab: string } | { first: true };
+
+/** A preset (on an instance, or a kind's future one) or a style, to preview or apply. */
+export type SpotlightPick =
+  { type: 'preset'; instance: string; kind: ModuleKind; id: string } | { type: 'style'; id: string };
+
+/** Presets and styles by name, for the spotlight. */
+export interface SpotlightApplies {
+  presets: Partial<Record<ModuleKind, readonly Omit<SpotlightApply, 'type'>[]>>;
+  styles: readonly Omit<SpotlightApply, 'type'>[];
+}
 
 /** What the spotlight was closed on: the module, where it was on screen, and what to focus. */
 export interface SpotlightResult {
@@ -124,18 +143,33 @@ export function findTarget(block: Element, target: SpotlightTarget): Found | nul
 }
 
 const targetOf = (e: SpotlightEntry): SpotlightTarget =>
-  e.control ? { control: e.control } : e.views.length ? { tab: e.views.at(-1)!.labels[0]! } : { first: true };
+  e.control
+    ? { control: e.control }
+    : e.apply && e.module
+      ? // A preset: its module's presets button (`PresetMenu`), not a control it would move.
+        { control: { kind: 'button', label: `${e.module.title} presets`, nth: 0 } }
+      : e.views.length
+        ? { tab: e.views.at(-1)!.labels[0]! }
+        : { first: true };
 
 const focusOf = (e: SpotlightEntry | undefined): PanelFocus | null =>
-  e ? { id: e.module.id, view: Object.fromEntries(e.views.map((v) => [v.field, v.value])) } : null;
+  e?.module ? { id: e.module.id, view: Object.fromEntries(e.views.map((v) => [v.field, v.value])) } : null;
 
-/** How an entry reads in the list: the module, the tabs named, the control. */
+const pickOf = (e: SpotlightEntry | undefined): SpotlightPick | null =>
+  !e?.apply
+    ? null
+    : e.apply.type === 'style'
+      ? { type: 'style', id: e.apply.id }
+      : { type: 'preset', instance: e.module!.id, kind: e.module!.kind as ModuleKind, id: e.apply.id };
+
+/** How an entry reads in the list: the module, the tabs named, the control (or preset, or style). */
 const describe = (e: SpotlightEntry) =>
   [
-    e.module.title,
+    e.module?.title,
     ...e.views.filter((v) => !v.isDefault || !e.control).map((v) => v.labels[0]),
     e.group,
     e.control?.label,
+    e.apply?.name,
   ]
     .filter(Boolean)
     .join(' › ');
@@ -143,17 +177,25 @@ const describe = (e: SpotlightEntry) =>
 export function Spotlight({
   params,
   imageFormat,
+  applies,
   panel,
   onFocus,
+  onPreview,
+  onApply,
   onClose,
 }: {
   params: EditParams;
   imageFormat: string | null;
+  applies: SpotlightApplies;
   /** The panel's modules. */
   panel: RefObject<HTMLElement | null>;
   /** What the panel shows meanwhile. */
   onFocus: (focus: PanelFocus | null) => void;
-  /** Closed: on what (Enter), or nothing (Esc). */
+  /** Show this preset or style on the image for now (null: neither). */
+  onPreview: (pick: SpotlightPick | null) => void;
+  /** Apply it (`more`: Shift); returns the instance a preset went to. Called before `onClose`. */
+  onApply: (pick: SpotlightPick, more: boolean) => string | null;
+  /** Closed: on what (Enter), or nothing (Esc, or a style applied). */
   onClose: (result: SpotlightResult | null) => void;
 }) {
   const [query, setQuery] = useState('');
@@ -181,20 +223,25 @@ export function Spotlight({
         SPOTLIGHT_VIEWS as Record<string, SpotlightView[]>,
         SPOTLIGHT_SLIDERS as Record<string, SpotlightSlider[]>,
         seen,
+        applies.presets,
+        applies.styles,
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `learnt`: `seen` grew.
-    [modules, learnt],
+    [modules, learnt, applies],
   );
   const matches = useMemo(() => rankEntries(query, entries).slice(0, SHOWN), [query, entries]);
   const entry = matches[Math.min(choice, matches.length - 1)]?.entry;
   const focus = focusOf(entry);
   const focusKey = JSON.stringify(focus);
   useEffect(() => onFocus(focus), [focusKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = pickOf(entry);
+  const pickKey = JSON.stringify(pick);
+  useEffect(() => onPreview(pick), [pickKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Once the panel shows the module (its tabs render a frame later): learn its controls,
   // and outline the match.
-  const block = () =>
-    entry && panel.current?.querySelector<HTMLElement>(`[data-instance="${CSS.escape(entry.module.id)}"]`);
+  const block = (id = entry?.module?.id) =>
+    id ? panel.current?.querySelector<HTMLElement>(`[data-instance="${CSS.escape(id)}"]`) : null;
   const target = entry ? targetOf(entry) : null;
   const targetKey = JSON.stringify(target);
   useEffect(() => {
@@ -220,9 +267,13 @@ export function Spotlight({
     };
   }, [focusKey, targetKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const close = (apply: boolean) => {
-    const b = apply ? block() : null;
-    const result = b && entry && target ? { id: entry.module.id, top: b.getBoundingClientRect().top, target } : null;
+  const close = (apply: boolean, more = false) => {
+    let id = apply ? entry?.module?.id : undefined;
+    const b = block(id);
+    const top = b?.getBoundingClientRect().top;
+    // A preset as a new instance: that one takes the module's place.
+    if (apply && pick) id = onApply(pick, more) ?? undefined;
+    const result = id && top !== undefined && target ? { id, top, target } : null;
     onFocus(null);
     onClose(result);
   };
@@ -232,8 +283,8 @@ export function Spotlight({
       <Input
         size="sm"
         autoFocus
-        placeholder="exp, filcon, cbm, temp…"
-        aria-label="Module, tab or control"
+        placeholder="exp, filcon, cbm, temp, vivid…"
+        aria-label="Module, tab, control, preset or style"
         fontFamily="numeric"
         value={query}
         onChange={(e) => {
@@ -241,7 +292,7 @@ export function Spotlight({
           setChoice(0);
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') close(true);
+          if (e.key === 'Enter') close(true, e.shiftKey);
           else if (e.key === 'Escape') close(false);
           else if (e.key === 'ArrowDown') setChoice((c) => Math.min(c + 1, matches.length - 1));
           else if (e.key === 'ArrowUp') setChoice((c) => Math.max(c - 1, 0));
@@ -268,6 +319,11 @@ export function Spotlight({
               onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
               onClick={() => setChoice(i)}
             >
+              {m.apply && (
+                <Icon size="xs" color="fg.subtle" aria-label={m.apply.type === 'style' ? 'Style' : 'Preset'}>
+                  {m.apply.type === 'style' ? <Palette /> : <Bookmark />}
+                </Icon>
+              )}
               <Text truncate>{describe(m)}</Text>
             </HStack>
           ))}

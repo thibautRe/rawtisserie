@@ -107,7 +107,7 @@ each time.
   Its menu compresses it to one entry per module, or resets it to the photo as imported.
 - Compare the edit with an earlier entry of its history (the original included) or with
   another version of the photo, side by side or split.
-- A spotlight (Ctrl/⌘+P or Ctrl/⌘+K, experimental) to jump to any slider by typing a few letters.
+- A spotlight (Ctrl/⌘+P or Ctrl/⌘+K, experimental) to jump to any slider, or apply a preset or a style, by typing a few letters.
 
 ### Modules
 

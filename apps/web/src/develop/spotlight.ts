@@ -7,7 +7,9 @@
  *
  * Modules, tabs and sliders are known up front (`SPOTLIGHT_VIEWS`, `SPOTLIGHT_SLIDERS`);
  * other controls (buttons, selects) only as the panel has shown them (`ControlIndex`,
- * from the page).
+ * from the page). Presets and styles are entries too (`SpotlightApply`): named by their
+ * name, then "preset" or "style", a preset's module's title first and skippable
+ * ("lift" or "tone lift" for Tones › Lift shadows), and ranked a bit lower (`APPLIED`).
  */
 import { fold } from '../lib/fuzzy.ts';
 
@@ -61,14 +63,24 @@ export interface ShownControls {
 /** Controls seen, by instance id, then by its views (JSON). */
 export type ControlIndex = ReadonlyMap<string, ReadonlyMap<string, ShownControls>>;
 
+/** A preset or a style, applied by the entry rather than shown. */
+export interface SpotlightApply {
+  type: 'preset' | 'style';
+  id: string;
+  name: string;
+}
+
 export interface SpotlightEntry {
-  module: SpotlightModule;
+  /** Null for a style (it's about the whole recipe). */
+  module: SpotlightModule | null;
   /** The views it shows, in order (a parent before what's under it). */
   views: readonly SpotlightView[];
   /** What it's about: a control, or the last view's tab, or (neither) the module. */
   control: SpotlightControl | null;
   /** The control's group, when its label repeats in the module. */
   group?: string;
+  /** A preset of the module, or a style. */
+  apply?: SpotlightApply;
   words: readonly string[];
 }
 
@@ -83,9 +95,14 @@ export const wordsOf = (label: string) =>
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 
-/** Each word skipped costs this; each word left after the last part, `TRAILING`. */
+/**
+ * Each word skipped costs this; each word left after the last part, `TRAILING`. A preset
+ * or a style costs `APPLIED` more: what the panel shows comes first, unless the name is a
+ * clearly better match ("vib" is Vibrance, not a style "Vintage vibes").
+ */
 const SKIP = 1;
 const TRAILING = 0.25;
+const APPLIED = 1;
 
 /**
  * How well `query` abbreviates `words` as a whole: each part of it is a prefix of a later
@@ -118,20 +135,23 @@ export function abbreviationScore(query: string, words: readonly string[]): numb
 /** What an entry shows and focuses, as a key: one entry per key. */
 export const entryKey = (e: SpotlightEntry) =>
   [
-    e.module.id,
+    e.apply ? `${e.apply.type}:${e.apply.id}` : '',
+    e.module?.id ?? '',
     ...e.views.map((v) => `${v.field}=${v.value}`),
     e.control ? `${e.control.label}#${e.control.nth}` : '',
   ].join('|');
 
 /**
- * The entries for `modules`: each module, its tabs, its sliders (known up front), and the
- * other controls `index` has seen on it (buttons, selects).
+ * The entries for `modules`: each module, its tabs, its sliders (known up front), the
+ * other controls `index` has seen on it (buttons, selects), and its presets; then `styles`.
  */
 export function buildEntries(
   modules: readonly SpotlightModule[],
   views: Readonly<Record<string, readonly SpotlightView[]>>,
   sliders: Readonly<Record<string, readonly SpotlightSlider[]>>,
   index: ControlIndex,
+  presets: Readonly<Record<string, readonly Omit<SpotlightApply, 'type'>[]>> = {},
+  styles: readonly Omit<SpotlightApply, 'type'>[] = [],
 ): SpotlightEntry[] {
   const out: SpotlightEntry[] = [];
   for (const module of modules) {
@@ -169,6 +189,14 @@ export function buildEntries(
         out.push({ module, views: path, control, words: [...title, ...named(path), ...own] });
       }
     }
+    for (const p of presets[module.kind] ?? []) {
+      const apply = { type: 'preset' as const, id: p.id, name: p.name };
+      out.push({ module, views: [], control: null, apply, words: [...title, ...wordsOf(p.name), 'preset'] });
+    }
+  }
+  for (const s of styles) {
+    const apply = { type: 'style' as const, id: s.id, name: s.name };
+    out.push({ module: null, views: [], control: null, apply, words: [...wordsOf(s.name), 'style'] });
   }
   return out;
 }
@@ -179,19 +207,21 @@ export function rankEntries(query: string, entries: readonly SpotlightEntry[]): 
   if (!q) return [];
   const best = new Map<string, SpotlightMatch & { order: number }>();
   entries.forEach((entry, order) => {
-    const score = abbreviationScore(q, entry.words);
-    if (score === null) return;
+    const matched = abbreviationScore(q, entry.words);
+    if (matched === null) return;
+    const score = entry.apply ? matched - APPLIED : matched;
     const key = entryKey(entry);
     const old = best.get(key);
     if (!old || old.score < score) best.set(key, { entry, score, order });
   });
   const defaults = (e: SpotlightEntry) => e.views.filter((v) => v.isDefault).length;
-  // Ties: views that are shown anyway last, then fewer words (Exposure before
-  // Multiple exposure), then the panel's order.
+  // Ties: presets and styles after what the panel shows, views that are shown anyway
+  // last, then fewer words (Exposure before Multiple exposure), then the panel's order.
   return [...best.values()]
     .sort(
       (a, b) =>
         b.score - a.score ||
+        Number(!!a.entry.apply) - Number(!!b.entry.apply) ||
         defaults(a.entry) - defaults(b.entry) ||
         a.entry.words.length - b.entry.words.length ||
         a.order - b.order,

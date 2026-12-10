@@ -11,6 +11,9 @@ import {
   AUTO_RECIPE_LABEL,
   AUTO_RECIPE_LABELS,
   applyStyle,
+  applyModulePreset,
+  PRESET_KINDS,
+  SINGLE_INSTANCE_KINDS,
   forPhoto,
   clearAutoTunes,
   exportFilename,
@@ -50,9 +53,10 @@ import { ModeBar, ModeBarCompact, ModeBarDone } from './ModeBar.tsx';
 import type { DetachedMenu } from './detachedMenu.ts';
 import { PickOverlay } from './PickOverlay.tsx';
 import { RANGES, pickedRange } from './masks.ts';
-import { instanceTitle } from './changes.ts';
+import { MODULE_TITLES, instanceTitle } from './changes.ts';
+import { presetTarget } from './modulePanel/chrome.tsx';
 import { CompareMenu } from './CompareMenu.tsx';
-import { Spotlight } from './Spotlight.tsx';
+import { Spotlight, type SpotlightApplies, type SpotlightPick, type SpotlightResult } from './Spotlight.tsx';
 import { useSpotlightPanel } from './useSpotlightPanel.ts';
 import {
   type CompareLayout,
@@ -1354,6 +1358,61 @@ export function DeveloperView({
   );
   const onCreateStyle = useStableCallback(() => setCreatingStyle(true));
 
+  // ── Presets and styles in the spotlight (roadmap 2.6): previewed like the styles menu's ──
+  const spotlightApplies = useMemo<SpotlightApplies>(
+    () => ({
+      presets: Object.fromEntries(
+        PRESET_KINDS.map((k) => [k, (presets.modulePresets[k] ?? []).map(({ id, name }) => ({ id, name }))]),
+      ),
+      // As the styles menu: with an account.
+      styles: presets.save ? presets.styles.map(({ id, name }) => ({ id, name })) : [],
+    }),
+    [presets.modulePresets, presets.styles, presets.save],
+  );
+  /** What `pick` makes of `p`: the recipe, the instance a preset went to, the history's label. */
+  const withPick = (p: EditParams, pick: SpotlightPick, more: boolean): [EditParams, string | null, string] | null => {
+    if (pick.type === 'style') {
+      const style = presets.styles.find((s) => s.id === pick.id);
+      return style
+        ? [
+            forPhoto(applyStyle(p, style.payload, more), metadata),
+            null,
+            `Style: ${style.name}${more ? ' (appended)' : ''}`,
+          ]
+        : null;
+    }
+    const preset = presets.modulePresets[pick.kind]?.find((x) => x.id === pick.id);
+    if (!preset) return null;
+    const m = p.modules.find((x) => x.id === pick.instance);
+    // As the preset menu's Shift: onto a new instance, when the kind takes more.
+    const asNew = more && !!m && !SINGLE_INSTANCE_KINDS.includes(pick.kind);
+    const [next, target] = presetTarget(p, pick.kind, pick.instance, asNew);
+    const title = m ? instanceTitle(p, m) : MODULE_TITLES[pick.kind];
+    return [
+      applyModulePreset(next, pick.kind, target, preset.payload),
+      target,
+      `${title}: preset ${preset.name}${asNew ? ' (new instance)' : ''}`,
+    ];
+  };
+  const onSpotlightPreview = useStableCallback((pick: SpotlightPick | null) =>
+    stylePreview.preview(pick && ((p) => withPick(p, pick, false)?.[0] ?? p)),
+  );
+  const onSpotlightApply = useStableCallback((pick: SpotlightPick, more: boolean) => {
+    const made = withPick(stylePreview.end(), pick, more);
+    if (!made) return null;
+    if (pick.type === 'style') {
+      setCropDraft(null);
+      setGuides(null);
+    }
+    commit(made[0], made[2]);
+    return made[1];
+  });
+  // Closed on anything, or on nothing: the recipe from before the previews (an applied one is committed).
+  const onSpotlightClose = useStableCallback((result: SpotlightResult | null) => {
+    stylePreview.end();
+    spotlight.onClose(result);
+  });
+
   // ── Copy and paste (roadmap 8.6) ──
   const clipboard = useClipboard();
   const [copying, setCopying] = useState(false);
@@ -2116,9 +2175,12 @@ export function DeveloperView({
                   <Spotlight
                     params={params}
                     imageFormat={metadata?.imageFormat ?? null}
+                    applies={spotlightApplies}
                     panel={spotlight.panel}
                     onFocus={spotlight.setFocus}
-                    onClose={spotlight.onClose}
+                    onPreview={onSpotlightPreview}
+                    onApply={onSpotlightApply}
+                    onClose={onSpotlightClose}
                   />
                 </Box>
               )}

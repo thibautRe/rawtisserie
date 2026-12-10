@@ -136,13 +136,14 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 > the panel has shown them. A first version drove the slider with the mouse, pointer locked:
 > dropped, trapping the pointer felt wrong. To try, before deciding what 2.6 is.
 >
-> **Next for the spotlight** (asked 2026-12-10, M): presets and styles as entries ("lift
-> shado" finds the built-in Lift Shadows preset), told apart from controls and from each
-> other by their icons (the presets' bookmark, the styles' menu icon). Enter applies one
-> (Shift: a preset as a new instance, as in its menu), and moving through the matches
-> could preview it as hovering does. Open: whether a preset's entry shows its module
-> alone (as a control's does) or the whole panel, and how many of them rank among
-> controls with the same words.
+> **Presets and styles** (2026-12-10): entries too ("lift" finds Tones › Lift shadows), with
+> their menus' icons (bookmark, palette), by name then "preset"/"style", a preset's module
+> title first and skippable, ranked a point below controls so the panel's own come
+> first. The match is previewed on the image as hovering does, a preset with its module
+> alone in the panel and its presets button outlined; Enter applies it (Shift: a preset
+> as a new instance, a style appended, as in the menus), a preset's module keeping its
+> place with its presets button focused; after a style the panel goes back to where it
+> was. Styles only with an account, as their menu.
 
 **Required for 1.0** (decided 2026-11-21). Needs brainstorming and prototyping before
 it's planned. The idea is a primarily

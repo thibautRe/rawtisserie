@@ -170,6 +170,26 @@ test('Esc: back to where the panel was, nothing focused there; another match wit
   await page.keyboard.press('Escape');
 });
 
+test('lift: a preset, shown with its module; Esc leaves it, Enter applies it in place', async () => {
+  const applied = page.getByText(/^Tones: preset Lift shadows/);
+  await open('lift');
+  const option = spotlight().getByRole('option').first();
+  assert.match((await option.textContent())!, /Tones › Lift shadows/);
+  assert.equal(await option.getByLabel('Preset').count(), 1);
+  assert.deepEqual(await shownModules(), ['Tones']);
+  await shot('lift');
+  await page.keyboard.press('Escape');
+  await spotlight().waitFor({ state: 'detached' });
+  await page.waitForTimeout(300);
+  assert.equal(await applied.count(), 0);
+
+  await open('lift');
+  await enter('Tones');
+  await applied.first().waitFor({ timeout: 30_000 });
+  assert.equal(await applied.count(), 1);
+  assert.equal(await page.locator(':focus').getAttribute('aria-label'), 'Tones presets');
+});
+
 test('every slider of the catalogue is where it says: the spotlight focuses each one', async () => {
   const modules = MODULE_KINDS.map((kind: ModuleKind) => ({ id: kind, kind, title: MODULE_TITLES[kind] }));
   const entries = buildEntries(
@@ -189,7 +209,7 @@ test('every slider of the catalogue is where it says: the spotlight focuses each
   const wrong: string[] = [];
   let checked = 0;
   for (const e of entries) {
-    if (!e.control || conditional.has(`${e.module.kind}:${e.control.label}`)) continue;
+    if (!e.module || !e.control || conditional.has(`${e.module.kind}:${e.control.label}`)) continue;
     // Modules this photo doesn't have (instances have their own ids: the kind's title finds them).
     if (!shown.has(e.module.kind) && !(await idOf(e.module.title))) continue;
     await page.keyboard.press('Control+Space');

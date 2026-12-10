@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MODULE_KINDS } from '@rawtisserie/pipeline';
+import { BUILTIN_PRESETS, BUILTIN_STYLES, MODULE_KINDS } from '@rawtisserie/pipeline';
 import { MODULE_TITLES } from './changes.ts';
 import { SPOTLIGHT_SLIDERS, SPOTLIGHT_VIEWS } from './panelCatalog.ts';
 import {
@@ -60,10 +60,21 @@ const staticSliders: Record<string, SpotlightSlider[]> = {
 const index: ControlIndex = new Map([
   ['m4', new Map([['{}', { views: {}, controls: [{ kind: 'button' as const, label: 'Auto-tune filmic', nth: 0 }] }]])],
 ]);
-const entries = buildEntries(modules, views, staticSliders, index);
+const presets = {
+  exposure: [{ id: 'p1', name: 'Vignette' }],
+  toneCurve: [{ id: 'p2', name: 'Lift shadows' }],
+  colorBalance: [{ id: 'p3', name: 'Vivid' }],
+};
+const styles = [{ id: 's1', name: 'Vintage vibes' }];
+const entries = buildEntries(modules, views, staticSliders, index, presets, styles);
 const top = (q: string) => {
   const e = rankEntries(q, entries)[0]?.entry;
-  return e && [e.module.id, ...e.views.map((v) => v.value), e.control?.label ?? ''].join(' ').trim();
+  return (
+    e &&
+    [e.module?.id, ...e.views.map((v) => v.value), e.control?.label ?? '', e.apply && `${e.apply.type} ${e.apply.name}`]
+      .filter(Boolean)
+      .join(' ')
+  );
 };
 
 test('words are prefixes in order, skipping some', () => {
@@ -95,7 +106,7 @@ test('a control without its module, the nearest first', () => {
   assert.deepEqual(
     rankEntries('temp', entries)
       .slice(0, 2)
-      .map((m) => m.entry.module.id),
+      .map((m) => m.entry.module?.id),
     ['m2', 'm3'],
   );
   assert.equal(top('vib'), 'm3 master Vibrance');
@@ -111,6 +122,20 @@ test('sliders known up front: on tabs never shown, and named by their group', ()
   assert.deepEqual(rankEntries('cbchsh', entries)[0]!.entry.control, { kind: 'slider', label: 'Shadows', nth: 0 });
 });
 
+test('presets and styles: by name, after what the panel shows', () => {
+  assert.equal(top('lift'), 'toneCurve preset Lift shadows');
+  assert.equal(top('tonlift'), 'toneCurve preset Lift shadows');
+  assert.equal(top('vig'), 'm1 preset Vignette');
+  assert.equal(top('vintage'), 'style Vintage vibes');
+  assert.equal(top('style'), 'style Vintage vibes');
+  assert.equal(top('expvig'), 'm1 preset Vignette');
+  // The module, and its controls, before its presets.
+  assert.equal(top('exp'), 'm1');
+  assert.equal(top('vib'), 'm3 master Vibrance');
+  assert.equal(top('vivid'), 'm3 preset Vivid');
+  assert.equal(top('cbviv'), 'm3 preset Vivid');
+});
+
 test('in the real catalogue, every slider typed out in full comes first', () => {
   const all = buildEntries(
     MODULE_KINDS.map((kind) => ({ id: kind, kind, title: MODULE_TITLES[kind] })),
@@ -122,9 +147,18 @@ test('in the real catalogue, every slider typed out in full comes first', () => 
         new Map([['{}', { views: {}, controls: [{ kind: 'button' as const, label: 'Reset Exposure', nth: 0 }] }]]),
       ],
     ]),
+    Object.groupBy(BUILTIN_PRESETS, (p) => p.moduleKind),
+    BUILTIN_STYLES,
   );
   const sliders = all.filter((e) => e.control?.kind === 'slider');
   assert.ok(sliders.length > 150, `${sliders.length} sliders`);
   const wrong = sliders.filter((e) => rankEntries(e.words.join(''), all)[0]?.entry !== e).map((e) => e.words.join(' '));
   assert.deepEqual(wrong, []);
+  // And every built-in preset typed out in full, after its module's title.
+  const named = all.filter((e) => e.apply?.type === 'preset');
+  assert.equal(named.length, BUILTIN_PRESETS.length);
+  const lost = named
+    .filter((e) => rankEntries([...wordsOf(e.module!.title), ...wordsOf(e.apply!.name)].join(''), all)[0]?.entry !== e)
+    .map((e) => e.words.join(' '));
+  assert.deepEqual(lost, []);
 });
