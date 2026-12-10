@@ -363,11 +363,13 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
             };
             const enabled = m?.enabled ?? false;
             const modified = isInstanceModified(params, kind, id, original);
-            // Off with its default settings and no mask (or a kind whose settings rarely
-            // matter): the header only, unless unfolded by hand or shown by the spotlight.
-            const foldable =
+            // Folded by default when off with its default settings and no mask (or a kind
+            // whose settings rarely matter); any module folds or unfolds by its title, and
+            // the spotlight shows a folded one meanwhile.
+            const foldedByDefault =
               ALWAYS_FOLDABLE.includes(kind) ||
               (!enabled && (!m || (!m.mask && JSON.stringify(m.params) === JSON.stringify(e.defaults))));
+            const folded = e.view.folded ?? foldedByDefault;
             return (
               <Module
                 instanceId={id}
@@ -375,16 +377,12 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
                 title={title}
                 enabled={enabled}
                 modified={modified}
-                fold={
-                  foldable
-                    ? {
-                        collapsed: !e.view.expanded && only?.id !== id && props.revealed !== id,
-                        onChange: (collapsed) => e.setView({ expanded: !collapsed }),
-                      }
-                    : undefined
-                }
+                fold={{
+                  collapsed: folded && only?.id !== id && props.revealed !== id,
+                  onChange: (collapsed) => e.setView({ folded: collapsed }),
+                }}
                 // The spotlight's Enter focuses a control: it stays unfolded once the spotlight closes.
-                onFocusControls={foldable && !e.view.expanded ? () => e.setView({ expanded: true }) : undefined}
+                onFocusControls={folded ? () => e.setView({ folded: false }) : undefined}
                 onToggle={(on) =>
                   commit((p) => updateInstance(p, kind, id, { enabled: on, params: m ? undefined : e.defaults }))
                 }
@@ -439,7 +437,7 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
                               // Shown open, though off and unchanged: it was added to be edited.
                               setViews((v) => ({
                                 ...v,
-                                [added.id]: { ...DEFAULT_VIEW, ...v[added.id], expanded: true },
+                                [added.id]: { ...DEFAULT_VIEW, ...v[added.id], folded: false },
                               }));
                               scrollToInstance(added.id);
                             }

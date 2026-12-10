@@ -154,10 +154,7 @@ export function Module({
   actions?: React.ReactNode;
   onToggle: (enabled: boolean) => void;
   onReset: () => void;
-  /**
-   * For a module that's off and unchanged: whether it shows its header only, and how its
-   * title unfolds or folds it. Absent otherwise (always unfolded).
-   */
+  /** Whether it shows its header only, and how its title folds or unfolds it. Absent: always unfolded. */
   fold?: { collapsed: boolean; onChange: (collapsed: boolean) => void };
   /** The focus went into the controls (the spotlight's Enter does it). */
   onFocusControls?: () => void;
@@ -377,8 +374,11 @@ export interface InstanceView {
   maskOpen: boolean;
   /** Mask ranges as they were when switched off, to bring back when switched on. */
   maskRanges: Partial<Record<RangeKey, MaskRange>>;
-  /** Unfolded by hand, though off and unchanged (such a module shows its header only). */
-  expanded: boolean;
+  /**
+   * Folded or unfolded by hand; null: as by default (folded when off and unchanged, or
+   * a kind whose settings rarely matter, as Lens correction).
+   */
+  folded: boolean | null;
 }
 
 export const DEFAULT_VIEW: InstanceView = {
@@ -397,7 +397,7 @@ export const DEFAULT_VIEW: InstanceView = {
   angles: {},
   maskOpen: false,
   maskRanges: {},
-  expanded: false,
+  folded: null,
 };
 
 /** Scroll a spot's row into view within its list (but not the panel). */

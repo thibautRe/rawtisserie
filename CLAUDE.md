@@ -349,9 +349,10 @@ documentation site) are in docs/guide/.
   or a render picks up a stale one. `tests/diffuse_jobs.rs` checks it's the same render. Pool size is capped at 4: more
   workers starve the main thread on hyperthreaded laptops. Findings and dead ends are in
   `docs/PERFORMANCE.md`; read it before another performance pass.
-- A module that's off with its default settings and no mask, and Lens correction always,
-  is folded to its header (`Module`'s `fold`; unfolded by its title, by switching it on,
-  by being added as an instance, or by the spotlight: `revealed`). Folded, its controls
+- Any module folds to its header by its title (`Module`'s `fold`, `InstanceView.folded`;
+  null: as by default). By default, one that's off with its default settings and no
+  mask, and Lens correction always, is folded (unfolded by switching it on, by being
+  added as an instance, or by the spotlight: `revealed`). Folded, its controls
   stay in the page, hidden, for the spotlight to find: a button that must stay at hand
   goes in the header (`Actions`, as Geometry's crop and guides). Browser checks that
   use a folded module's controls open it first.
