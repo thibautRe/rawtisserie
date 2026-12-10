@@ -495,7 +495,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
           { value: 4, count: 1 },
           { value: 5, count: 1 },
         ],
-        ranges: { total: PHOTOS.length },
+        ranges: { total: PHOTOS.length, bytes: 3 * 1024 ** 3 },
         imports: IMPORTS,
         collections: [
           { value: 'c1109', count: 4 },
@@ -3167,6 +3167,12 @@ test('Ctrl+A selects every photo the filters match, loaded or not; actions on it
   await dialog.getByRole('button', { name: 'Move to trash' }).click();
   await page.getByText('Moved 600 photos to the trash').waitFor();
   assert.deepEqual(sent.find((r) => r.path === '/api/versions/delete')?.body, { filter: 'q=many', except: [] });
+});
+
+test('the status bar says how much the photos listed weigh, by the facets', async () => {
+  await open('/');
+  await page.getByText('6 photos').waitFor();
+  await page.getByTitle('Their original files, in all').getByText('3.0 GB').waitFor();
 });
 
 test('the info panel keeps its layout from one photo to several: a stack where the preview was', async () => {

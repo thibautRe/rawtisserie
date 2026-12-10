@@ -1,6 +1,7 @@
 import { Button, CloseButton, HStack, Separator, Slider, Spinner, Text } from '@chakra-ui/react';
 import { Grid3x3, Info } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
+import { formatBytes } from '../lib/format.ts';
 import { photoCount } from './selectionText.ts';
 
 /** Photos per row: the range and default, and where it's remembered, on wide screens and phones. */
@@ -45,6 +46,7 @@ export const LibraryStatusBar = memo(function LibraryStatusBar({
   selected,
   allMatching = false,
   total,
+  bytes,
   developing,
   loading,
   columns,
@@ -55,6 +57,8 @@ export const LibraryStatusBar = memo(function LibraryStatusBar({
   /** The selection is every photo the filters match, but those unticked (roadmap 8.13). */
   allMatching?: boolean;
   total: number;
+  /** The listed photos' original files, in bytes (the library's facets; none: not shown). */
+  bytes?: number;
   /** Photos in the pages that are in whose previews are being rendered. */
   developing: number;
   /** Pages being fetched. */
@@ -71,6 +75,11 @@ export const LibraryStatusBar = memo(function LibraryStatusBar({
           ? `All ${photoCount(total)} selected`
           : `${selected ? `${selected.toLocaleString('en-US')} of ` : ''}${photoCount(total)}${allMatching ? ' selected' : ''}`}
       </Text>
+      {bytes !== undefined && (
+        <Text textStyle="2xs" color="fg.subtle" title="Their original files, in all" {...NUMERIC}>
+          {formatBytes(bytes)}
+        </Text>
+      )}
       {developing > 0 && (
         <>
           <Separator orientation="vertical" h="4" />

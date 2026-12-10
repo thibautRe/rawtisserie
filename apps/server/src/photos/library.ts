@@ -109,7 +109,7 @@ async function allFacetsOf(scope: Scope, filters: PhotoFilters, imports: boolean
   const notByCollection = whereClause(scope, { ...filters, collection: undefined });
   // Formats too: the filter is a checklist of them.
   const notByFormat = whereClause(scope, { ...filters, format: undefined });
-  const [cameras, lenses, formats, tags, ratings, ranges, importRows, collections] = await Promise.all([
+  const [cameras, lenses, formats, tags, ratings, ranges, importRows, collections, files] = await Promise.all([
     facet('camera_model'),
     facet('lens'),
     db.query(sql`
@@ -136,8 +136,21 @@ async function allFacetsOf(scope: Scope, filters: PhotoFilters, imports: boolean
     db.query(sql`
       SELECT p.collection_id AS value, count(*)::int AS count FROM ${VERSIONS_FROM}
       WHERE ${notByCollection} GROUP BY 1`),
+    // Each photo's file once, however many of its versions match.
+    db.query(sql`
+      SELECT coalesce(sum(file_size), 0)::float8 AS bytes FROM photos
+      WHERE id IN (SELECT p.id FROM ${VERSIONS_FROM} WHERE ${where})`) as Promise<{ bytes: number }[]>,
   ]);
-  return { cameras, lenses, formats, tags, ratings, ranges: ranges[0], imports: importRows, collections } as Facets;
+  return {
+    cameras,
+    lenses,
+    formats,
+    tags,
+    ratings,
+    ranges: { ...ranges[0], bytes: files[0]!.bytes },
+    imports: importRows,
+    collections,
+  } as Facets;
 }
 
 /**

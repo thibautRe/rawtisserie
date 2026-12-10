@@ -29,6 +29,7 @@ import {
   useBulkUpdate,
   useCollections,
   useDuplicateVersion,
+  useFacets,
   useLibraryPhotos,
   useMoveToCollection,
   keepListed,
@@ -88,6 +89,8 @@ export function LibraryPage() {
   const { data: me } = useMe();
   const access = useLibraryAccess();
   const search = useLibrarySearch();
+  // The sidebar's (the same query): the status bar's size of the photos listed.
+  const { data: facets } = useFacets(search.search);
   // Phones (roadmap 10.1): the filters and the info panel in drawers, a tap opens the
   // loupe (a long press selects), whose menu has Develop (10.2).
   const narrow = useNarrow();
@@ -945,6 +948,7 @@ export function LibraryPage() {
             selected={grid.count}
             allMatching={grid.allMatching}
             total={total}
+            bytes={facets?.ranges.bytes}
             developing={photos.filter((p) => p.renderStatus === 'pending').length}
             loading={library.isFetching && !library.isPending}
             columns={columns}

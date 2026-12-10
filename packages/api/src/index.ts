@@ -406,6 +406,8 @@ export interface Facets {
     apertureMax: number | null;
     /** Versions without any tag. */
     untagged: number;
+    /** The photos' original files, in bytes: each once, however many of its versions match. */
+    bytes: number;
   };
 }
 
