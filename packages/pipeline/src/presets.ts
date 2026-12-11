@@ -53,6 +53,7 @@ import {
 } from './params.ts';
 import { type Shape, freshShapeId, isRasterShape, normalizeShape } from './shapes.ts';
 import { type MixerPrimaries, RGB_WHITE, mixerRows, primariesToMatrix } from './mixer.ts';
+import { BUILTIN_LUTS } from './luts.ts';
 
 /**
  * Kinds a module preset can be saved for. Geometry belongs to one image. Retouch spots
@@ -718,6 +719,14 @@ export const FILM_LOOKS: readonly ModulePreset[] = [
   }),
 ];
 
+/**
+ * A preset per built-in LUT (not the retired ones), so that the spotlight finds them: it
+ * sets the LUT and keeps the instance's interpolation and strength.
+ */
+const LUT_PRESETS: readonly ModulePreset[] = BUILTIN_LUTS.filter((l) => !l.retired).map((l) =>
+  builtIn('lut', l.name.toLowerCase().replaceAll(' ', '-'), l.name, { lut: { id: l.id, name: l.name } }),
+);
+
 /** A diffuse or sharpen preset, as Ansel's: every parameter set, from zero. */
 interface DiffuseSettings {
   iterations: number;
@@ -917,6 +926,7 @@ export const BUILTIN_PRESETS: readonly ModulePreset[] = [
     highlights: { ...defaultModuleParams.colorBalance.highlights, temperature: 9000 },
   }),
   ...FILM_LOOKS,
+  ...LUT_PRESETS,
   builtIn('filmic', 'high-contrast', 'High contrast', { contrast: 1.45 }),
   builtIn('filmic', 'low-contrast', 'Low contrast', { contrast: 1 }),
   // Diffuse or sharpen: Ansel's presets (`diffuse.c`), each setting every parameter.
