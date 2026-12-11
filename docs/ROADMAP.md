@@ -277,22 +277,25 @@ LUTs' film looks, which carry their stocks' contrast and so double filmic's. Ope
 - Hue shifts by hue (film's own twists, beyond what crosstalk gives): colour primaries
   may already cover it, more so with 4.21's own hues.
 
-### 4.21 Colour primaries: hues of one's own, and hue contrast (L)
+### 4.21 Colour primaries: hues of one's own, and hue contrast (L) — done
 
-Primaries move six fixed colours: an orange is only reachable through red or yellow.
-Decided 2026-12-11: extend the module rather than add a "selective colour" one.
+> **Done** 2026-12-11. Up to six own hues (`hues`, `MAX_OWN_HUES`) join the six on the
+> ring of control colours, each on the gamut's edge between the primaries around it at
+> the hue of the colour read; edges join ring neighbours (`ops/primaries.rs`: `ring`,
+> 128-bit anchor masks, own hues' angles in `WeightsKey`). Picked with the pipette beside
+> the swatches (`PickTool` `ownHue`): the area is kept in sensor coordinates and its
+> colour read as the module's auto-tune reads it (`Developer::own_hue_colors`, A reads
+> them all again; the render and zoom workers and agents' `auto_tune` too). Every
+> control colour has a hue contrast (`contrast`: the edge midpoints on either side
+> turned a quarter of the way at 100 %). Presets and styles keep own hues' colours, not
+> their areas. Without own hues or contrast, golden images are unchanged.
 
-- **Hues of one's own** beside the six: picked from the photo (`PickTool`, as a mask's
-  ranges), saved as the picked area in sensor coordinates and the colour read there, so
-  an edit earlier in the pipeline doesn't move it silently. Re-reading the area (A, like
-  the auto-tunes) updates the colour. Each gets hue, saturation and brightness like the
-  primaries.
-- **Hue contrast** per hue (own or primary): pushes neighbouring hues away from it
-  ("decorrelate", more hue separation) or, negative, pulls them towards it.
-- Open: how many hues one instance holds; how they share `hueSmoothing`'s reach with the
-  six (each its own width?); whether the six become ordinary nodes; darktable's rgb
-  primaries (8.15) and presets (`PRESET_GROUPS`) follow; mirrored in Rust and TS, with
-  `describe_module` for agents.
+Primaries moved six fixed colours: an orange was only reachable through red or yellow.
+Decided 2026-12-11: extend the module rather than add a "selective colour" one. Open:
+
+- Own hues share `hueSmoothing`'s reach with the six; a width per hue if it's wanted.
+- The picked area isn't shown on the image; an own hue's sliders aren't in the
+  spotlight (they exist per photo).
 
 ### 4.2 Presets (M) — partly done
 

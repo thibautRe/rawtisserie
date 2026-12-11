@@ -144,7 +144,9 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
   the channels in proportion to their own level, as film layers act on one another, so
   saturated colours keep their purity. Colour
   calibration's mixer has a strength up to 200 % too.
-- Colour primaries: shift six control colours' hue, saturation and brightness.
+- Colour primaries: shift six control colours' hue, saturation and brightness, and up
+  to six more of your own picked from the photo (an orange, a skin tone) with the
+  pipette. Hue contrast pushes neighbouring hues apart, or pulls them together.
 - Creative 3D LUTs: a few built-in film looks, or your own `.cube` and Hald CLUT PNG
   files, previewed as you hover them, at the strength you choose.
 
