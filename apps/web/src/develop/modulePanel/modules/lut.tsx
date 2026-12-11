@@ -3,6 +3,7 @@ import { NativeSelect, Stack, Text } from '@chakra-ui/react';
 import { type EditParams, updateInstance, LUT_INTERPOLATIONS, type LutInterpolation } from '@rawtisserie/pipeline';
 import { LutMenu } from '../../LutMenu.tsx';
 import type { LutChoice } from '../../luts.ts';
+import { ParamSlider } from '../../ParamSlider.tsx';
 import { SelectRow } from '../chrome.tsx';
 import { INTERPOLATION_LABELS } from '../curves.ts';
 import { type ControlsProps, type ModulePanelProps, usePanel } from '../panel.ts';
@@ -62,6 +63,15 @@ export function LutControls({
           </NativeSelect.Root>
         )}
       </SelectRow>
+      <ParamSlider
+        label="Strength"
+        min={0}
+        max={1}
+        step={0.01}
+        scale={100}
+        format={(s) => `${(s * 100).toFixed(0)} %`}
+        {...e.bind('strength')}
+      />
       {current && !current.id && (
         <Text textStyle="xs" color="fg.warning" data-lut-waiting>
           “{current.name}” isn’t one of your LUTs yet

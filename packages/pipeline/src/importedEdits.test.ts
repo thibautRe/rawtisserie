@@ -282,6 +282,7 @@ test('a LUT is referred to by name until the user has one of that name', async (
   assert.deepEqual(astiaInstance.params, {
     lut: { id: 'a'.repeat(64), name: 'Fuji Astia 100 Generic', path: astia },
     interpolation: 'trilinear',
+    strength: 1,
   });
   assert.deepEqual(
     withLuts.report.items.map((i) => i.status),

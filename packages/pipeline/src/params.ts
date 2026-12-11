@@ -359,6 +359,8 @@ export interface ModuleParams {
     /** The LUT; none does nothing. */
     lut: LutRef | null;
     interpolation: LutInterpolation;
+    /** How much of the LUT's change applies, 0 (none) to 1 (all of it): its output mixed with its input. */
+    strength: number;
   };
 }
 
@@ -1025,6 +1027,7 @@ export const defaultModuleParams: { readonly [K in ModuleKind]: ModuleParams[K] 
   lut: {
     lut: null,
     interpolation: 'tetrahedral',
+    strength: 1,
   },
 });
 

@@ -325,6 +325,7 @@ fn luts_render_the_same_in_strips_and_survive_releasing_the_cache() {
     p.add(Lut {
         lut: Some(LutRef { id: id.clone(), name: "test".into(), path: None }),
         interpolation: Interpolation::Tetrahedral,
+        ..Lut::default()
     });
     let looked = dev.render(&p, SIZE, Quality::Final);
     assert_ne!(looked.data, plain.data);
@@ -356,6 +357,8 @@ fn luts_render_the_same_in_strips_and_survive_releasing_the_cache() {
     p.add(Lut {
         lut: Some(LutRef { id: id.clone(), name: "test".into(), path: None }),
         interpolation: Interpolation::Trilinear,
+        // Part of it: mixed with its input before its mask's blend.
+        strength: 0.6,
     });
     p.modules.last_mut().unwrap().mask = Some(Mask {
         drawn: vec![DrawnShape { shape: "s".into(), ..Default::default() }],
@@ -365,6 +368,7 @@ fn luts_render_the_same_in_strips_and_survive_releasing_the_cache() {
     p.add(Lut {
         lut: Some(LutRef { id: id.clone(), name: "test".into(), path: None }),
         interpolation: Interpolation::Tetrahedral,
+        ..Lut::default()
     });
     p.modules.last_mut().unwrap().mask = Some(Mask { opacity: 0.3, ..Mask::default() });
     // A fresh developer, like the strips (see `strips_match_the_full_render`).

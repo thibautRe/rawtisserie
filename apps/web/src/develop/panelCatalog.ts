@@ -326,6 +326,7 @@ export const SPOTLIGHT_SLIDERS: Partial<Record<ModuleKind, SpotlightSlider[]>> =
       diffuseAdvanced: ADVANCED,
     }),
   ],
+  lut: sliders(['Strength']),
   lens: sliders(['Distortion', 'Chromatic aberration', 'Vignetting']),
   geometry: sliders(['Straighten', 'Vertical', 'Horizontal', 'Shear', 'Aspect']),
   retouch: [

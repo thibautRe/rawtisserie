@@ -1833,12 +1833,28 @@ impl Default for Filmic {
 
 /// A creative 3D LUT (roadmap 4.8, see [`crate::ops::clut`]), display-referred: it runs
 /// after filmic, on encoded sRGB, and the result is converted to the output space.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Lut {
     /// The LUT; none does nothing.
     pub lut: Option<LutRef>,
     pub interpolation: crate::ops::clut::Interpolation,
+    /// How much of the LUT's change applies, 0 (none) to 1 (all of it): a mix of its
+    /// output with its input, on encoded sRGB.
+    pub strength: f32,
+}
+
+impl Default for Lut {
+    fn default() -> Self {
+        Self { lut: None, interpolation: Default::default(), strength: 1.0 }
+    }
+}
+
+impl Lut {
+    /// `strength` as used, in 0 … 1.
+    pub fn strength(&self) -> f32 {
+        if self.strength.is_nan() { 1.0 } else { self.strength.clamp(0.0, 1.0) }
+    }
 }
 
 /// A LUT by its id: the SHA-256 of its canonical form (`Clut::id`). Renderers are given

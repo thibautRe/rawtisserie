@@ -205,7 +205,7 @@ const lut3d: Translator = {
     const ref = resolveLutRefs(
       {
         version: 0,
-        modules: [instance('lut', { lut: { id: '', name, path }, interpolation: 'tetrahedral' })],
+        modules: [instance('lut', { lut: { id: '', name, path }, interpolation: 'tetrahedral', strength: 1 })],
       },
       luts,
     ).modules[0] as ModuleInstance<'lut'>;

@@ -43,6 +43,8 @@ pub const FILMIC_LUT_SIZE: usize = 65;
 pub struct Look {
     pub lut: Rc<Clut>,
     pub interpolation: Interpolation,
+    /// How much of its change applies (`params::Lut::strength`), above 0.
+    pub strength: f32,
     /// Its active mask, if it has one, with its instance id (its drawn plane's) and
     /// whether it has a drawn part.
     pub mask: Option<(String, params::Mask, bool)>,
@@ -63,9 +65,13 @@ pub fn looks_of(p: &EditParams, luts: &ClutStore) -> Vec<Look> {
         .filter(|m| m.enabled)
         .filter_map(|m| {
             let Module::Lut(l) = &m.module else { return None };
+            let strength = l.strength();
+            if strength <= 0.0 {
+                return None;
+            }
             let lut = luts.get(&l.lut.as_ref()?.id)?.clone();
             let mask = mask::active(m).map(|k| (m.id.clone(), k.clone(), Drawn::of(p, k).is_some()));
-            Some(Look { lut, interpolation: l.interpolation, mask })
+            Some(Look { lut, interpolation: l.interpolation, strength, mask })
         })
         .collect()
 }
@@ -79,6 +85,7 @@ fn same_looks(a: &[Look], b: &[Look]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(x, y)| {
             x.interpolation == y.interpolation
+                && x.strength == y.strength
                 && x.lut.id() == y.lut.id()
                 && x.mask.as_ref().map(|m| &m.1) == y.mask.as_ref().map(|m| &m.1)
         })
@@ -179,6 +186,7 @@ impl FilmicStage {
 struct CompiledLook {
     lut: Rc<Clut>,
     interpolation: Interpolation,
+    strength: f32,
     mask: Option<LookMask>,
 }
 
@@ -196,13 +204,36 @@ impl CompiledLook {
             blend: Blend::display(m),
             id: id.clone(),
         });
-        Self { lut: look.lut.clone(), interpolation: look.interpolation, mask }
+        Self { lut: look.lut.clone(), interpolation: look.interpolation, strength: look.strength, mask }
+    }
+
+    /// The LUT on one encoded sRGB colour, at its strength.
+    #[inline]
+    fn eval(&self, e: Rgb) -> Rgb {
+        let out = self.lut.eval(e, self.interpolation);
+        if self.strength >= 1.0 { out } else { std::array::from_fn(|i| e[i] + (out[i] - e[i]) * self.strength) }
+    }
+
+    /// The LUT at its strength on encoded sRGB colours, in place.
+    fn apply_all(&self, colors: &mut [Rgb]) {
+        if self.strength >= 1.0 {
+            return self.lut.apply_all(colors, self.interpolation);
+        }
+        let mut out = [[0.0f32; 3]; MAX_CHUNK];
+        for chunk in colors.chunks_mut(MAX_CHUNK) {
+            let out = &mut out[..chunk.len()];
+            out.copy_from_slice(chunk);
+            self.lut.apply_all(out, self.interpolation);
+            for (e, o) in chunk.iter_mut().zip(out.iter()) {
+                *e = std::array::from_fn(|i| e[i] + (o[i] - e[i]) * self.strength);
+            }
+        }
     }
 
     /// The LUT on one encoded sRGB colour, if it's uniform (its mask the same everywhere).
     #[inline]
     fn apply_uniform(&self, e: Rgb) -> Rgb {
-        let out = self.lut.eval(e, self.interpolation);
+        let out = self.eval(e);
         match &self.mask {
             None => out,
             Some(m) => m.blend.mix(e, out, m.stage.eval(e, 1.0)),
@@ -267,7 +298,7 @@ impl Looks {
         let n = encoded.len();
         for (i, look) in self.luts.iter().enumerate().skip(from) {
             let Some(m) = &look.mask else {
-                look.lut.apply_all(encoded, look.interpolation);
+                look.apply_all(encoded);
                 continue;
             };
             let mut alpha = [0.0f32; MAX_CHUNK];
@@ -282,7 +313,7 @@ impl Looks {
             let mut out = [[0.0f32; 3]; MAX_CHUNK];
             let out = &mut out[..n];
             out.copy_from_slice(encoded);
-            look.lut.apply_all(out, look.interpolation);
+            look.apply_all(out);
             m.blend.mix_all(encoded, out, &alpha[..n]);
         }
     }
@@ -970,6 +1001,7 @@ mod tests {
         p.add(params::Lut {
             lut: Some(params::LutRef { id: lut.id().into(), name: "test".into(), path: None }),
             interpolation,
+            strength: 1.0,
         });
     }
 
@@ -1066,6 +1098,46 @@ mod tests {
                 assert!(diff <= 2.0, "{e:?} vs {px:?}");
             }
         }
+    }
+
+    #[test]
+    fn strength_mixes_a_lut_with_its_input() {
+        let img = test_image();
+        let darken = Clut::from_fn(9, |c| c.map(|v| v * 0.5));
+        let p = EditParams::default();
+        let plain = encoded_rows(&ops_with_luts(&p, &[], None, ColorSpace::Srgb), &img);
+        let with = |strength: f32| {
+            let mut q = p.clone();
+            add_lut(&mut q, &darken, Interpolation::Tetrahedral);
+            if let Some(Module::Lut(l)) = q.modules.last_mut().map(|m| &mut m.module) {
+                l.strength = strength;
+            }
+            q
+        };
+        let half = with(0.5);
+        let out = encoded_rows(&ops_with_luts(&half, &[&darken], None, ColorSpace::Srgb), &img);
+        for (a, b) in plain.iter().zip(&out) {
+            assert!(approx(a.map(|v| v * 0.75), *b, 1e-4), "{a:?} → {b:?}");
+        }
+        // Baked into filmic's table, the same.
+        let mut store = ClutStore::default();
+        store.insert(darken.clone());
+        let looks = looks_of(&half, &store);
+        let baked =
+            Rc::new(FilmicStage::with_looks(half.get::<params::Filmic>().unwrap(), Some(FILMIC_LUT_SIZE), &looks));
+        let baked =
+            PointOps::with_stages(&half, None, Some(baked), &mut |cp| Rc::new(ColorPrimariesStage::build(cp)), &store);
+        for (e, px) in out.iter().zip(baked.render(&img).data.as_chunks::<4>().0) {
+            let diff = (0..3).map(|i| ((e[i] * 255.0).round() - px[i] as f32).abs()).fold(0.0, f32::max);
+            assert!(diff <= 2.0, "{e:?} vs {px:?}");
+        }
+        // A table baked at another strength isn't this one's.
+        assert!(
+            !FilmicStage::with_looks(half.get::<params::Filmic>().unwrap(), Some(9), &looks_of(&with(1.0), &store))
+                .has_looks(&looks)
+        );
+        // None: skipped.
+        assert!(looks_of(&with(0.0), &store).is_empty());
     }
 
     #[test]
