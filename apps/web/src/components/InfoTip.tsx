@@ -1,32 +1,52 @@
-import { IconButton, Portal, Tooltip } from '@chakra-ui/react';
+import { Portal, Tooltip, chakra } from '@chakra-ui/react';
 import { Info } from 'lucide-react';
 import { useState } from 'react';
 
 /**
  * A small "i" that explains what's next to it in a tooltip: on hover, on keyboard
- * focus, and on a tap (touch screens have no hover).
+ * focus, and on a tap (touch screens have no hover). The icon only brightens on hover,
+ * and the tooltip follows the colour mode (a panel, not the inverted default).
  */
 export function InfoTip({ children, label = 'More about this' }: { children: React.ReactNode; label?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <Tooltip.Root open={open} onOpenChange={(e) => setOpen(e.open)} openDelay={200} closeOnPointerDown={false}>
       <Tooltip.Trigger asChild>
-        <IconButton
-          size="2xs"
-          variant="ghost"
-          color="fg.subtle"
+        <chakra.button
+          type="button"
           aria-label={label}
-          minW="auto"
-          h="auto"
+          display="inline-flex"
+          alignItems="center"
           p="0"
+          bg="transparent"
+          border="none"
+          cursor="pointer"
+          color="fg.subtle"
+          transition="color 0.15s"
+          _hover={{ color: 'fg' }}
+          _focusVisible={{
+            color: 'fg',
+            outline: '2px solid',
+            outlineColor: 'colorPalette.focusRing',
+            outlineOffset: '1px',
+          }}
+          css={{ '& svg': { width: '3.5', height: '3.5' } }}
           onClick={() => setOpen((o) => !o)}
         >
           <Info />
-        </IconButton>
+        </chakra.button>
       </Tooltip.Trigger>
       <Portal>
         <Tooltip.Positioner>
-          <Tooltip.Content maxW="64" textStyle="xs">
+          <Tooltip.Content
+            maxW="64"
+            textStyle="xs"
+            bg="bg.panel"
+            color="fg"
+            borderWidth="1px"
+            borderColor="border"
+            boxShadow="md"
+          >
             {children}
           </Tooltip.Content>
         </Tooltip.Positioner>
