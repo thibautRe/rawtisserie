@@ -275,7 +275,24 @@ LUTs' film looks, which carry their stocks' contrast and so double filmic's. Ope
   taken out by `examples/lut_tone_free.rs`); the first ones are retired as "… (with
   contrast)", kept for the recipes that use them. LUTs also have a strength.
 - Hue shifts by hue (film's own twists, beyond what crosstalk gives): colour primaries
-  may already cover it.
+  may already cover it, more so with 4.21's own hues.
+
+### 4.21 Colour primaries: hues of one's own, and hue contrast (L)
+
+Primaries move six fixed colours: an orange is only reachable through red or yellow.
+Decided 2026-12-11: extend the module rather than add a "selective colour" one.
+
+- **Hues of one's own** beside the six: picked from the photo (`PickTool`, as a mask's
+  ranges), saved as the picked area in sensor coordinates and the colour read there, so
+  an edit earlier in the pipeline doesn't move it silently. Re-reading the area (A, like
+  the auto-tunes) updates the colour. Each gets hue, saturation and brightness like the
+  primaries.
+- **Hue contrast** per hue (own or primary): pushes neighbouring hues away from it
+  ("decorrelate", more hue separation) or, negative, pulls them towards it.
+- Open: how many hues one instance holds; how they share `hueSmoothing`'s reach with the
+  six (each its own width?); whether the six become ordinary nodes; darktable's rgb
+  primaries (8.15) and presets (`PRESET_GROUPS`) follow; mirrored in Rust and TS, with
+  `describe_module` for agents.
 
 ### 4.2 Presets (M) — partly done
 
@@ -741,7 +758,9 @@ share's filters from the library). Not in it: `share_marks` (per-viewer state), 
 of photos picked by hand holds 5000 at most (`ShareFilters`); bigger ones are a collection
 or a search. Library exports are offered to viewers when the share gives the originals
 (2026-12-06: `sharedExportSource` reads recipes, LUTs and blended photos through the
-share); phase 4's downloads are for those without.
+share); phase 4's downloads are for those without. Since 2026-12-11 Share makes a link
+at once (`ShareDialog`), a share of up to five photos is named after them and lists a link
+to each one's developer, and Settings › Sharing shows a share per line.
 
 - Library reads go through a **scope**, `{ owner, clause }`, instead of the signed-in
   user: one's own library is `{ me }`, a share is `{ its owner, its query }`, and the
@@ -798,6 +817,12 @@ consent (`/oauth/authorize`) for a `transfer` token tied to that member, then pu
 chosen versions over the existing protocol (`send.ts` → `receive.ts`, which checks
 quota, counts and origins). A pull (the receiver holding a read token for the share)
 suits subscriptions better, later.
+
+**Next, small (S–M):** the info panel lists the shares a photo is in, after Versions
+(asked 2026-12-11): an owner-only route matching each share's query against the version
+(`whereClause` with the share's scope), never served through a share; links to each
+share's row in Settings › Sharing. Whether `get_photo` tells agents too is decided with
+its exposure.
 
 **Later:** subscriptions (new photos of a share added to the adopter's library as they
 arrive, the owner's edits following untouched copies, as transfers do); shares between
