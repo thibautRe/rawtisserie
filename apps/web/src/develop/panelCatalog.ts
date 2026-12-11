@@ -222,6 +222,8 @@ const grouped = (
 
 /** The mixer's sliders (colour calibration's, colour balance's ranges'), by its view. */
 const mixerSliders = (views: Record<string, string>): SpotlightSlider[] => [
+  // In every view.
+  ...sliders(['Log mixing'], views),
   ...sliders(['White hue', 'White purity', ...CHANNELS.flatMap((c) => [`${c} hue`, `${c} purity`]), 'Gain'], {
     ...views,
     mixer: 'primaries',
@@ -259,6 +261,7 @@ export const SPOTLIGHT_SLIDERS: Partial<Record<ModuleKind, SpotlightSlider[]>> =
     ),
   ],
   colorBalance: [
+    ...sliders(['Strength']),
     ...sliders(['Hue shift', 'Vibrance'], { balance: 'master' }),
     // Chroma shows instead of saturation when switched to, or used.
     ...grouped(

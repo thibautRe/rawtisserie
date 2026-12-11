@@ -10,6 +10,11 @@
 //! 3. Colour balance's master tab, with the same weights: hue shift, linear chroma
 //!    and vibrance in Filmlight Yrg, then perceptual saturation and brilliance in
 //!    dt UCS, with its gamut mapping.
+//! 4. The strength, ours: each channel goes `(out / in)^strength` of the way, in
+//!    ratios, so that past 1 the change goes further without leaving the positives.
+//!
+//! The mixers may be read in log (each range's `log_mix`, blended by the weights like
+//! the matrices: `ops::log_mix`), which Ansel doesn't have.
 //!
 //! Deviations from Ansel:
 //! * The ranges are two logistic steps along the luminance in EV (`1 − s`, `s·(1 − h)`,
@@ -37,6 +42,7 @@ use std::sync::OnceLock;
 use crate::color::{self, MIDDLE_GREY, Mat3, luminance, mul, mul_vec};
 use crate::image::Rgb;
 use crate::ops::calibration::{CAT16_TO_XYZ, XYZ_TO_CAT16, black_body_xy, daylight_xy};
+use crate::ops::log_mix;
 use crate::ops::lut::{BitsLut, CEILING, FINE, FLOOR, exp2_fast, log2_fast};
 use crate::params::{ColorBalance, NEUTRAL_TEMPERATURE, ToneMixer};
 
@@ -457,8 +463,12 @@ pub struct ColorBalanceStage {
     weights: BitsLut<[f32; 3]>,
     /// Each range's matrix, if any range mixes.
     mixers: Option<[Mat3; 3]>,
+    /// How much each range's matrix is read in log, if any is.
+    log_mix: Option<[f32; 3]>,
     grading: Option<Grading>,
     linear: bool,
+    /// The strength, unless 1.
+    strength: Option<f32>,
 }
 
 impl ColorBalanceStage {
@@ -467,20 +477,25 @@ impl ColorBalanceStage {
         let matrices = p.mixers().map(mixer_matrix);
         let mixers = matrices.iter().any(Option::is_some).then(|| matrices.map(|m| m.unwrap_or(color::IDENTITY)));
         let grading = Grading::new(p);
-        if mixers.is_none() && grading.is_none() {
+        let strength = p.strength();
+        if mixers.is_none() && grading.is_none() || strength == 0.0 {
             return None;
         }
+        let amounts = p.mixers().map(|m| m.log_mix.clamp(0.0, 1.0));
+        let log_mix = (mixers.is_some() && amounts.iter().any(|&a| a > 0.0)).then_some(amounts);
         let linear = grading.as_ref().is_some_and(Grading::linear);
         let weights = BitsLut::new(FLOOR, CEILING, FINE, |y| range_weights(p, y));
-        Some(Self { weights, mixers, grading, linear })
+        let strength = (strength != 1.0).then_some(strength);
+        Some(Self { weights, mixers, log_mix, grading, linear, strength })
     }
 
     #[inline]
-    pub fn apply(&self, c: Rgb) -> Rgb {
-        let w = self.weights.eval(luminance(c));
-        let c = match &self.mixers {
-            Some(m) => mul_vec(&blend(m, &w), c),
-            None => c,
+    pub fn apply(&self, input: Rgb) -> Rgb {
+        let w = self.weights.eval(luminance(input));
+        let c = match (&self.mixers, &self.log_mix) {
+            (Some(m), Some(a)) => log_mix::mix(&blend(m, &w), input, weighted(a, &w), &color::LUMA_REC2020),
+            (Some(m), None) => mul_vec(&blend(m, &w), input),
+            (None, _) => input,
         };
         let mut c = [c];
         match &self.grading {
@@ -488,7 +503,10 @@ impl ColorBalanceStage {
             Some(g) => g.apply_all::<false>(&mut c, &[w]),
             None => {}
         }
-        c[0]
+        match self.strength {
+            Some(s) => scaled(input, c[0], s),
+            None => c[0],
+        }
     }
 
     /// [`apply`](Self::apply) to many pixels: one loop per part, each over
@@ -496,19 +514,47 @@ impl ColorBalanceStage {
     #[inline]
     pub fn apply_all(&self, pixels: &mut [Rgb]) {
         let mut weights = [[0.0f32; 3]; CHUNK];
+        let mut inputs = [[0.0f32; 3]; CHUNK];
         for pixels in pixels.chunks_mut(CHUNK) {
             let w = &mut weights[..pixels.len()];
             w.iter_mut().zip(pixels.iter()).for_each(|(w, c)| *w = self.weights.eval(luminance(*c)));
-            if let Some(m) = &self.mixers {
-                pixels.iter_mut().zip(w.iter()).for_each(|(c, w)| *c = mul_vec(&blend(m, w), *c));
+            let inputs = &mut inputs[..pixels.len()];
+            if self.strength.is_some() {
+                inputs.copy_from_slice(pixels);
+            }
+            match (&self.mixers, &self.log_mix) {
+                (Some(m), Some(a)) => pixels.iter_mut().zip(w.iter()).for_each(|(c, w)| {
+                    *c = log_mix::mix(&blend(m, w), *c, weighted(a, w), &color::LUMA_REC2020);
+                }),
+                (Some(m), None) => pixels.iter_mut().zip(w.iter()).for_each(|(c, w)| *c = mul_vec(&blend(m, w), *c)),
+                (None, _) => {}
             }
             match &self.grading {
                 Some(g) if self.linear => g.apply_all::<true>(pixels, w),
                 Some(g) => g.apply_all::<false>(pixels, w),
                 None => {}
             }
+            if let Some(s) = self.strength {
+                pixels.iter_mut().zip(inputs.iter()).for_each(|(c, i)| *c = scaled(*i, *c, s));
+            }
         }
     }
+}
+
+/// How far below a pixel's brightest channel the strength reads the others: 10 stops.
+const STRENGTH_DEPTH: f32 = 1.0 / 1024.0;
+
+/// `input` changed into `output`, by `strength` of the change in ratios: each channel
+/// `input · (output / input)^strength`, each read at least 2⁻¹⁰ of its pixel's
+/// brightest channel.
+#[inline(always)]
+fn scaled(input: Rgb, output: Rgb, strength: f32) -> Rgb {
+    let floor = |c: Rgb| (c[0].max(c[1]).max(c[2]) * STRENGTH_DEPTH).max(1e-20);
+    let (fi, fo) = (floor(input), floor(output));
+    [0, 1, 2].map(|i| {
+        let (a, b) = (input[i].max(fi), output[i].max(fo));
+        a * exp2_fast(strength * (log2_fast(b) - log2_fast(a)))
+    })
 }
 
 /// `w₀·m₀ + w₁·m₁ + w₂·m₂`.
@@ -538,6 +584,50 @@ mod tests {
     #[test]
     fn defaults_do_nothing() {
         assert!(ColorBalanceStage::new(&ColorBalance::default()).is_none());
+    }
+
+    #[test]
+    fn strength_scales_the_change_in_ratios() {
+        let p = |strength: f32| stage(|p| (p.chroma, p.strength) = ([0.5; 3], strength));
+        let c = [0.3f32, 0.15, 0.05];
+        let once = p(1.0).apply(c);
+        let twice = p(2.0).apply(c);
+        let half = p(0.5).apply(c);
+        for i in 0..3 {
+            let ratio = once[i] / c[i];
+            assert!((twice[i] / c[i] - ratio * ratio).abs() < 1e-3 * ratio * ratio, "{twice:?} {once:?}");
+            assert!((half[i] / c[i] - ratio.sqrt()).abs() < 1e-3, "{half:?} {once:?}");
+        }
+        // More colour than a linear extrapolation could give, and still positive.
+        let blue = [0.01f32, 0.02, 0.4];
+        assert!(p(2.0).apply(blue).iter().all(|&v| v > 0.0), "{:?}", p(2.0).apply(blue));
+        assert!(
+            ColorBalanceStage::new(&ColorBalance { chroma: [0.5; 3], strength: 0.0, ..Default::default() }).is_none()
+        );
+        // The same through apply_all.
+        let mut many = [c, blue];
+        p(2.0).apply_all(&mut many);
+        assert!(approx(many[0], twice, 1e-6) && approx(many[1], p(2.0).apply(blue), 1e-6));
+    }
+
+    #[test]
+    fn log_mix_follows_the_ranges_and_keeps_greys() {
+        let s = |amount: f32| {
+            stage(|p| {
+                p.midtones.green = [0.3, 0.7, 0.0];
+                p.midtones.temperature = 4000.0;
+                p.midtones.log_mix = amount;
+            })
+        };
+        let grey = [0.18f32; 3];
+        assert!(approx(s(1.0).apply(grey), s(0.0).apply(grey), 1e-5));
+        let orange = [0.6f32, 0.2, 0.05];
+        let (lin, log) = (s(0.0).apply(orange), s(1.0).apply(orange));
+        assert!(!approx(lin, log, 1e-3), "{lin:?} {log:?}");
+        assert!((luminance(lin) - luminance(log)).abs() < 1e-4 * luminance(lin));
+        let mut many = [orange, grey];
+        s(0.6).apply_all(&mut many);
+        assert!(approx(many[0], s(0.6).apply(orange), 1e-6));
     }
 
     #[test]

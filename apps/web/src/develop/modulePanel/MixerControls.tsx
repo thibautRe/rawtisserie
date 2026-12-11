@@ -82,6 +82,16 @@ export function MixerControls({
     };
   }
 
+  /** Props for the log mixing slider. */
+  function bindLogMix(t: MixerTarget) {
+    return {
+      value: t.values.logMix,
+      defaultValue: 0,
+      onChange: (v: number) => latest.current.onChange(t.edit({ logMix: v })),
+      onCommit: (v: number) => latest.current.onCommit(t.edit({ logMix: v })),
+    };
+  }
+
   /** A "normalize" switch for a mixer's row. */
   const rowSwitch = (t: MixerTarget, row: 'red' | 'green' | 'blue', hint: string) => {
     const key = NORMALIZE_KEYS[row];
@@ -131,6 +141,16 @@ export function MixerControls({
           </CompactTabs>
         </HStack>
       }
+      <ParamSlider
+        key={`${t.keyPrefix}logMix`}
+        label="Log mixing"
+        min={0}
+        max={1}
+        step={0.01}
+        scale={100}
+        format={(s) => `${(s * 100).toFixed(0)} %`}
+        {...bindLogMix(t)}
+      />
       {view === 'primaries' && !primariesFromMatrix(white, matrix) && (
         <Text textStyle="2xs" color="fg.subtle">
           This mix is singular, so it can’t be shown as primaries. Edit it as channels, or reset the module.

@@ -45,6 +45,21 @@ the as-shot white in the base stage, so they stay neutral. Deviations from Ansel
 from the D65 working space, are listed in the module. Recipes from before v6 had
 warmth/tint instead; it is folded into the channel mixer when they're read.
 
+### Log mixing
+
+Ours, not Ansel's (`ops/log_mix.rs`, roadmap 4.20): both colour calibration's mixer and
+each of colour balance's range mixers have a `logMix`, 0 … 1, that reads the same matrix
+by ratios rather than amounts of light, as film layers act on one another. A matrix `M`
+sends grey to its row sums `r`; in log, each output channel is the weighted geometric
+mean of the inputs, `r_i · c_i · 2^(Σ_j D_ij log₂ c_j)` with `D = M / r − I`. So greys
+and tints are exactly the linear mix's (every mixer view keeps its meaning), the identity
+changes nothing, and a channel near zero stays near zero instead of going negative. The
+result is scaled to the linear mix's luminance, then blended with it by `logMix`. Channels
+are read at least 2⁻¹⁰ of the brightest one; a row that sends grey to black or below stays
+linear. Calibration mixes in the adaptation's space, where grey isn't equal channels, so
+it reads `c / g` with `M · diag(g)`, `g` the grey there. Colour balance blends its ranges'
+amounts by their weights, as it blends their matrices.
+
 ## Colour balance
 
 `ops/color_balance.rs` merges two Ansel modules: the master tab of `colorbalancergb`
@@ -56,7 +71,15 @@ two logistic steps along the luminance (a fulcrum, a mid-tones width and two fal
 so their weights always add up to 1: the same settings in every range act like a global
 one, and the range matrices blend like a mix of lights. The settings tab draws the
 weights and can show each range over the image. Ansel's 4 ways and contrast are left out
-(the mixers cover tinting, the tone curve contrast). Recipes from before v7 had colour
+(the mixers cover tinting, the tone curve contrast). A strength, ours, applies the whole
+module's change in ratios, each channel `in · (out / in)^strength` (read at least 2⁻¹⁰ of
+its pixel's brightest channel), 0 … 200 %: past 100 % the change goes further without
+leaving the positives, which a mask's opacity can't do. The film looks
+(`FILM_LOOKS` in `presets.ts`) are presets of its Master and Mixer groups: chroma, which
+keeps luminance, and per range a tint and moved primaries with log mixing on, so they
+leave brightness and contrast alone and keep the instance's ranges and strength.
+`cargo run --release --example film_looks` draws looks over photos side by side
+(`packages/pipeline/scripts/film-looks.ts` writes the built-in ones for it). Recipes from before v7 had colour
 (saturation/vibrance) and shadows/highlights instead; they become colour balance
 instances, approximately, when they're read.
 

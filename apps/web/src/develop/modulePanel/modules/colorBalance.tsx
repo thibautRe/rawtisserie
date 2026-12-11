@@ -139,6 +139,17 @@ export function ColorBalanceControls({
   };
   return (
     <>
+      {/* How much of the whole module applies: past 100 %, the change goes further. */}
+      <ParamSlider
+        label="Strength"
+        min={0}
+        max={2}
+        origin={1}
+        step={0.01}
+        scale={100}
+        format={(s) => `${(s * 100).toFixed(0)} %`}
+        {...e.bind('strength')}
+      />
       <PageTabs
         label="Color balance tabs"
         pages={BALANCE_PAGES}

@@ -30,6 +30,7 @@ import {
   type ModuleInstance,
   type ModuleKind,
   type ModuleParams,
+  type ToneMixer,
   MODULE_KINDS,
   PRIMARIES,
   SINGLE_INSTANCE_KINDS,
@@ -50,6 +51,7 @@ import {
   withUsedShapes,
 } from './params.ts';
 import { type Shape, freshShapeId, isRasterShape, normalizeShape } from './shapes.ts';
+import { type MixerPrimaries, RGB_WHITE, mixerRows, primariesToMatrix } from './mixer.ts';
 
 /**
  * Kinds a module preset can be saved for. Geometry belongs to one image. Retouch spots
@@ -76,7 +78,7 @@ export const PRESET_GROUPS: { readonly [K in ModuleKind]?: Readonly<Record<strin
     },
     mixer: {
       label: 'Mixer',
-      keys: ['red', 'green', 'blue', 'normalizeRed', 'normalizeGreen', 'normalizeBlue'],
+      keys: ['red', 'green', 'blue', 'normalizeRed', 'normalizeGreen', 'normalizeBlue', 'logMix'],
     },
     output: {
       label: 'Output',
@@ -87,6 +89,7 @@ export const PRESET_GROUPS: { readonly [K in ModuleKind]?: Readonly<Record<strin
   colorBalance: {
     master: { label: 'Master', keys: ['hueShift', 'vibrance', 'chroma', 'saturation', 'brilliance'] },
     mixer: { label: 'Mixer', keys: ['shadows', 'midtones', 'highlights'] },
+    strength: { label: 'Strength', keys: ['strength'] },
     settings: {
       label: 'Settings (ranges, white fulcrum)',
       keys: ['fulcrum', 'midtonesRange', 'shadowsFalloff', 'highlightsFalloff', 'whiteFulcrum'],
@@ -574,6 +577,89 @@ const builtIn = <K extends ModuleKind>(
   payload: { version: EDIT_PARAMS_VERSION, params, ...(autoTune && { autoTune: true as const }) },
 });
 
+/** A mixer's primaries that change nothing. */
+const IDENTITY_PRIMARIES: MixerPrimaries = {
+  whiteHue: 0,
+  whitePurity: 0,
+  redHue: 0,
+  redPurity: 1,
+  greenHue: 0,
+  greenPurity: 1,
+  blueHue: 0,
+  bluePurity: 1,
+  gain: 1,
+};
+
+/**
+ * A range's mixer in a film look: greys tinted (`whiteHue`, `whitePurity`) and primaries
+ * moved, read in log, as film layers act on one another.
+ */
+const filmMixer = (primaries: Partial<MixerPrimaries> = {}): ToneMixer => ({
+  ...structuredClone(defaultModuleParams.colorBalance.midtones),
+  ...mixerRows(primariesToMatrix(RGB_WHITE, { ...IDENTITY_PRIMARIES, ...primaries })!),
+  logMix: 1,
+});
+
+/**
+ * A film look (roadmap 4.20): colour balance's Master and Mixer groups, so that it keeps
+ * the instance's ranges and strength. Colour comes from chroma, which keeps luminance:
+ * a look leaves brightness and contrast to filmic and the tones. Each is a stock's
+ * character, named for it rather than for a product.
+ */
+const filmLook = (
+  slug: string,
+  name: string,
+  look: { chroma: number[]; vibrance?: number; shadows?: ToneMixer; midtones?: ToneMixer; highlights?: ToneMixer },
+) =>
+  builtIn('colorBalance', `film-${slug}`, `Film: ${name}`, {
+    hueShift: 0,
+    vibrance: look.vibrance ?? 0,
+    chroma: look.chroma,
+    saturation: [0, 0, 0],
+    brilliance: [0, 0, 0],
+    shadows: look.shadows ?? filmMixer(),
+    midtones: look.midtones ?? filmMixer(),
+    highlights: look.highlights ?? filmMixer(),
+  });
+
+/** The built-in film looks, colour balance presets. */
+export const FILM_LOOKS: readonly ModulePreset[] = [
+  // Portrait colour negative: gentle colour, warm skin, greens held back from going acid.
+  filmLook('portrait', 'Portrait negative', {
+    chroma: [0.1, 0, -0.2],
+    shadows: filmMixer({ whiteHue: 180, whitePurity: 0.01, greenHue: 8, greenPurity: 0.85 }),
+    midtones: filmMixer({ whiteHue: 40, whitePurity: 0.01, greenHue: 8, greenPurity: 0.85 }),
+    highlights: filmMixer({ whiteHue: 45, whitePurity: 0.025, greenPurity: 0.9 }),
+  }),
+  // Consumer colour negative: warm and golden, colourful mid-tones.
+  filmLook('consumer', 'Consumer negative', {
+    chroma: [0.2, 0.2, -0.1],
+    shadows: filmMixer({ whiteHue: 190, whitePurity: 0.015, redPurity: 1.1 }),
+    midtones: filmMixer({ whiteHue: 50, whitePurity: 0.02, redPurity: 1.1 }),
+    highlights: filmMixer({ whiteHue: 55, whitePurity: 0.04 }),
+  }),
+  // Slide film: saturated and clean, cool deep shadows, rich blues.
+  filmLook('slide', 'Slide', {
+    chroma: [0.4, 0.35, 0],
+    shadows: filmMixer({ whiteHue: 225, whitePurity: 0.03, bluePurity: 1.15, blueHue: -5 }),
+    midtones: filmMixer({ bluePurity: 1.15, redPurity: 1.05 }),
+  }),
+  // Tungsten cinema stock: teal shadows, warm highlights, skin held apart from foliage.
+  filmLook('cinema', 'Cinema', {
+    chroma: [0.1, 0, -0.15],
+    shadows: filmMixer({ whiteHue: 190, whitePurity: 0.05, redHue: 6 }),
+    midtones: filmMixer({ whiteHue: 30, whitePurity: 0.01, redHue: 6 }),
+    highlights: filmMixer({ whiteHue: 35, whitePurity: 0.05 }),
+  }),
+  // A faded print: dyes gone pale, the blue first; magenta shadows, yellowed highlights.
+  filmLook('faded', 'Faded print', {
+    chroma: [-0.3, -0.3, -0.35],
+    shadows: filmMixer({ whiteHue: 330, whitePurity: 0.03, bluePurity: 0.8 }),
+    midtones: filmMixer({ whiteHue: 20, whitePurity: 0.01, bluePurity: 0.8 }),
+    highlights: filmMixer({ whiteHue: 50, whitePurity: 0.035, bluePurity: 0.8 }),
+  }),
+];
+
 /** A diffuse or sharpen preset, as Ansel's: every parameter set, from zero. */
 interface DiffuseSettings {
   iterations: number;
@@ -772,6 +858,7 @@ export const BUILTIN_PRESETS: readonly ModulePreset[] = [
     midtones: { ...defaultModuleParams.colorBalance.midtones },
     highlights: { ...defaultModuleParams.colorBalance.highlights, temperature: 9000 },
   }),
+  ...FILM_LOOKS,
   builtIn('filmic', 'high-contrast', 'High contrast', { contrast: 1.45 }),
   builtIn('filmic', 'low-contrast', 'Low contrast', { contrast: 1 }),
   // Diffuse or sharpen: Ansel's presets (`diffuse.c`), each setting every parameter.

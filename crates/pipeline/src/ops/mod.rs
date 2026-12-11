@@ -13,6 +13,7 @@ pub mod geometry;
 pub mod glow;
 pub mod grain;
 pub mod lines;
+pub mod log_mix;
 pub mod lut;
 pub mod mask;
 pub mod multiple_exposure;

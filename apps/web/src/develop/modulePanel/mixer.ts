@@ -26,6 +26,11 @@ export type Vec3 = [number, number, number];
  * A mixer the channel mixer's controls edit: colour calibration's, or one of colour
  * balance's ranges'. Handlers read `current` (sliders keep their first handlers).
  */
+/** How much of a mixer is read in log (`logMix` of colour calibration and `ToneMixer`). */
+export interface LogMix {
+  logMix: number;
+}
+
 export interface MixerTarget {
   /** What its remembered angles are kept under. */
   id: string;
@@ -33,11 +38,11 @@ export interface MixerTarget {
   keyPrefix: string;
   /** The white of the space it mixes in. */
   white: Vec3;
-  values: MixerRows;
+  values: MixerRows & LogMix;
   current: () => { white: Vec3; rows: MixerRows };
-  edit: (rows: Partial<MixerRows>) => EditParams;
+  edit: (rows: Partial<MixerRows & LogMix>) => EditParams;
   /** Commit a change. */
-  set: (rows: Partial<MixerRows>) => void;
+  set: (rows: Partial<MixerRows & LogMix>) => void;
 }
 export type MixerKey = keyof MixerPrimaries | keyof MixerWhitePreserving;
 

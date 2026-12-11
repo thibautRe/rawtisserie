@@ -103,6 +103,7 @@ export const splitToning: Translator = {
         normalizeRed: normalize[0]!,
         normalizeGreen: normalize[1]!,
         normalizeBlue: normalize[2]!,
+        logMix: 0,
       };
     };
     const [dark, bright] = [point(0), point(1)];
@@ -115,6 +116,7 @@ export const splitToning: Translator = {
       normalizeRed: dark.normalizeRed && bright.normalizeRed,
       normalizeGreen: dark.normalizeGreen && bright.normalizeGreen,
       normalizeBlue: dark.normalizeBlue && bright.normalizeBlue,
+      logMix: 0,
     };
     const span = Math.max(0.5, ev[1]! - ev[0]!);
     const params: ModuleParams['colorBalance'] = {

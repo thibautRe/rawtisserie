@@ -255,6 +255,24 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
   Ansel's model, homogeneous, isn't), and a smaller tile while a grain slider is dragged
   (each step simulates again: 70–170 ms natively).
 
+### 4.20 Film color (L) — started
+
+> **Started** on the `film-color` branch (2026-12-11). First built as a module of its own
+> (log-space crosstalk, a tint and saturation per range, luminance kept); dropped because
+> it overlapped colour balance (its tints and saturation) and the mixers (its crosstalk).
+> What was new went into them instead: **log mixing** (`logMix`, `ops/log_mix.rs`) on
+> colour calibration's mixer and each of colour balance's range mixers, a **strength** for
+> colour balance (0–200 %, in ratios), and five **film looks** as colour balance presets
+> (`FILM_LOOKS`), tuned on a contact sheet (`examples/film_looks.rs`).
+
+Colour as film renders it, contrast left alone, scene-referred. It replaces the built-in
+LUTs' film looks, which carry their stocks' contrast and so double filmic's. Open:
+
+- Tune the looks on more photos (skin, foliage, skies) and decide which to ship.
+- Retire the five built-in LUTs (`retired: true`, files kept) once the looks cover them.
+- Hue shifts by hue (film's own twists, beyond what crosstalk gives): colour primaries
+  may already cover it.
+
 ### 4.2 Presets (M) — partly done
 
 > **Partly done: module presets and styles** (`packages/pipeline/src/presets.ts`,

@@ -1007,6 +1007,10 @@ pub struct ColorCalibration {
     pub normalize_red: bool,
     pub normalize_green: bool,
     pub normalize_blue: bool,
+    /// How much of the mix is read in log, 0 … 1 (`ops::log_mix`): 0 mixes amounts of
+    /// light, 1 their ratios (each channel a weighted geometric mean of the inputs), with
+    /// the same greys and luminance.
+    pub log_mix: f32,
     /// Colourfulness of colours along each channel, -1 … 1.
     pub colorfulness: [f32; 3],
     /// Make the colourfulness changes add up to 0.
@@ -1039,6 +1043,7 @@ impl Default for ColorCalibration {
             normalize_red: true,
             normalize_green: true,
             normalize_blue: true,
+            log_mix: 0.0,
             colorfulness: [0.0; 3],
             normalize_colorfulness: false,
             brightness: [0.0; 3],
@@ -1192,6 +1197,9 @@ pub struct ColorBalance {
     pub highlights_falloff: f32,
     /// Luminance taken as white by saturation and brilliance, EV relative to middle grey.
     pub white_fulcrum: f32,
+    /// How much of the module's change applies, 0 … 2, in ratios: each channel becomes
+    /// `in · (out / in)^strength`, so past 1 the change goes further and stays positive.
+    pub strength: f32,
 }
 
 impl Default for ColorBalance {
@@ -1213,11 +1221,17 @@ impl Default for ColorBalance {
             highlights_falloff: 4.0,
             // Ansel's default, 1 EV (a luminance of 2): log₂(2 / 0.1845).
             white_fulcrum: 3.44,
+            strength: 1.0,
         }
     }
 }
 
 impl ColorBalance {
+    /// The strength, within its range.
+    pub fn strength(&self) -> f32 {
+        self.strength.clamp(0.0, 2.0)
+    }
+
     /// The mixers of the shadows, mid-tones and highlights.
     pub fn mixers(&self) -> [&ToneMixer; 3] {
         [&self.shadows, &self.midtones, &self.highlights]
@@ -1280,6 +1294,9 @@ pub struct ToneMixer {
     pub normalize_red: bool,
     pub normalize_green: bool,
     pub normalize_blue: bool,
+    /// How much of the range's matrix is read in log, 0 … 1 (`ops::log_mix`), as
+    /// colour calibration's `log_mix`.
+    pub log_mix: f32,
 }
 
 impl Default for ToneMixer {
@@ -1292,6 +1309,7 @@ impl Default for ToneMixer {
             normalize_red: true,
             normalize_green: true,
             normalize_blue: true,
+            log_mix: 0.0,
         }
     }
 }

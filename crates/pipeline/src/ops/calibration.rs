@@ -28,6 +28,7 @@
 
 use crate::color::{self, Mat3, mul, mul_vec};
 use crate::image::{Image, Rgb};
+use crate::ops::log_mix;
 use crate::ops::lut::{BitsLut, CEILING, FINE, FLOOR};
 use crate::params::{Adaptation, ColorCalibration, Illuminant};
 
@@ -169,6 +170,16 @@ enum Compression {
     Lut(BitsLut<f32>),
 }
 
+/// The mix read in log: from working RGB to the mix's space (`before`), the mix, and on
+/// to XYZ (`after`, whose second row gives the luminance there).
+struct LogMix {
+    before: Mat3,
+    mix: Mat3,
+    after: Mat3,
+    amount: f32,
+    y: [f32; 3],
+}
+
 /// One colour calibration instance, compiled. The per-pixel code has no branches, so
 /// that loops over pixels vectorise (4× faster than a branchy version).
 pub struct CalibrationStage {
@@ -176,6 +187,8 @@ pub struct CalibrationStage {
     floor: f32,
     /// Working RGB → XYZ, through the adaptation and the mix.
     to_xyz: Mat3,
+    /// The mix read in log, when it is (`ops::log_mix`): `to_xyz` split around the mix.
+    log_mix: Option<LogMix>,
     compression: Compression,
     white_uv: [f32; 2],
     /// XYZ → the adaptation's space, where colourfulness, brightness and grey act.
@@ -244,6 +257,18 @@ impl CalibrationStage {
             Adaptation::None => mul(&xyz_from_rgb, &mix),
             _ => mul(&from_space, &mul(&mix, &mul(&diag(scale), &mul(&to_space, &xyz_from_rgb)))),
         };
+        let amount = p.log_mix.clamp(0.0, 1.0);
+        let log_mix = (amount > 0.0 && !identity_mix).then(|| {
+            let (before, after) = match adaptation {
+                Adaptation::None => (color::IDENTITY, xyz_from_rgb),
+                _ => (mul(&diag(scale), &mul(&to_space, &xyz_from_rgb)), from_space),
+            };
+            // Read relative to where grey lands in the mix's space, so that greys mix
+            // as in the linear mix (`log_mix::mix` takes equal channels for grey).
+            let g = mul_vec(&before, [1.0; 3]).map(|v| if v.abs() > 1e-6 { v } else { 1.0 });
+            let before = mul(&diag(g.map(|v| 1.0 / v)), &before);
+            LogMix { before, mix: mul(&mix, &diag(g)), after, amount, y: after[1] }
+        });
         let compression = match p.gamut.clamp(0.0, 12.0) {
             0.0 => Compression::Off,
             1.0 => Compression::Linear,
@@ -254,6 +279,7 @@ impl CalibrationStage {
         Some(Self {
             floor: if p.clip { 0.0 } else { f32::NEG_INFINITY },
             to_xyz,
+            log_mix,
             compression,
             white_uv: [4.0 * wx / d, 9.0 * wy / d],
             to_space,
@@ -266,37 +292,44 @@ impl CalibrationStage {
 
     #[inline]
     pub fn apply(&self, px: Rgb) -> Rgb {
-        let v = match &self.compression {
-            Compression::Off => self.forward(px, |_| 0.0),
-            Compression::Linear => self.forward(px, |delta| delta),
-            Compression::Lut(lut) => self.forward(px, |delta| lut.eval(delta)),
-        };
-        self.finish(v)
+        let mut px = [px];
+        self.apply_all(&mut px);
+        px[0]
     }
 
     /// [`apply`](Self::apply) to many pixels. The settings are matched once, outside
     /// the loop, so that the loop is straight-line code.
     #[inline]
     pub fn apply_all(&self, pixels: &mut [Rgb]) {
-        match &self.compression {
-            Compression::Off => self.apply_with(pixels, |_| 0.0),
-            Compression::Linear => self.apply_with(pixels, |delta| delta),
-            Compression::Lut(lut) => self.apply_with(pixels, |delta| lut.eval(delta)),
+        match &self.log_mix {
+            None => self.apply_mixed(pixels, |c| mul_vec(&self.to_xyz, c)),
+            Some(l) => self.apply_mixed(pixels, |c| {
+                mul_vec(&l.after, log_mix::mix(&l.mix, mul_vec(&l.before, c), l.amount, &l.y))
+            }),
         }
     }
 
     #[inline(always)]
-    fn apply_with(&self, pixels: &mut [Rgb], correction: impl Fn(f32) -> f32) {
+    fn apply_mixed(&self, pixels: &mut [Rgb], to_xyz: impl Fn(Rgb) -> Rgb) {
+        match &self.compression {
+            Compression::Off => self.apply_with(pixels, &to_xyz, |_| 0.0),
+            Compression::Linear => self.apply_with(pixels, &to_xyz, |delta| delta),
+            Compression::Lut(lut) => self.apply_with(pixels, &to_xyz, |delta| lut.eval(delta)),
+        }
+    }
+
+    #[inline(always)]
+    fn apply_with(&self, pixels: &mut [Rgb], to_xyz: impl Fn(Rgb) -> Rgb, correction: impl Fn(f32) -> f32) {
         match (&self.luma_chroma, &self.grey) {
-            (None, None) => pixels.iter_mut().for_each(|c| *c = self.back(self.forward(*c, &correction))),
-            _ => pixels.iter_mut().for_each(|c| *c = self.finish(self.forward(*c, &correction))),
+            (None, None) => pixels.iter_mut().for_each(|c| *c = self.back(self.forward(*c, &to_xyz, &correction))),
+            _ => pixels.iter_mut().for_each(|c| *c = self.finish(self.forward(*c, &to_xyz, &correction))),
         }
     }
 
     /// Up to the adaptation's space: clip, adapt and mix, compress the gamut.
     #[inline(always)]
-    fn forward(&self, px: Rgb, correction: impl Fn(f32) -> f32) -> Rgb {
-        let xyz = self.gamut_mapping(mul_vec(&self.to_xyz, self.clip(px)), correction);
+    fn forward(&self, px: Rgb, to_xyz: impl Fn(Rgb) -> Rgb, correction: impl Fn(f32) -> f32) -> Rgb {
+        let xyz = self.gamut_mapping(to_xyz(self.clip(px)), correction);
         self.clip(mul_vec(&self.to_space, xyz))
     }
 
@@ -620,6 +653,34 @@ mod tests {
             p.red = [0.0, 1.0, 0.0];
         });
         assert!(approx(s.apply([0.4, 0.2, 0.1]), [0.2, 0.2, 0.1], 1e-5));
+    }
+
+    #[test]
+    fn log_mix_keeps_greys_and_luminance_and_mixes_ratios() {
+        let mixed = |amount: f32| {
+            stage(|p| {
+                p.adaptation = Adaptation::None;
+                p.illuminant = Illuminant::Daylight;
+                p.gamut = 0.0;
+                p.clip = false;
+                p.red = [1.4, -0.4, 0.0];
+                p.log_mix = amount;
+            })
+        };
+        let (lin, log) = (mixed(0.0), mixed(1.0));
+        let grey = [0.3, 0.3, 0.3];
+        assert!(approx(log.apply(grey), lin.apply(grey), 1e-5));
+        // A saturated green: the linear mix takes red below zero, the log one doesn't.
+        let green = [0.02, 0.5, 0.1];
+        let (a, b) = (lin.apply(green), log.apply(green));
+        assert!(a[0] < 0.0 && b[0] > 0.0, "{a:?} {b:?}");
+        assert!((color::luminance(a) - color::luminance(b)).abs() < 1e-4, "{a:?} {b:?}");
+        // In CAT16 too: greys as the linear mix.
+        let cat = |amount: f32| stage(|p| (p.green, p.log_mix) = ([0.2, 0.8, 0.0], amount));
+        assert!(approx(cat(1.0).apply(grey), cat(0.0).apply(grey), 1e-5));
+        // Off without a mix.
+        let p = ColorCalibration { log_mix: 1.0, ..Default::default() };
+        assert!(CalibrationStage::new(&p, None).is_some_and(|s| s.log_mix.is_none()));
     }
 
     #[test]

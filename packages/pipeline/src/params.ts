@@ -226,6 +226,12 @@ export interface ModuleParams {
     normalizeRed: boolean;
     normalizeGreen: boolean;
     normalizeBlue: boolean;
+    /**
+     * How much of the mix is read in log, 0 … 1: 0 mixes amounts of light, 1 their ratios
+     * (each channel a weighted geometric mean of the inputs, as film layers act on one
+     * another), with the same greys and luminance either way.
+     */
+    logMix: number;
     /** Colourfulness along each channel, -1 … 1. */
     colorfulness: number[];
     normalizeColorfulness: boolean;
@@ -268,6 +274,11 @@ export interface ModuleParams {
     highlightsFalloff: number;
     /** Luminance taken as white by saturation and brilliance, EV relative to middle grey. */
     whiteFulcrum: number;
+    /**
+     * How much of the module's change applies, 0 … 2 (1: as set), in ratios: each channel
+     * becomes `in · (out / in)^strength`, so past 1 the change goes further and stays positive.
+     */
+    strength: number;
   };
   /** Colour primaries, after Ansel's: moves six control colours. Units are Ansel's. */
   colorPrimaries: {
@@ -416,6 +427,8 @@ export interface ToneMixer {
   normalizeRed: boolean;
   normalizeGreen: boolean;
   normalizeBlue: boolean;
+  /** How much of the range's matrix is read in log, 0 … 1, as colour calibration's `logMix`. */
+  logMix: number;
 }
 
 /** The temperature colour balance's mixers leave alone: D65, the working space's white. Mirrors `NEUTRAL_TEMPERATURE`. */
@@ -953,6 +966,7 @@ export const defaultModuleParams: { readonly [K in ModuleKind]: ModuleParams[K] 
     normalizeRed: true,
     normalizeGreen: true,
     normalizeBlue: true,
+    logMix: 0,
     colorfulness: [0, 0, 0],
     normalizeColorfulness: false,
     brightness: [0, 0, 0],
@@ -977,6 +991,7 @@ export const defaultModuleParams: { readonly [K in ModuleKind]: ModuleParams[K] 
     highlightsFalloff: 4,
     // Ansel's default, 1 EV (a luminance of 2): log₂(2 / 0.1845).
     whiteFulcrum: 3.44,
+    strength: 1,
   },
   colorPrimaries: {
     ...(Object.fromEntries(PRIMARIES.map((p) => [p, { hue: 0, saturation: 0, brightness: 0 }])) as Record<
@@ -1040,6 +1055,7 @@ function defaultToneMixer(): ToneMixer {
     normalizeRed: true,
     normalizeGreen: true,
     normalizeBlue: true,
+    logMix: 0,
   };
 }
 
