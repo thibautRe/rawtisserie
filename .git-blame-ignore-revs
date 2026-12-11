@@ -6,3 +6,6 @@ b0dca63b19b40a74cfea1360ab8dcbe0ff892435
 
 # style(lint): oxlint's automatic fixes
 c56f30d82f9a271301b1e4bfa5ae8d31abe65743
+
+# style(rust): rustfmt the LUT JSON assertion
+3a565b483b0e043eb7c4ab50c00f09ee1307a64f
