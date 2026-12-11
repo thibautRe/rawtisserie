@@ -32,6 +32,8 @@ interface Scenario {
   slider: RegExp;
   /** Image updates per second, which depend on the machine: set low enough to only catch regressions. */
   minImageFps: number;
+  /** The module to unfold first, when it's folded by default (off and unchanged). */
+  module?: string;
 }
 
 /** The UI must stay smooth whatever the image is doing. */
@@ -40,10 +42,10 @@ const BUDGET = { minUiFps: 55, maxFrameP95: 25, maxInputP95: 40, maxMainBusy: 50
 const SCENARIOS: Scenario[] = [
   { name: 'exposure (point pass)', slider: /^Exposure/, minImageFps: 15 },
   { name: 'filmic contrast (LUT rebuild)', slider: /^Contrast/, minImageFps: 10 },
-  { name: 'primaries hue (3D table)', slider: /^Hue[^ ]/, minImageFps: 7 },
-  { name: 'glow softness (spatial)', slider: /^Threshold softness/, minImageFps: 8 },
-  { name: 'equalizer mix (spatial)', slider: /^Mix/, minImageFps: 8 },
-  { name: 'straighten (geometry)', slider: /^Straighten/, minImageFps: 4 },
+  { name: 'primaries hue (3D table)', slider: /^Hue[^ ]/, minImageFps: 7, module: 'Color primaries' },
+  { name: 'glow softness (spatial)', slider: /^Threshold softness/, minImageFps: 8, module: 'Glow' },
+  { name: 'equalizer mix (spatial)', slider: /^Mix/, minImageFps: 8, module: 'Contrast equalizer' },
+  { name: 'straighten (geometry)', slider: /^Straighten/, minImageFps: 4, module: 'Geometry' },
 ];
 
 /** Runs in the page before any app code, so the app itself needs no instrumentation. */
@@ -129,7 +131,14 @@ async function taskTime(cdp: CDPSession) {
 }
 
 async function drag(page: Page, cdp: CDPSession, scenario: Scenario) {
-  const slider = page.locator('[data-scope="slider"][data-part="root"]').filter({ hasText: scenario.slider }).first();
+  if (scenario.module) {
+    const header = page.locator('button[aria-expanded]').filter({ hasText: new RegExp(`^${scenario.module}`) });
+    if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
+  }
+  const slider = page
+    .locator('[data-scope="slider"][data-part="root"]')
+    .filter({ hasText: scenario.slider, visible: true })
+    .first();
   await slider.scrollIntoViewIfNeeded();
   const control = slider.locator('[data-part="control"]');
   const box = (await control.boundingBox())!;
