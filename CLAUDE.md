@@ -72,6 +72,9 @@ documentation site) are in docs/guide/.
   CI checks all four on everything. Formatting and autofix commits go into
   `.git-blame-ignore-revs`. The browser checks (`npm run test:browser -w @rawtisserie/web`,
   every `perf/*.check.ts`) run in CI too.
+- After pushing to `main`, follow its CI run (`gh run watch`, `.github/workflows/ci.yml`)
+  until the Deploy job is done, and check that https://rawtisserie.com answers. A failure
+  is yours to fix (or, if it isn't the push's, to report); say how it ended either way.
 - A commit that fixes a GitHub issue says so with a closing keyword (`Fixes #N`, `Closes #N`
   for a feature), not a bare `(#N)`: GitHub closes the issue once it's on `main`. Work only
   recorded in the roadmap mentions `#N` without one. `/housekeeping`
