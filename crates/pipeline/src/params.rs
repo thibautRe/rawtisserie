@@ -2457,7 +2457,7 @@ mod tests {
         assert_eq!(p.modules.iter().filter(|m| m.mask.is_some()).count(), 1);
 
         let json = serde_json::to_value(&p).unwrap();
-        assert_eq!(json["modules"][3]["params"], serde_json::json!({ "lut": null, "interpolation": "tetrahedral" }));
+        assert_eq!(json["modules"][3]["params"], serde_json::json!({ "lut": null, "interpolation": "tetrahedral", "strength": 1.0 }));
         assert_eq!(EditParams::from_json(&json.to_string()).unwrap(), p);
     }
 
