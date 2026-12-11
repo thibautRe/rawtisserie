@@ -747,6 +747,18 @@ export const BUILTIN_PRESETS: readonly ModulePreset[] = [
     temperature: 3200,
     adaptation: 'cat16',
   }),
+  // White balance as a camera's presets set it (Lightroom's temperatures): the scene
+  // taken as lit by daylight of that temperature, whatever the camera measured.
+  builtIn('colorCalibration', 'sunny', 'Sunny (5500 K)', {
+    illuminant: 'daylight',
+    temperature: 5500,
+    adaptation: 'cat16',
+  }),
+  builtIn('colorCalibration', 'cloudy', 'Cloudy (6500 K)', {
+    illuminant: 'daylight',
+    temperature: 6500,
+    adaptation: 'cat16',
+  }),
   builtIn('colorBalance', 'vivid', 'Vivid', { chroma: [0.15, 0.15, 0.15], vibrance: 0.3 }),
   builtIn('colorBalance', 'muted', 'Muted', { chroma: [-0.3, -0.3, -0.3], vibrance: 0 }),
   // Ansel's colour balance rgb presets: more saturation, mostly in the shadows.
