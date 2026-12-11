@@ -22,22 +22,22 @@ export interface AutoTuneMeasures {
   /** The node range that fits what tone curve instance `id` reads on its input (EV). */
   toneFit(recipe: EditParams, id: string): [number, number] | null | Promise<[number, number] | null>;
   /**
-   * The colours colour primaries instance `id`'s own hues read on its input, in their
-   * areas (linear Rec.2020), in order; null for one that reads nothing.
+   * Where colour primaries instance `id`'s control colours picked from the photo are on
+   * the hue circle (degrees), read on its input in their areas, in order; null for one
+   * that reads nothing (placed by hand, out of the frame, a grey).
    */
-  ownHues(recipe: EditParams, id: string): OwnHueColor[] | Promise<OwnHueColor[]>;
+  colorPositions(recipe: EditParams, id: string): ColorPosition[] | Promise<ColorPosition[]>;
 }
 
-export type OwnHueColor = [number, number, number] | null;
+export type ColorPosition = number | null;
 
 export const hasPendingAutoTune = (recipe: EditParams | null | undefined): boolean =>
   !!recipe?.modules.some((m) => m.autoTune);
 
 /** Filmic's measured exposures, as the auto-tune button sets them. */
 export const roundFilmicExposure = (v: number) => Math.round(v * 100) / 100;
-/** An own hue's colour as read: four significant digits, enough for its hue. */
-export const roundOwnHue = (c: [number, number, number]) =>
-  c.map((v) => Number(v.toPrecision(4))) as [number, number, number];
+/** A control colour's position as read, as its slider sets it. */
+export const roundPosition = (v: number) => Math.round(v * 10) / 10;
 /** A tone curve's fitted range, as the wand sets it. */
 export const roundToneRange = (v: number) => Math.round(v * 10) / 10;
 
@@ -73,14 +73,14 @@ export async function resolveAutoTunes(recipe: EditParams, measure: AutoTuneMeas
           params: { range: [roundToneRange(fit[0]), roundToneRange(fit[1])] },
         });
     } else if (m.kind === 'colorPrimaries') {
-      const colors = await measure.ownHues(out, m.id);
+      const positions = await measure.colorPositions(out, m.id);
       const now = out.modules.find((x) => x.id === m.id) as ModuleInstance<'colorPrimaries'>;
-      // One that reads nothing keeps its colour.
-      const hues = now.params.hues.map((h, i) => {
-        const c = colors[i];
-        return c ? { ...h, color: roundOwnHue(c) } : h;
+      // One that reads nothing stays where it is.
+      const colors = now.params.colors.map((c, i) => {
+        const at = positions[i];
+        return at == null ? c : { ...c, position: roundPosition(at) };
       });
-      out = updateInstance(out, 'colorPrimaries', m.id, { params: { hues } });
+      out = updateInstance(out, 'colorPrimaries', m.id, { params: { colors } });
     } else if (m.kind === 'filmic') {
       const result = await measure.filmic(out);
       if (result) {
@@ -97,7 +97,7 @@ export async function resolveAutoTunes(recipe: EditParams, measure: AutoTuneMeas
 export function developerMeasures(dev: {
   autoTuneFilmic(params: string, maxWidth: number, maxHeight: number): Float32Array | number[];
   toneCurveInput(params: string, id: string, maxWidth: number, maxHeight: number): Float32Array | number[];
-  ownHueColors(params: string, id: string, maxWidth: number, maxHeight: number): Float32Array | number[];
+  colorPositions(params: string, id: string, maxWidth: number, maxHeight: number): Float32Array | number[];
 }): AutoTuneMeasures {
   return {
     filmic: (recipe) => {
@@ -108,14 +108,12 @@ export function developerMeasures(dev: {
       const [low, high] = dev.toneCurveInput(JSON.stringify(recipe), id, AUTO_TUNE_SIZE, AUTO_TUNE_SIZE);
       return low === undefined || high === undefined ? null : [low, high];
     },
-    ownHues: (recipe, id) => ownHueColors(dev.ownHueColors(JSON.stringify(recipe), id, AUTO_TUNE_SIZE, AUTO_TUNE_SIZE)),
+    colorPositions: (recipe, id) =>
+      colorPositions(dev.colorPositions(JSON.stringify(recipe), id, AUTO_TUNE_SIZE, AUTO_TUNE_SIZE)),
   };
 }
 
-/** `ownHueColors`' flat answer (three per hue, NaN for none) as colours. */
-export function ownHueColors(flat: ArrayLike<number>): OwnHueColor[] {
-  return Array.from({ length: Math.floor(flat.length / 3) }, (_, i) => {
-    const c = [flat[3 * i]!, flat[3 * i + 1]!, flat[3 * i + 2]!] as [number, number, number];
-    return c.every(Number.isFinite) ? c : null;
-  });
+/** `colorPositions`' answer (NaN for none) as positions. */
+export function colorPositions(flat: ArrayLike<number>): ColorPosition[] {
+  return Array.from(flat, (v) => (Number.isFinite(v) ? v : null));
 }

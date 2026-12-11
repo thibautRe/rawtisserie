@@ -30,7 +30,8 @@ import {
   type ModuleInstance,
   type ModuleKind,
   type ModuleParams,
-  type OwnHue,
+  type ControlColor,
+  controlColor,
   type ToneMixer,
   DEFAULT_SATURATION,
   MODULE_KINDS,
@@ -129,7 +130,7 @@ export const PRESET_GROUPS: { readonly [K in ModuleKind]?: Readonly<Record<strin
     },
   },
   colorPrimaries: {
-    colors: { label: 'Color edits', keys: [...PRIMARIES, 'hues'] },
+    colors: { label: 'Colors and their edits', keys: ['colors'] },
     settings: {
       label: 'Range and smoothing',
       keys: [
@@ -224,9 +225,12 @@ export function presetParams<K extends ModuleKind>(
   const full = moduleParams(kind, params) as Record<string, unknown>;
   // Lensfun's profile is one shot's (its focal length, aperture, camera): presets keep the strengths.
   if (kind === 'lens') delete full.lensfun;
-  if (kind === 'colorPrimaries') full.hues = withoutAreas(full.hues as OwnHue[]);
-  const keys =
-    groups === 'given' ? Object.keys(full).filter((k) => isObject(params) && k in params) : groupKeys(kind, groups);
+  if (kind === 'colorPrimaries') full.colors = withoutAreas(full.colors as ControlColor[]);
+  const given = (k: string) =>
+    isObject(params) &&
+    // Stored before roadmap 4.21, colour primaries' colours were Ansel's six, named.
+    (k in params || (kind === 'colorPrimaries' && k === 'colors' && PRIMARIES.some((name) => name in params)));
+  const keys = groups === 'given' ? Object.keys(full).filter(given) : groupKeys(kind, groups);
   return Object.fromEntries(keys.map((k) => [k, full[k]])) as Partial<ModuleParams[K]>;
 }
 
@@ -330,10 +334,10 @@ function styleGroups(kind: ModuleKind, input: unknown): string[] | undefined {
 
 /** A style instance's mode, as stored: partial instances and single-instance kinds always replace. */
 /**
- * Own hues as presets and styles keep them: by their colour, without the area of one
- * photo they were read from (another photo has other things there).
+ * Control colours as presets and styles keep them: where they are, without the area of
+ * one photo they were picked from (another photo has other things there).
  */
-const withoutAreas = (hues: OwnHue[]): OwnHue[] => hues.map((h) => ({ ...h, area: null }));
+const withoutAreas = (colors: ControlColor[]): ControlColor[] => colors.map((c) => ({ ...c, area: null }));
 
 function styleMode(kind: ModuleKind, mode: unknown, groups: readonly string[] | undefined): StyleMode {
   return mode === 'append' && !groups && !SINGLE_INSTANCE_KINDS.includes(kind) ? 'append' : 'replace';
@@ -346,7 +350,7 @@ function styleInstance(m: ModuleInstance, mode: unknown, groups: unknown): Style
   if (rest.kind === 'lens') delete (rest.params as Partial<ModuleParams['lens']>).lensfun;
   if (rest.kind === 'colorPrimaries') {
     const p = rest.params as ModuleParams['colorPrimaries'];
-    p.hues = withoutAreas(p.hues);
+    p.colors = withoutAreas(p.colors);
   }
   const kept = styleGroups(m.kind, groups);
   const instance = { ...rest, mode: styleMode(m.kind, mode, kept) } as StyleInstance;
@@ -939,6 +943,11 @@ export const BUILTIN_PRESETS: readonly ModulePreset[] = [
   }),
   ...FILM_LOOKS,
   ...LUT_PRESETS,
+  // Colour primaries' control colours as photo editors' HSL panels have them: Ansel's six,
+  // and orange and purple between.
+  builtIn('colorPrimaries', 'eight-colors', '8 colors', {
+    colors: [0, 30, 60, 120, 180, 240, 270, 300].map(controlColor),
+  }),
   builtIn('filmic', 'high-contrast', 'High contrast', { contrast: 1.45 }),
   builtIn('filmic', 'low-contrast', 'Low contrast', { contrast: 1 }),
   // Diffuse or sharpen: Ansel's presets (`diffuse.c`), each setting every parameter.

@@ -199,8 +199,8 @@ impl ModuleKind {
     }
 
     /// Kinds with an auto-tune a preset or style can ask for: filmic's white and black
-    /// exposure, the tone curve's node range, colour primaries' own hues read again from
-    /// their areas. Must match `AUTO_TUNE_KINDS` in TS.
+    /// exposure, the tone curve's node range, colour primaries' picked colours placed again
+    /// at the hue of their areas. Must match `AUTO_TUNE_KINDS` in TS.
     pub fn auto_tunable(self) -> bool {
         matches!(self, ModuleKind::Filmic | ModuleKind::ToneCurve | ModuleKind::ColorPrimaries)
     }
@@ -363,7 +363,7 @@ impl EditParams {
         let shapes = &self.shapes;
         for m in &mut self.modules {
             if let Module::ColorPrimaries(p) = &mut m.module {
-                p.hues.truncate(MAX_OWN_HUES);
+                p.colors.truncate(MAX_CONTROL_COLORS);
             }
             if let Module::Retouch(r) = &mut m.module {
                 // Raster shapes have no place on the sensor to retouch.
@@ -1368,21 +1368,16 @@ impl Default for ToneMixer {
     }
 }
 
-/// Colour primaries, after Ansel's `colorprimaries.c`: moves the six primary and
-/// secondary colours of a recessed Rec.2020 gamut, and hues of the user's own between
-/// them (roadmap 4.21), and spreads those edits smoothly over all colours. Units are
-/// Ansel's.
+/// Colour primaries, after Ansel's `colorprimaries.c`: moves control colours placed
+/// around the hue circle on a recessed Rec.2020 gamut, and spreads those edits smoothly
+/// over all colours. Ansel's are the six primaries and secondaries, the default; here
+/// they're a list (roadmap 4.21): any hues, up to [`MAX_CONTROL_COLORS`], moved, added
+/// (picked from the photo) and removed. Units are Ansel's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase", from = "ColorPrimariesJson")]
 pub struct ColorPrimaries {
-    pub red: Primary,
-    pub yellow: Primary,
-    pub green: Primary,
-    pub cyan: Primary,
-    pub blue: Primary,
-    pub magenta: Primary,
-    /// Hues of the user's own, picked from the photo: up to [`MAX_OWN_HUES`], beside the six.
-    pub hues: Vec<OwnHue>,
+    /// The control colours, by position around the hue circle.
+    pub colors: Vec<ControlColor>,
     /// Scene exposure of the brightest colour the edits reach, in EV, -2 … 16. Brighter
     /// pixels keep the edit at the gamut boundary.
     pub white_level: f32,
@@ -1398,17 +1393,102 @@ pub struct ColorPrimaries {
     pub neutral_protection: f32,
 }
 
-impl Default for ColorPrimaries {
-    #[allow(clippy::approx_constant)] // Ansel's 0.7071, not 1/√2 exactly: see below.
+/// The most control colours a colour primaries instance holds.
+pub const MAX_CONTROL_COLORS: usize = 12;
+
+/// Where Ansel's six control colours are: red, yellow, green, cyan, blue, magenta.
+pub const ANSEL_POSITIONS: [f32; 6] = [0.0, 60.0, 120.0, 180.0, 240.0, 300.0];
+
+/// One of colour primaries' control colours: where it is on the hue circle, and its edit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ControlColor {
+    /// Its place on the hue circle, in degrees, 0 … 360: red 0, yellow 60, green 120,
+    /// cyan 180, blue 240, magenta 300 (the corners of the RGB cube seen down its grey
+    /// axis, through which the gamut's edges run straight).
+    pub position: f32,
+    /// The area of the photo it was picked from, read again by the module's auto-tune
+    /// (left, top, right, bottom, in normalised sensor coordinates); None: placed by hand.
+    pub area: Option<[f32; 4]>,
+    #[serde(flatten)]
+    pub edit: Primary,
+}
+
+impl ControlColor {
+    pub fn at(position: f32) -> Self {
+        Self { position, ..Default::default() }
+    }
+}
+
+/// [`ColorPrimaries`] as stored: recipes before roadmap 4.21 name Ansel's six
+/// (`red` … `magenta`) instead of listing `colors`.
+#[derive(Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct ColorPrimariesJson {
+    colors: Option<Vec<ControlColor>>,
+    red: Primary,
+    yellow: Primary,
+    green: Primary,
+    cyan: Primary,
+    blue: Primary,
+    magenta: Primary,
+    white_level: f32,
+    gamut_coverage: f32,
+    brightness_smoothing: f32,
+    saturation_smoothing: f32,
+    hue_smoothing: f32,
+    neutral_protection: f32,
+}
+
+impl Default for ColorPrimariesJson {
     fn default() -> Self {
+        let d = ColorPrimaries::default();
         Self {
+            colors: None,
             red: Primary::default(),
             yellow: Primary::default(),
             green: Primary::default(),
             cyan: Primary::default(),
             blue: Primary::default(),
             magenta: Primary::default(),
-            hues: Vec::new(),
+            white_level: d.white_level,
+            gamut_coverage: d.gamut_coverage,
+            brightness_smoothing: d.brightness_smoothing,
+            saturation_smoothing: d.saturation_smoothing,
+            hue_smoothing: d.hue_smoothing,
+            neutral_protection: d.neutral_protection,
+        }
+    }
+}
+
+impl From<ColorPrimariesJson> for ColorPrimaries {
+    fn from(j: ColorPrimariesJson) -> Self {
+        let named = [j.red, j.yellow, j.green, j.cyan, j.blue, j.magenta];
+        let mut colors = j.colors.unwrap_or_else(|| {
+            ANSEL_POSITIONS
+                .iter()
+                .zip(named)
+                .map(|(&position, edit)| ControlColor { position, area: None, edit })
+                .collect()
+        });
+        colors.truncate(MAX_CONTROL_COLORS);
+        Self {
+            colors,
+            white_level: j.white_level,
+            gamut_coverage: j.gamut_coverage,
+            brightness_smoothing: j.brightness_smoothing,
+            saturation_smoothing: j.saturation_smoothing,
+            hue_smoothing: j.hue_smoothing,
+            neutral_protection: j.neutral_protection,
+        }
+    }
+}
+
+impl Default for ColorPrimaries {
+    #[allow(clippy::approx_constant)] // Ansel's 0.7071, not 1/√2 exactly: see below.
+    fn default() -> Self {
+        Self {
+            colors: ANSEL_POSITIONS.iter().map(|&p| ControlColor::at(p)).collect(),
             white_level: 1.0,
             gamut_coverage: 67.0,
             brightness_smoothing: 100.0,
@@ -1421,37 +1501,13 @@ impl Default for ColorPrimaries {
 }
 
 impl ColorPrimaries {
-    /// Red, yellow, green, cyan, blue, magenta.
-    pub fn nodes(&self) -> [&Primary; 6] {
-        [&self.red, &self.yellow, &self.green, &self.cyan, &self.blue, &self.magenta]
-    }
-
     /// Whether any colour is moved; otherwise the module does nothing.
     pub fn is_identity(&self) -> bool {
-        self.nodes().iter().all(|n| **n == Primary::default()) && self.hues.iter().all(|h| h.edit == Primary::default())
+        self.colors.iter().all(|c| c.edit == Primary::default())
     }
 }
 
-/// The most hues of one's own a colour primaries instance holds.
-pub const MAX_OWN_HUES: usize = 6;
-
-/// A hue of the user's own in colour primaries: the colour read from an area of the
-/// photo, on the module's input, and its edit. Only the colour's hue places it (between
-/// the two primaries around it); re-reading the area (its auto-tune) follows edits
-/// made before the module.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct OwnHue {
-    /// The colour read, linear Rec.2020 (scene-referred).
-    pub color: [f32; 3],
-    /// Where it was read: left, top, right, bottom, in normalised sensor coordinates.
-    /// None: given by its colour alone.
-    pub area: Option<[f32; 4]>,
-    #[serde(flatten)]
-    pub edit: Primary,
-}
-
-/// The edit of one colour primary.
+/// The edit of one control colour of colour primaries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Primary {

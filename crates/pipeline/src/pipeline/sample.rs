@@ -14,6 +14,7 @@ use crate::Quality;
 use crate::color::{self, MIDDLE_GREY, luminance};
 use crate::image::{Image, Region, Rgb};
 use crate::ops::mask::{MaskPlane, MaskStage};
+use crate::ops::primaries;
 use crate::ops::tone_curve::{self, Local};
 use crate::params::{self, EditParams, ModuleKind, ModuleParams};
 
@@ -216,12 +217,13 @@ impl Developer {
         (total > 0.0 && xy.iter().all(|v| v.is_finite() && *v > 0.0) && xy[0] + xy[1] < 1.0).then_some(xy)
     }
 
-    /// The colours colour primaries instance `id`'s own hues read now: for each, the
-    /// mean of the instance's input over its area (normalised sensor coordinates, placed
-    /// in the frame of a render of `params` within `size`), linear Rec.2020. `None` for
-    /// one without an area, or whose area shows nothing (cropped out, say). Its
-    /// auto-tune: the hues follow edits made before the module.
-    pub fn own_hue_colors(&mut self, params: &EditParams, id: &str, size: RenderSize) -> Vec<Option<Rgb>> {
+    /// Where colour primaries instance `id`'s control colours picked from the photo are
+    /// now: for each, the position on the hue circle (degrees) of the mean of the
+    /// instance's input over its area (normalised sensor coordinates, placed in the frame
+    /// of a render of `params` within `size`). `None` for one placed by hand, whose area
+    /// shows nothing (cropped out, say) or reads a grey. Its auto-tune: the colours
+    /// follow edits made before the module.
+    pub fn color_positions(&mut self, params: &EditParams, id: &str, size: RenderSize) -> Vec<Option<f32>> {
         let Some(p) = params
             .modules
             .iter()
@@ -233,7 +235,7 @@ impl Developer {
         };
         let mapping = self.sensor_mapping(params);
         let (width, height, _) = self.output_size(params, size);
-        p.hues
+        p.colors
             .iter()
             .map(|h| {
                 let [l, t, r, b] = h.area?;
@@ -257,7 +259,8 @@ impl Developer {
                     }
                     n += 1;
                 }
-                (n > 0).then(|| sum.map(|v| (v / n as f64) as f32))
+                let mean = (n > 0).then(|| sum.map(|v| (v / n as f64) as f32))?;
+                primaries::color_position(mean, p.white_level)
             })
             .collect()
     }

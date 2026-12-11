@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hasPendingAutoTune, ownHueColors, resolveAutoTunes } from './autoTune.ts';
-import { defaultEditParams, findModule, normalizeEditParams, originalEditParams, updateModule } from './params.ts';
+import { hasPendingAutoTune, colorPositions, resolveAutoTunes } from './autoTune.ts';
+import {
+  controlColor,
+  defaultEditParams,
+  findModule,
+  normalizeEditParams,
+  originalEditParams,
+  updateModule,
+} from './params.ts';
 import {
   BUILTIN_PRESETS,
   type ModulePresetPayload,
@@ -94,7 +101,7 @@ test('auto-tunes resolve in pipeline order, and clear their marks', async () => 
       calls.push(`filmic ${findModule(r, 'toneCurve')!.params.range.join(',')}`);
       return Promise.resolve([3.456, -6.789]);
     },
-    ownHues: () => [],
+    colorPositions: () => [],
   });
   assert.deepEqual(calls, ['tone toneCurve true', 'filmic -4.8,2.1']);
   assert.ok(!hasPendingAutoTune(resolved));
@@ -104,22 +111,19 @@ test('auto-tunes resolve in pipeline order, and clear their marks', async () => 
   assert.deepEqual(normalizeEditParams(JSON.parse(JSON.stringify(resolved))), resolved);
 
   // Nothing to measure: the mark goes, the values stay.
-  const blank = await resolveAutoTunes(recipe, { toneFit: () => null, filmic: () => null, ownHues: () => [] });
+  const blank = await resolveAutoTunes(recipe, { toneFit: () => null, filmic: () => null, colorPositions: () => [] });
   assert.ok(!hasPendingAutoTune(blank));
   assert.deepEqual(findModule(blank, 'filmic')!.params, findModule(recipe, 'filmic')!.params);
 });
 
-test('colour primaries read their own hues again, keeping those that read nothing', async () => {
-  const hue = (color: [number, number, number]) => ({
-    color,
+test('colour primaries read their picked colours again, keeping those that read nothing', async () => {
+  const picked = (position: number) => ({
+    ...controlColor(position),
     area: [0.1, 0.1, 0.2, 0.2] as [number, number, number, number],
-    hue: 0,
     saturation: 20,
-    brightness: 0,
-    contrast: 0,
   });
   let recipe = updateModule(defaultEditParams, 'colorPrimaries', {
-    params: { hues: [hue([0.4, 0.16, 0.04]), hue([0.1, 0.2, 0.3])] },
+    params: { colors: [controlColor(0), picked(30), picked(200)] },
   });
   recipe = {
     ...recipe,
@@ -128,17 +132,14 @@ test('colour primaries read their own hues again, keeping those that read nothin
   const resolved = await resolveAutoTunes(recipe, {
     toneFit: () => null,
     filmic: () => null,
-    ownHues: () => [[0.812345, 0.3211111, 0.0123456], null],
+    colorPositions: () => [null, 27.345, null],
   });
   assert.ok(!hasPendingAutoTune(resolved));
-  const hues = findModule(resolved, 'colorPrimaries')!.params.hues;
+  const colors = findModule(resolved, 'colorPrimaries')!.params.colors;
   assert.deepEqual(
-    hues.map((h) => h.color),
-    [
-      [0.8123, 0.3211, 0.01235],
-      [0.1, 0.2, 0.3],
-    ],
+    colors.map((c) => c.position),
+    [0, 27.3, 200],
   );
-  assert.equal(hues[0]!.saturation, 20);
-  assert.deepEqual(ownHueColors([1, 2, 3, NaN, NaN, NaN]), [[1, 2, 3], null]);
+  assert.equal(colors[1]!.saturation, 20);
+  assert.deepEqual(colorPositions([12, NaN]), [12, null]);
 });

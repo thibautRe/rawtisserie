@@ -25,7 +25,9 @@ export type ShapeTool = 'select' | 'circle' | 'ellipse' | 'gradient' | 'path' | 
  * that should be neutral, or a hue of colour primaries instance `id`'s own.
  */
 export type PickTool =
-  { kind: 'maskRange'; id: string; key: RangeKey } | { kind: 'neutral'; id: string } | { kind: 'ownHue'; id: string };
+  | { kind: 'maskRange'; id: string; key: RangeKey }
+  | { kind: 'neutral'; id: string }
+  | { kind: 'controlColor'; id: string };
 
 /** Whose shapes the overlay edits: a retouch instance's spots, or an instance's mask. */
 export type ShapeTarget = 'retouch' | 'mask';

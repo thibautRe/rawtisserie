@@ -196,7 +196,8 @@ export const SPOTLIGHT_VIEWS: Partial<Record<ModuleKind, SpotlightView[]>> = (()
       ...mixerViews('balance'),
     ],
     colorPrimaries: [
-      ...PRIMARIES.map((p, i) => ({ field: 'primary', value: p, labels: [p], isDefault: i === 0 })),
+      // The default recipe's six, by their place in the list.
+      ...PRIMARIES.map((p, i) => ({ field: 'primary', value: String(i), labels: [p], isDefault: i === 0 })),
       { field: 'primariesAdvanced', value: 'true', labels: ['Gamut and smoothing'] },
     ],
     contrastEqualizer: EQUALIZER_CURVES.map((c, i) => ({
@@ -279,7 +280,9 @@ export const SPOTLIGHT_SLIDERS: Partial<Record<ModuleKind, SpotlightSlider[]>> =
     }),
   ],
   colorPrimaries: [
-    ...PRIMARIES.flatMap((p) => sliders(['Hue', 'Saturation', 'Brightness', 'Hue contrast'], { primary: p })),
+    ...PRIMARIES.flatMap((_, i) =>
+      sliders(['Position', 'Hue', 'Saturation', 'Brightness', 'Hue contrast'], { primary: String(i) }),
+    ),
     ...sliders(
       [
         'White level',

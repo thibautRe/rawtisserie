@@ -1,37 +1,40 @@
 /**
  * Colour primaries: its controls in the module panel (`ModulePanel.tsx`, see `panel.ts`).
- * The six primaries and the hues of its own (roadmap 4.21) are swatches; the selected
- * one's sliders show below. A hue of its own is picked from the image (the pipette).
+ * Its control colours (roadmap 4.21: Ansel's six by default, any up to twelve) are
+ * swatches by their place on the hue circle; the selected one's sliders show below. One
+ * is added in the widest gap (+) or picked from the image (the pipette).
  */
-import { Box, Button, HStack, IconButton } from '@chakra-ui/react';
-import {
-  MAX_OWN_HUES,
-  type OwnHue,
-  PRIMARIES,
-  type Primary,
-  type PrimaryName,
-  defaultModuleParams,
-} from '@rawtisserie/pipeline';
-import { ChevronDown, ChevronRight, Pipette, Trash2 } from 'lucide-react';
+import { Box, Button, HStack, IconButton, Text } from '@chakra-ui/react';
+import { type ControlColor, MAX_CONTROL_COLORS, type Primary, controlColor } from '@rawtisserie/pipeline';
+import { ChevronDown, ChevronRight, Pipette, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { ParamSlider, fmt } from '../../ParamSlider.tsx';
 import { tracks } from '../../slider.ts';
-import { ownHueIndex, ownHueView } from '../chrome.tsx';
 import { shiftDegrees } from '../mixer.ts';
 import {
   HUE_SHIFT_180,
   PRIMARY_BRIGHTNESS,
   PRIMARY_CONTRAST,
-  PRIMARY_HUES,
   PRIMARY_SATURATION,
-  PRIMARY_SWATCHES,
-  ownHueSwatch,
+  controlColorName,
+  controlColorSwatch,
 } from '../curves.ts';
 import { type ControlsProps, usePanel } from '../panel.ts';
 
 const edited = (p: Primary) => p.hue !== 0 || p.saturation !== 0 || p.brightness !== 0 || p.contrast !== 0;
-const DEFAULT_EDIT = defaultModuleParams.colorPrimaries.red;
+const DEFAULT_EDIT: Primary = controlColor(0);
 const signedPercent = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} %`;
+const wrap = (v: number) => ((v % 360) + 360) % 360;
+
+/** Where a new control colour goes: in the middle of the widest gap between them. */
+function placeForNew(colors: readonly ControlColor[]): number {
+  const at = colors.map((c) => wrap(c.position)).sort((a, b) => a - b);
+  if (!at.length) return 0;
+  let best = { from: at.at(-1)!, gap: at[0]! + 360 - at.at(-1)! };
+  for (let i = 1; i < at.length; i++)
+    if (at[i]! - at[i - 1]! > best.gap) best = { from: at[i - 1]!, gap: at[i]! - at[i - 1]! };
+  return Math.round(wrap(best.from + best.gap / 2) * 10) / 10;
+}
 
 /** A control colour's swatch: selected or not, with a dot when it's edited. */
 function Swatch({
@@ -55,7 +58,7 @@ function Swatch({
       aria-label={label}
       title={label}
       flex="1"
-      minW="3"
+      minW="2"
       h="5"
       borderRadius="sm"
       bg={bg}
@@ -73,143 +76,176 @@ function Swatch({
 
 export function ColorPrimariesControls({ e }: ControlsProps<'colorPrimaries'>) {
   const { latest } = usePanel();
-  const hues = e.values.hues;
-  // The selected control colour: a primary, or an own hue that's still there.
-  const own = ownHueIndex(e.view.primary);
-  const ownHue: OwnHue | undefined = own === null ? undefined : hues[own];
-  const primary: PrimaryName = own === null ? (e.view.primary as PrimaryName) : 'red';
-  const selected: Primary = ownHue ?? e.values[primary];
-  const cssHue = ownHue ? ownHueSwatch(ownHue.color).hue : PRIMARY_HUES[primary];
-  const sliderKey = ownHue ? `own-${own}` : primary;
-  const picking = e.pick?.kind === 'ownHue';
+  const colors = e.values.colors;
+  // The selected control colour, by its index in the list (the first when it's gone).
+  const index = Number(e.view.primary) < colors.length ? Number(e.view.primary) : 0;
+  const selected: ControlColor | undefined = colors[index];
+  const cssHue = selected?.position ?? 0;
+  const sliderKey = `color-${index}`;
+  const picking = e.pick?.kind === 'controlColor';
+  const full = colors.length >= MAX_CONTROL_COLORS;
+  const select = (i: number) => e.setView({ primary: `${i}` });
 
-  // A hue just picked is the one shown.
-  const count = useRef(hues.length);
+  // A colour just added (by + or picked) is the one shown.
+  const count = useRef(colors.length);
   useEffect(() => {
-    if (hues.length > count.current) e.setView({ primary: ownHueView(hues.length - 1) });
-    count.current = hues.length;
-  }, [hues.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (colors.length > count.current) select(colors.length - 1);
+    count.current = colors.length;
+  }, [colors.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The selected colour, changed: placed by hand when moved (A no longer re-reads it). */
+  const withSelected = (change: Partial<ControlColor>) => {
+    const now = e.current().colors;
+    return e.edit({
+      colors: now.map((c, i) =>
+        i === index ? { ...c, ...change, ...('position' in change ? { area: null } : {}) } : c,
+      ),
+    });
+  };
 
   /** Props for a slider bound to one field of the selected control colour. */
-  function bind(key: keyof Primary) {
-    const with_ = (v: number) => {
-      const now = e.current();
-      if (own === null || !now.hues[own]) return e.edit({ [primary]: { ...now[primary], [key]: v } });
-      return e.edit({ hues: now.hues.map((h, i) => (i === own ? { ...h, [key]: v } : h)) });
-    };
+  function bind(key: keyof Primary | 'position') {
+    const with_ = (v: number) => withSelected({ [key]: v });
     return {
-      value: selected[key],
-      defaultValue: DEFAULT_EDIT[key],
+      value: selected?.[key] ?? 0,
+      // Moved back to the nearest named place on the circle.
+      defaultValue: key === 'position' ? Math.round(wrap(selected?.position ?? 0) / 30) * 30 : DEFAULT_EDIT[key],
       onChange: (v: number) => latest.current.onChange(with_(v)),
       onCommit: (v: number) => latest.current.onCommit(with_(v)),
     };
   }
 
+  // Swatches by place on the circle, whatever the list's order.
+  const order = colors.map((c, i) => ({ c, i })).sort((a, b) => wrap(a.c.position) - wrap(b.c.position));
+
   return (
     <>
       <HStack gap="1" justify="space-between">
-        <HStack gap="1" flex="1" role="radiogroup" aria-label="Primary">
-          {PRIMARIES.map((name) => (
-            <Swatch
-              key={name}
-              label={name}
-              bg={PRIMARY_SWATCHES[name]}
-              selected={!ownHue && primary === name}
-              dot={edited(e.values[name])}
-              onSelect={() => e.setView({ primary: name })}
-            />
-          ))}
-          {hues.map((h, i) => (
+        <HStack gap="1" flex="1" role="radiogroup" aria-label="Control colors" minH="5">
+          {order.map(({ c, i }) => (
             <Swatch
               key={i}
-              label={`Hue of its own ${i + 1}`}
-              bg={ownHueSwatch(h.color).css}
-              selected={own === i}
-              dot={edited(h)}
-              onSelect={() => e.setView({ primary: ownHueView(i) })}
+              label={`${controlColorName(c.position)} (${c.position.toFixed(0)}°)`}
+              bg={controlColorSwatch(c.position)}
+              selected={index === i}
+              dot={edited(c)}
+              onSelect={() => select(i)}
             />
           ))}
+          {!colors.length && (
+            <Text fontSize="xs" color="fg.muted">
+              No colors: add one
+            </Text>
+          )}
         </HStack>
         <IconButton
-          aria-label="Pick a hue of its own"
+          aria-label="Add a color"
+          title={full ? `${MAX_CONTROL_COLORS} colors at most` : 'Add a color, in the widest gap between them'}
+          size="2xs"
+          variant="ghost"
+          color="fg.muted"
+          disabled={full}
+          onClick={() => {
+            const now = e.current().colors;
+            e.set({ colors: [...now, controlColor(placeForNew(now))] });
+          }}
+        >
+          <Plus />
+        </IconButton>
+        <IconButton
+          aria-label="Pick a color from the image"
           title={
-            hues.length >= MAX_OWN_HUES
-              ? `${MAX_OWN_HUES} hues of its own at most`
+            full
+              ? `${MAX_CONTROL_COLORS} colors at most`
               : picking
-                ? 'Click or drag over a colour to edit it on its own (Esc to stop)'
-                : 'Pick a colour from the image, to edit it beside the six (an orange, a skin tone)'
+                ? 'Click or drag over a color to add it (Esc to stop)'
+                : 'Pick a color from the image, to edit it (an orange, a skin tone)'
           }
           size="2xs"
-          variant={picking ? 'solid' : 'outline'}
+          variant={picking ? 'solid' : 'ghost'}
+          color={picking ? undefined : 'fg.muted'}
           colorPalette={picking ? 'orange' : undefined}
           aria-pressed={picking}
-          disabled={hues.length >= MAX_OWN_HUES && !picking}
-          onClick={() => latest.current.onShapeUi({ pick: picking ? null : { kind: 'ownHue', id: e.id } })}
+          disabled={full && !picking}
+          onClick={() => latest.current.onShapeUi({ pick: picking ? null : { kind: 'controlColor', id: e.id } })}
         >
           <Pipette />
         </IconButton>
-        {ownHue && (
-          <IconButton
-            aria-label="Remove this hue"
-            title="Remove this hue of its own"
-            size="2xs"
-            variant="ghost"
-            color="fg.muted"
-            onClick={() => {
-              e.set({ hues: e.current().hues.filter((_, i) => i !== own) });
-              e.setView({ primary: 'red' });
-            }}
-          >
-            <Trash2 />
-          </IconButton>
-        )}
+        <IconButton
+          aria-label="Remove this color"
+          title="Remove this color"
+          size="2xs"
+          variant="ghost"
+          color="fg.muted"
+          disabled={!selected}
+          onClick={() => {
+            e.set({ colors: e.current().colors.filter((_, i) => i !== index) });
+            select(Math.max(0, index - 1));
+          }}
+        >
+          <Trash2 />
+        </IconButton>
       </HStack>
-      <ParamSlider
-        key={`${sliderKey}-hue`}
-        label="Hue"
-        min={-180}
-        max={180}
-        step={0.1}
-        curve={HUE_SHIFT_180}
-        track={tracks.hueShift(cssHue, 180, HUE_SHIFT_180)}
-        format={shiftDegrees}
-        {...bind('hue')}
-      />
-      <ParamSlider
-        key={`${sliderKey}-saturation`}
-        label="Saturation"
-        min={-100}
-        max={100}
-        step={0.1}
-        curve={PRIMARY_SATURATION}
-        track={tracks.saturation(cssHue)}
-        format={signedPercent}
-        {...bind('saturation')}
-      />
-      <ParamSlider
-        key={`${sliderKey}-brightness`}
-        label="Brightness"
-        min={-0.25}
-        max={0.25}
-        hardMin={-1}
-        hardMax={1}
-        step={0.001}
-        scale={100}
-        curve={PRIMARY_BRIGHTNESS}
-        track={tracks.brightness(cssHue)}
-        format={(v) => `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)} %`}
-        {...bind('brightness')}
-      />
-      <ParamSlider
-        key={`${sliderKey}-contrast`}
-        label="Hue contrast"
-        min={-100}
-        max={100}
-        step={0.1}
-        curve={PRIMARY_CONTRAST}
-        format={signedPercent}
-        {...bind('contrast')}
-      />
+      {selected && (
+        <>
+          <ParamSlider
+            key={`${sliderKey}-position`}
+            label="Position"
+            min={0}
+            max={360}
+            step={0.1}
+            track={tracks.hue(180)}
+            format={(v) => `${v.toFixed(1)}°`}
+            {...bind('position')}
+          />
+          <ParamSlider
+            key={`${sliderKey}-hue`}
+            label="Hue"
+            min={-180}
+            max={180}
+            step={0.1}
+            curve={HUE_SHIFT_180}
+            track={tracks.hueShift(cssHue, 180, HUE_SHIFT_180)}
+            format={shiftDegrees}
+            {...bind('hue')}
+          />
+          <ParamSlider
+            key={`${sliderKey}-saturation`}
+            label="Saturation"
+            min={-100}
+            max={100}
+            step={0.1}
+            curve={PRIMARY_SATURATION}
+            track={tracks.saturation(cssHue)}
+            format={signedPercent}
+            {...bind('saturation')}
+          />
+          <ParamSlider
+            key={`${sliderKey}-brightness`}
+            label="Brightness"
+            min={-0.25}
+            max={0.25}
+            hardMin={-1}
+            hardMax={1}
+            step={0.001}
+            scale={100}
+            curve={PRIMARY_BRIGHTNESS}
+            track={tracks.brightness(cssHue)}
+            format={(v) => `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)} %`}
+            {...bind('brightness')}
+          />
+          <ParamSlider
+            key={`${sliderKey}-contrast`}
+            label="Hue contrast"
+            min={-100}
+            max={100}
+            step={0.1}
+            curve={PRIMARY_CONTRAST}
+            format={signedPercent}
+            {...bind('contrast')}
+          />
+        </>
+      )}
       <Button
         size="2xs"
         variant="ghost"

@@ -112,7 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Colour primaries: drag a slider, release, then other sliders.
     for i in 0..3 {
-        p.get_mut::<ColorPrimaries>().red.hue += 5.0;
+        p.get_mut::<ColorPrimaries>().colors[0].edit.hue += 5.0;
         let t = Instant::now();
         let img = dev.render(&p, draft, Quality::Interactive);
         println!(

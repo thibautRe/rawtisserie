@@ -5,7 +5,6 @@ import {
   type Bleach,
   EQUALIZER_CURVES,
   type EqualizerCurve,
-  type PrimaryName,
   defaultModuleParams,
   type LutInterpolation,
   type ExposureBlend,
@@ -13,7 +12,6 @@ import {
   type SpotMode,
 } from '@rawtisserie/pipeline';
 import { type CurveScale, fineScale } from '../curve.ts';
-import { rec2020ToHex } from '../retouch.ts';
 
 import { type SliderCurve, sinhCurve } from '../slider.ts';
 
@@ -36,38 +34,31 @@ export const EXPOSURE_BLEND_HINTS: Record<ExposureBlend, string> = {
   darken: 'The darker of the two at each pixel',
 };
 
-export const PRIMARY_SWATCHES: Record<PrimaryName, string> = {
-  red: 'red.solid',
-  yellow: 'yellow.solid',
-  green: 'green.solid',
-  cyan: 'cyan.solid',
-  blue: 'blue.solid',
-  magenta: 'pink.solid',
-};
-
 /**
- * An own hue's swatch (its colour, at a brightness that shows it) and CSS hue (for its
- * gradient tracks), from the colour read (linear Rec.2020).
+ * Names of places on colour primaries' hue circle, every 30° (its positions are CSS hues:
+ * red 0°, yellow 60°…).
  */
-export function ownHueSwatch(color: readonly number[]): { css: string; hue: number } {
-  const peak = Math.max(...color, 1e-9);
-  const css = rec2020ToHex(color.map((v) => (Math.max(0, v) / peak) * 0.6));
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(css.slice(i, i + 2), 16) / 255) as [number, number, number];
-  const max = Math.max(r, g, b);
-  const d = max - Math.min(r, g, b);
-  const hue = !d ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return { css, hue: hue * 60 };
-}
+const COLOR_NAMES = [
+  'Red',
+  'Orange',
+  'Yellow',
+  'Lime',
+  'Green',
+  'Spring green',
+  'Cyan',
+  'Azure',
+  'Blue',
+  'Violet',
+  'Magenta',
+  'Rose',
+] as const;
 
-/** CSS hue of each primary, for its gradient tracks. */
-export const PRIMARY_HUES: Record<PrimaryName, number> = {
-  red: 0,
-  yellow: 60,
-  green: 120,
-  cyan: 180,
-  blue: 240,
-  magenta: 300,
-};
+/** A control colour's name: the nearest named place on the circle. */
+export const controlColorName = (position: number) =>
+  COLOR_NAMES[Math.round((((position % 360) + 360) % 360) / 30) % 12]!;
+
+/** A control colour's swatch, at its place on the circle. */
+export const controlColorSwatch = (position: number) => `hsl(${position} 75% 50%)`;
 
 /**
  * Sliders that shift hues (not those that set one: a tint's, the white's): 10× finer

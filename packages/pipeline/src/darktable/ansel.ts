@@ -8,7 +8,7 @@
  * interpolates. Ours: the shadows and highlights mixers, our ranges placed across the
  * keys, and the mid-tones one their average.
  */
-import { PRIMARIES, type ModuleParams, type ToneMixer, defaultModuleParams } from '../params.ts';
+import { ANSEL_POSITIONS, type ModuleParams, type ToneMixer, controlColor, defaultModuleParams } from '../params.ts';
 import { WHITE_XY, daylightXy, xyToCct } from '../illuminants.ts';
 import { Layout } from './struct.ts';
 import { type Translation, type Translator, instance, unreadable } from './translate.ts';
@@ -35,12 +35,12 @@ export const colorPrimaries: Translator = {
     const [hue, saturation, brightness] = [p.hue, p.saturation, p.brightness] as number[][];
     const params: ModuleParams['colorPrimaries'] = {
       ...structuredClone(defaultModuleParams.colorPrimaries),
-      ...Object.fromEntries(
-        PRIMARIES.map((name, i) => [
-          name,
-          { hue: hue![i]!, saturation: saturation![i]!, brightness: brightness![i]!, contrast: 0 },
-        ]),
-      ),
+      colors: ANSEL_POSITIONS.map((position, i) => ({
+        ...controlColor(position),
+        hue: hue![i]!,
+        saturation: saturation![i]!,
+        brightness: brightness![i]!,
+      })),
       whiteLevel: p.white_level as number,
       gamutCoverage: p.gamut_coverage as number,
       brightnessSmoothing: p.sigma_L as number,

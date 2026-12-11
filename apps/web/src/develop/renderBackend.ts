@@ -3,7 +3,7 @@ import type {
   ExportMetadata,
   ExportOptions,
   FocusMap,
-  OwnHueColor,
+  ColorPosition,
   SensorMapping,
 } from '@rawtisserie/pipeline';
 import type {
@@ -128,8 +128,8 @@ export interface RenderBackend {
     maxWidth: number,
     maxHeight: number,
   ): Promise<ToneCurveInput | null>;
-  /** What colour primaries instance `instance`'s own hues read in their areas (its auto-tune). */
-  ownHueColors(params: EditParams, instance: string, maxWidth: number, maxHeight: number): Promise<OwnHueColor[]>;
+  /** Where colour primaries instance `instance`'s picked colours are now, by their areas (its auto-tune). */
+  colorPositions(params: EditParams, instance: string, maxWidth: number, maxHeight: number): Promise<ColorPosition[]>;
   /**
    * Straight lines for perspective guides, on the image before straightening and
    * perspective as rendered within `maxWidth × maxHeight`; some selected already.

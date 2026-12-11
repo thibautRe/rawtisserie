@@ -25,9 +25,10 @@ import {
   resolveAutoTunes,
   roundFilmicExposure,
   roundToneRange,
-  MAX_OWN_HUES,
+  MAX_CONTROL_COLORS,
+  controlColor,
+  roundPosition,
   type ModuleParams,
-  defaultModuleParams,
   toSensor,
   updateInstance,
   updateModule,
@@ -1226,23 +1227,23 @@ export function DeveloperView({
   };
 
   // Picking from the image (`PickOverlay`): a mask's range, calibration's light from a
-  // neutral area (both read on what's shown, the worker's `pick`), or a hue of colour
-  // primaries' own (read as its auto-tune reads it). An own hue's instance may not be
+  // neutral area (both read on what's shown, the worker's `pick`), or a control colour of
+  // colour primaries (placed as its auto-tune places it). Colour primaries may not be
   // there yet: the pick adds it.
   const [picking, setPicking] = useState(false);
   const pickFromImage = async (tool: PickTool, area: PickArea, extend: boolean) => {
     const p = params;
     const instance =
       p.modules.find((m) => m.id === tool.id) ??
-      (tool.kind === 'ownHue' ? findModule(updateModule(p, 'colorPrimaries', {}), 'colorPrimaries') : undefined);
+      (tool.kind === 'controlColor' ? findModule(updateModule(p, 'colorPrimaries', {}), 'colorPrimaries') : undefined);
     if (!instance || picking) return;
     const title = instanceTitle(p, instance);
     setPicking(true);
     try {
-      if (tool.kind === 'ownHue') {
+      if (tool.kind === 'controlColor') {
         if (instance.kind !== 'colorPrimaries' || !mapping) return;
-        const hues = (instance.params as ModuleParams['colorPrimaries']).hues;
-        if (hues.length >= MAX_OWN_HUES) throw new Error(`${MAX_OWN_HUES} hues of your own at most`);
+        const colors = (instance.params as ModuleParams['colorPrimaries']).colors;
+        if (colors.length >= MAX_CONTROL_COLORS) throw new Error(`${MAX_CONTROL_COLORS} colors at most`);
         // The area as a box of the sensor, where it stays whatever the framing.
         const corners = [
           [area[0], area[1]],
@@ -1253,29 +1254,25 @@ export function DeveloperView({
         const xs = corners.map((c) => c[0]);
         const ys = corners.map((c) => c[1]);
         const added = {
-          color: [0, 0, 0] as [number, number, number],
+          ...controlColor(0),
           area: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as [
             number,
             number,
             number,
             number,
           ],
-          ...defaultModuleParams.colorPrimaries.red,
         };
-        // Its colour is read as its auto-tune reads it again (A): the same measure.
         const next = updateInstance(p, 'colorPrimaries', tool.id, {
           enabled: true,
-          params: { hues: [...hues, added] },
+          params: { colors: [...colors, added] },
         });
-        const marked = {
-          ...next,
-          modules: next.modules.map((m) => (m.id === tool.id ? { ...m, autoTune: true as const } : m)),
-        };
-        const resolved = await resolveAutoTunes(marked, backendMeasures(backend));
-        const read = resolved.modules.find((m) => m.id === tool.id)?.params as
-          ModuleParams['colorPrimaries'] | undefined;
-        if (!read || read.hues.at(-1)!.color.every((v) => v === 0)) throw new Error('Nothing to read there');
-        commit(resolved, `${title}: hue picked from the image`);
+        // Placed as its auto-tune places it again (A): the same measure.
+        const at = (await backendMeasures(backend).colorPositions(next, tool.id)).at(-1);
+        if (at == null) throw new Error('No color to read there');
+        const resolved = updateInstance(next, 'colorPrimaries', tool.id, {
+          params: { colors: [...colors, { ...added, position: roundPosition(at) }] },
+        });
+        commit(resolved, `${title}: color picked from the image`);
         setShapeUi((u) => (u.pick === tool ? { ...u, pick: null } : u));
         return;
       }
@@ -1574,7 +1571,8 @@ export function DeveloperView({
   const pick = shapeUi.pick;
   const pickTool =
     pick &&
-    (pick.kind === 'ownHue' || params.modules.some((m) => m.id === pick.id && (pick.kind === 'neutral' || m.mask)))
+    (pick.kind === 'controlColor' ||
+      params.modules.some((m) => m.id === pick.id && (pick.kind === 'neutral' || m.mask)))
       ? pick
       : null;
   const pickOn = !!pickTool && !framing && !comparing;
@@ -1756,8 +1754,8 @@ export function DeveloperView({
           hint={`${
             pickTool.kind === 'neutral'
               ? 'Click or drag over something that should be neutral: gray, white or black'
-              : pickTool.kind === 'ownHue'
-                ? 'Click or drag over a colour to edit it as a hue of its own'
+              : pickTool.kind === 'controlColor'
+                ? 'Click or drag over a color to add it to the colors edited'
                 : `Click or drag to pick the ${RANGES[pickTool.key].label.toLowerCase()} · Shift to widen the range`
           } · Middle-drag to pan · Esc to stop`}
         >

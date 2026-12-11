@@ -103,15 +103,18 @@ a 3D table. The one deviation: the table stores each colour's linear change, whi
 skips the HLG decode per pixel and leaves colours outside the edits' reach untouched.
 It is as close to the exact field as Ansel's table.
 
-Beyond Ansel (roadmap 4.21), up to six hues of one's own join the ring of control
-colours: each is placed on the gamut's edge between the two primaries around it, at the
-hue of the colour read from its area (kept in sensor coordinates), and edges then join
-neighbours on the ring, so an orange is edited without moving red or yellow. Each
-control colour also has a hue contrast, which turns the edge midpoints on either side
-away from it (half the way to the next one at 100 %) or towards it. Without either, the anchors
-are Ansel's, in Ansel's order. Its auto-tune reads the own hues' colours again on the
-module's input (`Developer::own_hue_colors`), so they follow edits made before it;
-presets and styles keep their colours, not their areas.
+Beyond Ansel (roadmap 4.21), the control colours are a list (`colors`, up to
+`MAX_CONTROL_COLORS`, 12) of positions on the hue circle rather than a fixed six: each
+sits on the gamut's edge at its angle around the grey axis (Ansel's six on its corners),
+and edges join neighbours on that ring, so an orange is edited without moving red or
+yellow. Recipes from before name Ansel's six (`red` … `magenta`) and read as them. A
+colour picked from the photo keeps its area (sensor coordinates), and the module's
+auto-tune places it again at the hue it reads there on the module's input
+(`Developer::color_positions`), so it follows edits made before it; moving it by hand
+forgets the area. Each control colour also has a hue contrast, which turns the edge
+midpoints on either side away from it (half the way to the next one at 100 %) or
+towards it. With Ansel's six and no contrast, the anchors are Ansel's, in Ansel's
+order. Presets and styles keep the colours' places, not their areas.
 
 `ops/equalizer.rs` follows Ansel's `atrous` (contrast equalizer): an edge-aware à-trous
 wavelet decomposition with per-band gain and denoise curves over detail size, from 5 px

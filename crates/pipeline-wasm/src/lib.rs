@@ -775,11 +775,11 @@ impl Developer {
         Ok(result.map(|h| [h.fit.as_slice(), &[h.bins.len() as f32], &h.bins.concat()].concat()).unwrap_or_default())
     }
 
-    /// The colours colour primaries instance `id`'s own hues read now on its input (its
-    /// auto-tune), as rendered at this size: three per hue, linear Rec.2020, NaN for one
-    /// that reads nothing (no area, or out of the frame).
-    #[wasm_bindgen(js_name = ownHueColors)]
-    pub fn own_hue_colors(
+    /// Where colour primaries instance `id`'s control colours picked from the photo are
+    /// now on the hue circle (its auto-tune), as rendered at this size: one per colour,
+    /// in degrees, NaN for one that reads nothing (placed by hand, out of the frame, grey).
+    #[wasm_bindgen(js_name = colorPositions)]
+    pub fn color_positions(
         &mut self,
         params_json: &str,
         id: &str,
@@ -787,8 +787,8 @@ impl Developer {
         max_height: u32,
     ) -> Result<Vec<f32>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
-        let colors = self.inner.own_hue_colors(&params, id, RenderSize::fit(max_width, max_height));
-        Ok(colors.into_iter().flat_map(|c| c.unwrap_or([f32::NAN; 3])).collect())
+        let positions = self.inner.color_positions(&params, id, RenderSize::fit(max_width, max_height));
+        Ok(positions.into_iter().map(|c| c.unwrap_or(f32::NAN)).collect())
     }
 
     /// Straight lines for perspective guides, detected on the image before straightening

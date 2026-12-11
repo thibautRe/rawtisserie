@@ -14,7 +14,7 @@ import {
   denoiseModelId,
   exposurePhotos,
   lutIds,
-  ownHueColors,
+  colorPositions,
   toSensor,
 } from '@rawtisserie/pipeline';
 import init, { Developer, parseLut } from '@rawtisserie/pipeline/wasm';
@@ -705,9 +705,9 @@ async function handle(msg: WorkerRequest) {
       const bins = Array.from({ length: count }, (_, k) => Array.from(r.subarray(3 + k * size, 3 + (k + 1) * size)));
       const input = count ? { fit: [r[0]!, r[1]!] as [number, number], bins } : null;
       post({ type: 'toneCurveInput', id: msg.id, input, ms: performance.now() - started });
-    } else if (msg.type === 'ownHueColors') {
-      const colors = ownHueColors(developer.ownHueColors(params, msg.instance, msg.maxWidth, msg.maxHeight));
-      post({ type: 'ownHueColors', id: msg.id, colors, ms: performance.now() - started });
+    } else if (msg.type === 'colorPositions') {
+      const positions = colorPositions(developer.colorPositions(params, msg.instance, msg.maxWidth, msg.maxHeight));
+      post({ type: 'colorPositions', id: msg.id, positions, ms: performance.now() - started });
     } else if (msg.type === 'detectLines') {
       const lines = JSON.parse(developer.detectLines(params, msg.maxWidth, msg.maxHeight)) as GuideLine[];
       post({ type: 'detectedLines', id: msg.id, lines, ms: performance.now() - started });

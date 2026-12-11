@@ -7,7 +7,7 @@
  * guided filter, contrast and saturation threshold aren't carried over. Ansel's colour
  * equalizer (v1) is another module (curves in rings): not translated.
  */
-import { PRIMARIES, type ModuleParams, defaultModuleParams } from '../params.ts';
+import { ANSEL_POSITIONS, PRIMARIES, type ModuleParams, controlColor, defaultModuleParams } from '../params.ts';
 import { Layout } from './struct.ts';
 import { type Translation, type Translator, instance, unreadable } from './translate.ts';
 
@@ -111,20 +111,15 @@ export const colorEqualizer: Translator = {
     const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
     const params: ModuleParams['colorPrimaries'] = {
       ...structuredClone(defaultModuleParams.colorPrimaries),
-      ...Object.fromEntries(
-        PRIMARIES.map((name) => {
-          const h = ucsHue(CONTROL[name]);
-          return [
-            name,
-            {
-              hue: clamp((hue(h) * 180) / Math.PI, -180, 180),
-              saturation: clamp((sat(h) - 1) * 100, -100, 100),
-              brightness: clamp((bright(h) - 1) * 0.25, -0.25, 0.25),
-              contrast: 0,
-            },
-          ];
-        }),
-      ),
+      colors: PRIMARIES.map((name, i) => {
+        const h = ucsHue(CONTROL[name]);
+        return {
+          ...controlColor(ANSEL_POSITIONS[i]!),
+          hue: clamp((hue(h) * 180) / Math.PI, -180, 180),
+          saturation: clamp((sat(h) - 1) * 100, -100, 100),
+          brightness: clamp((bright(h) - 1) * 0.25, -0.25, 0.25),
+        };
+      }),
       whiteLevel: p.white_level!,
     };
     return {

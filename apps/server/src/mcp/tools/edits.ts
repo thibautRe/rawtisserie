@@ -185,7 +185,7 @@ export function registerEdits({ server, api, has, labelled, read }: ToolContext)
         description:
           "Run a module's auto-tune, as the developer's wand does: filmic's default white and black exposures, " +
           'widened where the photo goes past them (then its dynamic range scaling), the tone curve fitted ' +
-          "to it, or colour primaries' own hues read again from their areas (after edits before it). " +
+          "to it, or colour primaries' colours picked from the photo placed again at the hue of their areas (after edits before it). " +
           `A new history entry on each photo; at most ${MAX_EDITED}. With one photo, answers the ` +
           'values it found, rendered.',
         inputSchema: z.object({

@@ -5,7 +5,6 @@ import {
   type MaskRange,
   type EqualizerCurve,
   type ModuleKind,
-  type PrimaryName,
   addInstance,
 } from '@rawtisserie/pipeline';
 import {
@@ -347,16 +346,12 @@ export function PageTabs<P extends string>({
   );
 }
 
-/** A hue of colour primaries' own, by its index, as its control colour is selected. */
-export type OwnHueView = `own-${number}`;
-export const ownHueView = (index: number): OwnHueView => `own-${index}`;
-/** The index of the own hue `view` selects, or null for a primary. */
-export const ownHueIndex = (view: PrimaryName | OwnHueView): number | null =>
-  view.startsWith('own-') ? Number(view.slice(4)) : null;
-
 export interface InstanceView {
-  /** Colour primaries' selected control colour: a primary, or a hue of its own. */
-  primary: PrimaryName | OwnHueView;
+  /**
+   * Colour primaries' selected control colour: its index in the list, as text (as the
+   * spotlight sets views).
+   */
+  primary: `${number}`;
   primariesAdvanced: boolean;
   calibrationAdvanced: boolean;
   /** Diffuse or sharpen's direction, edge and inpainting settings are unfolded. */
@@ -390,7 +385,7 @@ export interface InstanceView {
 }
 
 export const DEFAULT_VIEW: InstanceView = {
-  primary: 'red',
+  primary: '0',
   primariesAdvanced: false,
   calibrationAdvanced: false,
   diffuseAdvanced: false,

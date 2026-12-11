@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   EDIT_PARAMS_VERSION,
+  controlColor,
   addInstance,
   defaultEditParams,
   defaultModuleParams,
@@ -493,21 +494,51 @@ test("lensfun's profile belongs to its photo: presets and styles keep the streng
   assert.equal('lensfun' in findModule(setLensProfile(target, 'lens', null), 'lens')!.params, false);
 });
 
-test('own hues travel with presets and styles by their colour, without the area of one photo', () => {
-  const hue = {
-    color: [0.4, 0.16, 0.04],
-    area: [0.1, 0.1, 0.2, 0.2],
-    hue: 0,
-    saturation: 30,
-    brightness: 0,
-    contrast: 20,
-  };
-  const source = updateModule(defaultEditParams, 'colorPrimaries', {
-    params: { hues: [hue] as ModuleParams['colorPrimaries']['hues'] },
-  });
+test('control colours travel with presets and styles by their place, without the area of one photo', () => {
+  const picked = { ...controlColor(30), area: [0.1, 0.1, 0.2, 0.2] as [number, number, number, number], contrast: 20 };
+  const source = updateModule(defaultEditParams, 'colorPrimaries', { params: { colors: [controlColor(0), picked] } });
   const params = findModule(source, 'colorPrimaries')!.params;
   const payload = modulePresetPayload('colorPrimaries', params, undefined, ['colors']);
-  assert.deepEqual(payload.params.hues, [{ ...hue, area: null }]);
+  assert.deepEqual(payload.params.colors, [controlColor(0), { ...picked, area: null }]);
   const style = styleFromRecipe(source, ['colorPrimaries']);
-  assert.deepEqual((style.modules[0]!.params as ModuleParams['colorPrimaries']).hues, [{ ...hue, area: null }]);
+  assert.deepEqual((style.modules[0]!.params as ModuleParams['colorPrimaries']).colors, [
+    controlColor(0),
+    { ...picked, area: null },
+  ]);
+});
+
+test('colour primaries presets saved with the six named apply as the six colours', () => {
+  const legacy = normalizeModulePreset('colorPrimaries', {
+    version: 8,
+    params: { red: { hue: 10 }, blue: { saturation: -20 } },
+  });
+  const one = updateModule(defaultEditParams, 'colorPrimaries', {});
+  const id = findModule(one, 'colorPrimaries')!.id;
+  const applied = applyModulePreset(one, 'colorPrimaries', id, legacy);
+  const colors = findModule(applied, 'colorPrimaries')!.params.colors;
+  assert.deepEqual(
+    colors.map((c) => [c.position, c.hue, c.saturation]),
+    [
+      [0, 10, 0],
+      [60, 0, 0],
+      [120, 0, 0],
+      [180, 0, 0],
+      [240, 0, -20],
+      [300, 0, 0],
+    ],
+  );
+  // The 8 colours preset sets the colours, and only them.
+  const eight = BUILTIN_PRESETS.find((p) => p.id === 'builtin:colorPrimaries:eight-colors')!;
+  const withEight = applyModulePreset(
+    updateModule(one, 'colorPrimaries', { params: { whiteLevel: 3 } }),
+    'colorPrimaries',
+    id,
+    eight.payload as ModulePresetPayload<'colorPrimaries'>,
+  );
+  const p = findModule(withEight, 'colorPrimaries')!.params;
+  assert.deepEqual(
+    p.colors.map((c) => c.position),
+    [0, 30, 60, 120, 180, 240, 270, 300],
+  );
+  assert.equal(p.whiteLevel, 3);
 });

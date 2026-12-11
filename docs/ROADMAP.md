@@ -275,27 +275,32 @@ LUTs' film looks, which carry their stocks' contrast and so double filmic's. Ope
   taken out by `examples/lut_tone_free.rs`); the first ones are retired as "… (with
   contrast)", kept for the recipes that use them. LUTs also have a strength.
 - Hue shifts by hue (film's own twists, beyond what crosstalk gives): colour primaries
-  may already cover it, more so with 4.21's own hues.
+  may already cover it, more so with 4.21's control colours anywhere on the circle.
 
-### 4.21 Colour primaries: hues of one's own, and hue contrast (L) — done
+### 4.21 Colour primaries: any control colours, and hue contrast (L) — done
 
-> **Done** 2026-12-11. Up to six own hues (`hues`, `MAX_OWN_HUES`) join the six on the
-> ring of control colours, each on the gamut's edge between the primaries around it at
-> the hue of the colour read; edges join ring neighbours (`ops/primaries.rs`: `ring`,
-> 128-bit anchor masks, own hues' angles in `WeightsKey`). Picked with the pipette beside
-> the swatches (`PickTool` `ownHue`): the area is kept in sensor coordinates and its
-> colour read as the module's auto-tune reads it (`Developer::own_hue_colors`, A reads
-> them all again; the render and zoom workers and agents' `auto_tune` too). Every
-> control colour has a hue contrast (`contrast`: the edge midpoints on either side
-> turned half the way to the next one at 100 %). Presets and styles keep own hues' colours, not
-> their areas. Without own hues or contrast, golden images are unchanged.
+> **Done** 2026-12-11. The control colours are a list (`colors`, `ControlColor`: a
+> position on the hue circle and its edit, up to `MAX_CONTROL_COLORS` = 12), Ansel's six
+> by default; recipes naming the six read as them (`ColorPrimariesJson` ↔
+> `readControlColors`). Each sits on the gamut's edge at its angle, edges joining ring
+> neighbours (`ops/primaries.rs`: `ring`, 128-bit anchor masks, positions in
+> `WeightsKey`). The panel adds one in the widest gap (+), picks one from the image (the
+> pipette, `PickTool` `controlColor`), moves (Position) and removes any; a built-in
+> preset sets 8 colours (orange and purple added). A picked colour keeps its area in
+> sensor coordinates and the module's auto-tune places it again at the hue read there
+> (`Developer::color_positions`; A, the render and zoom workers and agents' `auto_tune`
+> too); moving it by hand forgets the area. Every control colour has a hue contrast
+> (`contrast`: the edge midpoints on either side turned half the way to the next one at
+> 100 %, its slider finer around 0). Presets and styles keep places, not areas. With
+> Ansel's six and no contrast, golden images are unchanged.
 
 Primaries moved six fixed colours: an orange was only reachable through red or yellow.
-Decided 2026-12-11: extend the module rather than add a "selective colour" one. Open:
+Decided 2026-12-11: extend the module rather than add a "selective colour" one, then make
+every colour movable and removable. Open:
 
-- Own hues share `hueSmoothing`'s reach with the six; a width per hue if it's wanted.
-- The picked area isn't shown on the image; an own hue's sliders aren't in the
-  spotlight (they exist per photo).
+- Colours share `hueSmoothing`'s reach; a width per colour if it's wanted.
+- The picked area isn't shown on the image. The spotlight knows the default six's
+  sliders by their place in the list only.
 
 ### 4.2 Presets (M) — partly done
 

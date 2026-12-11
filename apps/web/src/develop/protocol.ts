@@ -3,7 +3,7 @@ import type {
   ExportMetadata,
   ExportOptions,
   FocusMap,
-  OwnHueColor,
+  ColorPosition,
   PhotoMetadata,
   SensorMapping,
 } from '@rawtisserie/pipeline';
@@ -68,7 +68,7 @@ export type WorkerRequest =
       maxHeight: number;
     }
   | { type: 'toneCurveInput'; id: number; params: EditParams; instance: string; maxWidth: number; maxHeight: number }
-  | { type: 'ownHueColors'; id: number; params: EditParams; instance: string; maxWidth: number; maxHeight: number }
+  | { type: 'colorPositions'; id: number; params: EditParams; instance: string; maxWidth: number; maxHeight: number }
   /**
    * Picking from the image: `area` of instance `instance`'s input (fractions of the whole
    * frame: left, top, right, bottom), read on what's shown (the zoomed-in region when
@@ -209,7 +209,7 @@ export type WorkerResponse =
   /** `maskValues`: 6 per pixel (`PICK_CHANNELS`); `neutral`: the light's xy. Null with nothing there. */
   | { type: 'picked'; id: number; values: Float32Array | null; xy: [number, number] | null; ms: number }
   | { type: 'toneCurveInput'; id: number; input: ToneCurveInput | null; ms: number }
-  | { type: 'ownHueColors'; id: number; colors: OwnHueColor[]; ms: number }
+  | { type: 'colorPositions'; id: number; positions: ColorPosition[]; ms: number }
   | { type: 'detectedLines'; id: number; lines: GuideLine[]; ms: number }
   | { type: 'focusMap'; id: number; map: FocusMap; ms: number }
   | { type: 'fittedPerspective'; id: number; fit: PerspectiveCorrection | null; ms: number }

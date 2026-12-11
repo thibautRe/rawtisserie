@@ -287,31 +287,34 @@ test("colour calibration's light is picked from an area that should be neutral",
   assert.equal(await pick.getAttribute('aria-pressed'), 'false');
 });
 
-test('a hue of its own is picked for colour primaries, then edited and removed', async () => {
+test('colour primaries: a colour is picked, edited and removed; one is added in a gap', async () => {
   // Folded (off, unchanged): opened first. The pick switches it on.
   const header = page.locator('button[aria-expanded]').filter({ hasText: /^Color primaries/ });
   if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
-  const pick = page.getByRole('button', { name: 'Pick a hue of its own' });
-  await pick.click();
-  assert.equal(await pick.getAttribute('aria-pressed'), 'true');
-  await page.getByText(/Click or drag over a colour to edit it as a hue of its own/).waitFor();
-  await page.mouse.move(...at(0.5, 0.5));
-  await page.mouse.down();
-  await page.mouse.move(...at(0.53, 0.53), { steps: 4 });
-  await page.mouse.up();
-  await entry('Color primaries: hue picked from the image');
-  assert.equal(await pick.getAttribute('aria-pressed'), 'false');
-  // The new hue is shown, with its sliders and a way to remove it.
-  const own = page.getByRole('radio', { name: 'Hue of its own 1' });
-  assert.equal(await own.getAttribute('aria-checked'), 'true');
-  if (process.env.PICKER_SHOT)
-    await pick.locator('xpath=../..').screenshot({ path: process.env.PICKER_SHOT.replace(/\.png$/, '-own-hue.png') });
-  // Its sliders edit it, not a primary.
   const section = page
     .locator('div')
     .filter({ has: page.getByRole('heading', { name: 'Color primaries', exact: true }) })
     .filter({ has: page.locator('[data-scope="slider"]') })
     .last();
+  const swatches = section.getByRole('radiogroup', { name: 'Control colors' }).getByRole('radio');
+  assert.equal(await swatches.count(), 6);
+  const pick = page.getByRole('button', { name: 'Pick a color from the image' });
+  await pick.click();
+  assert.equal(await pick.getAttribute('aria-pressed'), 'true');
+  await page.getByText(/Click or drag over a color to add it/).waitFor();
+  await page.mouse.move(...at(0.5, 0.5));
+  await page.mouse.down();
+  await page.mouse.move(...at(0.53, 0.53), { steps: 4 });
+  await page.mouse.up();
+  await entry('Color primaries: color picked from the image');
+  assert.equal(await pick.getAttribute('aria-pressed'), 'false');
+  // The new colour is shown, with its sliders.
+  assert.equal(await swatches.count(), 7);
+  const picked = swatches.and(page.locator('[aria-checked="true"]'));
+  const pickedName = (await picked.getAttribute('aria-label'))!;
+  if (process.env.PICKER_SHOT)
+    await pick.locator('xpath=../..').screenshot({ path: process.env.PICKER_SHOT.replace(/\.png$/, '-color.png') });
+  // Its sliders edit it, not another.
   const saturation = section.getByRole('slider', { name: /^Saturation/ });
   await saturation.focus();
   await page.keyboard.press('ArrowRight');
@@ -319,11 +322,20 @@ test('a hue of its own is picked for colour primaries, then edited and removed',
   await page.waitForTimeout(500);
   const raised = Number(await saturation.getAttribute('aria-valuenow'));
   assert.ok(raised > 0, `${raised}`);
-  await section.getByRole('radio', { name: 'red' }).click();
+  await section.getByRole('radio', { name: /^Red/ }).click();
   assert.equal(Number(await saturation.getAttribute('aria-valuenow')), 0);
-  await own.click();
+  await section.getByRole('radio', { name: pickedName }).click();
   assert.equal(Number(await saturation.getAttribute('aria-valuenow')), raised);
-  await page.getByRole('button', { name: 'Remove this hue' }).click();
-  await own.waitFor({ state: 'detached' });
-  assert.equal(await page.getByRole('radio', { name: 'red' }).first().getAttribute('aria-checked'), 'true');
+  // Removing it leaves the six; the remove button stays (no layout jump).
+  const remove = section.getByRole('button', { name: 'Remove this color' });
+  await remove.click();
+  assert.equal(await swatches.count(), 6);
+  assert.ok(await remove.isVisible());
+  // + adds one in the widest gap; any colour can go, Red included.
+  await section.getByRole('button', { name: 'Add a color' }).click();
+  assert.equal(await swatches.count(), 7);
+  await section.getByRole('radio', { name: /^Red/ }).click();
+  await remove.click();
+  assert.equal(await swatches.count(), 6);
+  assert.equal(await section.getByRole('radio', { name: /^Red/ }).count(), 0);
 });
