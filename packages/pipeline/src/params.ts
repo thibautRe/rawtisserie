@@ -1144,6 +1144,12 @@ const instance = <K extends ModuleKind>(kind: K, id = ''): ModuleInstance<K> =>
  * its auto-tune (`autoTune.ts`: whoever has the image runs it). Mirrors
  * `EditParams::default`.
  */
+/**
+ * The perceptual saturation of a new photo's colour balance (`[shadows, mid-tones,
+ * highlights]`), as `EditParams::default` sets it.
+ */
+export const DEFAULT_SATURATION: readonly number[] = Object.freeze([0.45, 0.2, 0.2]);
+
 export const defaultEditParams: EditParams = Object.freeze({
   version: EDIT_PARAMS_VERSION,
   modules: [
@@ -1151,7 +1157,7 @@ export const defaultEditParams: EditParams = Object.freeze({
     instance('colorCalibration', 'colorCalibration'),
     {
       ...instance('colorBalance', 'colorBalance'),
-      params: { ...defaultModuleParams.colorBalance, saturation: [0.45, 0.2, 0.2] },
+      params: { ...defaultModuleParams.colorBalance, saturation: [...DEFAULT_SATURATION] },
     },
     { ...instance('filmic', 'filmic'), autoTune: true as const },
   ],

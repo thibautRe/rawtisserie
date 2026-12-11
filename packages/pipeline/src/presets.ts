@@ -31,6 +31,7 @@ import {
   type ModuleKind,
   type ModuleParams,
   type ToneMixer,
+  DEFAULT_SATURATION,
   MODULE_KINDS,
   PRIMARIES,
   SINGLE_INSTANCE_KINDS,
@@ -602,7 +603,9 @@ const filmMixer = (primaries: Partial<MixerPrimaries> = {}): ToneMixer => ({
 
 /**
  * A film look (roadmap 4.20): colour balance's Master and Mixer groups, so that it keeps
- * the instance's ranges and strength. Colour comes from chroma, which keeps luminance:
+ * the instance's ranges and strength. Applied, it replaces the Master group, so it keeps
+ * a new photo's saturation (`DEFAULT_SATURATION`): a look then adds to the colour a photo
+ * starts with rather than taking it away. Colour comes from chroma, which keeps luminance:
  * a look leaves brightness and contrast to filmic and the tones. Each is a stock's
  * character, named for it rather than for a product.
  */
@@ -615,7 +618,7 @@ const filmLook = (
     hueShift: 0,
     vibrance: look.vibrance ?? 0,
     chroma: look.chroma,
-    saturation: [0, 0, 0],
+    saturation: [...DEFAULT_SATURATION],
     brilliance: [0, 0, 0],
     shadows: look.shadows ?? filmMixer(),
     midtones: look.midtones ?? filmMixer(),
@@ -904,7 +907,7 @@ export const BUILTIN_PRESETS: readonly ModulePreset[] = [
   builtIn('colorBalance', 'muted', 'Muted', { chroma: [-0.3, -0.3, -0.3], vibrance: 0 }),
   // Ansel's colour balance rgb presets: more saturation, mostly in the shadows.
   builtIn('colorBalance', 'colorfulness-skin', 'Colorfulness: natural skin', { saturation: [0.5, 0.2, 0.2] }),
-  builtIn('colorBalance', 'colorfulness-standard', 'Colorfulness: standard', { saturation: [0.45, 0.2, 0.2] }),
+  builtIn('colorBalance', 'colorfulness-standard', 'Colorfulness: standard', { saturation: [...DEFAULT_SATURATION] }),
   builtIn('colorBalance', 'colorfulness-vibrant', 'Colorfulness: vibrant', { saturation: [0.7, 0.2, 0.2] }),
   // Split-toning: shadows corrected as if lit by a warm light (so cooler), highlights as
   // if lit by a cool one (so warmer).
