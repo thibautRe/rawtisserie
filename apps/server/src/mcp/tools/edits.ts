@@ -184,16 +184,17 @@ export function registerEdits({ server, api, has, labelled, read }: ToolContext)
         // no tool: an agent sets the exposures it wants with set_module.
         description:
           "Run a module's auto-tune, as the developer's wand does: filmic's default white and black exposures, " +
-          'widened where the photo goes past them (then its dynamic range scaling), or the tone curve fitted ' +
-          `to it. A new history entry on each photo; at most ${MAX_EDITED}. With one photo, answers the ` +
+          'widened where the photo goes past them (then its dynamic range scaling), the tone curve fitted ' +
+          "to it, or colour primaries' own hues read again from their areas (after edits before it). " +
+          `A new history entry on each photo; at most ${MAX_EDITED}. With one photo, answers the ` +
           'values it found, rendered.',
         inputSchema: z.object({
           target: Target,
           modules: z
-            .array(z.enum(AUTO_TUNE_KINDS as unknown as ['filmic', 'toneCurve']))
+            .array(z.enum(AUTO_TUNE_KINDS as unknown as ['filmic', 'toneCurve', 'colorPrimaries']))
             .min(1)
             .optional()
-            .describe('filmic (the default), toneCurve, or both'),
+            .describe('filmic (the default), toneCurve, colorPrimaries, or several'),
         }),
         annotations: { destructiveHint: false, openWorldHint: false },
       },

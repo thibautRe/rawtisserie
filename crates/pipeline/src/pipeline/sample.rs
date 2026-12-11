@@ -215,4 +215,50 @@ impl Developer {
         let xy = [xyz[0] / total, xyz[1] / total];
         (total > 0.0 && xy.iter().all(|v| v.is_finite() && *v > 0.0) && xy[0] + xy[1] < 1.0).then_some(xy)
     }
+
+    /// The colours colour primaries instance `id`'s own hues read now: for each, the
+    /// mean of the instance's input over its area (normalised sensor coordinates, placed
+    /// in the frame of a render of `params` within `size`), linear Rec.2020. `None` for
+    /// one without an area, or whose area shows nothing (cropped out, say). Its
+    /// auto-tune: the hues follow edits made before the module.
+    pub fn own_hue_colors(&mut self, params: &EditParams, id: &str, size: RenderSize) -> Vec<Option<Rgb>> {
+        let Some(p) = params
+            .modules
+            .iter()
+            .find(|m| m.id == id)
+            .and_then(|m| <params::ColorPrimaries as ModuleParams>::get(&m.module))
+            .cloned()
+        else {
+            return Vec::new();
+        };
+        let mapping = self.sensor_mapping(params);
+        let (width, height, _) = self.output_size(params, size);
+        p.hues
+            .iter()
+            .map(|h| {
+                let [l, t, r, b] = h.area?;
+                // The area's corners in the frame, and the box holding them.
+                let corners = [(l, t), (r, t), (l, b), (r, b)].map(|(u, v)| mapping.from_sensor(u, v));
+                let (x0, x1) = corners.iter().fold((f32::MAX, f32::MIN), |(a, z), c| (a.min(c.0), z.max(c.0)));
+                let (y0, y1) = corners.iter().fold((f32::MAX, f32::MIN), |(a, z), c| (a.min(c.1), z.max(c.1)));
+                if x1 <= 0.0 || y1 <= 0.0 || x0 >= 1.0 || y0 >= 1.0 {
+                    return None;
+                }
+                let px = |v: f32, n: usize| (v.clamp(0.0, 1.0) * n as f32).round() as usize;
+                let (x0, x1, y0, y1) = (px(x0, width), px(x1, width), px(y0, height), px(y1, height));
+                let area =
+                    Region { x: x0, y: y0, width: x1.saturating_sub(x0).max(1), height: y1.saturating_sub(y0).max(1) };
+                let input = self.module_input_in(params, id, size, area)?;
+                let mut sum = [0.0f64; 3];
+                let mut n = 0;
+                for c in input.iter().filter(|c| c.iter().all(|v| v.is_finite())) {
+                    for (s, v) in sum.iter_mut().zip(c) {
+                        *s += f64::from(*v);
+                    }
+                    n += 1;
+                }
+                (n > 0).then(|| sum.map(|v| (v / n as f64) as f32))
+            })
+            .collect()
+    }
 }

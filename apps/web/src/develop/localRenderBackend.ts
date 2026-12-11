@@ -391,6 +391,18 @@ export class LocalRenderBackend implements RenderBackend {
     return r.input;
   }
 
+  async ownHueColors(params: EditParams, instance: string, maxWidth: number, maxHeight: number) {
+    await this.prepare(params);
+    const r = await this.call<Extract<WorkerResponse, { type: 'ownHueColors' }>>({
+      type: 'ownHueColors',
+      params,
+      instance,
+      maxWidth,
+      maxHeight,
+    });
+    return r.colors;
+  }
+
   async detectLines(params: EditParams, maxWidth: number, maxHeight: number): Promise<GuideLine[]> {
     await this.prepare(params);
     const r = await this.call<Extract<WorkerResponse, { type: 'detectedLines' }>>({

@@ -775,6 +775,22 @@ impl Developer {
         Ok(result.map(|h| [h.fit.as_slice(), &[h.bins.len() as f32], &h.bins.concat()].concat()).unwrap_or_default())
     }
 
+    /// The colours colour primaries instance `id`'s own hues read now on its input (its
+    /// auto-tune), as rendered at this size: three per hue, linear Rec.2020, NaN for one
+    /// that reads nothing (no area, or out of the frame).
+    #[wasm_bindgen(js_name = ownHueColors)]
+    pub fn own_hue_colors(
+        &mut self,
+        params_json: &str,
+        id: &str,
+        max_width: u32,
+        max_height: u32,
+    ) -> Result<Vec<f32>, JsError> {
+        let params = EditParams::from_json(params_json).map_err(js_err)?;
+        let colors = self.inner.own_hue_colors(&params, id, RenderSize::fit(max_width, max_height));
+        Ok(colors.into_iter().flat_map(|c| c.unwrap_or([f32::NAN; 3])).collect())
+    }
+
     /// Straight lines for perspective guides, detected on the image before straightening
     /// and perspective as rendered at this size: a JSON array of `{a, b, vertical,
     /// selected}`, endpoints `[x, y]` in the sensor frame (normalised).

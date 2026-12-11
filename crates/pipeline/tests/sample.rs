@@ -140,3 +140,41 @@ fn a_picked_neutral_area_comes_out_grey() {
     // Only for colour calibration.
     assert!(dev.pick_neutral(&p, &id_of(&p, ModuleKind::ColorBalance), size, area).is_none());
 }
+
+#[test]
+fn own_hues_read_their_area_on_the_module_input() {
+    use rawtisserie_pipeline::params::{ColorPrimaries, OwnHue};
+    let mut dev = developer();
+    let mut p = EditParams::default_for(dev.metadata());
+    let size = RenderSize::fit(600, 600);
+    let img = dev.render(&p, size, Quality::Interactive);
+    // An area of the frame, as a box of the sensor.
+    let area = Region { x: 150, y: 100, width: 20, height: 20 };
+    let mapping = dev.sensor_mapping(&p);
+    let (w, h) = (img.width as f32, img.height as f32);
+    let (l, t) = mapping.to_sensor(area.x as f32 / w, area.y as f32 / h);
+    let (r, b) = mapping.to_sensor((area.x + area.width) as f32 / w, (area.y + area.height) as f32 / h);
+    p.add(ColorPrimaries {
+        hues: vec![OwnHue { area: Some([l, t, r, b]), ..Default::default() }, OwnHue::default()],
+        ..Default::default()
+    });
+    let id = id_of(&p, ModuleKind::ColorPrimaries);
+    let read = dev.own_hue_colors(&p, &id, size);
+    assert_eq!(read.len(), 2);
+    assert!(read[1].is_none(), "no area, nothing read");
+    let input = dev.module_input_in(&p, &id, size, area).unwrap();
+    let mean = [0, 1, 2].map(|c| input.iter().map(|px| px[c]).sum::<f32>() / input.len() as f32);
+    let got = read[0].expect("read");
+    assert!((0..3).all(|c| (got[c] / mean[c] - 1.0).abs() < 0.05), "{got:?} vs {mean:?}");
+    // It follows what comes before the module.
+    p.get_mut::<Exposure>().ev += 1.0;
+    let brighter = dev.own_hue_colors(&p, &id, size)[0].unwrap();
+    assert!((0..3).all(|c| (brighter[c] / got[c] - 2.0).abs() < 0.1), "{brighter:?} vs {got:?}");
+    // Cropped out: nothing.
+    p.modules.iter_mut().for_each(|m| {
+        if let rawtisserie_pipeline::params::Module::ColorPrimaries(c) = &mut m.module {
+            c.hues[0].area = Some([1.5, 1.5, 1.6, 1.6]);
+        }
+    });
+    assert!(dev.own_hue_colors(&p, &id, size)[0].is_none());
+}

@@ -21,13 +21,23 @@ export interface AutoTuneMeasures {
   filmic(recipe: EditParams): [number, number] | null | Promise<[number, number] | null>;
   /** The node range that fits what tone curve instance `id` reads on its input (EV). */
   toneFit(recipe: EditParams, id: string): [number, number] | null | Promise<[number, number] | null>;
+  /**
+   * The colours colour primaries instance `id`'s own hues read on its input, in their
+   * areas (linear Rec.2020), in order; null for one that reads nothing.
+   */
+  ownHues(recipe: EditParams, id: string): OwnHueColor[] | Promise<OwnHueColor[]>;
 }
+
+export type OwnHueColor = [number, number, number] | null;
 
 export const hasPendingAutoTune = (recipe: EditParams | null | undefined): boolean =>
   !!recipe?.modules.some((m) => m.autoTune);
 
 /** Filmic's measured exposures, as the auto-tune button sets them. */
 export const roundFilmicExposure = (v: number) => Math.round(v * 100) / 100;
+/** An own hue's colour as read: four significant digits, enough for its hue. */
+export const roundOwnHue = (c: [number, number, number]) =>
+  c.map((v) => Number(v.toPrecision(4))) as [number, number, number];
 /** A tone curve's fitted range, as the wand sets it. */
 export const roundToneRange = (v: number) => Math.round(v * 10) / 10;
 
@@ -62,6 +72,15 @@ export async function resolveAutoTunes(recipe: EditParams, measure: AutoTuneMeas
         out = updateInstance(out, 'toneCurve', m.id, {
           params: { range: [roundToneRange(fit[0]), roundToneRange(fit[1])] },
         });
+    } else if (m.kind === 'colorPrimaries') {
+      const colors = await measure.ownHues(out, m.id);
+      const now = out.modules.find((x) => x.id === m.id) as ModuleInstance<'colorPrimaries'>;
+      // One that reads nothing keeps its colour.
+      const hues = now.params.hues.map((h, i) => {
+        const c = colors[i];
+        return c ? { ...h, color: roundOwnHue(c) } : h;
+      });
+      out = updateInstance(out, 'colorPrimaries', m.id, { params: { hues } });
     } else if (m.kind === 'filmic') {
       const result = await measure.filmic(out);
       if (result) {
@@ -78,6 +97,7 @@ export async function resolveAutoTunes(recipe: EditParams, measure: AutoTuneMeas
 export function developerMeasures(dev: {
   autoTuneFilmic(params: string, maxWidth: number, maxHeight: number): Float32Array | number[];
   toneCurveInput(params: string, id: string, maxWidth: number, maxHeight: number): Float32Array | number[];
+  ownHueColors(params: string, id: string, maxWidth: number, maxHeight: number): Float32Array | number[];
 }): AutoTuneMeasures {
   return {
     filmic: (recipe) => {
@@ -88,5 +108,14 @@ export function developerMeasures(dev: {
       const [low, high] = dev.toneCurveInput(JSON.stringify(recipe), id, AUTO_TUNE_SIZE, AUTO_TUNE_SIZE);
       return low === undefined || high === undefined ? null : [low, high];
     },
+    ownHues: (recipe, id) => ownHueColors(dev.ownHueColors(JSON.stringify(recipe), id, AUTO_TUNE_SIZE, AUTO_TUNE_SIZE)),
   };
+}
+
+/** `ownHueColors`' flat answer (three per hue, NaN for none) as colours. */
+export function ownHueColors(flat: ArrayLike<number>): OwnHueColor[] {
+  return Array.from({ length: Math.floor(flat.length / 3) }, (_, i) => {
+    const c = [flat[3 * i]!, flat[3 * i + 1]!, flat[3 * i + 2]!] as [number, number, number];
+    return c.every(Number.isFinite) ? c : null;
+  });
 }

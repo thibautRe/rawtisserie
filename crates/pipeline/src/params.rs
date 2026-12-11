@@ -199,9 +199,10 @@ impl ModuleKind {
     }
 
     /// Kinds with an auto-tune a preset or style can ask for: filmic's white and black
-    /// exposure, the tone curve's node range. Must match `AUTO_TUNE_KINDS` in TS.
+    /// exposure, the tone curve's node range, colour primaries' own hues read again from
+    /// their areas. Must match `AUTO_TUNE_KINDS` in TS.
     pub fn auto_tunable(self) -> bool {
-        matches!(self, ModuleKind::Filmic | ModuleKind::ToneCurve)
+        matches!(self, ModuleKind::Filmic | ModuleKind::ToneCurve | ModuleKind::ColorPrimaries)
     }
 
     /// Kinds whose instances can have a [`Mask`]: multiple exposure (on the base, see

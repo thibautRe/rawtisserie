@@ -12,5 +12,6 @@ export function backendMeasures(backend: RenderBackend): AutoTuneMeasures {
       const input = await backend.toneCurveInput(recipe, id, AUTO_TUNE_SIZE, AUTO_TUNE_SIZE);
       return input && [input.fit[0], input.fit[1]];
     },
+    ownHues: (recipe, id) => backend.ownHueColors(recipe, id, AUTO_TUNE_SIZE, AUTO_TUNE_SIZE),
   };
 }

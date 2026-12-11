@@ -1,4 +1,11 @@
-import type { EditParams, ExportMetadata, ExportOptions, FocusMap, SensorMapping } from '@rawtisserie/pipeline';
+import type {
+  EditParams,
+  ExportMetadata,
+  ExportOptions,
+  FocusMap,
+  OwnHueColor,
+  SensorMapping,
+} from '@rawtisserie/pipeline';
 import type {
   DenoiseStatus,
   GuideLine,
@@ -121,6 +128,8 @@ export interface RenderBackend {
     maxWidth: number,
     maxHeight: number,
   ): Promise<ToneCurveInput | null>;
+  /** What colour primaries instance `instance`'s own hues read in their areas (its auto-tune). */
+  ownHueColors(params: EditParams, instance: string, maxWidth: number, maxHeight: number): Promise<OwnHueColor[]>;
   /**
    * Straight lines for perspective guides, on the image before straightening and
    * perspective as rendered within `maxWidth × maxHeight`; some selected already.

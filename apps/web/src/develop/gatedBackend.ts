@@ -48,6 +48,7 @@ export class GatedBackend implements RenderBackend {
   pickNeutral: RenderBackend['pickNeutral'] = (...args) => this.#after(() => this.#backend.pickNeutral(...args));
   toneCurveInput: RenderBackend['toneCurveInput'] = (...args) =>
     this.#after(() => this.#backend.toneCurveInput(...args));
+  ownHueColors: RenderBackend['ownHueColors'] = (...args) => this.#after(() => this.#backend.ownHueColors(...args));
   detectLines: RenderBackend['detectLines'] = (...args) => this.#after(() => this.#backend.detectLines(...args));
   focusMap: RenderBackend['focusMap'] = () => this.#after(() => this.#backend.focusMap());
   fitPerspective: RenderBackend['fitPerspective'] = (...args) =>

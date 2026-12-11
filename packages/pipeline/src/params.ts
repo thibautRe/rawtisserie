@@ -678,9 +678,10 @@ export const SINGLE_INSTANCE_KINDS: readonly ModuleKind[] = [
 
 /**
  * Kinds with an auto-tune that a preset or style can ask for: filmic's white and black
- * exposure, the tone curve's node range. Must match `ModuleKind::auto_tunable` in Rust.
+ * exposure, the tone curve's node range, colour primaries' own hues read again from
+ * their areas. Must match `ModuleKind::auto_tunable` in Rust.
  */
-export const AUTO_TUNE_KINDS: readonly ModuleKind[] = ['filmic', 'toneCurve'];
+export const AUTO_TUNE_KINDS: readonly ModuleKind[] = ['filmic', 'toneCurve', 'colorPrimaries'];
 
 /**
  * Kinds whose instances can have a mask: multiple exposure (made on the base, in the sensor
