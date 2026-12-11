@@ -3095,6 +3095,45 @@ test('on a phone: filters in a drawer, a tap opens the loupe and a swipe moves o
   await page.getByText('6 photos').waitFor();
 });
 
+test('on a phone, the server export panel takes taps over the Details sheet (#14)', async () => {
+  await open('/', PHONE);
+  admin = true;
+  await page.addInitScript(() => {
+    const proto = Navigator.prototype as unknown as Record<string, unknown>;
+    delete proto.share;
+    delete proto.canShare;
+  });
+  await page.reload();
+  const card = (await page.locator('[data-photo-id="v2"]').boundingBox())!;
+  await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+  await page.getByText('1 selected').waitFor();
+  await page.getByRole('button', { name: 'Details' }).tap();
+  const sheet = page.getByRole('dialog', { name: 'Details' });
+  await sheet.getByRole('button', { name: 'Actions' }).tap();
+  await page.getByRole('menuitem', { name: /Export…/ }).tap();
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await dialog.getByRole('button', { name: 'Export JPEG' }).tap();
+  await dialog.waitFor({ state: 'hidden' });
+  const panel = page.locator('[data-server-export]');
+  await panel.getByText('Exported', { exact: true }).waitFor();
+  await sheet.waitFor();
+  // What's at the button's place is the button, not the sheet's content under it.
+  const dismiss = panel.locator('button[aria-label="Dismiss"]');
+  const r = (await dismiss.boundingBox())!;
+  const hit = await page.evaluate(
+    ([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.getAttribute('aria-label') ?? null,
+    [r.x + r.width / 2, r.y + r.height / 2],
+  );
+  assert.equal(hit, 'Dismiss');
+  await dismiss.tap();
+  await panel.waitFor({ state: 'detached' });
+  // The tap didn't close the sheet.
+  assert.equal(await sheet.isVisible(), true);
+});
+
 test("on a phone, another version picked in the loupe's details is the one it shows", async () => {
   await open('/?q=beach', PHONE);
   const trio = ['v1', 'v3', 'v5'].map((id, i) => ({

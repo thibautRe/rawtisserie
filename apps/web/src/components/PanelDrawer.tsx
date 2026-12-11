@@ -1,5 +1,8 @@
 import { CloseButton, Drawer, HStack, Portal } from '@chakra-ui/react';
 import type { ReactNode } from 'react';
+import { exportPanels } from './exportPanels.ts';
+
+const PERSISTENT = [exportPanels];
 
 /**
  * A side panel (the library's filters or info, the trash's) where it is on wide screens,
@@ -29,7 +32,14 @@ export function PanelDrawer({
 }) {
   if (!narrow) return children;
   return (
-    <Drawer.Root open={open} onOpenChange={(e) => !e.open && onClose()} placement={placement} size="xs">
+    <Drawer.Root
+      open={open}
+      onOpenChange={(e) => !e.open && onClose()}
+      placement={placement}
+      size="xs"
+      // Exports' panels stay usable over it, and a tap on them leaves it open.
+      persistentElements={PERSISTENT}
+    >
       <Portal>
         <Drawer.Backdrop />
         <Drawer.Positioner>

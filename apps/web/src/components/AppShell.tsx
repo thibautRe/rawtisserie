@@ -10,7 +10,7 @@ export function AppShell() {
     <Box as="main" h="100dvh">
       <Outlet />
       {/* Exports keep going from one page to the next: the browser's, and the server's (admins). */}
-      <Stack position="fixed" bottom="4" left="4" zIndex="toast" gap="2" maxW="calc(100vw - 2rem)">
+      <Stack data-export-panels position="fixed" bottom="4" left="4" zIndex="toast" gap="2" maxW="calc(100vw - 2rem)">
         <ExportProgress />
         <ServerExportProgress />
       </Stack>
