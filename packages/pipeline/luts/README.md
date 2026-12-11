@@ -27,6 +27,19 @@ packed form and renamed. These files are distributed under the same licence.
 | `25ebaf42….clut` | Cool Slide | Color/Kodak/Kodak E-100 GX Ektachrome 100 |
 | `3b610da3….clut` | Rich Slide | Color/Kodak/Kodak Ektachrome 100 VS       |
 
+The current ones are those first five with their tone curves taken out (colour only:
+contrast stays filmic's and the tones'), by
+`cargo run --release --example lut_tone_free -- packages/pipeline/luts <old>.clut`; the
+first five are retired.
+
+| File (id)         | Name       | Made from (tone curve taken out) |
+| ----------------- | ---------- | -------------------------------- |
+| `4d394762….clut`  | Vivid      | `c9807b26….clut`                 |
+| `65c56c6e….clut`  | Sunlit     | `93adbf94….clut`                 |
+| `b4d6d578….clut`  | Deep Sky   | `615fe950….clut`                 |
+| `7847d9b5….clut`  | Cool Slide | `25ebaf42….clut`                 |
+| `071200991….clut` | Rich Slide | `3b610da3….clut`                 |
+
 The product names in the sources' file names only identify which film stock each LUT
 approximates; the authors and RAWtisserie aren't affiliated with or endorsed by their
 owners.

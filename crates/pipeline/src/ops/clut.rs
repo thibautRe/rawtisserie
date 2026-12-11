@@ -427,6 +427,30 @@ impl Clut {
         Self::new(size, InputSpace::Srgb, [[0.0; 3], [1.0; 3]], Data::U16(data))
     }
 
+    /// A new table on the same grid, input space and bit depth: each node's output
+    /// becomes `f(input, output)`, clamped to 0 … 1.
+    pub fn map_nodes(&self, f: impl Fn(Rgb, Rgb) -> Rgb) -> Self {
+        let n = self.size;
+        let input = |i: usize| -> Rgb {
+            let idx = [i % n, (i / n) % n, i / (n * n)];
+            std::array::from_fn(|c| {
+                self.domain[0][c] + idx[c] as f32 / (n - 1) as f32 * (self.domain[1][c] - self.domain[0][c])
+            })
+        };
+        fn mapped<S: Sample>(d: &[[S; 3]], input: impl Fn(usize) -> Rgb, f: impl Fn(Rgb, Rgb) -> Rgb) -> Vec<Rgb> {
+            d.iter().enumerate().map(|(i, v)| f(input(i), v.map(|s| s.value() * S::SCALE))).collect()
+        }
+        let data = match &self.data {
+            Data::U8(d) => Data::U8(
+                mapped(d, input, f).iter().map(|v| v.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8)).collect(),
+            ),
+            Data::U16(d) => Data::U16(
+                mapped(d, input, f).iter().map(|v| v.map(|c| (c.clamp(0.0, 1.0) * 65535.0).round() as u16)).collect(),
+            ),
+        };
+        Self::new(n, self.input, self.domain, data)
+    }
+
     /// One colour, encoded as [`input_space`](Self::input_space) says.
     #[inline]
     pub fn eval(&self, rgb: Rgb, interpolation: Interpolation) -> Rgb {

@@ -271,7 +271,9 @@ Colour as film renders it, contrast left alone, scene-referred. It replaces the 
 LUTs' film looks, which carry their stocks' contrast and so double filmic's. Open:
 
 - Tune the looks on more photos (skin, foliage, skies) and decide which to ship.
-- Retire the five built-in LUTs (`retired: true`, files kept) once the looks cover them.
+- Done: the five built-in LUTs have tone-free versions (colour only, their tone curves
+  taken out by `examples/lut_tone_free.rs`); the first ones are retired as "… (with
+  contrast)", kept for the recipes that use them. LUTs also have a strength.
 - Hue shifts by hue (film's own twists, beyond what crosstalk gives): colour primaries
   may already cover it.
 
