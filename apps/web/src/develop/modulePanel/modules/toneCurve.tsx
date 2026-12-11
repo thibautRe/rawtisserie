@@ -208,7 +208,8 @@ export function ToneCurveControls({
       />
       <ParamSlider
         label="Strength"
-        min={0}
+        // Negative inverts the curves (an S curve takes contrast away).
+        min={-TONE_STRENGTH_MAX}
         max={TONE_STRENGTH_MAX}
         step={0.01}
         scale={100}

@@ -595,6 +595,9 @@ mod tests {
         assert!((ev(&p) - 1.0).abs() < 1e-3);
         assert!((ev(&ToneCurve { strength: 0.5, ..p.clone() }) - 0.5).abs() < 1e-3);
         assert!((ev(&ToneCurve { strength: 2.0, ..p.clone() }) - 2.0).abs() < 1e-3);
+        // Negative inverts the offsets, down to the opposite of the largest.
+        assert!((ev(&ToneCurve { strength: -1.0, ..p.clone() }) + 1.0).abs() < 1e-3);
+        assert!((ev(&ToneCurve { strength: -5.0, ..p.clone() }) + 2.0).abs() < 1e-3);
         assert!(ToneCurveStage::new(&ToneCurve { strength: 0.0, ..p }, "t").is_none());
     }
 

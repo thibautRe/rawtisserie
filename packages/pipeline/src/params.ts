@@ -318,7 +318,7 @@ export interface ModuleParams {
     smoothing: number;
     /** With `preserveDetail`: how closely the mask follows edges, `TONE_EDGE_RANGE`; higher keeps more of them. */
     edgeRefinement: number;
-    /** How much of the curves applies: their offsets (EV) are scaled by it, 0 (off) to `TONE_STRENGTH_MAX`, 1 as drawn. */
+    /** How much of the curves applies: their offsets (EV) are scaled by it, 0 (off) to `TONE_STRENGTH_MAX`, 1 as drawn; negative (down to -`TONE_STRENGTH_MAX`) inverts them. */
     strength: number;
   };
   /** Filmic RGB tone mapping, after Ansel (spline v3, colour science v8 "AgX"). */
@@ -513,7 +513,7 @@ export const TONE_HISTOGRAM_RANGE = [-16, 8] as const;
 export const TONE_SMOOTHING_RANGE = [0.001, 1] as const;
 /** Edge refinements a tone curve's mask takes. Mirrors `TONE_EDGE_RANGE`. */
 export const TONE_EDGE_RANGE = [0.01, 10000] as const;
-/** Largest tone curve strength. Mirrors `TONE_STRENGTH_MAX`. */
+/** Largest tone curve strength, its opposite the smallest. Mirrors `TONE_STRENGTH_MAX`. */
 export const TONE_STRENGTH_MAX = 2;
 /** Largest tone curve offset, EV either way. Mirrors `TONE_CURVE_MAX_OFFSET`. */
 export const TONE_CURVE_MAX_OFFSET = 2;

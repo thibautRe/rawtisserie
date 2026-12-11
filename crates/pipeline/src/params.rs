@@ -1411,11 +1411,11 @@ pub struct ToneCurve {
     /// refinement"), [`TONE_EDGE_RANGE`]; higher keeps more of them.
     pub edge_refinement: f32,
     /// How much of the curves applies: their offsets (EV) are scaled by it, 0 (off) to
-    /// [`TONE_STRENGTH_MAX`], 1 as drawn.
+    /// [`TONE_STRENGTH_MAX`], 1 as drawn; negative inverts them (down to its opposite).
     pub strength: f32,
 }
 
-/// Largest strength a tone curve takes.
+/// Largest strength a tone curve takes (its opposite the smallest: the curves inverted).
 pub const TONE_STRENGTH_MAX: f32 = 2.0;
 /// Smoothing diameters a tone curve's mask takes (fractions of the long side).
 pub const TONE_SMOOTHING_RANGE: [f32; 2] = [0.001, 1.0];
@@ -1469,9 +1469,9 @@ impl ToneCurve {
         }
     }
 
-    /// `strength` as used, in 0 … [`TONE_STRENGTH_MAX`].
+    /// `strength` as used, in −[`TONE_STRENGTH_MAX`] … [`TONE_STRENGTH_MAX`].
     pub fn strength(&self) -> f32 {
-        if self.strength.is_nan() { 1.0 } else { self.strength.clamp(0.0, TONE_STRENGTH_MAX) }
+        if self.strength.is_nan() { 1.0 } else { self.strength.clamp(-TONE_STRENGTH_MAX, TONE_STRENGTH_MAX) }
     }
 
     /// Whether the curves leave the image alone: all flat at 0, or no strength.
