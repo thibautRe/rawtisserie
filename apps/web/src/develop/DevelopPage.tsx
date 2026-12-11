@@ -337,6 +337,15 @@ function withDemoEntry(photo: PhotoDetail, demo: ReturnType<typeof readDemo>): H
   };
 }
 
+/**
+ * Whether the history holds an entry made in this tab: one the version doesn't store,
+ * other than the demo's. Not by count: an edit after an undo replaces entries.
+ */
+function madeHere(history: HistorySnapshot, photo: PhotoDetail): boolean {
+  const stored = new Set(photo.history.map((h) => h.createdAt));
+  return history.entries.some((e) => !stored.has(e.createdAt) && e.label !== DEMO_LABEL);
+}
+
 function LeaveWarning({ active }: { active: boolean }) {
   useLeaveWarning(active);
   return null;
@@ -594,11 +603,7 @@ function LibraryDeveloper({ id }: { id: string }) {
         compareVersions={compareVersions}
         onBack={() => navigate(libraryPath(scope.path), { state: { focus: id } satisfies LibraryReturnState })}
         chooseExposure={!access.edit ? chooseLocalPhoto : exposurePicker.choose}
-        actions={
-          !access.edit && photo
-            ? (history) => <LeaveWarning active={history.entries.length > photo.history.length} />
-            : undefined
-        }
+        actions={!access.edit && photo ? (history) => <LeaveWarning active={madeHere(history, photo)} /> : undefined}
       />
       {exposurePicker.dialog}
     </>

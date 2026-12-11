@@ -1358,6 +1358,16 @@ test(
     await develop(demoSearch('v1', fromDemo));
     await page.getByText(DEMO_LABEL, { exact: true }).waitFor();
     await page.getByText('+2.25 EV').first().waitFor();
+    // Nothing made here yet: leaving doesn't ask, after an undo either.
+    assert.equal(await leavingAsks(), false);
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.getByText('+2.25 EV').first().waitFor({ state: 'hidden' });
+    assert.equal(await leavingAsks(), false);
+    // An edit then replaces the demo's entry, the count unchanged: leaving asks.
+    await page.getByRole('slider', { name: 'Exposure' }).first().focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(1500);
+    assert.equal(await leavingAsks(), true);
   },
 );
 
