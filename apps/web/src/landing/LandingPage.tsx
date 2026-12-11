@@ -544,12 +544,6 @@ function Footer() {
           </HStack>
           <Stack gap="2" textStyle="sm" align={{ md: 'end' }}>
             <HStack gap="5" flexWrap="wrap">
-              <ChakraLink asChild color="fg.muted">
-                <Link to="/develop">Developer</Link>
-              </ChakraLink>
-              <ChakraLink asChild color="fg.muted">
-                <Link to="/login">Log in</Link>
-              </ChakraLink>
               <ChakraLink href={REPOSITORY} target="_blank" rel="noreferrer" color="fg.muted">
                 GitHub
               </ChakraLink>
@@ -560,7 +554,6 @@ function Footer() {
                 <Link to="/privacy">Privacy</Link>
               </ChakraLink>
             </HStack>
-            <Text color="fg.subtle">The library is in a private beta, by invitation only.</Text>
           </Stack>
         </Flex>
       </Container>
