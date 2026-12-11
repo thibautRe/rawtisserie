@@ -14,7 +14,8 @@
 //!    ratios, so that past 1 the change goes further without leaving the positives.
 //!
 //! The mixers may be read in log (each range's `log_mix`, blended by the weights like
-//! the matrices: `ops::log_mix`), which Ansel doesn't have.
+//! the matrices: `ops::log_mix`), which Ansel doesn't have. Only the mix is: the
+//! adaptation to the range's light stays linear.
 //!
 //! Deviations from Ansel:
 //! * The ranges are two logistic steps along the luminance in EV (`1 − s`, `s·(1 − h)`,
@@ -78,9 +79,9 @@ pub fn range_weights(p: &ColorBalance, y: f32) -> [f32; 3] {
     [1.0 - s, s * (1.0 - h), s * h]
 }
 
-/// The matrix of one range's mixer, in linear Rec.2020: the adaptation from its light,
-/// then its mix. `None` when it changes nothing (or is degenerate, so does nothing).
-fn mixer_matrix(m: &ToneMixer) -> Option<Mat3> {
+/// One range's mixer, in linear Rec.2020: its mix and the adaptation from its light
+/// before it. `None` when it changes nothing (or is degenerate, so does nothing).
+fn mixer_parts(m: &ToneMixer) -> Option<(Mat3, Mat3)> {
     let row = |v: [f32; 3], normalize: bool| {
         let sum = v[0] + v[1] + v[2];
         match normalize {
@@ -105,7 +106,29 @@ fn mixer_matrix(m: &ToneMixer) -> Option<Mat3> {
     if adapt.is_none() && mix == color::IDENTITY {
         return None;
     }
-    Some(mul(&mix, &adapt.unwrap_or(color::IDENTITY)))
+    Some((mix, adapt.unwrap_or(color::IDENTITY)))
+}
+
+/// The ranges' mixes read in log: each range's mix and adaptation apart (the adaptation
+/// stays linear: it's a change of light, which log mixing would get wrong), and how much
+/// each is read in log.
+struct LogParts {
+    mixes: [Mat3; 3],
+    adapts: [Mat3; 3],
+    amounts: [f32; 3],
+}
+
+impl LogParts {
+    /// The mixers applied to `c`, the product of each range's (`linear`, blended by the
+    /// weights `w`) blended with the log mix of the blended mix on the blended adaptation.
+    #[inline(always)]
+    fn apply(&self, linear: &[Mat3; 3], w: &[f32; 3], c: Rgb) -> Rgb {
+        let lin = mul_vec(&blend(linear, w), c);
+        let adapted = mul_vec(&blend(&self.adapts, w), c);
+        let log = log_mix::mix(&blend(&self.mixes, w), adapted, 1.0, &color::LUMA_REC2020);
+        let a = weighted(&self.amounts, w);
+        [0, 1, 2].map(|i| lin[i] + a * (log[i] - lin[i]))
+    }
 }
 
 // The per-pixel code below has no branches (only selects) and no calls, so that loops
@@ -463,8 +486,8 @@ pub struct ColorBalanceStage {
     weights: BitsLut<[f32; 3]>,
     /// Each range's matrix, if any range mixes.
     mixers: Option<[Mat3; 3]>,
-    /// How much each range's matrix is read in log, if any is.
-    log_mix: Option<[f32; 3]>,
+    /// The mixes read in log, if any is.
+    log_mix: Option<LogParts>,
     grading: Option<Grading>,
     linear: bool,
     /// The strength, unless 1.
@@ -474,15 +497,24 @@ pub struct ColorBalanceStage {
 impl ColorBalanceStage {
     /// `None` when the instance doesn't change the image.
     pub fn new(p: &ColorBalance) -> Option<Self> {
-        let matrices = p.mixers().map(mixer_matrix);
+        let parts = p.mixers().map(mixer_parts);
+        let matrices = parts.map(|m| m.map(|(mix, adapt)| mul(&mix, &adapt)));
         let mixers = matrices.iter().any(Option::is_some).then(|| matrices.map(|m| m.unwrap_or(color::IDENTITY)));
         let grading = Grading::new(p);
         let strength = p.strength();
         if mixers.is_none() && grading.is_none() || strength == 0.0 {
             return None;
         }
-        let amounts = p.mixers().map(|m| m.log_mix.clamp(0.0, 1.0));
-        let log_mix = (mixers.is_some() && amounts.iter().any(|&a| a > 0.0)).then_some(amounts);
+        // Only ranges that mix (not just adapt) read anything in log.
+        let amounts = std::array::from_fn(|i| match parts[i] {
+            Some((mix, _)) if mix != color::IDENTITY => p.mixers()[i].log_mix.clamp(0.0, 1.0),
+            _ => 0.0,
+        });
+        let log_mix = amounts.iter().any(|&a| a > 0.0).then(|| LogParts {
+            mixes: parts.map(|m| m.map_or(color::IDENTITY, |(mix, _)| mix)),
+            adapts: parts.map(|m| m.map_or(color::IDENTITY, |(_, adapt)| adapt)),
+            amounts,
+        });
         let linear = grading.as_ref().is_some_and(Grading::linear);
         let weights = BitsLut::new(FLOOR, CEILING, FINE, |y| range_weights(p, y));
         let strength = (strength != 1.0).then_some(strength);
@@ -493,7 +525,7 @@ impl ColorBalanceStage {
     pub fn apply(&self, input: Rgb) -> Rgb {
         let w = self.weights.eval(luminance(input));
         let c = match (&self.mixers, &self.log_mix) {
-            (Some(m), Some(a)) => log_mix::mix(&blend(m, &w), input, weighted(a, &w), &color::LUMA_REC2020),
+            (Some(m), Some(l)) => l.apply(m, &w, input),
             (Some(m), None) => mul_vec(&blend(m, &w), input),
             (None, _) => input,
         };
@@ -523,9 +555,7 @@ impl ColorBalanceStage {
                 inputs.copy_from_slice(pixels);
             }
             match (&self.mixers, &self.log_mix) {
-                (Some(m), Some(a)) => pixels.iter_mut().zip(w.iter()).for_each(|(c, w)| {
-                    *c = log_mix::mix(&blend(m, w), *c, weighted(a, w), &color::LUMA_REC2020);
-                }),
+                (Some(m), Some(l)) => pixels.iter_mut().zip(w.iter()).for_each(|(c, w)| *c = l.apply(m, w, *c)),
                 (Some(m), None) => pixels.iter_mut().zip(w.iter()).for_each(|(c, w)| *c = mul_vec(&blend(m, w), *c)),
                 (None, _) => {}
             }
@@ -615,10 +645,13 @@ mod tests {
         let s = |amount: f32| {
             stage(|p| {
                 p.midtones.green = [0.3, 0.7, 0.0];
-                p.midtones.temperature = 4000.0;
                 p.midtones.log_mix = amount;
             })
         };
+        // A temperature alone is a change of light: the same in log.
+        let warm = |amount: f32| stage(|p| (p.midtones.temperature, p.midtones.log_mix) = (4000.0, amount));
+        let orange_ = [0.6f32, 0.2, 0.05];
+        assert!(approx(warm(1.0).apply(orange_), warm(0.0).apply(orange_), 1e-6));
         let grey = [0.18f32; 3];
         assert!(approx(s(1.0).apply(grey), s(0.0).apply(grey), 1e-5));
         let orange = [0.6f32, 0.2, 0.05];
@@ -656,7 +689,7 @@ mod tests {
 
     #[test]
     fn same_mix_everywhere_is_one_mix() {
-        let mix = ToneMixer { red: [0.8, 0.3, -0.1], normalize_red: false, ..ToneMixer::default() };
+        let mix = ToneMixer { red: [0.8, 0.3, -0.1], normalize_red: false, log_mix: 0.0, ..ToneMixer::default() };
         let s = stage(|p| (p.shadows, p.midtones, p.highlights) = (mix.clone(), mix.clone(), mix.clone()));
         for v in [0.001f32, 0.05, 0.18, 0.7, 4.0] {
             let px = [v * 1.2, v, v * 0.6];

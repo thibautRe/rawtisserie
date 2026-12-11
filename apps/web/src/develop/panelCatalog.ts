@@ -223,7 +223,7 @@ const grouped = (
 /** The mixer's sliders (colour calibration's, colour balance's ranges'), by its view. */
 const mixerSliders = (views: Record<string, string>): SpotlightSlider[] => [
   // In every view.
-  ...sliders(['Film-like mixing'], views),
+  ...sliders(['Log mixing'], views),
   ...sliders(['White hue', 'White purity', ...CHANNELS.flatMap((c) => [`${c} hue`, `${c} purity`]), 'Gain'], {
     ...views,
     mixer: 'primaries',

@@ -140,8 +140,9 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
   with a strength up to 200 %. Its film looks change colour without touching contrast:
   Portrait 400, Consumer negative, Slide, Tungsten 800, Faded print, and experimental
   ones (Cross-processed, Purple foliage, Redscale).
-- Film-like mixing, in colour calibration's and colour balance's mixers: mixes the
-  channels' ratios rather than their light, as film layers act on one another. Colour
+- Log mixing, in colour calibration's and colour balance's mixers (on by default): mixes
+  the channels in proportion to their own level, as film layers act on one another, so
+  saturated colours keep their purity. Colour
   calibration's mixer has a strength up to 200 % too.
 - Colour primaries: shift six control colours' hue, saturation and brightness.
 - Creative 3D LUTs: a few built-in film looks, or your own `.cube` and Hald CLUT PNG

@@ -317,7 +317,8 @@ export function MixerControls({
       <Box pt="2">
         <ParamSlider
           key={`${t.keyPrefix}logMix`}
-          label="Film-like mixing"
+          label="Log mixing"
+          info="Mixes the channels in proportion to their own level rather than by adding light: saturated colours keep their purity and dark channels stay dark, while mid-saturated colours shift as the mix asks. Greys and brightness are the same either way."
           min={0}
           max={1}
           step={0.01}

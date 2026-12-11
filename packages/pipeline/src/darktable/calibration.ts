@@ -157,6 +157,8 @@ function calibrationParams(p: Record<string, unknown>, notes: string[]): Calibra
   const out: Calibration = structuredClone(defaultModuleParams.colorCalibration);
   const three = (v: unknown) => (v as number[]).slice(0, 3);
   Object.assign(out, {
+    // darktable mixes light, linearly.
+    logMix: 0,
     red: three(p.red),
     green: three(p.green),
     blue: three(p.blue),

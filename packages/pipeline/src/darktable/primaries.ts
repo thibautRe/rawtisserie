@@ -128,6 +128,8 @@ export const rgbPrimaries: Translator = {
       normalizeRed: false,
       normalizeGreen: false,
       normalizeBlue: false,
+      // darktable mixes light, linearly.
+      logMix: 0,
     };
     return { instance: { ...instance('colorCalibration', params), label: 'rgb primaries' }, status: 'mapped' };
   },

@@ -1,4 +1,5 @@
-import { HStack, Input, Slider, Text } from '@chakra-ui/react';
+import { Box, HStack, Input, Slider, Text } from '@chakra-ui/react';
+import { InfoTip } from '../components/InfoTip.tsx';
 import { memo, useEffect, useRef, useState } from 'react';
 import {
   type DragAnchor,
@@ -46,6 +47,8 @@ interface Props {
   /** Steps through an enumeration: shows a tick per value, with no typing or modifiers. */
   detents?: boolean;
   disabled?: boolean;
+  /** What the slider does, in a small "i" beside its label. */
+  info?: string;
   onChange: (v: number) => void;
   onCommit: (v: number) => void;
 }
@@ -121,6 +124,7 @@ export const ParamSlider = memo(
     curve = LINEAR,
     detents,
     disabled,
+    info,
     onChange,
     onCommit,
   }: Props) {
@@ -344,9 +348,21 @@ export const ParamSlider = memo(
         css={{ WebkitTouchCallout: 'none' }}
       >
         <HStack justify="space-between" lineHeight="1.2">
-          <Slider.Label textStyle="xs" color="fg.muted" fontWeight="normal">
-            {label}
-          </Slider.Label>
+          <HStack gap="1">
+            <Slider.Label textStyle="xs" color="fg.muted" fontWeight="normal">
+              {label}
+            </Slider.Label>
+            {info && (
+              // Its clicks are the tip's: no reset on a double click, no drag.
+              <Box
+                display="contents"
+                onDoubleClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <InfoTip label={`About ${label.toLowerCase()}`}>{info}</InfoTip>
+              </Box>
+            )}
+          </HStack>
           {typing ? (
             <Input
               size="2xs"

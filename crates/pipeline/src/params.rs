@@ -418,10 +418,49 @@ fn is_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(Value::deserialize(d)? == Value::Bool(true))
 }
 
+/// Mixers stored before `logMix` existed: one that was edited keeps mixing linearly, as it
+/// rendered; an untouched one (the identity: nothing to render differently) takes the
+/// default, log. Only the rows count: log mixing leaves colour balance's temperatures
+/// alone. Must match `defaultLogMix` in TS.
+fn default_log_mix(json: &mut Value) {
+    fn fix(mixer: &mut Value) {
+        let Some(m) = mixer.as_object_mut() else { return };
+        if m.contains_key("logMix") {
+            return;
+        }
+        let row = |key: &str, i: usize| match m.get(key) {
+            None => true,
+            Some(v) => v.as_array().is_some_and(|r| {
+                r.len() == 3 && r.iter().enumerate().all(|(j, c)| c.as_f64() == Some(if i == j { 1.0 } else { 0.0 }))
+            }),
+        };
+        if !(row("red", 0) && row("green", 1) && row("blue", 2)) {
+            m.insert("logMix".into(), Value::from(0.0));
+        }
+    }
+    let Some(modules) = json.get_mut("modules").and_then(Value::as_array_mut) else { return };
+    for m in modules {
+        let kind = m.get("kind").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let Some(params) = m.get_mut("params") else { continue };
+        match kind.as_str() {
+            "colorCalibration" => fix(params),
+            "colorBalance" => {
+                for range in ["shadows", "midtones", "highlights"] {
+                    if let Some(mixer) = params.get_mut(range) {
+                        fix(mixer);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 impl TryFrom<Value> for EditParams {
     type Error = serde_json::Error;
 
     fn try_from(mut json: Value) -> Result<Self, Self::Error> {
+        default_log_mix(&mut json);
         migrate_filmic(&mut json);
         migrate_multiple_exposure(&mut json);
         let version = json.get("version").and_then(Value::as_u64).unwrap_or(0);
@@ -1009,7 +1048,8 @@ pub struct ColorCalibration {
     pub normalize_blue: bool,
     /// How much of the mix is read in log, 0 … 1 (`ops::log_mix`): 0 mixes amounts of
     /// light, 1 their ratios (each channel a weighted geometric mean of the inputs), with
-    /// the same greys and luminance.
+    /// the same greys and luminance. 1 by default; a recipe without it reads 0 if its mix
+    /// was edited, as it rendered then ([`default_log_mix`]).
     pub log_mix: f32,
     /// How much of the mix applies, 0 … 2: the matrix becomes `I + s·(M − I)`.
     pub mixer_strength: f32,
@@ -1045,7 +1085,7 @@ impl Default for ColorCalibration {
             normalize_red: true,
             normalize_green: true,
             normalize_blue: true,
-            log_mix: 0.0,
+            log_mix: 1.0,
             mixer_strength: 1.0,
             colorfulness: [0.0; 3],
             normalize_colorfulness: false,
@@ -1078,6 +1118,8 @@ impl ColorCalibration {
             let mix = crate::ops::calibration::mix_for_rgb_gains(gains).map(|row| row.map(round));
             [p.red, p.green, p.blue] = mix;
             (p.normalize_red, p.normalize_green, p.normalize_blue) = (false, false, false);
+            // Mixed as these recipes rendered.
+            p.log_mix = 0.0;
         }
         p
     }
@@ -1297,8 +1339,8 @@ pub struct ToneMixer {
     pub normalize_red: bool,
     pub normalize_green: bool,
     pub normalize_blue: bool,
-    /// How much of the range's matrix is read in log, 0 … 1 (`ops::log_mix`), as
-    /// colour calibration's `log_mix`.
+    /// How much of the range's mix is read in log, 0 … 1 (`ops::log_mix`), as colour
+    /// calibration's `log_mix`; the adaptation from `temperature` stays linear.
     pub log_mix: f32,
 }
 
@@ -1312,7 +1354,7 @@ impl Default for ToneMixer {
             normalize_red: true,
             normalize_green: true,
             normalize_blue: true,
-            log_mix: 0.0,
+            log_mix: 1.0,
         }
     }
 }
@@ -2483,6 +2525,31 @@ mod tests {
             serde_json::json!({ "lut": null, "interpolation": "tetrahedral", "strength": 1.0 })
         );
         assert_eq!(EditParams::from_json(&json.to_string()).unwrap(), p);
+    }
+
+    #[test]
+    fn mixers_stored_without_log_mix_keep_rendering_as_they_did() {
+        let p = EditParams::from_json(
+            r#"{"version": 8, "modules": [
+                {"kind": "colorCalibration", "params": {"red": [1, 0, 0]}},
+                {"kind": "colorCalibration", "params": {"red": [0.8, 0.2, 0]}},
+                {"kind": "colorCalibration", "params": {"red": [0.8, 0.2, 0], "logMix": 0.5}},
+                {"kind": "colorBalance", "params": {
+                    "shadows": {"temperature": 4500},
+                    "midtones": {"green": [0.1, 0.9, 0]},
+                    "highlights": {}
+                }}
+            ]}"#,
+        )
+        .unwrap();
+        let calibration: Vec<f32> = p.all::<ColorCalibration>().map(|c| c.log_mix).collect();
+        assert_eq!(calibration, [1.0, 0.0, 0.5]);
+        let balance = p.get::<ColorBalance>().unwrap();
+        assert_eq!(balance.mixers().map(|m| m.log_mix), [1.0, 0.0, 1.0]);
+        // New ones mix in log.
+        assert_eq!((ColorCalibration::default().log_mix, ToneMixer::default().log_mix), (1.0, 1.0));
+        // Folded white balance (before v6) mixes as it did.
+        assert_eq!(ColorCalibration::from_white_balance(&[(0.3, 0.0)]).log_mix, 0.0);
     }
 
     #[test]

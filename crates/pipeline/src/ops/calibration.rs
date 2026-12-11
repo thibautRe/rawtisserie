@@ -696,7 +696,7 @@ mod tests {
         let at = |s: f32| {
             stage(|p| {
                 (p.adaptation, p.illuminant, p.gamut, p.clip) = (Adaptation::None, Illuminant::Daylight, 0.0, false);
-                (p.red, p.mixer_strength) = ([0.0, 1.0, 0.0], s);
+                (p.red, p.mixer_strength, p.log_mix) = ([0.0, 1.0, 0.0], s, 0.0);
             })
         };
         let c = [0.4, 0.2, 0.1];
@@ -719,6 +719,7 @@ mod tests {
             p.clip = false;
             [p.red, p.green, p.blue] = mix;
             (p.normalize_red, p.normalize_green, p.normalize_blue) = (false, false, false);
+            p.log_mix = 0.0;
         });
         let px = [0.3, 0.2, 0.1];
         assert!(approx(s.apply(px), [0.36, 0.19, 0.08], 1e-5), "{:?}", s.apply(px));

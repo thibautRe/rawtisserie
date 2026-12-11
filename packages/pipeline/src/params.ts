@@ -968,7 +968,7 @@ export const defaultModuleParams: { readonly [K in ModuleKind]: ModuleParams[K] 
     normalizeRed: true,
     normalizeGreen: true,
     normalizeBlue: true,
-    logMix: 0,
+    logMix: 1,
     mixerStrength: 1,
     colorfulness: [0, 0, 0],
     normalizeColorfulness: false,
@@ -1058,7 +1058,7 @@ function defaultToneMixer(): ToneMixer {
     normalizeRed: true,
     normalizeGreen: true,
     normalizeBlue: true,
-    logMix: 0,
+    logMix: 1,
   };
 }
 
@@ -1387,7 +1387,8 @@ export function fromWhiteBalance(instances: [number, number][]): ModuleParams['c
   if (gains.some((g) => g !== 1)) {
     const round = (v: number) => Math.round(v * 1e6) / 1e6 + 0;
     const [red, green, blue] = mixForRgbGains(gains).map((row) => row.map(round));
-    Object.assign(p, { red, green, blue, normalizeRed: false, normalizeGreen: false, normalizeBlue: false });
+    // Mixed as these recipes rendered.
+    Object.assign(p, { red, green, blue, normalizeRed: false, normalizeGreen: false, normalizeBlue: false, logMix: 0 });
   }
   return p;
 }
@@ -1486,12 +1487,37 @@ function foldGrading(input: unknown): unknown {
 }
 
 /** The parameters of a `kind` instance from untrusted input: missing or invalid fields get their defaults. */
+/**
+ * Mixers stored before `logMix` existed: one whose rows were edited keeps mixing
+ * linearly, as it rendered; an untouched one takes the default, log. Mirrors Rust's
+ * `default_log_mix`.
+ */
+function defaultLogMix(kind: ModuleKind, input: unknown): unknown {
+  const fix = (mixer: unknown) => {
+    if (!isObject(mixer) || 'logMix' in mixer) return mixer;
+    // A row that isn't three numbers is dropped for the default (the identity's).
+    const identity = (['red', 'green', 'blue'] as const).every((key, i) => {
+      const row = mixer[key];
+      const valid = Array.isArray(row) && row.length === 3 && row.every((c) => typeof c === 'number');
+      return !valid || row.every((c, j) => c === (i === j ? 1 : 0));
+    });
+    return identity ? mixer : { ...mixer, logMix: 0 };
+  };
+  if (!isObject(input)) return input;
+  if (kind === 'colorCalibration') return fix(input);
+  if (kind !== 'colorBalance') return input;
+  const out = { ...input };
+  for (const range of ['shadows', 'midtones', 'highlights']) if (range in out) out[range] = fix(out[range]);
+  return out;
+}
+
 export function moduleParams<K extends ModuleKind>(kind: K, input: unknown): ModuleParams[K] {
   if (kind === 'retouch') {
     const spots = isObject(input) && Array.isArray(input.spots) ? input.spots : [];
     return { spots: spots.map(spotParams) } as ModuleParams[K];
   }
   if (kind === 'colorBalance') input = foldGrading(input);
+  input = defaultLogMix(kind, input);
   const params = merge(defaultModuleParams[kind], input as DeepPartial<ModuleParams[K]>);
   if (kind === 'rawDenoise') {
     const m = (params as ModuleParams['rawDenoise']).model;

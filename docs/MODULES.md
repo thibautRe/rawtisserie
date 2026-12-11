@@ -45,10 +45,10 @@ the as-shot white in the base stage, so they stay neutral. Deviations from Ansel
 from the D65 working space, are listed in the module. Recipes from before v6 had
 warmth/tint instead; it is folded into the channel mixer when they're read.
 
-### Film-like mixing
+### Log mixing
 
-Ours, not Ansel's (`ops/log_mix.rs`, roadmap 4.20; "Film-like mixing" in the panel, last
-under the mixer's sliders): both colour calibration's mixer and each of colour balance's
+Ours, not Ansel's (`ops/log_mix.rs`, roadmap 4.20; last under the mixer's sliders, with
+an "i" saying what it does): both colour calibration's mixer and each of colour balance's
 range mixers have a `logMix`, 0 … 1, that reads the same matrix
 by ratios rather than amounts of light, as film layers act on one another. A matrix `M`
 sends grey to its row sums `r`; in log, each output channel is the weighted geometric
@@ -59,7 +59,13 @@ result is scaled to the linear mix's luminance, then blended with it by `logMix`
 are read at least 2⁻¹⁰ of the brightest one; a row that sends grey to black or below stays
 linear. Calibration mixes in the adaptation's space, where grey isn't equal channels, so
 it reads `c / g` with `M · diag(g)`, `g` the grey there. Colour balance blends its ranges'
-amounts by their weights, as it blends their matrices. Calibration's mixer also has a
+amounts by their weights, as it blends their matrices, and reads only its ranges' mixes
+in log: the adaptation to a range's light stays linear (a change of light, which a log
+reading wouldn't neutralise), so a temperature renders the same at any amount. Log is the
+default (100 %) for new recipes; a mixer stored without `logMix` reads 100 % when its rows
+are the identity (nothing renders differently) and 0 % when they were edited, as it
+rendered then (`default_log_mix` ↔ `defaultLogMix`). Folded white balance (before v6) and
+darktable's imported mixers stay linear. Calibration's mixer also has a
 strength (`mixerStrength`, 0 … 2): its matrix becomes `I + s·(M − I)` before anything
 else reads it (colour balance has its module's strength instead).
 
