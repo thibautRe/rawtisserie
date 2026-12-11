@@ -12,12 +12,14 @@ import {
   Box,
   Button,
   Circle,
+  Center,
   Flex,
   HStack,
   IconButton,
   Image,
   Menu,
   Portal,
+  Stack,
   Switch,
   Text,
   Theme,
@@ -90,6 +92,8 @@ const LOAD_MORE_AHEAD = 5;
 
 /** The culling buttons: big enough for a finger on phones, small on wider screens. */
 const TOUCH_SIZE = { base: 'sm', md: 'xs' } as const;
+/** The rating, flags and labels' buttons: a little larger on phones, against mistaps. */
+const BAR_SIZE = { base: 'md', md: 'xs' } as const;
 
 const stored = (key: string, fallback: boolean) => {
   const v = localStorage.getItem(key);
@@ -332,6 +336,31 @@ export function Loupe({
 
   const scale = zoom?.scale ?? layout?.fitScale;
   const rejected = photo.flag === 'rejected';
+
+  // On a phone, each in a slot as wide as a star's button, so they line up under the stars.
+  const labels = onChange && (
+    <HStack gap={{ base: '0', md: '1.5' }}>
+      {COLOR_LABELS.map((label, i) => (
+        <Center
+          key={label}
+          as="button"
+          boxSize={{ base: '10', md: 'auto' }}
+          cursor="pointer"
+          aria-label={`${label} label (${i + 6})`}
+          title={`${label[0]!.toUpperCase()}${label.slice(1)} (${i + 6})`}
+          onClick={() => change({ colorLabel: photo.colorLabel === label ? null : label })}
+        >
+          <Circle
+            size={{ base: '6', md: '3.5' }}
+            bg={LABEL_COLORS[label]}
+            opacity={photo.colorLabel === label ? 1 : 0.3}
+            borderWidth={photo.colorLabel === label ? '2px' : 0}
+            borderColor="white"
+          />
+        </Center>
+      ))}
+    </HStack>
+  );
 
   const loupe = (
     <Flex
@@ -613,23 +642,27 @@ export function Loupe({
         >
           {onChange && (
             <>
-              <HStack gap="0.5" title="Rating (0–5)">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <IconButton
-                    key={n}
-                    size={TOUCH_SIZE}
-                    variant="ghost"
-                    color={n <= photo.rating ? 'orange.300' : 'whiteAlpha.500'}
-                    aria-label={`${n} star${n === 1 ? '' : 's'}`}
-                    onClick={() => change({ rating: photo.rating === n ? 0 : n })}
-                  >
-                    <Star fill={n <= photo.rating ? 'currentColor' : 'none'} />
-                  </IconButton>
-                ))}
-              </HStack>
+              {/* On a phone, the labels under the stars, each under one (as in the filters). */}
+              <Stack gap="0" display={narrow ? 'flex' : 'contents'}>
+                <HStack gap={{ base: '0', md: '0.5' }} title="Rating (0–5)">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <IconButton
+                      key={n}
+                      size={BAR_SIZE}
+                      variant="ghost"
+                      color={n <= photo.rating ? 'orange.300' : 'whiteAlpha.500'}
+                      aria-label={`${n} star${n === 1 ? '' : 's'}`}
+                      onClick={() => change({ rating: photo.rating === n ? 0 : n })}
+                    >
+                      <Star fill={n <= photo.rating ? 'currentColor' : 'none'} />
+                    </IconButton>
+                  ))}
+                </HStack>
+                {narrow && labels}
+              </Stack>
               <HStack gap="1">
                 <IconButton
-                  size={TOUCH_SIZE}
+                  size={BAR_SIZE}
                   variant={photo.flag === 'picked' ? 'solid' : 'ghost'}
                   colorPalette="green"
                   color={photo.flag === 'picked' ? undefined : 'whiteAlpha.700'}
@@ -640,7 +673,7 @@ export function Loupe({
                   <Check />
                 </IconButton>
                 <IconButton
-                  size={TOUCH_SIZE}
+                  size={BAR_SIZE}
                   variant={rejected ? 'solid' : 'ghost'}
                   colorPalette="red"
                   color={rejected ? undefined : 'whiteAlpha.700'}
@@ -651,23 +684,7 @@ export function Loupe({
                   <X />
                 </IconButton>
               </HStack>
-              <HStack gap={{ base: '3', md: '1.5' }}>
-                {COLOR_LABELS.map((label, i) => (
-                  <Circle
-                    key={label}
-                    as="button"
-                    size={{ base: '6', md: '3.5' }}
-                    bg={LABEL_COLORS[label]}
-                    opacity={photo.colorLabel === label ? 1 : 0.3}
-                    borderWidth={photo.colorLabel === label ? '2px' : 0}
-                    borderColor="white"
-                    cursor="pointer"
-                    aria-label={`${label} label (${i + 6})`}
-                    title={`${label[0]!.toUpperCase()}${label.slice(1)} (${i + 6})`}
-                    onClick={() => change({ colorLabel: photo.colorLabel === label ? null : label })}
-                  />
-                ))}
-              </HStack>
+              {!narrow && labels}
             </>
           )}
           <Text

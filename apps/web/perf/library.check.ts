@@ -3095,6 +3095,24 @@ test('on a phone: filters in a drawer, a tap opens the loupe and a swipe moves o
   await page.getByText('6 photos').waitFor();
 });
 
+test("on a phone, the loupe's colour labels line up under its stars, all a finger wide", async () => {
+  await open('/', PHONE);
+  await page.locator('[data-photo-id="v2"]').tap();
+  await page.getByText('2 / 6').waitFor();
+  const boxes = async (names: string[]) =>
+    Promise.all(names.map(async (n) => (await page.getByRole('button', { name: n, exact: true }).boundingBox())!));
+  const stars = await boxes(['1 star', '2 stars', '3 stars', '4 stars', '5 stars']);
+  const labels = await boxes(['red', 'yellow', 'green', 'blue', 'purple'].map((c, i) => `${c} label (${i + 6})`));
+  const flags = await boxes(['Pick (P)', 'Reject (X)']);
+  for (const [i, s] of stars.entries()) {
+    const l = labels[i]!;
+    assert.ok(Math.abs(s.x + s.width / 2 - (l.x + l.width / 2)) < 1, `label ${i + 1} under its star`);
+    assert.ok(l.y >= s.y + s.height - 1, `label ${i + 1} below its star`);
+  }
+  for (const b of [...stars, ...labels, ...flags]) assert.ok(b.width >= 40 && b.height >= 40, JSON.stringify(b));
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});
+
 test('on a phone, the server export panel takes taps over the Details sheet (#14)', async () => {
   await open('/', PHONE);
   admin = true;
