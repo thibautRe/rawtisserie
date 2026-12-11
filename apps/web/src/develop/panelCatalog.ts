@@ -223,7 +223,7 @@ const grouped = (
 /** The mixer's sliders (colour calibration's, colour balance's ranges'), by its view. */
 const mixerSliders = (views: Record<string, string>): SpotlightSlider[] => [
   // In every view.
-  ...sliders(['Log mixing'], views),
+  ...sliders(['Film-like mixing'], views),
   ...sliders(['White hue', 'White purity', ...CHANNELS.flatMap((c) => [`${c} hue`, `${c} purity`]), 'Gain'], {
     ...views,
     mixer: 'primaries',
@@ -253,6 +253,7 @@ export const SPOTLIGHT_SLIDERS: Partial<Record<ModuleKind, SpotlightSlider[]>> =
     { label: 'Hue', views: { calibration: 'illuminant' }, conditional: 'a custom light' },
     { label: 'Chroma', views: { calibration: 'illuminant' }, conditional: 'a custom light' },
     ...sliders(['Gamut compression'], { calibration: 'illuminant', calibrationAdvanced: ADVANCED }),
+    ...sliders(['Strength'], { calibration: 'mixer' }),
     ...mixerSliders({ calibration: 'mixer' }),
     ...grouped(
       OUTPUT_GROUPS.map((g) => g.title),

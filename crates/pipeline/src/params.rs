@@ -1011,6 +1011,8 @@ pub struct ColorCalibration {
     /// light, 1 their ratios (each channel a weighted geometric mean of the inputs), with
     /// the same greys and luminance.
     pub log_mix: f32,
+    /// How much of the mix applies, 0 … 2: the matrix becomes `I + s·(M − I)`.
+    pub mixer_strength: f32,
     /// Colourfulness of colours along each channel, -1 … 1.
     pub colorfulness: [f32; 3],
     /// Make the colourfulness changes add up to 0.
@@ -1044,6 +1046,7 @@ impl Default for ColorCalibration {
             normalize_green: true,
             normalize_blue: true,
             log_mix: 0.0,
+            mixer_strength: 1.0,
             colorfulness: [0.0; 3],
             normalize_colorfulness: false,
             brightness: [0.0; 3],

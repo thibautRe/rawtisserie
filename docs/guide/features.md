@@ -137,10 +137,12 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
 - Colour calibration: white balance by chromatic adaptation (detected, or picked from
   an area that should be neutral), gamut compression and a channel mixer.
 - Colour balance: chroma, saturation and brilliance by tonal range, and split-toning,
-  with a strength up to 200 %. Its film looks (portrait and consumer negatives, slide,
-  cinema, a faded print) change colour without touching contrast.
-- Log mixing, in colour calibration's and colour balance's mixers: mixes the channels'
-  ratios rather than their light, as film layers act on one another.
+  with a strength up to 200 %. Its film looks change colour without touching contrast:
+  Portrait 400, Consumer negative, Slide, Tungsten 800, Faded print, and experimental
+  ones (Cross-processed, Purple foliage, Redscale).
+- Film-like mixing, in colour calibration's and colour balance's mixers: mixes the
+  channels' ratios rather than their light, as film layers act on one another. Colour
+  calibration's mixer has a strength up to 200 % too.
 - Colour primaries: shift six control colours' hue, saturation and brightness.
 - Creative 3D LUTs: a few built-in film looks, or your own `.cube` and Hald CLUT PNG
   files, previewed as you hover them, at the strength you choose.

@@ -220,6 +220,14 @@ impl CalibrationStage {
             v.map(|c| c / n)
         };
         let mix = [row(p.red, p.normalize_red), row(p.green, p.normalize_green), row(p.blue, p.normalize_blue)];
+        // The mixer's strength: as much of its departure from the identity.
+        let s = p.mixer_strength.clamp(0.0, 2.0);
+        let mix: Mat3 = std::array::from_fn(|i| {
+            std::array::from_fn(|j| {
+                let id = if i == j { 1.0 } else { 0.0 };
+                if s == 1.0 { mix[i][j] } else { id + s * (mix[i][j] - id) }
+            })
+        });
         let mean = |v: &[f32; 3], normalize: bool| if normalize { sum(v) / 3.0 } else { 0.0 };
         let (norm_sat, norm_light) =
             (mean(&p.colorfulness, p.normalize_colorfulness), mean(&p.brightness, p.normalize_brightness));
@@ -681,6 +689,24 @@ mod tests {
         // Off without a mix.
         let p = ColorCalibration { log_mix: 1.0, ..Default::default() };
         assert!(CalibrationStage::new(&p, None).is_some_and(|s| s.log_mix.is_none()));
+    }
+
+    #[test]
+    fn mixer_strength_scales_the_mix() {
+        let at = |s: f32| {
+            stage(|p| {
+                (p.adaptation, p.illuminant, p.gamut, p.clip) = (Adaptation::None, Illuminant::Daylight, 0.0, false);
+                (p.red, p.mixer_strength) = ([0.0, 1.0, 0.0], s);
+            })
+        };
+        let c = [0.4, 0.2, 0.1];
+        assert!(approx(at(0.5).apply(c), [0.3, 0.2, 0.1], 1e-5));
+        assert!(approx(at(2.0).apply(c), [0.0, 0.2, 0.1], 1e-5));
+        let mut zero = ColorCalibration::default();
+        (zero.adaptation, zero.illuminant, zero.gamut, zero.clip) =
+            (Adaptation::None, Illuminant::Daylight, 0.0, false);
+        (zero.red, zero.green, zero.mixer_strength) = ([0.0, 1.0, 0.0], [0.0, 1.5, -0.5], 0.0);
+        assert!(CalibrationStage::new(&zero, None).is_none());
     }
 
     #[test]

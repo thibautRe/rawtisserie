@@ -1,5 +1,5 @@
 /** The channel mixer's controls, shared by colour calibration and colour balance. */
-import { Button, HStack, Switch, Text } from '@chakra-ui/react';
+import { Box, Button, HStack, Switch, Text } from '@chakra-ui/react';
 import { CompactTab, CompactTabs } from '../../components/CompactTabs.tsx';
 import {
   type MixerRows,
@@ -92,6 +92,16 @@ export function MixerControls({
     };
   }
 
+  /** Props for the mixer's strength slider (colour calibration's). */
+  function bindStrength(t: MixerTarget) {
+    return {
+      value: t.values.mixerStrength ?? 1,
+      defaultValue: 1,
+      onChange: (v: number) => latest.current.onChange(t.edit({ mixerStrength: v })),
+      onCommit: (v: number) => latest.current.onCommit(t.edit({ mixerStrength: v })),
+    };
+  }
+
   /** A "normalize" switch for a mixer's row. */
   const rowSwitch = (t: MixerTarget, row: 'red' | 'green' | 'blue', hint: string) => {
     const key = NORMALIZE_KEYS[row];
@@ -127,6 +137,19 @@ export function MixerControls({
   const matrix = mixerMatrix(t.values);
   return (
     <>
+      {t.values.mixerStrength !== undefined && (
+        <ParamSlider
+          key={`${t.keyPrefix}mixerStrength`}
+          label="Strength"
+          min={0}
+          max={2}
+          origin={1}
+          step={0.01}
+          scale={100}
+          format={(s) => `${(s * 100).toFixed(0)} %`}
+          {...bindStrength(t)}
+        />
+      )}
       {
         <HStack gap="2" alignItems="baseline">
           <Text textStyle="2xs" color="fg.subtle" flexShrink={0}>
@@ -141,16 +164,6 @@ export function MixerControls({
           </CompactTabs>
         </HStack>
       }
-      <ParamSlider
-        key={`${t.keyPrefix}logMix`}
-        label="Log mixing"
-        min={0}
-        max={1}
-        step={0.01}
-        scale={100}
-        format={(s) => `${(s * 100).toFixed(0)} %`}
-        {...bindLogMix(t)}
-      />
       {view === 'primaries' && !primariesFromMatrix(white, matrix) && (
         <Text textStyle="2xs" color="fg.subtle">
           This mix is singular, so it can’t be shown as primaries. Edit it as channels, or reset the module.
@@ -300,6 +313,19 @@ export function MixerControls({
             ))}
           </Fragment>
         ))}
+      {/* Advanced: last, under the mix it reads. */}
+      <Box pt="2">
+        <ParamSlider
+          key={`${t.keyPrefix}logMix`}
+          label="Film-like mixing"
+          min={0}
+          max={1}
+          step={0.01}
+          scale={100}
+          format={(s) => `${(s * 100).toFixed(0)} %`}
+          {...bindLogMix(t)}
+        />
+      </Box>
     </>
   );
 }

@@ -78,7 +78,7 @@ export const PRESET_GROUPS: { readonly [K in ModuleKind]?: Readonly<Record<strin
     },
     mixer: {
       label: 'Mixer',
-      keys: ['red', 'green', 'blue', 'normalizeRed', 'normalizeGreen', 'normalizeBlue', 'logMix'],
+      keys: ['red', 'green', 'blue', 'normalizeRed', 'normalizeGreen', 'normalizeBlue', 'logMix', 'mixerStrength'],
     },
     output: {
       label: 'Output',
@@ -622,14 +622,42 @@ const filmLook = (
     highlights: look.highlights ?? filmMixer(),
   });
 
-/** The built-in film looks, colour balance presets. */
+/**
+ * A mixer making a monochrome (mostly of the red layer) tinted `tint`, at the same
+ * luminance (Rec. 2020's weights).
+ */
+const tinted = (tint: [number, number, number]) => {
+  const y = 0.2627 * tint[0] + 0.678 * tint[1] + 0.0593 * tint[2];
+  const mono = [0.5, 0.4, 0.1];
+  const row = (k: number) => mono.map((m) => Math.round(((m * k) / y) * 1e4) / 1e4);
+  return filmRows(row(tint[0]), row(tint[1]), row(tint[2]));
+};
+
+/** A range's mixer in a film look from its rows (a mix the primaries can't show), read in log. */
+const filmRows = (red: number[], green: number[], blue: number[]): ToneMixer => ({
+  ...structuredClone(defaultModuleParams.colorBalance.midtones),
+  red,
+  green,
+  blue,
+  normalizeRed: false,
+  normalizeGreen: false,
+  normalizeBlue: false,
+  logMix: 1,
+});
+
+/**
+ * The built-in film looks, colour balance presets. Primaries' hues: a positive red hue
+ * turns reds toward yellow, a negative green hue greens toward yellow, a positive blue
+ * hue blues toward magenta.
+ */
 export const FILM_LOOKS: readonly ModulePreset[] = [
-  // Portrait colour negative: gentle colour, warm skin, greens held back from going acid.
-  filmLook('portrait', 'Portrait negative', {
-    chroma: [0.1, 0, -0.2],
-    shadows: filmMixer({ whiteHue: 180, whitePurity: 0.01, greenHue: 8, greenPurity: 0.85 }),
-    midtones: filmMixer({ whiteHue: 40, whitePurity: 0.01, greenHue: 8, greenPurity: 0.85 }),
-    highlights: filmMixer({ whiteHue: 45, whitePurity: 0.025, greenPurity: 0.9 }),
+  // After Kodak Portra 400: soft colour, peachy skin, greens yellowed and held back,
+  // creamy highlights.
+  filmLook('portrait', 'Portrait 400', {
+    chroma: [0.05, -0.05, -0.2],
+    shadows: filmMixer({ whiteHue: 160, whitePurity: 0.01, greenHue: -6, greenPurity: 0.85 }),
+    midtones: filmMixer({ whiteHue: 35, whitePurity: 0.01, redHue: 3, greenHue: -6, greenPurity: 0.85 }),
+    highlights: filmMixer({ whiteHue: 40, whitePurity: 0.025, greenPurity: 0.9 }),
   }),
   // Consumer colour negative: warm and golden, colourful mid-tones.
   filmLook('consumer', 'Consumer negative', {
@@ -644,19 +672,46 @@ export const FILM_LOOKS: readonly ModulePreset[] = [
     shadows: filmMixer({ whiteHue: 225, whitePurity: 0.03, bluePurity: 1.15, blueHue: -5 }),
     midtones: filmMixer({ bluePurity: 1.15, redPurity: 1.05 }),
   }),
-  // Tungsten cinema stock: teal shadows, warm highlights, skin held apart from foliage.
-  filmLook('cinema', 'Cinema', {
-    chroma: [0.1, 0, -0.15],
-    shadows: filmMixer({ whiteHue: 190, whitePurity: 0.05, redHue: 6 }),
-    midtones: filmMixer({ whiteHue: 30, whitePurity: 0.01, redHue: 6 }),
-    highlights: filmMixer({ whiteHue: 35, whitePurity: 0.05 }),
+  // After CineStill 800T, tungsten-balanced: cool and cyan, deep reds, highlights barely
+  // warm (its halation is glow's: the Halation preset).
+  filmLook('tungsten', 'Tungsten 800', {
+    chroma: [0.15, 0.1, 0],
+    shadows: filmMixer({ whiteHue: 200, whitePurity: 0.18, redPurity: 1.15 }),
+    midtones: filmMixer({ whiteHue: 205, whitePurity: 0.13, redPurity: 1.15 }),
+    highlights: filmMixer({ whiteHue: 15, whitePurity: 0.015 }),
   }),
   // A faded print: dyes gone pale, the blue first; magenta shadows, yellowed highlights.
   filmLook('faded', 'Faded print', {
     chroma: [-0.3, -0.3, -0.35],
-    shadows: filmMixer({ whiteHue: 330, whitePurity: 0.03, bluePurity: 0.8 }),
-    midtones: filmMixer({ whiteHue: 20, whitePurity: 0.01, bluePurity: 0.8 }),
-    highlights: filmMixer({ whiteHue: 50, whitePurity: 0.035, bluePurity: 0.8 }),
+    shadows: filmMixer({ whiteHue: 330, whitePurity: 0.05, bluePurity: 0.8 }),
+    midtones: filmMixer({ whiteHue: 20, whitePurity: 0.015, bluePurity: 0.8 }),
+    highlights: filmMixer({ whiteHue: 50, whitePurity: 0.05, bluePurity: 0.8 }),
+  }),
+  // Slide film developed as a negative (E-6 in C-41): loud colour, blue shadows,
+  // yellow-green highlights, reds turned toward orange.
+  filmLook('cross', 'Cross-processed', {
+    chroma: [0.3, 0.3, 0.2],
+    shadows: filmMixer({ whiteHue: 220, whitePurity: 0.1, bluePurity: 1.2 }),
+    midtones: filmMixer({ whiteHue: 90, whitePurity: 0.02, redHue: 10 }),
+    highlights: filmMixer({ whiteHue: 75, whitePurity: 0.07, redHue: 10 }),
+  }),
+  // After LomoChrome Purple: the green and blue layers mostly swapped, so foliage turns
+  // purple, skies and blues green, warm tones pink.
+  filmLook('purple', 'Purple foliage', {
+    chroma: [0.1, 0.1, 0],
+    shadows: filmRows([1, 0, 0], [0, 0.3, 0.7], [0, 0.8, 0.2]),
+    midtones: filmRows([1, 0, 0], [0, 0.3, 0.7], [0, 0.8, 0.2]),
+    highlights: filmRows([1, 0, 0], [0, 0.3, 0.7], [0, 0.8, 0.2]),
+  }),
+  // Redscale, film exposed through its base: everything red to amber, yellower in the
+  // highlights.
+  filmLook('redscale', 'Redscale', {
+    // A tinted monochrome per range (chroma would wash the tint out: it comes after the
+    // mixers), read mostly from the red layer.
+    chroma: [0, 0, 0],
+    shadows: tinted([1, 0.22, 0.05]),
+    midtones: tinted([1, 0.42, 0.1]),
+    highlights: tinted([1, 0.68, 0.3]),
   }),
 ];
 

@@ -232,6 +232,8 @@ export interface ModuleParams {
      * another), with the same greys and luminance either way.
      */
     logMix: number;
+    /** How much of the mix applies, 0 … 2 (1: as set): the matrix becomes `I + s·(M − I)`. */
+    mixerStrength: number;
     /** Colourfulness along each channel, -1 … 1. */
     colorfulness: number[];
     normalizeColorfulness: boolean;
@@ -967,6 +969,7 @@ export const defaultModuleParams: { readonly [K in ModuleKind]: ModuleParams[K] 
     normalizeGreen: true,
     normalizeBlue: true,
     logMix: 0,
+    mixerStrength: 1,
     colorfulness: [0, 0, 0],
     normalizeColorfulness: false,
     brightness: [0, 0, 0],

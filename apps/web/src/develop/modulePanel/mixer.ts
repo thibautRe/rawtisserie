@@ -26,9 +26,13 @@ export type Vec3 = [number, number, number];
  * A mixer the channel mixer's controls edit: colour calibration's, or one of colour
  * balance's ranges'. Handlers read `current` (sliders keep their first handlers).
  */
-/** How much of a mixer is read in log (`logMix` of colour calibration and `ToneMixer`). */
+/**
+ * How much of a mixer is read in log (`logMix` of colour calibration and `ToneMixer`), and
+ * how much of it applies (colour calibration's alone: colour balance has its module's).
+ */
 export interface LogMix {
   logMix: number;
+  mixerStrength?: number;
 }
 
 export interface MixerTarget {

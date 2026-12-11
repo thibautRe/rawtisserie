@@ -260,10 +260,12 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 > **Started** on the `film-color` branch (2026-12-11). First built as a module of its own
 > (log-space crosstalk, a tint and saturation per range, luminance kept); dropped because
 > it overlapped colour balance (its tints and saturation) and the mixers (its crosstalk).
-> What was new went into them instead: **log mixing** (`logMix`, `ops/log_mix.rs`) on
-> colour calibration's mixer and each of colour balance's range mixers, a **strength** for
-> colour balance (0–200 %, in ratios), and five **film looks** as colour balance presets
-> (`FILM_LOOKS`), tuned on a contact sheet (`examples/film_looks.rs`).
+> What was new went into them instead: **film-like mixing** (`logMix`, `ops/log_mix.rs`)
+> on colour calibration's mixer and each of colour balance's range mixers, a **strength**
+> for colour balance (0–200 %, in ratios) and for calibration's mixer, and eight **film
+> looks** as colour balance presets (`FILM_LOOKS`: Portrait 400 after Portra 400,
+> Tungsten 800 after CineStill 800T, Cross-processed, Purple foliage after LomoChrome
+> Purple, Redscale…), tuned on a contact sheet (`examples/film_looks.rs`).
 
 Colour as film renders it, contrast left alone, scene-referred. It replaces the built-in
 LUTs' film looks, which carry their stocks' contrast and so double filmic's. Open:
