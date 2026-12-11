@@ -8,7 +8,6 @@ import {
   Badge,
   Box,
   Button,
-  Card,
   Checkbox,
   Clipboard,
   CloseButton,
@@ -27,7 +26,7 @@ import {
   Text,
 } from '@chakra-ui/react';
 import { MAX_FILTER_IDS, type Share, type ShareMember } from '@rawtisserie/api';
-import { Eye, Filter, Link2, Pencil, Plus, Trash2, UserPlus, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Eye, Filter, Link2, Pencil, Plus, Trash2, UserPlus, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -73,7 +72,11 @@ function OwnShares() {
           the side panel.
         </Text>
       ) : (
-        shares.map((s) => <ShareCard key={s.id} share={s} />)
+        <Stack gap="1.5">
+          {shares.map((s) => (
+            <ShareCard key={s.id} share={s} />
+          ))}
+        </Stack>
       )}
     </Stack>
   );
@@ -99,6 +102,8 @@ function ShareCard({ share }: { share: Share }) {
   const [adding, setAdding] = useState<'account' | 'link' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  /** Its options and audience, shown: folded, a share is one line. */
+  const [open, setOpen] = useState(false);
   /** The link being renamed. */
   const [naming, setNaming] = useState<ShareMember | null>(null);
   /** The account or link about to be taken off (kept while the dialog closes). */
@@ -117,14 +122,25 @@ function ShareCard({ share }: { share: Share }) {
       .join(' · ');
 
   return (
-    <Card.Root variant="outline">
-      <Card.Header>
-        <HStack justify="space-between" align="start" gap="3">
+    <Box borderWidth="1px" borderRadius="md" px="3" py="2" data-share={share.id}>
+      <HStack justify="space-between" gap="3">
+        <HStack gap="1" minW="0" align="start">
+          <IconButton
+            size="2xs"
+            variant="ghost"
+            color="fg.muted"
+            aria-label={open ? 'Hide its settings' : 'Show its settings'}
+            aria-expanded={open}
+            title={open ? 'Hide its settings' : 'Show its settings and who it’s shared with'}
+            onClick={() => setOpen((o) => !o)}
+          >
+            {open ? <ChevronDown /> : <ChevronRight />}
+          </IconButton>
           <Box minW="0">
             <HStack gap="1" minW="0">
-              <Heading size="sm" truncate>
+              <Text textStyle="sm" fontWeight="medium" truncate>
                 {share.name}
-              </Heading>
+              </Text>
               <IconButton
                 size="2xs"
                 variant="ghost"
@@ -137,51 +153,62 @@ function ShareCard({ share }: { share: Share }) {
               </IconButton>
             </HStack>
             <Text textStyle="xs" color="fg.muted">
-              {photoCount(share.photos)} · view only · shared {formatDateTime(share.createdAt)}
+              {photoCount(share.photos)} · {audience(share.members)}
+              {share.allowOriginals && ' · originals'} · {formatDateTime(share.createdAt)}
             </Text>
           </Box>
-          <HStack gap="1">
-            <Button asChild size="xs" variant="outline" title="See it as the people you shared it with do">
-              <Link to={`/shared/${share.id}`}>
-                <Eye /> Open
+        </HStack>
+        <HStack gap="1" flexShrink="0">
+          <Button asChild size="xs" variant="outline" title="See it as the people you shared it with do">
+            <Link to={`/shared/${share.id}`} aria-label="Open">
+              <Eye />
+              <Box as="span" hideBelow="sm">
+                Open
+              </Box>
+            </Link>
+          </Button>
+          {filters ? (
+            <Button
+              asChild
+              size="xs"
+              variant="outline"
+              title="Open your library on the share’s filters, to see or change them"
+            >
+              <Link to={filters} aria-label="See filters">
+                <Filter />
+                <Box as="span" hideBelow="sm">
+                  See filters
+                </Box>
               </Link>
             </Button>
-            {filters ? (
-              <Button
-                asChild
-                size="xs"
-                variant="outline"
-                title="Open your library on the share’s filters, to see or change them"
-              >
-                <Link to={filters}>
-                  <Filter /> See filters
-                </Link>
-              </Button>
-            ) : (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled
-                title={`More than ${MAX_FILTER_IDS} photos picked one by one: the library can’t show them as filters`}
-              >
-                <Filter /> See filters
-              </Button>
-            )}
-            <IconButton
+          ) : (
+            <Button
               size="xs"
-              variant="ghost"
-              colorPalette="red"
-              aria-label="Stop sharing"
-              title="Stop sharing"
-              onClick={() => setConfirmDelete(true)}
+              variant="outline"
+              disabled
+              title={`More than ${MAX_FILTER_IDS} photos picked one by one: the library can’t show them as filters`}
+              aria-label="See filters"
             >
-              <Trash2 />
-            </IconButton>
-          </HStack>
+              <Filter />
+              <Box as="span" hideBelow="sm">
+                See filters
+              </Box>
+            </Button>
+          )}
+          <IconButton
+            size="xs"
+            variant="ghost"
+            colorPalette="red"
+            aria-label="Stop sharing"
+            title="Stop sharing"
+            onClick={() => setConfirmDelete(true)}
+          >
+            <Trash2 />
+          </IconButton>
         </HStack>
-      </Card.Header>
-      <Card.Body pt="0">
-        <Stack gap="4">
+      </HStack>
+      {open && (
+        <Stack gap="4" pt="3" pb="1" pl="7">
           <Checkbox.Root
             size="sm"
             checked={share.allowOriginals}
@@ -289,7 +316,7 @@ function ShareCard({ share }: { share: Share }) {
             ))}
           </Stack>
         </Stack>
-      </Card.Body>
+      )}
       <AddAccountDialog share={share} open={adding === 'account'} onClose={() => setAdding(null)} />
       <NewLinkDialog share={share} open={adding === 'link'} onClose={() => setAdding(null)} />
       <RenameDialog
@@ -361,8 +388,19 @@ function ShareCard({ share }: { share: Share }) {
         }}
         onClose={() => setConfirmDelete(false)}
       />
-    </Card.Root>
+    </Box>
   );
+}
+
+/** Who a share is for, in a few words: `2 accounts, 1 link`. */
+function audience(members: ShareMember[]): string {
+  const accounts = members.filter((m) => m.kind === 'account').length;
+  const links = members.length - accounts;
+  const parts = [
+    accounts && `${accounts} account${accounts > 1 ? 's' : ''}`,
+    links && `${links} link${links > 1 ? 's' : ''}`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(', ') : 'nobody yet';
 }
 
 /** A dialog's frame: a title, a form's body, and its buttons. */
@@ -567,7 +605,7 @@ function SharedWithMe() {
         </Text>
       ) : (
         shares.map((s) => (
-          <HStack key={s.id} justify="space-between" gap="3" p="3" borderWidth="1px" borderRadius="md">
+          <HStack key={s.id} justify="space-between" gap="3" px="3" py="2" borderWidth="1px" borderRadius="md">
             <Box minW="0">
               <HStack gap="2">
                 <ChakraLink asChild fontWeight="medium">

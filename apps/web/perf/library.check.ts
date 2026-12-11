@@ -17,7 +17,7 @@ import { existsSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { defaultEditParams, updateInstance } from '@rawtisserie/pipeline';
 import { DEMO_LABEL, demoSearch } from '../src/landing/handoff.ts';
-import type { Photo, PhotoDetail, ServerExport, TrashItem, ZoomInfo } from '@rawtisserie/api';
+import type { Photo, PhotoDetail, ServerExport, Share, TrashItem, ZoomInfo } from '@rawtisserie/api';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const PORT = 4182;
@@ -104,6 +104,8 @@ let patched = new Map<string, Partial<PhotoDetail>>();
 let originals: Record<string, string> = {};
 /** Versions whose current recipe is known (`/api/versions/recipes`); the others aren't read yet. */
 let recipes: Record<string, unknown> = {};
+/** The user's own shares, in Settings › Sharing. */
+let ownShares: Share[] = [];
 /** Whether the share `s1` (`/shared/s1`, the library's photos) gives the original files. */
 let shareOriginals = true;
 /** Whether it shows its photos' tags, ratings and collections. */
@@ -303,6 +305,8 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
     // Chunks are bytes: recorded by their upload below.
     if (method !== 'GET' && method !== 'PUT')
       (path === '/api/versions/list' ? lists : sent).push({ path, body: route.request().postDataJSON() });
+    if (path === '/api/shares' && method === 'GET') return json({ shares: ownShares });
+    if (path === '/api/shared' && method === 'GET') return json({ shares: [] });
     if (path === '/api/photos/check') {
       const { hashes = [], files = [] } = route.request().postDataJSON() as {
         hashes?: string[];
@@ -1279,6 +1283,48 @@ test('export settings are remembered as they change, without exporting', async (
   await page.getByRole('menuitem', { name: /^Export/ }).click();
   assert.equal(await page.getByLabel('Format', { exact: true }).inputValue(), 'png');
   await page.keyboard.press('Escape');
+});
+
+test('the shares are one line each, their settings and audience unfolded on demand', async () => {
+  const member = { displayName: null, email: null, label: null, expiresAt: null, acceptedAt: null, lastSeenAt: null };
+  const at = '2026-12-01T10:00:00.000Z';
+  ownShares = [
+    {
+      id: 'sh1',
+      name: 'Beach, for the family',
+      query: 'q=beach',
+      role: 'view',
+      allowOriginals: true,
+      showMetadata: false,
+      photos: 3,
+      members: [
+        { ...member, id: 'm1', kind: 'account', displayName: 'Ann', email: 'ann@example.com', createdAt: at },
+        { ...member, id: 'm2', kind: 'link', label: 'Family', createdAt: at },
+        { ...member, id: 'm3', kind: 'link', createdAt: at },
+      ],
+      createdAt: at,
+    },
+    {
+      ...{ id: 'sh2', name: 'City', query: 'q=city', role: 'view', allowOriginals: false, showMetadata: false },
+      photos: 2,
+      members: [],
+      createdAt: at,
+    },
+  ];
+  try {
+    await open('/settings/sharing');
+    const first = page.locator('[data-share="sh1"]');
+    await first.getByText('3 photos · 1 account, 2 links · originals', { exact: false }).waitFor();
+    await page.locator('[data-share="sh2"]').getByText('nobody yet', { exact: false }).waitFor();
+    assert.equal(await page.getByText('Give the original files').count(), 0);
+    if (process.env.UI_SHOTS) await page.screenshot({ path: `${process.env.UI_SHOTS}/shares-folded.png` });
+    await first.getByRole('button', { name: 'Show its settings' }).click();
+    await first.getByText('Give the original files').waitFor();
+    await first.getByText('Link: Family').waitFor();
+    if (process.env.UI_SHOTS) await page.screenshot({ path: `${process.env.UI_SHOTS}/shares-open.png` });
+  } finally {
+    ownShares = [];
+  }
 });
 
 test('sharing a few photos makes a link at once, named after them, with a link to each one’s developer', async () => {
