@@ -21,10 +21,11 @@ export type ShapeTool = 'select' | 'circle' | 'ellipse' | 'gradient' | 'path' | 
 
 /**
  * Picking from the image (`PickOverlay`): one of a mask's ranges, from what instance `id`
- * reads there, or the light colour calibration instance `id` adapts from, from an area
- * that should be neutral.
+ * reads there, the light colour calibration instance `id` adapts from, from an area
+ * that should be neutral, or a hue of colour primaries instance `id`'s own.
  */
-export type PickTool = { kind: 'maskRange'; id: string; key: RangeKey } | { kind: 'neutral'; id: string };
+export type PickTool =
+  { kind: 'maskRange'; id: string; key: RangeKey } | { kind: 'neutral'; id: string } | { kind: 'ownHue'; id: string };
 
 /** Whose shapes the overlay edits: a retouch instance's spots, or an instance's mask. */
 export type ShapeTarget = 'retouch' | 'mask';

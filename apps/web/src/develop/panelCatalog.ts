@@ -279,7 +279,7 @@ export const SPOTLIGHT_SLIDERS: Partial<Record<ModuleKind, SpotlightSlider[]>> =
     }),
   ],
   colorPrimaries: [
-    ...PRIMARIES.flatMap((p) => sliders(['Hue', 'Saturation', 'Brightness'], { primary: p })),
+    ...PRIMARIES.flatMap((p) => sliders(['Hue', 'Saturation', 'Brightness', 'Hue contrast'], { primary: p })),
     ...sliders(
       [
         'White level',

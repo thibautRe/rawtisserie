@@ -286,3 +286,44 @@ test("colour calibration's light is picked from an area that should be neutral",
   // One area is the answer: the tool goes off.
   assert.equal(await pick.getAttribute('aria-pressed'), 'false');
 });
+
+test('a hue of its own is picked for colour primaries, then edited and removed', async () => {
+  // Folded (off, unchanged): opened first. The pick switches it on.
+  const header = page.locator('button[aria-expanded]').filter({ hasText: /^Color primaries/ });
+  if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
+  const pick = page.getByRole('button', { name: 'Pick a hue of its own' });
+  await pick.click();
+  assert.equal(await pick.getAttribute('aria-pressed'), 'true');
+  await page.getByText(/Click or drag over a colour to edit it as a hue of its own/).waitFor();
+  await page.mouse.move(...at(0.5, 0.5));
+  await page.mouse.down();
+  await page.mouse.move(...at(0.53, 0.53), { steps: 4 });
+  await page.mouse.up();
+  await entry('Color primaries: hue picked from the image');
+  assert.equal(await pick.getAttribute('aria-pressed'), 'false');
+  // The new hue is shown, with its sliders and a way to remove it.
+  const own = page.getByRole('radio', { name: 'Hue of its own 1' });
+  assert.equal(await own.getAttribute('aria-checked'), 'true');
+  if (process.env.PICKER_SHOT)
+    await pick.locator('xpath=../..').screenshot({ path: process.env.PICKER_SHOT.replace(/\.png$/, '-own-hue.png') });
+  // Its sliders edit it, not a primary.
+  const section = page
+    .locator('div')
+    .filter({ has: page.getByRole('heading', { name: 'Color primaries', exact: true }) })
+    .filter({ has: page.locator('[data-scope="slider"]') })
+    .last();
+  const saturation = section.getByRole('slider', { name: /^Saturation/ });
+  await saturation.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(500);
+  const raised = Number(await saturation.getAttribute('aria-valuenow'));
+  assert.ok(raised > 0, `${raised}`);
+  await section.getByRole('radio', { name: 'red' }).click();
+  assert.equal(Number(await saturation.getAttribute('aria-valuenow')), 0);
+  await own.click();
+  assert.equal(Number(await saturation.getAttribute('aria-valuenow')), raised);
+  await page.getByRole('button', { name: 'Remove this hue' }).click();
+  await own.waitFor({ state: 'detached' });
+  assert.equal(await page.getByRole('radio', { name: 'red' }).first().getAttribute('aria-checked'), 'true');
+});

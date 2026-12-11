@@ -13,6 +13,7 @@ import {
   type SpotMode,
 } from '@rawtisserie/pipeline';
 import { type CurveScale, fineScale } from '../curve.ts';
+import { rec2020ToHex } from '../retouch.ts';
 
 import { type SliderCurve, sinhCurve } from '../slider.ts';
 
@@ -43,6 +44,20 @@ export const PRIMARY_SWATCHES: Record<PrimaryName, string> = {
   blue: 'blue.solid',
   magenta: 'pink.solid',
 };
+
+/**
+ * An own hue's swatch (its colour, at a brightness that shows it) and CSS hue (for its
+ * gradient tracks), from the colour read (linear Rec.2020).
+ */
+export function ownHueSwatch(color: readonly number[]): { css: string; hue: number } {
+  const peak = Math.max(...color, 1e-9);
+  const css = rec2020ToHex(color.map((v) => (Math.max(0, v) / peak) * 0.6));
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(css.slice(i, i + 2), 16) / 255) as [number, number, number];
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  const hue = !d ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { css, hue: hue * 60 };
+}
 
 /** CSS hue of each primary, for its gradient tracks. */
 export const PRIMARY_HUES: Record<PrimaryName, number> = {
