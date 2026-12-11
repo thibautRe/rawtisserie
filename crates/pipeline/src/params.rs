@@ -361,6 +361,9 @@ impl EditParams {
 
         let shapes = &self.shapes;
         for m in &mut self.modules {
+            if let Module::ColorPrimaries(p) = &mut m.module {
+                p.hues.truncate(MAX_OWN_HUES);
+            }
             if let Module::Retouch(r) = &mut m.module {
                 // Raster shapes have no place on the sensor to retouch.
                 r.spots.retain(|s| shapes.get(&s.shape).is_some_and(|s| !s.is_raster()));
@@ -1365,8 +1368,9 @@ impl Default for ToneMixer {
 }
 
 /// Colour primaries, after Ansel's `colorprimaries.c`: moves the six primary and
-/// secondary colours of a recessed Rec.2020 gamut, and spreads those edits smoothly
-/// over all colours. Units are Ansel's.
+/// secondary colours of a recessed Rec.2020 gamut, and hues of the user's own between
+/// them (roadmap 4.21), and spreads those edits smoothly over all colours. Units are
+/// Ansel's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ColorPrimaries {
@@ -1376,6 +1380,8 @@ pub struct ColorPrimaries {
     pub cyan: Primary,
     pub blue: Primary,
     pub magenta: Primary,
+    /// Hues of the user's own, picked from the photo: up to [`MAX_OWN_HUES`], beside the six.
+    pub hues: Vec<OwnHue>,
     /// Scene exposure of the brightest colour the edits reach, in EV, -2 … 16. Brighter
     /// pixels keep the edit at the gamut boundary.
     pub white_level: f32,
@@ -1401,6 +1407,7 @@ impl Default for ColorPrimaries {
             cyan: Primary::default(),
             blue: Primary::default(),
             magenta: Primary::default(),
+            hues: Vec::new(),
             white_level: 1.0,
             gamut_coverage: 67.0,
             brightness_smoothing: 100.0,
@@ -1420,8 +1427,27 @@ impl ColorPrimaries {
 
     /// Whether any colour is moved; otherwise the module does nothing.
     pub fn is_identity(&self) -> bool {
-        self.nodes().iter().all(|n| **n == Primary::default())
+        self.nodes().iter().all(|n| **n == Primary::default()) && self.hues.iter().all(|h| h.edit == Primary::default())
     }
+}
+
+/// The most hues of one's own a colour primaries instance holds.
+pub const MAX_OWN_HUES: usize = 6;
+
+/// A hue of the user's own in colour primaries: the colour read from an area of the
+/// photo, on the module's input, and its edit. Only the colour's hue places it (between
+/// the two primaries around it); re-reading the area (its auto-tune) follows edits
+/// made before the module.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct OwnHue {
+    /// The colour read, linear Rec.2020 (scene-referred).
+    pub color: [f32; 3],
+    /// Where it was read: left, top, right, bottom, in normalised sensor coordinates.
+    /// None: given by its colour alone.
+    pub area: Option<[f32; 4]>,
+    #[serde(flatten)]
+    pub edit: Primary,
 }
 
 /// The edit of one colour primary.
@@ -1434,6 +1460,9 @@ pub struct Primary {
     pub saturation: f32,
     /// Brightness shift, -0.25 … 0.25.
     pub brightness: f32,
+    /// Hue contrast in %, -100 … 100: neighbouring hues pushed away from this one
+    /// (more hue separation), or pulled towards it when negative.
+    pub contrast: f32,
 }
 
 /// Number of nodes of each tone curve.

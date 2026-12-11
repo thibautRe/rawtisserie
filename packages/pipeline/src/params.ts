@@ -282,7 +282,10 @@ export interface ModuleParams {
      */
     strength: number;
   };
-  /** Colour primaries, after Ansel's: moves six control colours. Units are Ansel's. */
+  /**
+   * Colour primaries, after Ansel's: moves six control colours, and hues of one's own
+   * between them. Units are Ansel's.
+   */
   colorPrimaries: {
     red: Primary;
     yellow: Primary;
@@ -290,6 +293,8 @@ export interface ModuleParams {
     cyan: Primary;
     blue: Primary;
     magenta: Primary;
+    /** Hues of one's own, picked from the photo, up to `MAX_OWN_HUES` (6), beside the six. */
+    hues: OwnHue[];
     /** Scene exposure of the brightest colour the edits reach, EV, -2 … 16. */
     whiteLevel: number;
     /** Saturation of the control colours, 0 … 100 % of Rec.2020. */
@@ -508,6 +513,26 @@ export interface Primary {
   saturation: number;
   /** Brightness shift, -0.25 … 0.25. */
   brightness: number;
+  /**
+   * Hue contrast, %, -100 … 100: neighbouring hues pushed away from this one (more hue
+   * separation), or pulled towards it when negative.
+   */
+  contrast: number;
+}
+
+/** The most hues of one's own a colour primaries instance holds. */
+export const MAX_OWN_HUES = 6;
+
+/**
+ * A hue of one's own in colour primaries: the colour read from an area of the photo,
+ * on the module's input, and its edit. Only the colour's hue places it, between the two
+ * primaries around it; re-reading the area (its auto-tune) follows edits made before it.
+ */
+export interface OwnHue extends Primary {
+  /** The colour read, linear Rec.2020 (scene-referred). */
+  color: [number, number, number];
+  /** Where it was read: left, top, right, bottom, in normalised sensor coordinates; null: by its colour alone. */
+  area: [number, number, number, number] | null;
 }
 
 export const PRIMARIES = ['red', 'yellow', 'green', 'cyan', 'blue', 'magenta'] as const;
@@ -997,10 +1022,11 @@ export const defaultModuleParams: { readonly [K in ModuleKind]: ModuleParams[K] 
     strength: 1,
   },
   colorPrimaries: {
-    ...(Object.fromEntries(PRIMARIES.map((p) => [p, { hue: 0, saturation: 0, brightness: 0 }])) as Record<
+    ...(Object.fromEntries(PRIMARIES.map((p) => [p, { hue: 0, saturation: 0, brightness: 0, contrast: 0 }])) as Record<
       PrimaryName,
       Primary
     >),
+    hues: [],
     whiteLevel: 1,
     gamutCoverage: 67,
     brightnessSmoothing: 100,
@@ -1511,6 +1537,19 @@ function defaultLogMix(kind: ModuleKind, input: unknown): unknown {
   return out;
 }
 
+/** An own hue of untrusted input, as Rust reads it (`OwnHue`). */
+function ownHue(input: unknown): OwnHue {
+  const h = isObject(input) ? input : {};
+  const numbers = (v: unknown, n: number) =>
+    Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number') ? (v as number[]) : null;
+  const edit = merge(defaultModuleParams.colorPrimaries.red, h as DeepPartial<Primary>);
+  return {
+    color: (numbers(h.color, 3) ?? [0, 0, 0]) as OwnHue['color'],
+    area: numbers(h.area, 4) as OwnHue['area'],
+    ...edit,
+  };
+}
+
 export function moduleParams<K extends ModuleKind>(kind: K, input: unknown): ModuleParams[K] {
   if (kind === 'retouch') {
     const spots = isObject(input) && Array.isArray(input.spots) ? input.spots : [];
@@ -1525,6 +1564,12 @@ export function moduleParams<K extends ModuleKind>(kind: K, input: unknown): Mod
     if (!DENOISE_SIZES.includes(m.size)) m.size = d.size;
     if (!DENOISE_VARIANTS.includes(m.variant)) m.variant = d.variant;
     if (!Number.isInteger(m.version) || m.version < 1) m.version = d.version;
+  }
+  if (kind === 'colorPrimaries') {
+    const hues: unknown = isObject(input) ? input.hues : null;
+    (params as ModuleParams['colorPrimaries']).hues = (Array.isArray(hues) ? hues : [])
+      .slice(0, MAX_OWN_HUES)
+      .map(ownHue);
   }
   if (kind === 'filmic') {
     const f = params as ModuleParams['filmic'];

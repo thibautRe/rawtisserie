@@ -30,6 +30,7 @@ import {
   type ModuleInstance,
   type ModuleKind,
   type ModuleParams,
+  type OwnHue,
   type ToneMixer,
   DEFAULT_SATURATION,
   MODULE_KINDS,
@@ -128,7 +129,7 @@ export const PRESET_GROUPS: { readonly [K in ModuleKind]?: Readonly<Record<strin
     },
   },
   colorPrimaries: {
-    colors: { label: 'Color edits', keys: PRIMARIES },
+    colors: { label: 'Color edits', keys: [...PRIMARIES, 'hues'] },
     settings: {
       label: 'Range and smoothing',
       keys: [
@@ -223,6 +224,7 @@ export function presetParams<K extends ModuleKind>(
   const full = moduleParams(kind, params) as Record<string, unknown>;
   // Lensfun's profile is one shot's (its focal length, aperture, camera): presets keep the strengths.
   if (kind === 'lens') delete full.lensfun;
+  if (kind === 'colorPrimaries') full.hues = withoutAreas(full.hues as OwnHue[]);
   const keys =
     groups === 'given' ? Object.keys(full).filter((k) => isObject(params) && k in params) : groupKeys(kind, groups);
   return Object.fromEntries(keys.map((k) => [k, full[k]])) as Partial<ModuleParams[K]>;
@@ -327,6 +329,12 @@ function styleGroups(kind: ModuleKind, input: unknown): string[] | undefined {
 }
 
 /** A style instance's mode, as stored: partial instances and single-instance kinds always replace. */
+/**
+ * Own hues as presets and styles keep them: by their colour, without the area of one
+ * photo they were read from (another photo has other things there).
+ */
+const withoutAreas = (hues: OwnHue[]): OwnHue[] => hues.map((h) => ({ ...h, area: null }));
+
 function styleMode(kind: ModuleKind, mode: unknown, groups: readonly string[] | undefined): StyleMode {
   return mode === 'append' && !groups && !SINGLE_INSTANCE_KINDS.includes(kind) ? 'append' : 'replace';
 }
@@ -336,6 +344,10 @@ function styleInstance(m: ModuleInstance, mode: unknown, groups: unknown): Style
   const { id: _, ...rest } = structuredClone(m);
   // As module presets: the strengths, not one shot's lensfun profile.
   if (rest.kind === 'lens') delete (rest.params as Partial<ModuleParams['lens']>).lensfun;
+  if (rest.kind === 'colorPrimaries') {
+    const p = rest.params as ModuleParams['colorPrimaries'];
+    p.hues = withoutAreas(p.hues);
+  }
   const kept = styleGroups(m.kind, groups);
   const instance = { ...rest, mode: styleMode(m.kind, mode, kept) } as StyleInstance;
   if (kept) {

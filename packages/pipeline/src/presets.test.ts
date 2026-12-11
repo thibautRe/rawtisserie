@@ -15,6 +15,7 @@ import {
   maskOf,
   updateMask,
   type ModuleKind,
+  type ModuleParams,
   type LensfunProfile,
   setLensProfile,
 } from './params.ts';
@@ -490,4 +491,23 @@ test("lensfun's profile belongs to its photo: presets and styles keep the streng
 
   // Back to the file's embedded data.
   assert.equal('lensfun' in findModule(setLensProfile(target, 'lens', null), 'lens')!.params, false);
+});
+
+test('own hues travel with presets and styles by their colour, without the area of one photo', () => {
+  const hue = {
+    color: [0.4, 0.16, 0.04],
+    area: [0.1, 0.1, 0.2, 0.2],
+    hue: 0,
+    saturation: 30,
+    brightness: 0,
+    contrast: 20,
+  };
+  const source = updateModule(defaultEditParams, 'colorPrimaries', {
+    params: { hues: [hue] as ModuleParams['colorPrimaries']['hues'] },
+  });
+  const params = findModule(source, 'colorPrimaries')!.params;
+  const payload = modulePresetPayload('colorPrimaries', params, undefined, ['colors']);
+  assert.deepEqual(payload.params.hues, [{ ...hue, area: null }]);
+  const style = styleFromRecipe(source, ['colorPrimaries']);
+  assert.deepEqual((style.modules[0]!.params as ModuleParams['colorPrimaries']).hues, [{ ...hue, area: null }]);
 });

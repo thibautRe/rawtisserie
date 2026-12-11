@@ -120,6 +120,7 @@ export const colorEqualizer: Translator = {
               hue: clamp((hue(h) * 180) / Math.PI, -180, 180),
               saturation: clamp((sat(h) - 1) * 100, -100, 100),
               brightness: clamp((bright(h) - 1) * 0.25, -0.25, 0.25),
+              contrast: 0,
             },
           ];
         }),

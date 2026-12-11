@@ -36,7 +36,10 @@ export const colorPrimaries: Translator = {
     const params: ModuleParams['colorPrimaries'] = {
       ...structuredClone(defaultModuleParams.colorPrimaries),
       ...Object.fromEntries(
-        PRIMARIES.map((name, i) => [name, { hue: hue![i]!, saturation: saturation![i]!, brightness: brightness![i]! }]),
+        PRIMARIES.map((name, i) => [
+          name,
+          { hue: hue![i]!, saturation: saturation![i]!, brightness: brightness![i]!, contrast: 0 },
+        ]),
       ),
       whiteLevel: p.white_level as number,
       gamutCoverage: p.gamut_coverage as number,

@@ -14,6 +14,12 @@
 //! The working space and the table's space share the Rec.2020 primaries, so there
 //! is no matrix to apply.
 //!
+//! Beyond Ansel (roadmap 4.21): hues of the user's own join the six on the ring of
+//! control colours, each placed on the gamut's edge between the two primaries around
+//! it, at its own hue; edges then join neighbours on that ring. And each control colour
+//! has a hue contrast, which rotates the edges on either side of it away from it (or
+//! towards it). Without either, the anchors are Ansel's, in Ansel's order.
+//!
 //! One deviation, for speed: the table stores the *linear* change each colour gets,
 //! `decode(edited) − decode(original)`, so pixels inside the cube skip the decode and
 //! colours out of the edits' reach are left exactly as they are. Interpolating
@@ -24,7 +30,7 @@ use std::f32::consts::{PI, TAU};
 
 use crate::image::Rgb;
 use crate::ops::lut::{exp2_fast, log2_fast};
-use crate::params::{self, Primary};
+use crate::params::{self, MAX_OWN_HUES, Primary};
 
 /// Grid size of the table, as in Ansel. Smaller tables are visibly off (a 33³ one by
 /// up to 27 levels in 8 bits): the field has sharp features where it meets the cube.
@@ -216,6 +222,10 @@ struct Edit {
     brightness: f32,
 }
 
+/// How far a hue contrast of 100 % rotates an edge's midpoint: a quarter of the way
+/// between the two control colours it joins.
+const CONTRAST_REACH: f32 = 0.25;
+
 impl Edit {
     fn of(p: &Primary) -> Self {
         Edit { hue: p.hue.to_radians(), saturation: p.saturation * 0.01, brightness: p.brightness }
@@ -291,16 +301,93 @@ fn extreme_midpoint_anchor(rgb: Rgb, extreme: f32, edit: Edit) -> Option<Anchor>
     anchor_at(halfway, edit.scaled(k))
 }
 
-/// The midpoint of the gamut edge from node `a` to `a + 1`, with the edit blended
-/// from both ends by their dt UCS distances (`_build_edge_edit`).
-fn edge_edit(nodes: &[Rgb; 6], edits: &[Edit; 6], a: usize) -> (Rgb, Edit) {
-    let b = (a + 1) % 6;
-    let mid = std::array::from_fn(|c| 0.5 * (nodes[a][c] + nodes[b][c]));
-    let (hsb_a, hsb_b, hsb_mid) = (rgb_to_hsb(nodes[a]), rgb_to_hsb(nodes[b]), rgb_to_hsb(mid));
+/// A control colour on the ring: where it sits (HLG RGB), its edit, its hue contrast
+/// (a fraction) and its angle around the grey axis.
+#[derive(Clone, Copy)]
+struct Node {
+    rgb: Rgb,
+    edit: Edit,
+    contrast: f32,
+    theta: f32,
+}
+
+/// The angle around the grey axis of an own hue's colour, as the table sees it (divided
+/// by the white level, HLG-encoded); None for a grey.
+fn own_hue_theta(color: [f32; 3], white_level: f32) -> Option<f32> {
+    let inv_white = 1.0 / white_level.exp2().max(1e-6);
+    let (_, rho, theta) = to_cyl(color.map(|v| hlg_encode(v.max(0.0) * inv_white)));
+    (rho > 1e-6 && color.iter().all(|v| v.is_finite())).then_some(theta)
+}
+
+/// Where an own hue at `theta` sits: on the edge from primary `a` to `a + 1` whose
+/// angles hold it, and how far along (0 … 1).
+fn on_ring(primaries: &[Rgb; 6], theta: f32) -> (usize, f32) {
+    for a in 0..6 {
+        let (from, to) = (to_cyl(primaries[a]).2, to_cyl(primaries[(a + 1) % 6]).2);
+        let (span, at) = (wrap_pi(to - from), wrap_pi(theta - from));
+        // Within this edge's turn, in its direction.
+        if span.abs() > 1e-6 && at * span >= 0.0 && at.abs() <= span.abs() {
+            // The angle along a straight edge is monotonic: bisect for it.
+            let (mut lo, mut hi) = (0.0f32, 1.0f32);
+            for _ in 0..30 {
+                let mid = 0.5 * (lo + hi);
+                let p = std::array::from_fn(|c| primaries[a][c] + mid * (primaries[(a + 1) % 6][c] - primaries[a][c]));
+                if wrap_pi(to_cyl(p).2 - from).abs() < at.abs() {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            return (a, 0.5 * (lo + hi));
+        }
+    }
+    (0, 0.0)
+}
+
+/// The control colours in ring order: each primary, followed by the own hues on its edge
+/// to the next one. Without own hues, Ansel's six in Ansel's order.
+fn ring(p: &params::ColorPrimaries) -> Vec<Node> {
+    let coverage = (p.gamut_coverage * 0.01).clamp(0.0, 1.0);
+    let primaries: [Rgb; 6] = std::array::from_fn(|n| node_rgb(n, coverage));
+    let node = |rgb: Rgb, edit: &Primary| Node {
+        rgb,
+        edit: Edit::of(edit),
+        contrast: (edit.contrast * 0.01).clamp(-1.0, 1.0),
+        theta: to_cyl(rgb).2,
+    };
+    let mut own: Vec<(usize, f32, &params::OwnHue)> = p
+        .hues
+        .iter()
+        .take(MAX_OWN_HUES)
+        .filter_map(|h| own_hue_theta(h.color, p.white_level).map(|theta| (h, on_ring(&primaries, theta))))
+        .map(|(h, (a, t))| (a, t, h))
+        .collect();
+    own.sort_by(|x, y| (x.0, x.1).partial_cmp(&(y.0, y.1)).unwrap_or(std::cmp::Ordering::Equal));
+    let mut out = Vec::with_capacity(6 + own.len());
+    for (a, primary) in p.nodes().into_iter().enumerate() {
+        out.push(node(primaries[a], primary));
+        for &(_, t, h) in own.iter().filter(|o| o.0 == a) {
+            let b = (a + 1) % 6;
+            out.push(node(std::array::from_fn(|c| primaries[a][c] + t * (primaries[b][c] - primaries[a][c])), &h.edit));
+        }
+    }
+    out
+}
+
+/// The midpoint of the edge from ring node `a` to the next, with the edit blended from
+/// both ends by their dt UCS distances (`_build_edge_edit`), turned by their hue contrasts.
+fn edge_edit(nodes: &[Node], a: usize) -> (Rgb, Edit) {
+    let (na, nb) = (&nodes[a], &nodes[(a + 1) % nodes.len()]);
+    let mid = std::array::from_fn(|c| 0.5 * (na.rgb[c] + nb.rgb[c]));
+    let (hsb_a, hsb_b, hsb_mid) = (rgb_to_hsb(na.rgb), rgb_to_hsb(nb.rgb), rgb_to_hsb(mid));
     let (da, db) = (hsb_distance(hsb_mid, hsb_a), hsb_distance(hsb_mid, hsb_b));
     let (wa, wb) = if da + db > 1e-6 { (db / (da + db), da / (da + db)) } else { (0.5, 0.5) };
-    let (ea, eb) = (edits[a], edits[b]);
-    let hue = (wa * ea.hue.sin() + wb * eb.hue.sin()).atan2(wa * ea.hue.cos() + wb * eb.hue.cos());
+    let (ea, eb) = (na.edit, nb.edit);
+    let mut hue = (wa * ea.hue.sin() + wb * eb.hue.sin()).atan2(wa * ea.hue.cos() + wb * eb.hue.cos());
+    // Each end's contrast pushes the midpoint away from it, towards the other.
+    if na.contrast != 0.0 || nb.contrast != 0.0 {
+        hue += CONTRAST_REACH * (na.contrast - nb.contrast) * wrap_pi(nb.theta - na.theta);
+    }
     (
         mid,
         Edit {
@@ -312,20 +399,18 @@ fn edge_edit(nodes: &[Rgb; 6], edits: &[Edit; 6], a: usize) -> (Rgb, Edit) {
 }
 
 /// The anchors that carry edits, in Ansel's order (`_build_clut`). Where they sit
-/// depends on the gamut coverage only.
+/// depends on the gamut coverage and the own hues only.
 fn edited_anchors(p: &params::ColorPrimaries) -> Vec<Anchor> {
-    let coverage = (p.gamut_coverage * 0.01).clamp(0.0, 1.0);
-    let nodes: [Rgb; 6] = std::array::from_fn(|n| node_rgb(n, coverage));
-    let edits: [Edit; 6] = p.nodes().map(Edit::of);
-    let edges: [(Rgb, Edit); 6] = std::array::from_fn(|a| edge_edit(&nodes, &edits, a));
+    let nodes = ring(p);
+    let edges: Vec<(Rgb, Edit)> = (0..nodes.len()).map(|a| edge_edit(&nodes, a)).collect();
 
-    let mut out = Vec::with_capacity(36);
-    out.extend((0..6).filter_map(|n| anchor_at(nodes[n], edits[n])));
+    let mut out = Vec::with_capacity(6 * nodes.len());
+    out.extend(nodes.iter().filter_map(|n| anchor_at(n.rgb, n.edit)));
     out.extend(edges.iter().filter_map(|&(rgb, edit)| anchor_at(rgb, edit)));
-    out.extend((0..6).filter_map(|n| radial_midpoint_anchor(nodes[n], edits[n])));
+    out.extend(nodes.iter().filter_map(|n| radial_midpoint_anchor(n.rgb, n.edit)));
     out.extend(edges.iter().filter_map(|&(rgb, edit)| radial_midpoint_anchor(rgb, edit)));
     for extreme in [0.0, 1.0] {
-        out.extend((0..6).filter_map(|n| extreme_midpoint_anchor(nodes[n], extreme, edits[n])));
+        out.extend(nodes.iter().filter_map(|n| extreme_midpoint_anchor(n.rgb, extreme, n.edit)));
     }
     out
 }
@@ -430,7 +515,7 @@ impl Field {
 /// around the grey axis and the weight of each anchor on it. Anchors sit at fixed
 /// colours, so moving a primary only changes what they carry, and the table can be
 /// rebuilt from these weights in a fraction of the time (no distances, no `atan2`).
-/// Depends on gamut coverage and smoothing only ([`WeightsKey`]).
+/// Depends on gamut coverage, smoothing and where own hues sit only ([`WeightsKey`]).
 pub struct FieldWeights {
     key: WeightsKey,
     nodes: Vec<NodeWeights>,
@@ -445,15 +530,26 @@ pub struct WeightsKey {
     brightness_smoothing: f32,
     saturation_smoothing: f32,
     hue_smoothing: f32,
+    /// The angles of the own hues that place a node (0 past them), and how many.
+    own_hues: [f32; MAX_OWN_HUES],
+    own_count: usize,
 }
 
 impl WeightsKey {
     pub fn of(p: &params::ColorPrimaries) -> Self {
+        let mut own_hues = [0.0; MAX_OWN_HUES];
+        let mut own_count = 0;
+        for theta in p.hues.iter().take(MAX_OWN_HUES).filter_map(|h| own_hue_theta(h.color, p.white_level)) {
+            own_hues[own_count] = theta;
+            own_count += 1;
+        }
         Self {
             gamut_coverage: p.gamut_coverage,
             brightness_smoothing: p.brightness_smoothing,
             saturation_smoothing: p.saturation_smoothing,
             hue_smoothing: p.hue_smoothing,
+            own_hues,
+            own_count,
         }
     }
 }
@@ -463,7 +559,7 @@ struct NodeWeights {
     /// Total weight of the grey-axis anchors (which carry no edit).
     axis: f32,
     /// Bit `i` set: edited anchor `i` reaches this node.
-    reach: u64,
+    reach: u128,
     /// End of this node's entries.
     end: u32,
 }
@@ -471,7 +567,7 @@ struct NodeWeights {
 impl FieldWeights {
     pub fn new(p: &params::ColorPrimaries) -> Self {
         let anchors = edited_anchors(p);
-        assert!(anchors.len() <= 64, "anchor masks are 64 bits");
+        assert!(anchors.len() <= 128, "anchor masks are 128 bits");
         let axis: Vec<Anchor> = axis_anchors().collect();
         let inv_sigma = inv_sigma(p);
         let last = (LEVEL - 1) as f32;
@@ -482,7 +578,7 @@ impl FieldWeights {
                 for b in 0..LEVEL {
                     let cyl = to_cyl([r as f32 / last, g as f32 / last, b as f32 / last]);
                     let mut axis_weight = 0.0;
-                    let mut reach = 0u64;
+                    let mut reach = 0u128;
                     // Greys are left alone.
                     if cyl.1 > 1e-6 {
                         for (i, a) in anchors.iter().enumerate() {
@@ -539,14 +635,14 @@ impl ColorPrimariesStage {
         assert_eq!(weights.key, WeightsKey::of(p), "colour primaries weights built for other settings");
         let anchors = edited_anchors(p);
         let rho0 = p.neutral_protection.max(1e-6);
-        // Anchors sit where gamut coverage puts them (part of the weights key), so the
-        // previous ones line up with these; only what they carry can differ.
+        // Anchors sit where gamut coverage and the own hues put them (part of the weights
+        // key), so the previous ones line up with these; only what they carry can differ.
         let reuse =
             prev.filter(|q| q.key == weights.key && q.rho0 == rho0 && q.anchors.len() == anchors.len()).map(|q| {
-                let changed = anchors.iter().zip(&q.anchors).enumerate().fold(0u64, |mask, (i, (a, b))| {
+                let changed = anchors.iter().zip(&q.anchors).enumerate().fold(0u128, |mask, (i, (a, b))| {
                     let differs =
                         a.delta_l != b.delta_l || a.chroma_scale != b.chroma_scale || a.delta_theta != b.delta_theta;
-                    mask | (u64::from(differs) << i)
+                    mask | (u128::from(differs) << i)
                 });
                 (q, changed)
             });
@@ -758,6 +854,102 @@ mod tests {
             assert!(updated.clut == full.clut && updated.delta == full.delta, "{p:?}");
             stage = updated;
         }
+    }
+
+    /// An own hue at orange, read from a pixel of that colour.
+    fn orange(edit: Primary) -> params::OwnHue {
+        params::OwnHue { color: [0.4, 0.16, 0.04], area: None, edit }
+    }
+
+    /// Hue angle of a linear colour, around the grey axis (as the table sees it).
+    fn angle(c: Rgb) -> f32 {
+        to_cyl(c.map(|v| hlg_encode(v / 2.0))).2
+    }
+
+    #[test]
+    fn an_own_hue_unedited_changes_nothing() {
+        let p = params::ColorPrimaries { hues: vec![orange(Primary::default())], ..Default::default() };
+        assert!(p.is_identity());
+        let stage = ColorPrimariesStage::build(&p);
+        for px in [[0.4f32, 0.16, 0.04], [0.5, 0.1, 0.05], [0.02, 0.3, 0.9], [0.18; 3]] {
+            assert!(approx(stage.apply(px), px, 1e-4), "{px:?} → {:?}", stage.apply(px));
+        }
+    }
+
+    #[test]
+    fn an_own_hue_edits_its_colour_more_than_the_primaries_around_it() {
+        let chroma = |c: Rgb| c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2]);
+        let gain = |stage: &ColorPrimariesStage, c: Rgb| chroma(stage.apply(c)) / chroma(c);
+        let (orange_px, red_px, yellow_px) = ([0.4, 0.16, 0.04], [0.4, 0.05, 0.05], [0.35, 0.33, 0.04]);
+        let own = ColorPrimariesStage::build(&params::ColorPrimaries {
+            hues: vec![orange(Primary { saturation: -60.0, ..Default::default() })],
+            ..Default::default()
+        });
+        assert!(gain(&own, orange_px) < 0.8, "{:?}", own.apply(orange_px));
+        assert!(gain(&own, red_px) > gain(&own, orange_px) + 0.1, "red {:?}", own.apply(red_px));
+        assert!(gain(&own, yellow_px) > gain(&own, orange_px) + 0.1, "yellow {:?}", own.apply(yellow_px));
+    }
+
+    #[test]
+    fn hue_contrast_pushes_neighbours_away() {
+        let mut p = params::ColorPrimaries::default();
+        p.red.contrast = 100.0;
+        let stage = ColorPrimariesStage::build(&p);
+        let red_px = [0.4f32, 0.06, 0.06];
+        let towards_yellow = [0.4f32, 0.14, 0.05];
+        let towards_magenta = [0.4f32, 0.05, 0.14];
+        let turn = |c: Rgb| wrap_pi(angle(stage.apply(c)) - angle(c));
+        let away = wrap_pi(angle(towards_yellow) - angle(red_px)).signum();
+        assert!(turn(towards_yellow) * away > 0.02, "{}", turn(towards_yellow));
+        assert!(turn(towards_magenta) * away < -0.02, "{}", turn(towards_magenta));
+        // Pulled in instead, when negative.
+        p.red.contrast = -100.0;
+        let pulled = ColorPrimariesStage::build(&p);
+        assert!(wrap_pi(angle(pulled.apply(towards_yellow)) - angle(towards_yellow)) * away < -0.02);
+    }
+
+    #[test]
+    fn own_hues_tables_from_weights_and_updates_are_the_field() {
+        let mut p = params::ColorPrimaries {
+            hues: vec![
+                orange(Primary { hue: 10.0, contrast: 50.0, ..Default::default() }),
+                params::OwnHue { color: [0.05, 0.2, 0.35], area: Some([0.1, 0.1, 0.2, 0.2]), ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        p.green.contrast = -40.0;
+        let weights = FieldWeights::new(&p);
+        let (stage, field) = (ColorPrimariesStage::new(&p, &weights), Field::new(&p));
+        let last = (LEVEL - 1) as f32;
+        for (i, out) in stage.clut.iter().enumerate().step_by(97) {
+            let x = [i / (LEVEL * LEVEL), i / LEVEL % LEVEL, i % LEVEL].map(|k| k as f32 / last);
+            assert!(approx(*out, field.eval(x), 1e-5), "{x:?}: {out:?} vs {:?}", field.eval(x));
+        }
+        // Dragging an own hue's slider keeps the weights, and updates match full builds.
+        let mut q = p.clone();
+        q.hues[1].edit.saturation = 30.0;
+        assert_eq!(WeightsKey::of(&q), weights.key());
+        let updated = ColorPrimariesStage::update(Some(&stage), &q, &weights);
+        let full = ColorPrimariesStage::new(&q, &weights);
+        assert!(updated.clut == full.clut && updated.delta == full.delta);
+        // Moving where one sits doesn't.
+        q.hues[1].color = [0.05, 0.3, 0.2];
+        assert_ne!(WeightsKey::of(&q), weights.key());
+    }
+
+    #[test]
+    fn own_hues_sit_between_the_primaries_around_them() {
+        let p = params::ColorPrimaries {
+            hues: vec![orange(Primary::default()), params::OwnHue { color: [0.0; 3], ..Default::default() }],
+            ..Default::default()
+        };
+        let nodes = ring(&p);
+        assert_eq!(nodes.len(), 7, "a grey places nothing");
+        let theta = |i: usize| nodes[i].theta;
+        // Red, orange, yellow, …
+        assert!(wrap_pi(theta(1) - theta(0)) * wrap_pi(theta(2) - theta(1)) > 0.0);
+        assert!(wrap_pi(theta(1) - theta(0)).abs() < wrap_pi(theta(2) - theta(0)).abs());
+        assert!((wrap_pi(theta(1) - angle([0.4, 0.16, 0.04])).abs()) < 1e-3);
     }
 
     #[test]

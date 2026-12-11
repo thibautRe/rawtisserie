@@ -400,6 +400,23 @@ const samples: unknown[] = [
       { kind: 'filmic', label: 'Look' },
     ],
   },
+  // Colour primaries' own hues (roadmap 4.21): at most six, read as Rust reads them.
+  {
+    version: 8,
+    modules: [
+      {
+        kind: 'colorPrimaries',
+        params: {
+          red: { contrast: 40 },
+          hues: [
+            { color: [0.4, 0.16, 0.04], area: [0.1, 0.2, 0.15, 0.25], saturation: -20 },
+            { color: [0.1, 0.2, 0.3], contrast: -30, hue: 5 },
+            ...Array.from({ length: 6 }, () => ({ color: [0.2, 0.1, 0.1] })),
+          ],
+        },
+      },
+    ],
+  },
   // Multiple exposure: one instance, before retouch.
   {
     version: 8,
