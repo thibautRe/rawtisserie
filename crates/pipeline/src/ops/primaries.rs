@@ -222,9 +222,10 @@ struct Edit {
     brightness: f32,
 }
 
-/// How far a hue contrast of 100 % rotates an edge's midpoint: a quarter of the way
-/// between the two control colours it joins.
-const CONTRAST_REACH: f32 = 0.25;
+/// How far a hue contrast of 100 % rotates an edge's midpoint: half the way between the
+/// two control colours it joins, onto the colour it's pushed towards. Further, hues
+/// would start to cross.
+const CONTRAST_REACH: f32 = 0.5;
 
 impl Edit {
     fn of(p: &Primary) -> Self {

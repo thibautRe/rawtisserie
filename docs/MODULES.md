@@ -108,7 +108,7 @@ colours: each is placed on the gamut's edge between the two primaries around it,
 hue of the colour read from its area (kept in sensor coordinates), and edges then join
 neighbours on the ring, so an orange is edited without moving red or yellow. Each
 control colour also has a hue contrast, which turns the edge midpoints on either side
-away from it (a quarter of the way at 100 %) or towards it. Without either, the anchors
+away from it (half the way to the next one at 100 %) or towards it. Without either, the anchors
 are Ansel's, in Ansel's order. Its auto-tune reads the own hues' colours again on the
 module's input (`Developer::own_hue_colors`), so they follow edits made before it;
 presets and styles keep their colours, not their areas.

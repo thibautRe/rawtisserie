@@ -21,6 +21,7 @@ import { shiftDegrees } from '../mixer.ts';
 import {
   HUE_SHIFT_180,
   PRIMARY_BRIGHTNESS,
+  PRIMARY_CONTRAST,
   PRIMARY_HUES,
   PRIMARY_SATURATION,
   PRIMARY_SWATCHES,
@@ -204,7 +205,8 @@ export function ColorPrimariesControls({ e }: ControlsProps<'colorPrimaries'>) {
         label="Hue contrast"
         min={-100}
         max={100}
-        step={0.5}
+        step={0.1}
+        curve={PRIMARY_CONTRAST}
         format={signedPercent}
         {...bind('contrast')}
       />

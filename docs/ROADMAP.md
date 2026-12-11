@@ -287,7 +287,7 @@ LUTs' film looks, which carry their stocks' contrast and so double filmic's. Ope
 > colour read as the module's auto-tune reads it (`Developer::own_hue_colors`, A reads
 > them all again; the render and zoom workers and agents' `auto_tune` too). Every
 > control colour has a hue contrast (`contrast`: the edge midpoints on either side
-> turned a quarter of the way at 100 %). Presets and styles keep own hues' colours, not
+> turned half the way to the next one at 100 %). Presets and styles keep own hues' colours, not
 > their areas. Without own hues or contrast, golden images are unchanged.
 
 Primaries moved six fixed colours: an orange was only reachable through red or yellow.

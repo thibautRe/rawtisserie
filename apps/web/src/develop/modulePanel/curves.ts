@@ -78,6 +78,8 @@ export const HUE_SHIFT_180 = sinhCurve(180, 4.5);
 /** Colour primaries' saturation and brightness shifts: fine around 0, as the hue's. */
 export const PRIMARY_SATURATION = sinhCurve(100, 4.5);
 export const PRIMARY_BRIGHTNESS = sinhCurve(0.25, 4.5);
+/** Its hue contrast: about 2.4× finer around 0 than a linear track. */
+export const PRIMARY_CONTRAST = sinhCurve(100, 2.5);
 /** Glow shapes, as the tabs show them. */
 export const GLOW_SHAPE_LABELS: Record<GlowShape, string> = { round: 'Round', streak: 'Streak', motion: 'Motion' };
 export const GLOW_SHAPE_TITLES: Record<GlowShape, string> = {
