@@ -18,6 +18,7 @@ import type {
   SharedLibrary,
   SharedWithMe,
   VersionPage,
+  VersionShare,
   VersionPosition,
   ZoomInfo,
 } from '@rawtisserie/api';
@@ -254,6 +255,49 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
     const rows = (await db.query(sql`
       SELECT * FROM shares WHERE owner_id = ${currentUser(request).id} ORDER BY created_at DESC`)) as Shares[];
     return { shares: await Promise.all(rows.map(shareDto)) };
+  });
+
+  /**
+   * The shares that show a version now (its info panel): each share's query matched
+   * against it, as its audience would list it. Its owner's only, never through a share.
+   */
+  app.get('/api/versions/:id/shares', ownerConfig, async (request): Promise<{ shares: VersionShare[] }> => {
+    const { id } = Id.parse(request.params);
+    const shares = (await db.query(sql`
+      SELECT * FROM shares WHERE owner_id = ${currentUser(request).id} ORDER BY created_at DESC`)) as Shares[];
+    if (!shares.length) return { shares: [] };
+    const showing = new Set(
+      (
+        await db.query(
+          sql.join(
+            shares.map(
+              (share) => sql`
+                SELECT ${share.id}::uuid AS id WHERE EXISTS (
+                  SELECT 1 FROM ${VERSIONS_FROM} WHERE ${whereClause(scopeOf(share), {})} AND v.id = ${id})`,
+            ),
+            sql` UNION ALL `,
+          ),
+        )
+      ).map((r) => r.id as string),
+    );
+    const found = shares.filter((s) => showing.has(s.id));
+    if (!found.length) return { shares: [] };
+    const audiences = (await db.query(sql`
+      SELECT share_id, count(user_id)::int AS accounts, count(*) FILTER (WHERE user_id IS NULL)::int AS links
+      FROM share_members WHERE share_id = ANY(${found.map((s) => s.id)}::uuid[]) GROUP BY share_id`)) as {
+      share_id: string;
+      accounts: number;
+      links: number;
+    }[];
+    const audience = new Map(audiences.map((a) => [a.share_id, a]));
+    return {
+      shares: found.map((s) => ({
+        id: s.id,
+        name: s.name,
+        accounts: audience.get(s.id)?.accounts ?? 0,
+        links: audience.get(s.id)?.links ?? 0,
+      })),
+    };
   });
 
   /** Share a selection (a `Target`): its query is kept, so a share by filter stays live. */

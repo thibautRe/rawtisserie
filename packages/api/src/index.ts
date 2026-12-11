@@ -828,6 +828,15 @@ export interface Share {
   createdAt: string;
 }
 
+/** `GET /api/versions/:id/shares`: one of the owner's shares that shows the version now. */
+export interface VersionShare {
+  id: string;
+  name: string;
+  /** Who it's for: accounts of this instance, and links. */
+  accounts: number;
+  links: number;
+}
+
 /** `POST /api/shares`: a share of a selection (ids, or what the filters match). */
 export interface NewShare {
   name: string;

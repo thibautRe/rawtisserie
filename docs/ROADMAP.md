@@ -760,7 +760,10 @@ or a search. Library exports are offered to viewers when the share gives the ori
 (2026-12-06: `sharedExportSource` reads recipes, LUTs and blended photos through the
 share); phase 4's downloads are for those without. Since 2026-12-11 Share makes a link
 at once (`ShareDialog`), a share of up to five photos is named after them and lists a link
-to each one's developer, and Settings › Sharing shows a share per line.
+to each one's developer, and Settings › Sharing shows a share per line. The info panel
+lists the shares a photo is in (`GET /api/versions/:id/shares`, each share's query
+matched against the version; owner only, not for agents yet), each opening its line in
+Settings › Sharing (`?share=`).
 
 - Library reads go through a **scope**, `{ owner, clause }`, instead of the signed-in
   user: one's own library is `{ me }`, a share is `{ its owner, its query }`, and the
@@ -817,12 +820,6 @@ consent (`/oauth/authorize`) for a `transfer` token tied to that member, then pu
 chosen versions over the existing protocol (`send.ts` → `receive.ts`, which checks
 quota, counts and origins). A pull (the receiver holding a read token for the share)
 suits subscriptions better, later.
-
-**Next, small (S–M):** the info panel lists the shares a photo is in, after Versions
-(asked 2026-12-11): an owner-only route matching each share's query against the version
-(`whereClause` with the share's scope), never served through a share; links to each
-share's row in Settings › Sharing. Whether `get_photo` tells agents too is decided with
-its exposure.
 
 **Later:** subscriptions (new photos of a share added to the adopter's library as they
 arrive, the owner's edits following untouched copies, as transfers do); shares between

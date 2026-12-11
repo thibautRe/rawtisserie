@@ -177,6 +177,22 @@ test(
       token: string;
     };
 
+    await t.test('a photo’s info panel lists the shares that show it, for its owner only', async () => {
+      const of = async (call: ReturnType<typeof as>, version: string) => {
+        const res = await call('GET', `/api/versions/${version}/shares`);
+        assert.equal(res.statusCode, 200, res.body);
+        return res.json().shares as { id: string; name: string; accounts: number; links: number }[];
+      };
+      assert.deepEqual(await of(ownerApi, inside.versionId), [
+        { id: share.id, name: 'Holiday', accounts: 1, links: 1 },
+      ]);
+      assert.deepEqual(await of(ownerApi, below.versionId), [{ id: share.id, name: 'Holiday', accounts: 1, links: 1 }]);
+      assert.deepEqual(await of(ownerApi, outside.versionId), []);
+      assert.deepEqual(await of(ownerApi, trashed.versionId), [], 'the trash leaves the share');
+      assert.deepEqual(await of(as(viewer.cookie), inside.versionId), [], 'not to its audience');
+      assert.equal((await as()('GET', `/api/versions/${inside.versionId}/shares`)).statusCode, 401);
+    });
+
     const forbidden = [
       outside.versionId,
       outside.photoId,

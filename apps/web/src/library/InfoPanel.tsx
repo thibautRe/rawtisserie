@@ -72,6 +72,7 @@ import { BLOCKS_PROPS, PanelBlock } from './PanelBlock.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { FilterLink, ShowInRow, type ShowIn } from './ShowIn.tsx';
 import { EditableTags, PhotoTags, TagList } from './PhotoTags.tsx';
+import { PhotoShares } from './PhotoShares.tsx';
 import { VersionList } from './VersionList.tsx';
 import { WaitSpinner } from '../components/WaitSpinner.tsx';
 
@@ -742,6 +743,9 @@ function SinglePanel({
           <VersionList versions={versions} currentId={photo.id} onSelect={onShowVersion} />
         </PanelBlock>
       )}
+
+      {/* One's own shares: through a share, there's no knowing the owner's others. */}
+      {access.edit && !scope.share && <PhotoShares versionId={photo.id} />}
     </Stack>
   );
 }

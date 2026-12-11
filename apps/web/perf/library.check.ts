@@ -307,6 +307,18 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
       (path === '/api/versions/list' ? lists : sent).push({ path, body: route.request().postDataJSON() });
     if (path === '/api/shares' && method === 'GET') return json({ shares: ownShares });
     if (path === '/api/shared' && method === 'GET') return json({ shares: [] });
+    const sharesOf = /^\/api\/versions\/(v\d+)\/shares$/.exec(path)?.[1];
+    if (sharesOf && !shared)
+      return json({
+        shares: ownShares
+          .filter((s) => new URLSearchParams(s.query).getAll('id').includes(sharesOf))
+          .map((s) => ({
+            id: s.id,
+            name: s.name,
+            accounts: s.members.filter((m) => m.kind === 'account').length,
+            links: s.members.filter((m) => m.kind === 'link').length,
+          })),
+      });
     if (path === '/api/photos/check') {
       const { hashes = [], files = [] } = route.request().postDataJSON() as {
         hashes?: string[];
@@ -1292,7 +1304,7 @@ test('the shares are one line each, their settings and audience unfolded on dema
     {
       id: 'sh1',
       name: 'Beach, for the family',
-      query: 'q=beach',
+      query: 'id=v1&id=v3',
       role: 'view',
       allowOriginals: true,
       showMetadata: false,
@@ -1322,6 +1334,24 @@ test('the shares are one line each, their settings and audience unfolded on dema
     await first.getByText('Give the original files').waitFor();
     await first.getByText('Link: Family').waitFor();
     if (process.env.UI_SHOTS) await page.screenshot({ path: `${process.env.UI_SHOTS}/shares-open.png` });
+
+    // A photo's info panel lists the shares it's in, each opening its line in the settings.
+    await open('/?q=beach');
+    await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
+    await cards().first().click();
+    const listed = page.locator('[data-photo-share]');
+    await listed.getByText('1 account, 2 links').waitFor();
+    assert.equal(await listed.count(), 1);
+    if (process.env.UI_SHOTS) await page.screenshot({ path: `${process.env.UI_SHOTS}/photo-shares.png` });
+    await listed.getByRole('link', { name: 'Beach, for the family' }).click();
+    await page.waitForURL((u) => u.pathname === '/settings/sharing' && u.searchParams.get('share') === 'sh1');
+    await page.locator('[data-share="sh1"]').getByText('Give the original files').waitFor();
+    assert.equal(await page.locator('[data-share="sh2"]').getByText('Give the original files').count(), 0);
+    // Not in any: no block.
+    await open('/?q=beach');
+    await cards().nth(2).click();
+    await page.getByText('beach-5.ARW').first().waitFor();
+    assert.equal(await page.locator('[data-photo-share]').count(), 0);
   } finally {
     ownShares = [];
   }

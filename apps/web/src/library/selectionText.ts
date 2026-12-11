@@ -33,6 +33,15 @@ export function sharedPhotosName(photos: NamedPhoto[]): string {
   return name.length > 200 ? `${name.slice(0, 199)}…` : name;
 }
 
+/** Who a share is for, in a few words: `2 accounts, 1 link`, `nobody yet`. */
+export function audienceText(accounts: number, links: number): string {
+  const parts = [
+    accounts && `${accounts} account${accounts > 1 ? 's' : ''}`,
+    links && `${links} link${links > 1 ? 's' : ''}`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(', ') : 'nobody yet';
+}
+
 /** `1 photo`, `1,240 photos`. */
 export const photoCount = (n: number) => `${n.toLocaleString('en-US')} photo${n === 1 ? '' : 's'}`;
 

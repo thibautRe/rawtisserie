@@ -27,8 +27,8 @@ import {
 } from '@chakra-ui/react';
 import { MAX_FILTER_IDS, type Share, type ShareMember } from '@rawtisserie/api';
 import { ChevronDown, ChevronRight, Eye, Filter, Link2, Pencil, Plus, Trash2, UserPlus, X } from 'lucide-react';
-import { useState } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import {
   shareLinkUrl,
   useAddShareMember,
@@ -45,7 +45,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { RenameDialog } from '../components/RenameDialog.tsx';
 import { toaster } from '../components/toaster.tsx';
 import { formatDateTime } from '../lib/format.ts';
-import { photoCount } from '../library/selectionText.ts';
+import { audienceText, photoCount } from '../library/selectionText.ts';
 import { EDIT_SHARE_PARAM } from '../library/useLibrarySearch.ts';
 
 const failed = (title: string) => (err: Error) => toaster.create({ type: 'error', title, description: err.message });
@@ -61,6 +61,9 @@ export function SharingSettings() {
 
 function OwnShares() {
   const { data: shares } = useShares();
+  // A photo's info panel links to the shares it's in: that one opens, in view.
+  const [search] = useSearchParams();
+  const linked = search.get('share');
   return (
     <Stack gap="3">
       <Heading size="md">Your shares</Heading>
@@ -74,7 +77,7 @@ function OwnShares() {
       ) : (
         <Stack gap="1.5">
           {shares.map((s) => (
-            <ShareCard key={s.id} share={s} />
+            <ShareCard key={s.id} share={s} linked={s.id === linked} />
           ))}
         </Stack>
       )}
@@ -94,7 +97,7 @@ function filtersPath(share: Share): string | null {
   return `/?${params}`;
 }
 
-function ShareCard({ share }: { share: Share }) {
+function ShareCard({ share, linked }: { share: Share; linked: boolean }) {
   const update = useUpdateShare();
   const remove = useDeleteShare();
   const removeMember = useRemoveShareMember();
@@ -103,7 +106,13 @@ function ShareCard({ share }: { share: Share }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [renaming, setRenaming] = useState(false);
   /** Its options and audience, shown: folded, a share is one line. */
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(linked);
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!linked) return;
+    setOpen(true);
+    row.current?.scrollIntoView({ block: 'nearest' });
+  }, [linked]);
   /** The link being renamed. */
   const [naming, setNaming] = useState<ShareMember | null>(null);
   /** The account or link about to be taken off (kept while the dialog closes). */
@@ -122,7 +131,15 @@ function ShareCard({ share }: { share: Share }) {
       .join(' · ');
 
   return (
-    <Box borderWidth="1px" borderRadius="md" px="3" py="2" data-share={share.id}>
+    <Box
+      ref={row}
+      borderWidth="1px"
+      borderRadius="md"
+      borderColor={linked ? 'border.emphasized' : undefined}
+      px="3"
+      py="2"
+      data-share={share.id}
+    >
       <HStack justify="space-between" gap="3">
         <HStack gap="1" minW="0" align="start">
           <IconButton
@@ -395,12 +412,7 @@ function ShareCard({ share }: { share: Share }) {
 /** Who a share is for, in a few words: `2 accounts, 1 link`. */
 function audience(members: ShareMember[]): string {
   const accounts = members.filter((m) => m.kind === 'account').length;
-  const links = members.length - accounts;
-  const parts = [
-    accounts && `${accounts} account${accounts > 1 ? 's' : ''}`,
-    links && `${links} link${links > 1 ? 's' : ''}`,
-  ].filter(Boolean);
-  return parts.length ? parts.join(', ') : 'nobody yet';
+  return audienceText(accounts, members.length - accounts);
 }
 
 /** A dialog's frame: a title, a form's body, and its buttons. */

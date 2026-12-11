@@ -9,6 +9,7 @@ import type {
   SharePatch,
   SharedLibrary,
   SharedWithMe,
+  VersionShare,
 } from '@rawtisserie/api';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from './client.ts';
@@ -31,6 +32,17 @@ export function useShares() {
   return useQuery({
     queryKey: ['shares'],
     queryFn: async () => (await api.get<{ shares: Share[] }>('/api/shares')).shares,
+  });
+}
+
+/**
+ * The user's shares that show a version now. Under `['shares']`, so whatever changes a
+ * share refetches it.
+ */
+export function useVersionShares(id: string) {
+  return useQuery({
+    queryKey: ['shares', 'of', id],
+    queryFn: async () => (await api.get<{ shares: VersionShare[] }>(`/api/versions/${id}/shares`)).shares,
   });
 }
 
