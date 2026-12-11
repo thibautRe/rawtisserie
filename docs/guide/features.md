@@ -147,7 +147,8 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
 - Colour primaries: shift control colours' hue, saturation and brightness. They start as
   the six primaries and secondaries; move them, remove them, add more (up to twelve), or
   pick one from the photo (an orange, a skin tone) with the pipette. The 8 colors preset
-  adds orange and purple. Hue contrast pushes neighbouring hues apart, or pulls them together.
+  adds orange and purple. Hue contrast pushes the hues on either side of a colour away
+  from it, or pulls them in; its split makes the hues right beside it part.
 - Creative 3D LUTs: a few built-in film looks, or your own `.cube` and Hald CLUT PNG
   files, previewed as you hover them, at the strength you choose.
 

@@ -509,10 +509,18 @@ export interface Primary {
   /** Brightness shift, -0.25 … 0.25. */
   brightness: number;
   /**
-   * Hue contrast, %, -100 … 100: neighbouring hues pushed away from this one (more hue
-   * separation), or pulled towards it when negative.
+   * Hue contrast, %, -200 … 200 (the slider's soft range ±100): hues on either side
+   * pushed away from this one (more hue separation), or pulled towards it when negative.
+   * At 100 % the hue halfway to a neighbouring control colour lands on it; further, hues
+   * cross.
    */
   contrast: number;
+  /**
+   * Where hue contrast pushes hardest, %, 0 … 100: at 0, halfway to the neighbours (hues
+   * next to this one barely move); towards 100, right beside this colour, so the hues on
+   * either side split away from it.
+   */
+  split: number;
 }
 
 /** The most control colours a colour primaries instance holds. */
@@ -544,6 +552,7 @@ export const controlColor = (position: number): ControlColor => ({
   saturation: 0,
   brightness: 0,
   contrast: 0,
+  split: 0,
 });
 
 export type PrimaryName = (typeof PRIMARIES)[number];

@@ -290,9 +290,10 @@ LUTs' film looks, which carry their stocks' contrast and so double filmic's. Ope
 > sensor coordinates and the module's auto-tune places it again at the hue read there
 > (`Developer::color_positions`; A, the render and zoom workers and agents' `auto_tune`
 > too); moving it by hand forgets the area. Every control colour has a hue contrast
-> (`contrast`: the edge midpoints on either side turned half the way to the next one at
-> 100 %, its slider finer around 0). Presets and styles keep places, not areas. With
-> Ansel's six and no contrast, golden images are unchanged.
+> (`contrast`, up to 200 %: a hue warp, `HueWarp`, outside the field so its smoothing
+> doesn't dilute it; at 100 % the hue halfway to a neighbour lands on it) and a split
+> (`split`: the push moved from halfway to right beside the colour). Presets and styles
+> keep places, not areas. With Ansel's six and no contrast, golden images are unchanged.
 
 Primaries moved six fixed colours: an orange was only reachable through red or yellow.
 Decided 2026-12-11: extend the module rather than add a "selective colour" one, then make

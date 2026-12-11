@@ -17,9 +17,10 @@
 //! Beyond Ansel (roadmap 4.21): the control colours are a list of positions on the hue
 //! circle rather than Ansel's six. Each sits on the gamut's edge at its angle around the
 //! grey axis (the six on its corners, as Ansel's), and edges join neighbours on that
-//! ring. And each has a hue contrast, which rotates the edges on either side of it away
-//! from it (or towards it). With Ansel's six and no contrast, the anchors are Ansel's,
-//! in Ansel's order.
+//! ring; with Ansel's six, the anchors are Ansel's, in Ansel's order. And each has a hue
+//! contrast, which pushes the hues on either side of it away (or pulls them in): not
+//! through the field, whose hue smoothing would average it with the colour's own anchor,
+//! but as an exact hue warp added to every node's rotation ([`HueWarp`]).
 //!
 //! One deviation, for speed: the table stores the *linear* change each colour gets,
 //! `decode(edited) − decode(original)`, so pixels inside the cube skip the decode and
@@ -223,11 +224,6 @@ struct Edit {
     brightness: f32,
 }
 
-/// How far a hue contrast of 100 % rotates an edge's midpoint: half the way between the
-/// two control colours it joins, onto the colour it's pushed towards. Further, hues
-/// would start to cross.
-const CONTRAST_REACH: f32 = 0.5;
-
 impl Edit {
     fn of(p: &Primary) -> Self {
         Edit { hue: p.hue.to_radians(), saturation: p.saturation * 0.01, brightness: p.brightness }
@@ -304,13 +300,88 @@ fn extreme_midpoint_anchor(rgb: Rgb, extreme: f32, edit: Edit) -> Option<Anchor>
 }
 
 /// A control colour on the ring: where it sits (HLG RGB), its edit, its hue contrast
-/// (a fraction) and its angle around the grey axis.
+/// and split (fractions) and its angle around the grey axis.
 #[derive(Clone, Copy)]
 struct Node {
     rgb: Rgb,
     edit: Edit,
     contrast: f32,
+    split: f32,
     theta: f32,
+}
+
+/// The sharpest split's rate: at 100 %, the push rises like `1 − e^(−λu)` from the
+/// colour (u: the way to the neighbour, 0 … 1), peaking about 13 % of the way. Steeper,
+/// the hue noise of greyish pixels near the colour flips to either side (speckles).
+const SPLIT_RATE: f32 = 20.0;
+
+/// One side of a control colour's hue contrast: from `theta`, `span` radians to the
+/// neighbouring control colour (negative: the other way round), pushing hues away by
+/// `amount × shape(u)`, the shape peaking at 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct WarpSide {
+    theta: f32,
+    span: f32,
+    amount: f32,
+    rate: f32,
+    norm: f32,
+}
+
+impl WarpSide {
+    fn new(theta: f32, span: f32, contrast: f32, split: f32) -> Self {
+        let rate = split.clamp(0.0, 1.0) * SPLIT_RATE;
+        let mut side = Self { theta, span, amount: 0.5 * contrast * span, rate, norm: 1.0 };
+        // Peak of the raw shape, found by sampling (it has one).
+        side.norm = 1.0 / (0..=1000).map(|i| side.raw(i as f32 / 1000.0)).fold(f32::MIN_POSITIVE, f32::max);
+        side
+    }
+
+    /// `(1 − u) · h(u)`, `h` rising from 0 to 1: `u` itself without split, faster with.
+    fn raw(&self, u: f32) -> f32 {
+        let h = if self.rate < 1e-3 { u } else { (1.0 - (-self.rate * u).exp()) / (1.0 - (-self.rate).exp()) };
+        (1.0 - u) * h
+    }
+
+    fn at(&self, theta: f32) -> f32 {
+        let along = wrap_pi(theta - self.theta) * self.span.signum();
+        // Measured the side's way round, 0 … |span|.
+        let along = if along < 0.0 { along + std::f32::consts::TAU } else { along };
+        let u = along / self.span.abs();
+        if u >= 1.0 { 0.0 } else { self.amount * self.norm * self.raw(u) }
+    }
+}
+
+/// Hue contrast as a warp of the hue circle: the rotation added at each hue, the sum of
+/// every control colour's two sides. Without split, 100 % takes the hue halfway to a
+/// neighbour onto it; with split, the same push comes closer to the colour.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct HueWarp {
+    sides: Vec<WarpSide>,
+}
+
+impl HueWarp {
+    fn of(nodes: &[Node]) -> Self {
+        let n = nodes.len();
+        let mut sides = Vec::new();
+        for (i, node) in nodes.iter().enumerate() {
+            if node.contrast == 0.0 {
+                continue;
+            }
+            let gap = |other: &Node, dir: f32| {
+                let d = wrap_pi(other.theta - node.theta) * dir;
+                // Alone (or on top of each other): the whole circle.
+                if d <= 1e-4 { std::f32::consts::TAU } else { d }
+            };
+            let (next, prev) = (&nodes[(i + 1) % n], &nodes[(i + n - 1) % n]);
+            sides.push(WarpSide::new(node.theta, gap(next, 1.0), node.contrast, node.split));
+            sides.push(WarpSide::new(node.theta, -gap(prev, -1.0), node.contrast, node.split));
+        }
+        Self { sides }
+    }
+
+    fn at(&self, theta: f32) -> f32 {
+        self.sides.iter().map(|s| s.at(theta)).sum()
+    }
 }
 
 /// A control colour's angle around the grey axis: its position (red 0°) turned to where
@@ -375,7 +446,8 @@ fn ring(p: &params::ColorPrimaries) -> Vec<Node> {
             Node {
                 rgb,
                 edit: Edit::of(&c.edit),
-                contrast: (c.edit.contrast * 0.01).clamp(-1.0, 1.0),
+                contrast: (c.edit.contrast * 0.01).clamp(-2.0, 2.0),
+                split: (c.edit.split * 0.01).clamp(0.0, 1.0),
                 theta: to_cyl(rgb).2,
             }
         })
@@ -383,7 +455,7 @@ fn ring(p: &params::ColorPrimaries) -> Vec<Node> {
 }
 
 /// The midpoint of the edge from ring node `a` to the next, with the edit blended from
-/// both ends by their dt UCS distances (`_build_edge_edit`), turned by their hue contrasts.
+/// both ends by their dt UCS distances (`_build_edge_edit`).
 fn edge_edit(nodes: &[Node], a: usize) -> (Rgb, Edit) {
     let (na, nb) = (&nodes[a], &nodes[(a + 1) % nodes.len()]);
     let mid = std::array::from_fn(|c| 0.5 * (na.rgb[c] + nb.rgb[c]));
@@ -391,11 +463,7 @@ fn edge_edit(nodes: &[Node], a: usize) -> (Rgb, Edit) {
     let (da, db) = (hsb_distance(hsb_mid, hsb_a), hsb_distance(hsb_mid, hsb_b));
     let (wa, wb) = if da + db > 1e-6 { (db / (da + db), da / (da + db)) } else { (0.5, 0.5) };
     let (ea, eb) = (na.edit, nb.edit);
-    let mut hue = (wa * ea.hue.sin() + wb * eb.hue.sin()).atan2(wa * ea.hue.cos() + wb * eb.hue.cos());
-    // Each end's contrast pushes the midpoint away from it, towards the other.
-    if na.contrast != 0.0 || nb.contrast != 0.0 {
-        hue += CONTRAST_REACH * (na.contrast - nb.contrast) * wrap_pi(nb.theta - na.theta);
-    }
+    let hue = (wa * ea.hue.sin() + wb * eb.hue.sin()).atan2(wa * ea.hue.cos() + wb * eb.hue.cos());
     (
         mid,
         Edit {
@@ -457,12 +525,14 @@ fn inv_sigma(p: &params::ColorPrimaries) -> [f32; 3] {
 /// The end of `dt_colorrings_eval_sparse_local_field`: the averaged transform, faded
 /// out near grey, applied to `x`, then the clamp of `dt_colorrings_fill_lut_sparse_local_field`.
 #[inline]
-fn finish(x: Rgb, (lx, rhox, thetax): (f32, f32, f32), sums: [f32; 4], rho0: f32) -> Rgb {
+/// `warp`: hue contrast's rotation at this hue, added to the field's.
+fn finish(x: Rgb, (lx, rhox, thetax): (f32, f32, f32), sums: [f32; 4], rho0: f32, warp: f32) -> Rgb {
     let [sum_w, sum_dl, sum_scale, sum_dtheta] = sums;
-    if sum_w <= f32::MIN_POSITIVE {
-        return x;
-    }
-    let (delta_l, scale, delta_theta) = (sum_dl / sum_w, sum_scale / sum_w, sum_dtheta / sum_w);
+    let (delta_l, scale, delta_theta) = if sum_w <= f32::MIN_POSITIVE {
+        (0.0, 1.0, warp)
+    } else {
+        (sum_dl / sum_w, sum_scale / sum_w, sum_dtheta / sum_w + warp)
+    };
     if delta_l.abs() <= 1e-6 && (scale - 1.0).abs() <= 1e-6 && delta_theta.abs() <= 1e-6 {
         return x;
     }
@@ -483,6 +553,7 @@ struct Field {
     inv_sigma_theta: f32,
     /// Saturation (ρ) below which the edits fade out.
     rho0: f32,
+    warp: HueWarp,
 }
 
 #[cfg(test)]
@@ -496,6 +567,7 @@ impl Field {
             inv_sigma_rho: i[1],
             inv_sigma_theta: i[2],
             rho0: p.neutral_protection.max(1e-6),
+            warp: HueWarp::of(&ring(p)),
         }
     }
 
@@ -515,7 +587,7 @@ impl Field {
             sums[2] += w * a.chroma_scale;
             sums[3] += w * a.delta_theta;
         }
-        finish(x, cyl, sums, self.rho0)
+        finish(x, cyl, sums, self.rho0, self.warp.at(cyl.2))
     }
 }
 
@@ -626,6 +698,7 @@ pub struct ColorPrimariesStage {
     key: WeightsKey,
     anchors: Vec<Anchor>,
     rho0: f32,
+    warp: HueWarp,
 }
 
 impl ColorPrimariesStage {
@@ -641,6 +714,7 @@ impl ColorPrimariesStage {
     pub fn update(prev: Option<&Self>, p: &params::ColorPrimaries, weights: &FieldWeights) -> Self {
         assert_eq!(weights.key, WeightsKey::of(p), "colour primaries weights built for other settings");
         let anchors = edited_anchors(p);
+        let warp = HueWarp::of(&ring(p));
         let rho0 = p.neutral_protection.max(1e-6);
         // Anchors sit where gamut coverage and the control colours put them (part of the
         // weights key), so the previous ones line up with these; only what they carry can differ.
@@ -651,7 +725,9 @@ impl ColorPrimariesStage {
                         a.delta_l != b.delta_l || a.chroma_scale != b.chroma_scale || a.delta_theta != b.delta_theta;
                     mask | (u128::from(differs) << i)
                 });
-                (q, changed)
+                // Hue contrast reaches the hues its sides cover, before or now.
+                let warped = q.warp != warp;
+                (q, changed, warped)
             });
         let level = LEVEL;
         let last = (level - 1) as f32;
@@ -671,14 +747,15 @@ impl ColorPrimariesStage {
                 sums[2] += w * a.chroma_scale;
                 sums[3] += w * a.delta_theta;
             }
-            let out = if node.cyl.1 <= 1e-6 { x } else { finish(x, node.cyl, sums, rho0) };
+            let out = if node.cyl.1 <= 1e-6 { x } else { finish(x, node.cyl, sums, rho0, warp.at(node.cyl.2)) };
             (out, std::array::from_fn(|c| hlg_decode(out[c]) - decoded[k[c]]))
         };
         let (clut, delta) = match reuse {
-            Some((q, changed)) => {
+            Some((q, changed, warped)) => {
                 let (mut clut, mut delta) = (q.clut.clone(), q.delta.clone());
                 for (i, node) in weights.nodes.iter().enumerate() {
-                    if node.reach & changed != 0 {
+                    let rewarped = warped && node.cyl.1 > 1e-6 && q.warp.at(node.cyl.2) != warp.at(node.cyl.2);
+                    if node.reach & changed != 0 || rewarped {
                         (clut[i], delta[i]) = compute(i);
                     }
                 }
@@ -686,7 +763,7 @@ impl ColorPrimariesStage {
             }
             None => (0..weights.nodes.len()).map(compute).unzip(),
         };
-        Self { white: p.white_level.exp2().max(1e-6), level, clut, delta, key: weights.key, anchors, rho0 }
+        Self { white: p.white_level.exp2().max(1e-6), level, clut, delta, key: weights.key, anchors, rho0, warp }
     }
 
     /// The settings the table's weights were built for.
@@ -938,6 +1015,58 @@ mod tests {
     }
 
     #[test]
+    fn full_contrast_takes_the_halfway_hue_onto_the_neighbour() {
+        let mut p = params::ColorPrimaries::default();
+        p.colors[0].edit.contrast = 100.0;
+        let nodes = ring(&p);
+        let warp = HueWarp::of(&nodes);
+        let (red, yellow, magenta) = (nodes[0].theta, nodes[1].theta, nodes[5].theta);
+        let towards_yellow = red + 0.5 * wrap_pi(yellow - red);
+        assert!((wrap_pi(towards_yellow + warp.at(towards_yellow) - yellow)).abs() < 1e-3);
+        let towards_magenta = red + 0.5 * wrap_pi(magenta - red);
+        assert!((wrap_pi(towards_magenta + warp.at(towards_magenta) - magenta)).abs() < 1e-3);
+        // Red itself, and its neighbours, stay.
+        for at in [red, yellow, magenta] {
+            assert!(warp.at(at).abs() < 1e-4, "{at}: {}", warp.at(at));
+        }
+        // 200 %: twice as far.
+        p.colors[0].edit.contrast = 200.0;
+        let twice = HueWarp::of(&ring(&p));
+        assert!((twice.at(towards_yellow) - 2.0 * warp.at(towards_yellow)).abs() < 1e-4);
+        // As the table applies it: a colour halfway from red to yellow turns to yellow's hue.
+        p.colors[0].edit.contrast = 100.0;
+        let stage = ColorPrimariesStage::build(&p);
+        let field = Field::new(&p);
+        let x = from_basis(0.9, 0.2 * towards_yellow.cos(), 0.2 * towards_yellow.sin());
+        assert!((wrap_pi(to_cyl(field.eval(x)).2 - yellow)).abs() < 1e-2, "{}", to_cyl(field.eval(x)).2);
+        let px = x.map(|v| hlg_decode(v) * stage.white);
+        let out = stage.apply(px).map(|v| hlg_encode(v / stage.white));
+        assert!((wrap_pi(to_cyl(out).2 - yellow)).abs() < 0.05, "{} vs {yellow}", to_cyl(out).2);
+    }
+
+    #[test]
+    fn split_pushes_the_hues_beside_the_colour() {
+        let mut p = params::ColorPrimaries::default();
+        p.colors[0].edit.contrast = 100.0;
+        let red = ring(&p)[0].theta;
+        let near = 3f32.to_radians();
+        let soft = HueWarp::of(&ring(&p));
+        p.colors[0].edit.split = 100.0;
+        let split = HueWarp::of(&ring(&p));
+        // Away from red on both sides, and much more beside it.
+        assert!(
+            split.at(red + near) > 3.0 * soft.at(red + near),
+            "{} vs {}",
+            split.at(red + near),
+            soft.at(red + near)
+        );
+        assert!(split.at(red - near) < 0.0 && soft.at(red - near) < 0.0);
+        // The same push at its peak.
+        let peak = |w: &HueWarp| (1..100).map(|i| w.at(red + i as f32 * 0.01)).fold(0.0f32, f32::max);
+        assert!((peak(&split) - peak(&soft)).abs() < 0.01 * peak(&soft));
+    }
+
+    #[test]
     fn any_colours_tables_from_weights_and_updates_are_the_field() {
         let mut p = with_orange(Primary { hue: 10.0, contrast: 50.0, ..Default::default() });
         p.colors.remove(1); // no yellow: orange's edge runs to green, across yellow's corner
@@ -957,6 +1086,16 @@ mod tests {
         let updated = ColorPrimariesStage::update(Some(&stage), &q, &weights);
         let full = ColorPrimariesStage::new(&q, &weights);
         assert!(updated.clut == full.clut && updated.delta == full.delta);
+        // So do hue contrast and split.
+        let changes: [fn(&mut params::ColorPrimaries); 2] =
+            [|q| q.colors[0].edit.contrast = 150.0, |q| q.colors[0].edit.split = 60.0];
+        for change in changes {
+            let before = ColorPrimariesStage::new(&q, &weights);
+            change(&mut q);
+            let updated = ColorPrimariesStage::update(Some(&before), &q, &weights);
+            let full = ColorPrimariesStage::new(&q, &weights);
+            assert!(updated.clut == full.clut && updated.delta == full.delta);
+        }
         // Moving one doesn't.
         q.colors[6].position = 215.0;
         assert_ne!(WeightsKey::of(&q), weights.key());

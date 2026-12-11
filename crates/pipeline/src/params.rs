@@ -1517,9 +1517,15 @@ pub struct Primary {
     pub saturation: f32,
     /// Brightness shift, -0.25 … 0.25.
     pub brightness: f32,
-    /// Hue contrast in %, -100 … 100: neighbouring hues pushed away from this one
-    /// (more hue separation), or pulled towards it when negative.
+    /// Hue contrast in %, -200 … 200 (the slider's soft range ±100): hues on either side
+    /// pushed away from this one (more hue separation), or pulled towards it when
+    /// negative. At 100 % the hue halfway to a neighbouring control colour lands on it;
+    /// further, hues cross.
     pub contrast: f32,
+    /// Where hue contrast pushes hardest, 0 … 100 %: at 0, halfway to the neighbours
+    /// (hues next to this one barely move); towards 100, right beside this colour, so the
+    /// hues on either side split away from it.
+    pub split: f32,
 }
 
 /// Number of nodes of each tone curve.

@@ -21,7 +21,8 @@ import {
 } from '../curves.ts';
 import { type ControlsProps, usePanel } from '../panel.ts';
 
-const edited = (p: Primary) => p.hue !== 0 || p.saturation !== 0 || p.brightness !== 0 || p.contrast !== 0;
+const edited = (p: Primary) =>
+  p.hue !== 0 || p.saturation !== 0 || p.brightness !== 0 || p.contrast !== 0 || p.split !== 0;
 const DEFAULT_EDIT: Primary = controlColor(0);
 const signedPercent = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} %`;
 const wrap = (v: number) => ((v % 360) + 360) % 360;
@@ -239,10 +240,21 @@ export function ColorPrimariesControls({ e }: ControlsProps<'colorPrimaries'>) {
             label="Hue contrast"
             min={-100}
             max={100}
+            hardMin={-200}
+            hardMax={200}
             step={0.1}
             curve={PRIMARY_CONTRAST}
             format={signedPercent}
             {...bind('contrast')}
+          />
+          <ParamSlider
+            key={`${sliderKey}-split`}
+            label="Hue split"
+            min={0}
+            max={100}
+            step={0.5}
+            format={(v) => `${v.toFixed(1)} %`}
+            {...bind('split')}
           />
         </>
       )}

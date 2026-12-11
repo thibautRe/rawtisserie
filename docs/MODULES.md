@@ -111,10 +111,14 @@ yellow. Recipes from before name Ansel's six (`red` … `magenta`) and read as t
 colour picked from the photo keeps its area (sensor coordinates), and the module's
 auto-tune places it again at the hue it reads there on the module's input
 (`Developer::color_positions`), so it follows edits made before it; moving it by hand
-forgets the area. Each control colour also has a hue contrast, which turns the edge
-midpoints on either side away from it (half the way to the next one at 100 %) or
-towards it. With Ansel's six and no contrast, the anchors are Ansel's, in Ansel's
-order. Presets and styles keep the colours' places, not their areas.
+forgets the area. With Ansel's six, the anchors are Ansel's, in Ansel's order. Each
+control colour also has a hue contrast, which pushes the hues on either side away from
+it (or pulls them in). It isn't an anchor's edit: the field's hue smoothing would
+average it with the colour's own anchor, so hues beside the colour would hardly move.
+It's a warp of the hue circle (`HueWarp`), added to each node's rotation: at 100 % the
+hue halfway to a neighbouring colour lands on it, up to 200 % (hues then cross). Its
+split moves the strongest push from halfway towards the colour itself, so the hues on
+either side of it part. Presets and styles keep the colours' places, not their areas.
 
 `ops/equalizer.rs` follows Ansel's `atrous` (contrast equalizer): an edge-aware à-trous
 wavelet decomposition with per-band gain and denoise curves over detail size, from 5 px
