@@ -335,13 +335,18 @@ impl EditParams {
     }
 
     /// Make a recipe valid: unique non-empty ids, one instance of single-instance
-    /// kinds (the first), pipeline order, masks only on maskable kinds, no spots or
+    /// kinds (the first, without a label: there's nothing to tell it from), pipeline order, masks only on maskable kinds, no spots or
     /// drawn mask parts without their shape, and no shapes that nothing uses. Must match
     /// `normalizeEditParams` in TS.
     pub fn normalize(&mut self) {
         self.version = CURRENT_VERSION;
         let mut seen = std::collections::HashSet::new();
         self.modules.retain(|m| !m.module.kind().single_instance() || seen.insert(m.module.kind()));
+        for m in &mut self.modules {
+            if m.module.kind().single_instance() {
+                m.label = None;
+            }
+        }
         self.modules.sort_by_key(|m| m.module.kind()); // stable
 
         let mut ids = std::collections::HashSet::new();
@@ -2287,9 +2292,10 @@ mod tests {
             r#"{"version":3,"modules":[
                 {"id":"a","kind":"exposure"},{"id":"a","kind":"exposure"},{"kind":"exposure"},
                 {"id":"exposure-2","kind":"color"},
-                {"kind":"filmic","params":{"contrast":2}},{"kind":"filmic","params":{"contrast":3}}]}"#,
+                {"kind":"filmic","label":"Darker","params":{"contrast":2}},{"kind":"filmic","params":{"contrast":3}}]}"#,
         )
         .unwrap();
+        assert!(p.modules.iter().all(|m| m.label.is_none()), "single instances have no label");
         let ids: Vec<_> = p.modules.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(ids, ["a", "exposure", "exposure-3", "colorCalibration", "exposure-2", "filmic"]);
         assert_eq!(p.get::<Filmic>().unwrap().contrast, 2.0);

@@ -1677,7 +1677,8 @@ export function spotParams(input: unknown): Spot {
 }
 
 /**
- * Unique non-empty ids, one instance of single-instance kinds, pipeline order, masks only
+ * Unique non-empty ids, one instance of single-instance kinds (without a label: there's
+ * nothing to tell it from), pipeline order, masks only
  * on maskable kinds, no spots or drawn mask parts without their shape (nor spots of raster
  * shapes), and no shapes that nothing uses. Mirrors `EditParams::normalize`.
  */
@@ -1685,6 +1686,7 @@ function normalize(input: ModuleInstance[], shapes: Record<string, Shape> = {}):
   const seen = new Set<ModuleKind>();
   const modules = input
     .filter((m) => !SINGLE_INSTANCE_KINDS.includes(m.kind) || (!seen.has(m.kind) && seen.add(m.kind)))
+    .map((m) => (m.label != null && SINGLE_INSTANCE_KINDS.includes(m.kind) ? { ...m, label: null } : m))
     .sort((a, b) => rank(a.kind) - rank(b.kind)); // stable
 
   const ids = new Set<string>();

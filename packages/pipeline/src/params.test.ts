@@ -391,6 +391,15 @@ const samples: unknown[] = [
       { kind: 'lut', params: { lut: { id: '', name: 'Fuji Astia', path: 'HaldCLUT/Fuji Astia.png' } } },
     ],
   },
+  // Labels: kept on kinds with several instances, dropped on single-instance ones.
+  {
+    version: 8,
+    modules: [
+      { kind: 'exposure', label: 'Sky' },
+      { kind: 'geometry', label: 'Crop from darktable' },
+      { kind: 'filmic', label: 'Look' },
+    ],
+  },
   // Multiple exposure: one instance, before retouch.
   {
     version: 8,
