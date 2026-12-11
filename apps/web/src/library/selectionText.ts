@@ -9,6 +9,30 @@ export const LONG_EXPORT = 100;
 /** The most photos one export takes: more would run for hours in a tab. */
 export const MAX_EXPORT = 1000;
 
+/** Up to this many photos, a share is named after them and lists a link to each one's developer. */
+export const FEW_SHARED = 5;
+
+/** A photo as a share made of a few is named after it. */
+export interface NamedPhoto {
+  title: string | null;
+  filename: string;
+  versionName: string | null;
+  versionIndex: number;
+  versionCount: number;
+}
+
+/** A photo's name for people: its title, else its file's name without the extension; its version when it has several. */
+export function photoName(p: NamedPhoto): string {
+  const name = p.title?.trim() || p.filename.replace(/\.[^.]+$/, '');
+  return p.versionCount > 1 ? `${name} (${p.versionName ?? `version ${p.versionIndex}`})` : name;
+}
+
+/** The name of a share made of these photos: theirs, cut to the 200 characters a name takes. */
+export function sharedPhotosName(photos: NamedPhoto[]): string {
+  const name = photos.map(photoName).join(', ');
+  return name.length > 200 ? `${name.slice(0, 199)}…` : name;
+}
+
 /** `1 photo`, `1,240 photos`. */
 export const photoCount = (n: number) => `${n.toLocaleString('en-US')} photo${n === 1 ? '' : 's'}`;
 

@@ -61,7 +61,7 @@ import { CopyEditsDialog } from '../develop/presets.tsx';
 import { LibraryExportDialog } from '../export/LibraryExportDialog.tsx';
 import { sharedExportSource } from '../export/bulkExport.ts';
 import { type BatchEdit, fetchRecipe } from './batchEdit.ts';
-import { LONG_EXPORT, MAX_EXPORT, patchQuestion, photoCount } from './selectionText.ts';
+import { FEW_SHARED, LONG_EXPORT, MAX_EXPORT, patchQuestion, photoCount, sharedPhotosName } from './selectionText.ts';
 import { useConfirmLarge } from './useConfirmLarge.tsx';
 import { FilterActions, FilterCount, FilterSidebar } from './FilterSidebar.tsx';
 import { SortSelect } from './SortSelect.tsx';
@@ -649,10 +649,14 @@ export function LibraryPage() {
     if (!grid.count) return;
     const picked = search.params.getAll('collection');
     const collection = picked.length === 1 ? latestCollections.current.find((c) => c.id === picked[0]) : undefined;
+    // A few photos, all at hand: named after them, and listed with links to their developer.
+    const photos = grid.count <= FEW_SHARED && selectedPhotos.length === grid.count ? selectedPhotos : null;
     setShareRequest({
       target: grid.target(),
       count: grid.count,
-      name: collection && grid.allMatching ? collection.name : photoCount(grid.count),
+      name:
+        collection && grid.allMatching ? collection.name : photos ? sharedPhotosName(photos) : photoCount(grid.count),
+      photos,
     });
   };
 

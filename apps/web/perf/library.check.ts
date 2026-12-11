@@ -1281,6 +1281,38 @@ test('export settings are remembered as they change, without exporting', async (
   await page.keyboard.press('Escape');
 });
 
+test('sharing a few photos makes a link at once, named after them, with a link to each one’s developer', async () => {
+  await open('/?q=beach');
+  await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
+  await cards().first().click();
+  await cards()
+    .nth(1)
+    .click({ modifiers: ['ControlOrMeta'] });
+  await page.getByRole('button', { name: 'Share 2…' }).click();
+  const dialog = page.getByRole('dialog');
+  assert.equal(await dialog.getByPlaceholder('Name').inputValue(), 'beach-1, beach-3');
+  await dialog.getByText('Give the original files').click();
+  await page.unroute('**/api/shares**');
+  await page.route('**/api/shares**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    sent.push({ path, body: route.request().postDataJSON() });
+    return route.fulfill({ json: path === '/api/shares' ? { id: 'sh1' } : { token: 'tok' } });
+  });
+  try {
+    await dialog.getByRole('button', { name: 'Share', exact: true }).click();
+    await dialog.getByText('/shared/tok').waitFor();
+    const made = sent.find((s) => s.path === '/api/shares')?.body as { name: string; allowOriginals: boolean };
+    assert.deepEqual([made.name, made.allowOriginals], ['beach-1, beach-3', true]);
+    assert.ok(sent.some((s) => s.path === '/api/shares/sh1/links'));
+    assert.equal(await dialog.locator('[data-shared-photo]').count(), 2);
+    await dialog.getByRole('button', { name: 'Copy the link to beach-3' }).waitFor();
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await dialog.waitFor({ state: 'detached' });
+  } finally {
+    await page.unroute('**/api/shares**');
+  }
+});
+
 test(
   'a share exports its photos through its routes when it gives the originals, and offers no export otherwise',
   { skip: !existsSync(RAW) },
