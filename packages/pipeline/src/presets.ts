@@ -879,22 +879,13 @@ export const BUILTIN_PRESETS: readonly ModulePreset[] = [
     colorfulness: 0.67,
   }),
   // Darker shadows and brighter highlights around middle grey (nodes every 1.5 EV from
-  // -9 EV), back to no change at the ends.
+  // -9 EV), back to no change at the ends. One preset: the strength slider sets how much
+  // (about 50 % and 160 % were the low and high presets it replaced; negative flattens).
   // Contrast is global: preserving detail would move whole areas and leave their texture.
-  builtIn('toneCurve', 'contrast-low', 'Contrast: low', {
-    channels: 'linked',
-    preserveDetail: false,
-    rgb: [0, 0, -0.1, -0.2, -0.2, -0.1, 0, 0.15, 0.1],
-  }),
-  builtIn('toneCurve', 'contrast-medium', 'Contrast: medium', {
+  builtIn('toneCurve', 'contrast-medium', 'Contrast', {
     channels: 'linked',
     preserveDetail: false,
     rgb: [0, -0.1, -0.25, -0.4, -0.4, -0.2, 0, 0.3, 0.2],
-  }),
-  builtIn('toneCurve', 'contrast-high', 'Contrast: high', {
-    channels: 'linked',
-    preserveDetail: false,
-    rgb: [0, -0.15, -0.4, -0.65, -0.65, -0.35, 0, 0.5, 0.35],
   }),
   // Dynamic range: the tone equalizer's job, keeping the texture of what moves. The node
   // range is fitted to each photo (its auto-tune), so that they act on its own shadows
