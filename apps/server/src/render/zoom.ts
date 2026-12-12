@@ -98,6 +98,26 @@ export class ZoomRenderer {
     return res.areas;
   }
 
+  /**
+   * The fast copy (roadmap 10.4) of the original at `sourceKey`, or null when it has
+   * none. Made from the RAW decoded here, which a photo looked at in the loupe already is.
+   */
+  async fast(sourceKey: string, signal?: AbortSignal): Promise<Uint8Array | null> {
+    const source: ZoomSource = {
+      sourceKey,
+      params: null,
+      autoDefaults: false,
+      importedEdits: null,
+      userLuts: [],
+      luts: [],
+      exposures: [],
+      focus: null,
+    };
+    const res = await this.queued({ kind: 'fast' }, source, signal);
+    if (!('fast' in res)) throw new Error('Unexpected zoom response');
+    return res.fast;
+  }
+
   async stop() {
     clearTimeout(this.idle);
     const worker = this.worker;
@@ -117,6 +137,10 @@ export class ZoomRenderer {
       // Only the levels show it; read from the object store for them alone.
       focus: body.kind === 'levels' && src.focusStored ? await readFocus(src.storageKey) : null,
     };
+    return this.queued(body, source, signal);
+  }
+
+  private async queued(body: ZoomJob, source: ZoomSource, signal?: AbortSignal) {
     const res = await new Promise<ZoomResponse>((resolve) => {
       this.queue.push({ body, source, signal, resolve });
       this.pump();

@@ -198,6 +198,12 @@ export interface Photo {
   thumbUrl: string | null;
   previewUrl: string | null;
   originalUrl: string;
+  /**
+   * Its fast copy (roadmap 10.4, "Fast mode"): a few MB the developer opens instead of
+   * the original on phones and slow connections. Null for an image (it has none); a RAW
+   * file without one (X-Trans, a small file) answers 404 there.
+   */
+  fastUrl: string | null;
   createdAt: string;
   updatedAt: string;
 }

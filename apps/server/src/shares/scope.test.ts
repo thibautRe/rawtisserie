@@ -27,6 +27,7 @@ const COVERED = [
   'GET /api/shared/:key/versions/:id/zoom',
   'GET /api/shared/:key/versions/:id/zoom/:level/:col/:row',
   'GET /api/shared/:key/photos/:id/original',
+  'GET /api/shared/:key/photos/:id/fast',
   'GET /api/shared/:key/originals/:sha256',
   'GET /api/shared/:key/luts/:lutId/data',
 ];
@@ -42,6 +43,7 @@ test(
     const { createSession, SESSION_COOKIE } = await import('../auth/sessions.ts');
     const { storage } = await import('../storage/index.ts');
     const { originalKey, renderKey } = await import('../photos/storage.ts');
+    const { fastKey } = await import('../photos/fast.ts');
     const { declared } = await import('../mcp/exposure.ts');
 
     const { app } = await buildApp();
@@ -89,7 +91,12 @@ test(
       const [v] = await db.query(sql`
       INSERT INTO versions (photo_id, tags, render_status, render_version, trashed_at)
       VALUES (${p!.id}, ${o.tags}, 'ready', 1, ${o.trashed ? new Date() : null}) RETURNING id`);
-      for (const key of [originalKey(`share-test/${sha}`), renderKey(v!.id as string, 'thumb', 'avif')]) {
+      // A fast copy made already (any bytes): a photo out of the share must 404 all the same.
+      for (const key of [
+        originalKey(`share-test/${sha}`),
+        renderKey(v!.id as string, 'thumb', 'avif'),
+        fastKey(`share-test/${sha}`),
+      ]) {
         await storage.put(key, new Uint8Array([1, 2, 3, 4]));
         files.push(key);
       }
@@ -312,9 +319,12 @@ test(
 
         // Originals: refused while the share doesn't give them, then only those in it.
         await get(`${base}/photos/${inside.photoId}/original`, 403);
+        await get(`${base}/photos/${inside.photoId}/fast`, 403);
         await ownerApi('PATCH', `/api/shares/${share.id}`, { allowOriginals: true });
         await get(`${base}/photos/${inside.photoId}/original`);
         await get(`${base}/photos/${outside.photoId}/original`, 404);
+        await get(`${base}/photos/${inside.photoId}/fast`);
+        await get(`${base}/photos/${outside.photoId}/fast`, 404);
         await get(`${base}/originals/${inside.sha}`);
         await get(`${base}/originals/${outside.sha}`, 404);
         await get(`${base}/originals/${trashed.sha}`, 404);

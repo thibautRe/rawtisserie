@@ -117,6 +117,14 @@ type ViewJob = Extract<ZoomRequest, { kind: 'view' }>;
 parentPort!.on('message', async (req: ZoomRequest) => {
   let res: ZoomResponse;
   try {
+    if (req.kind === 'fast') {
+      // Needs the file alone: no recipe, LUTs or photos blended in.
+      const dev = await developer(req.source.sourceKey);
+      res = { jobId: req.jobId, ok: true, fast: dev.fastCopy() ?? null };
+      const transfer = res.fast ? [res.fast.buffer as ArrayBuffer] : [];
+      parentPort!.postMessage(res, transfer);
+      return;
+    }
     const { dev, params } = await prepare(req.source);
     const all = levels(dev, params);
     if (req.kind === 'levels') {

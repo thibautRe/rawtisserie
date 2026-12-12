@@ -30,11 +30,11 @@ their metadata (camera, lens, settings, date, and the GPS location if your camer
 recorded one) and the people and places they show; their edits and history, versions,
 ratings, flags, labels, tags, collections, descriptions, presets, styles, LUTs, saved
 searches and export settings; what imports record (file names, sizes, dates and a hash of
-each file), and the previews and focus maps we compute from your photos. For search by
-description, our server also computes from each photo's preview a list of numbers that
-summarises what it shows (an embedding, made by an AI model that runs on our server: your
-photos aren't sent anywhere), and does the same with the words you search for, which it
-keeps in memory only. After you delete a photo for good, we keep only its file's hash, so
+each file), and the previews, focus maps and lighter copies of your RAW files (for Fast
+mode) we compute from your photos. For search by description, our server also computes
+from each photo's preview a list of numbers that summarises what it shows (an embedding,
+made by an AI model that runs on our server: your photos aren't sent anywhere), and does
+the same with the words you search for, which it keeps in memory only. After you delete a photo for good, we keep only its file's hash, so
 that a later import can skip it. We keep all this to provide the library you asked for
 (contract).
 

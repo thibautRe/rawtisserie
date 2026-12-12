@@ -11,12 +11,17 @@ import { db, photos, sql } from '../db.ts';
 import type { RenderQueue } from '../render/queue.ts';
 import { versionDto } from './dto.ts';
 import { sendOriginal } from './library.ts';
+import { sendFast } from './fast.ts';
+import type { ZoomRenderer } from '../render/zoom.ts';
 import { type SkipKind, ingestFile, versionFor } from './ingest.ts';
 
 import { agents, notForAgents } from '../mcp/exposure.ts';
 import { Id, Sha256, findVersion } from './routes.ts';
 
-export function originalRoutes(app: FastifyInstance, { renderQueue }: { renderQueue: RenderQueue }) {
+export function originalRoutes(
+  app: FastifyInstance,
+  { renderQueue, zoom }: { renderQueue: RenderQueue; zoom: ZoomRenderer },
+) {
   // ── Photos (original files) ───────────────────────────────────────────────
 
   /**
@@ -141,6 +146,16 @@ export function originalRoutes(app: FastifyInstance, { renderQueue }: { renderQu
     async (request, reply) => {
       const { id } = Id.parse(request.params);
       return sendOriginal(reply, await photos(db).findOne({ id, owner_id: currentUser(request).id }));
+    },
+  );
+
+  /** The original's fast copy (roadmap 10.4), made the first time it's asked for. */
+  app.get(
+    '/api/photos/:id/fast',
+    { config: { mcp: notForAgents('a light copy of the original, for the browser’s developer: agents see renders') } },
+    async (request, reply) => {
+      const { id } = Id.parse(request.params);
+      return sendFast(reply, await photos(db).findOne({ id, owner_id: currentUser(request).id }), zoom);
     },
   );
 

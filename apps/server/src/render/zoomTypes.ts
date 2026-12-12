@@ -42,7 +42,9 @@ export type ZoomJob =
       region: [number, number, number, number] | null;
       overlay: InspectOverlay | null;
     }
-  | { kind: 'measure'; size: number; instance: string; areas: MaskMeasureArea[] };
+  | { kind: 'measure'; size: number; instance: string; areas: MaskMeasureArea[] }
+  /** The original's fast copy (roadmap 10.4), from the RAW decoded here. */
+  | { kind: 'fast' };
 
 export type ZoomRequest = ZoomJob & { jobId: number; source: ZoomSource };
 
@@ -61,4 +63,6 @@ export type ZoomResponse =
   /** RGBA8 pixels. */
   | { jobId: number; ok: true; rgba: Uint8Array; width: number; height: number }
   | { jobId: number; ok: true; areas: MaskAreaMeasures[] }
+  /** Null when the file has none (an image, X-Trans, a small file). */
+  | { jobId: number; ok: true; fast: Uint8Array | null }
   | { jobId: number; ok: false; error: string; notFound?: boolean };

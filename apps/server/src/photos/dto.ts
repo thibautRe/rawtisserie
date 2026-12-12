@@ -4,6 +4,7 @@ import { sql } from '../db.ts';
 import type HistoryEntries from '../__generated__/history_entries.ts';
 import type Photos from '../__generated__/photos.ts';
 import type Versions from '../__generated__/versions.ts';
+import { fastUrl } from './fast.ts';
 
 /** `versions v JOIN photos p`: what the library lists. */
 export const VERSIONS_FROM = sql`versions v JOIN photos p ON p.id = v.photo_id`;
@@ -89,6 +90,7 @@ export function versionDto(v: VersionRow): Photo {
     thumbUrl: renderUrl(v, 'thumb'),
     previewUrl: renderUrl(v, 'preview'),
     originalUrl: `/api/photos/${v.photo_id}/original`,
+    fastUrl: fastUrl(v.photo_id, v.original_filename),
     createdAt: v.created_at.toISOString(),
     updatedAt: v.updated_at.toISOString(),
   };
@@ -160,6 +162,7 @@ export function sharedVersionDto(v: VersionRow, { base, metadata }: SharedAs): P
     thumbUrl: throughShare(own.thumbUrl, base),
     previewUrl: throughShare(own.previewUrl, base),
     originalUrl: throughShare(own.originalUrl, base)!,
+    fastUrl: throughShare(own.fastUrl, base),
   };
 }
 

@@ -635,7 +635,7 @@ export async function photoRoutes(
   );
 
   viewRoutes(app, { zoom });
-  originalRoutes(app, { renderQueue });
+  originalRoutes(app, { renderQueue, zoom });
 }
 
 /**

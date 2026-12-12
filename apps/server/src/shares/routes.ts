@@ -6,6 +6,7 @@
  * token (anyone with it). Those routes only read, and only within the share's scope
  * (`Scope`, `photos/library.ts`): nothing outside it is counted, listed or served.
  */
+import { sendFast } from '../photos/fast.ts';
 import type {
   Facets,
   NewShare,
@@ -593,6 +594,17 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
     const [inScope] = await db.query(sql`
       SELECT 1 FROM ${VERSIONS_FROM} WHERE p.id = ${id} AND ${await whereClause(access.scope, {})} LIMIT 1`);
     return sendOriginal(reply, inScope ? await photos(db).findOne({ id }) : null);
+  });
+
+  /** The fast copy (roadmap 10.4) of a photo in the share, when the share gives originals. */
+  // Rate-limited, unlike the files: one not made yet takes the zoom worker a second.
+  app.get(`${SHARED_BASE}/:key/photos/:id/fast`, viewer(), async (request, reply) => {
+    const { key, id } = Key.extend(Id.shape).parse(request.params);
+    const access = await accessOf(request, key);
+    originalsAllowed(access);
+    const [inScope] = await db.query(sql`
+      SELECT 1 FROM ${VERSIONS_FROM} WHERE p.id = ${id} AND ${await whereClause(access.scope, {})} LIMIT 1`);
+    return sendFast(reply, inScope ? await photos(db).findOne({ id }) : null, zoom);
   });
 
   /**

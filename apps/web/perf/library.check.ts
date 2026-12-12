@@ -61,6 +61,8 @@ const photo = (i: number): Photo => ({
   thumbUrl: null,
   previewUrl: null,
   originalUrl: `/api/photos/p${i}/original`,
+  // No fast copy: the developer opens the original, as these checks expect.
+  fastUrl: null,
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-01T00:00:00Z',
 });
