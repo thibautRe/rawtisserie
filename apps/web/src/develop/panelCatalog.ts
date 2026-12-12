@@ -17,7 +17,7 @@ import {
   TONE_RANGES,
   type ToneRange,
 } from '@rawtisserie/pipeline';
-import type { SpotlightSlider, SpotlightView } from './spotlight.ts';
+import type { SpotlightAction, SpotlightSlider, SpotlightView } from './spotlight.ts';
 
 /**
  * The module panel's kinds, in the order it shows them (not the pipeline's): menus that
@@ -151,6 +151,16 @@ export const GRADING_LABELS = ['Global', 'Shadows', 'Mid-tones', 'Highlights'] a
  * The views (tabs, folds) the spotlight can name, by kind: what they set in an
  * instance's view (`InstanceView` in `ModulePanel`; a fold is `'true'`).
  */
+/**
+ * What only the spotlight does, by module: steps of the panel's done in one (Fix verticals:
+ * Geometry's guides detected, then fitted vertically). `words` are more names to find it by.
+ */
+export const SPOTLIGHT_ACTIONS: Partial<
+  Record<ModuleKind, readonly { id: SpotlightAction; name: string; words: readonly string[] }[]>
+> = {
+  geometry: [{ id: 'fixVerticals', name: 'Fix verticals', words: ['perspective', 'straighten', 'keystone'] }],
+};
+
 export const SPOTLIGHT_VIEWS: Partial<Record<ModuleKind, SpotlightView[]>> = (() => {
   const mixerViews = (field: string) =>
     MIXER_VIEWS.map((v, i) => ({

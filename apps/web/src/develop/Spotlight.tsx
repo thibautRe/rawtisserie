@@ -17,16 +17,20 @@
  * Shift, as Shift+click in their menus: a preset as a new instance, a style's modules all
  * appended), and the panel goes back to where it was, then scrolls to a preset's module
  * (`DeveloperView`'s `onSpotlightApply`).
+ *
+ * Actions are entries too (`SPOTLIGHT_ACTIONS`, found only here): Geometry › Fix verticals.
+ * Enter runs it (`onAction`), leaving the panel as it is.
  */
 import { HStack, Icon, Input, Stack, Text } from '@chakra-ui/react';
-import { Bookmark, Palette } from 'lucide-react';
+import { Bookmark, Palette, WandSparkles } from 'lucide-react';
 import { type EditParams, MODULE_KINDS, type ModuleKind, hasKind } from '@rawtisserie/pipeline';
 import { type RefObject, useEffect, useMemo, useState } from 'react';
 import { MODULE_TITLES, instanceTitle } from './changes.ts';
 import type { PanelFocus } from './modulePanel/chrome.tsx';
-import { SPOTLIGHT_SLIDERS, SPOTLIGHT_VIEWS } from './panelCatalog.ts';
+import { SPOTLIGHT_ACTIONS, SPOTLIGHT_SLIDERS, SPOTLIGHT_VIEWS } from './panelCatalog.ts';
 import {
   type ShownControls,
+  type SpotlightAction,
   type SpotlightApply,
   type SpotlightControl,
   type SpotlightEntry,
@@ -151,7 +155,7 @@ const focusOf = (e: SpotlightEntry | undefined): PanelFocus | null =>
   e?.module && !e.apply ? { id: e.module.id, view: Object.fromEntries(e.views.map((v) => [v.field, v.value])) } : null;
 
 const pickOf = (e: SpotlightEntry | undefined): SpotlightPick | null =>
-  !e?.apply
+  !e?.apply || e.apply.type === 'action'
     ? null
     : e.apply.type === 'style'
       ? { type: 'style', id: e.apply.id }
@@ -177,6 +181,7 @@ export function Spotlight({
   onFocus,
   onPreview,
   onApply,
+  onAction,
   onClose,
 }: {
   /** The recipe when it opens: what it's read from (previews change the live one). */
@@ -191,6 +196,8 @@ export function Spotlight({
   onPreview: (pick: SpotlightPick | null) => void;
   /** Apply it (`more`: Shift). Called before `onClose`. */
   onApply: (pick: SpotlightPick, more: boolean) => void;
+  /** Run an action (Enter on it). Called before `onClose`. */
+  onAction: (action: SpotlightAction) => void;
   /** Closed: on what (Enter on a module, tab or control), or nothing (Esc, a preset or style applied). */
   onClose: (result: SpotlightResult | null) => void;
 }) {
@@ -223,6 +230,7 @@ export function Spotlight({
         seen,
         applies.presets,
         applies.styles,
+        SPOTLIGHT_ACTIONS,
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `learnt`: `seen` grew.
     [modules, learnt, applies],
@@ -269,7 +277,9 @@ export function Spotlight({
   const close = (apply: boolean, more = false) => {
     // A preset or style is applied, and the panel goes back to where it was.
     if (apply && pick) onApply(pick, more);
-    const b = apply && !pick ? block() : null;
+    const action = entry?.apply?.type === 'action' ? (entry.apply.id as SpotlightAction) : null;
+    if (apply && action) onAction(action);
+    const b = apply && !pick && !action ? block() : null;
     const result =
       b && entry?.module && target ? { id: entry.module.id, top: b.getBoundingClientRect().top, target } : null;
     onFocus(null);
@@ -318,8 +328,12 @@ export function Spotlight({
               onClick={() => setChoice(i)}
             >
               {m.apply && (
-                <Icon size="xs" color="fg.subtle" aria-label={m.apply.type === 'style' ? 'Style' : 'Preset'}>
-                  {m.apply.type === 'style' ? <Palette /> : <Bookmark />}
+                <Icon
+                  size="xs"
+                  color="fg.subtle"
+                  aria-label={{ style: 'Style', preset: 'Preset', action: 'Action' }[m.apply.type]}
+                >
+                  {{ style: <Palette />, preset: <Bookmark />, action: <WandSparkles /> }[m.apply.type]}
                 </Icon>
               )}
               <Text truncate>{describe(m)}</Text>

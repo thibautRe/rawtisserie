@@ -63,9 +63,12 @@ export interface ShownControls {
 /** Controls seen, by instance id, then by its views (JSON). */
 export type ControlIndex = ReadonlyMap<string, ReadonlyMap<string, ShownControls>>;
 
-/** A preset or a style, applied by the entry rather than shown. */
+/** What only the spotlight does: an action of a module's (`SPOTLIGHT_ACTIONS`). */
+export type SpotlightAction = 'fixVerticals';
+
+/** A preset, a style or an action, applied by the entry rather than shown. */
 export interface SpotlightApply {
-  type: 'preset' | 'style';
+  type: 'preset' | 'style' | 'action';
   id: string;
   name: string;
 }
@@ -79,7 +82,7 @@ export interface SpotlightEntry {
   control: SpotlightControl | null;
   /** The control's group, when its label repeats in the module. */
   group?: string;
-  /** A preset of the module, or a style. */
+  /** A preset or an action of the module, or a style. */
   apply?: SpotlightApply;
   words: readonly string[];
 }
@@ -152,6 +155,7 @@ export function buildEntries(
   index: ControlIndex,
   presets: Readonly<Record<string, readonly Omit<SpotlightApply, 'type'>[]>> = {},
   styles: readonly Omit<SpotlightApply, 'type'>[] = [],
+  actions: Readonly<Record<string, readonly { id: SpotlightAction; name: string; words: readonly string[] }[]>> = {},
 ): SpotlightEntry[] {
   const out: SpotlightEntry[] = [];
   for (const module of modules) {
@@ -188,6 +192,10 @@ export function buildEntries(
         const own = wordsOf(control.label).filter((w) => !title.includes(w));
         out.push({ module, views: path, control, words: [...title, ...named(path), ...own] });
       }
+    }
+    for (const a of actions[module.kind] ?? []) {
+      const apply = { type: 'action' as const, id: a.id, name: a.name };
+      out.push({ module, views: [], control: null, apply, words: [...title, ...wordsOf(a.name), ...a.words] });
     }
     for (const p of presets[module.kind] ?? []) {
       const apply = { type: 'preset' as const, id: p.id, name: p.name };
