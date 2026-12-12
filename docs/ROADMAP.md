@@ -735,8 +735,11 @@ curve's gain in EV at our nodes, linked through its norm or per channel). Later:
 >   every thread, 340 ms on one. Dynamic int8 is 2.5× faster but moves the embeddings too
 >   far (median cosine to fp32 0.76): not usable as is. Its text encoder is 1.1 GB in
 >   fp32 (a 256k-token vocabulary), 550 MB in fp16 with identical results, 20 ms a query.
->   An embedding is 768 floats (3 kB, half in fp16). Not measured on the VPS (6 Haswell
->   vCPUs, 11 GB) yet.
+>   An embedding is 768 floats (3 kB, half in fp16). On the production VPS (6 Haswell
+>   vCPUs, 11 GB; `bench.mjs`, 2026-12-12): 590 ms a photo on one thread, 190 ms on six,
+>   150 ms in batches of 8; int8 no faster there (no VNNI); a query 60 ms in fp32, 70–130
+>   ms in fp16. About 0.9 GB resident for the image encoder, 1.6 GB with the fp32 text
+>   one: a whole library at one thread is ~10 minutes per 1,000 photos.
 >
 > Proposed first step: a SigLIP 2 embedding per photo (render worker, versioned like the
 > focus map), searched by description from the library's search and an MCP filter; then
