@@ -710,6 +710,39 @@ curve's gain in EV at our nodes, linked through its norm or per channel). Later:
 
 ### 8.16 Subject detection (L, after 1.0)
 
+> **Spike** 2026-12-12, scene detection only (branch `spike/scenes`, `spikes/scenes/`):
+> transformers.js on onnxruntime-node, the local library's 746 photos from their 320 px
+> thumbnails, against their tags. OpenAI CLIP B/32 (MIT), SigLIP B/16 and SigLIP 2 B/16
+> (Apache-2.0; SigLIP 2 multilingual).
+>
+> - **Text search is the strong part.** SigLIP and SigLIP 2 rank 13 of the 14
+>   gingerbread-house photos in their top 14, in English and in French (CLIP 10, and 6 in
+>   French); "street photography" 17 of 37 in the top 37 (CLIP 5). SigLIP 2 is the pick:
+>   as good as SigLIP, and multilingual.
+> - **A fixed set of scene labels is weak on a family library.** One label per photo
+>   gives "child" to 600 of 746. Scored on their own (SigLIP's sigmoid: its scale and bias
+>   are read from Google's weights, the ONNX exports drop them), the probabilities are far
+>   below any single threshold; against tags, AUC 0.8–0.9 for street, parks and food, 0.65
+>   for people (most untagged photos have children too). Labels would need a threshold
+>   each, tuned on photos.
+> - **Tags suggested by the nearest photos** (10 neighbours, shot more than 30 min apart):
+>   the top suggestion is one of the photo's tags 75 % of the time, against 50 % for
+>   always suggesting the most frequent tag; within a shoot it's near certain. Telling
+>   people apart needs faces.
+> - **Small subjects are lost**: a teddy bear on a backpack (`Teddies`) isn't found at
+>   224 px. Detection or crops would find it.
+> - **Cost.** SigLIP 2's image encoder is 355 MB (fp32): 60 ms a photo on an M3 Max with
+>   every thread, 340 ms on one. Dynamic int8 is 2.5× faster but moves the embeddings too
+>   far (median cosine to fp32 0.76): not usable as is. Its text encoder is 1.1 GB in
+>   fp32 (a 256k-token vocabulary), 550 MB in fp16 with identical results, 20 ms a query.
+>   An embedding is 768 floats (3 kB, half in fp16). Not measured on the VPS (6 Haswell
+>   vCPUs, 11 GB) yet.
+>
+> Proposed first step: a SigLIP 2 embedding per photo (render worker, versioned like the
+> focus map), searched by description from the library's search and an MCP filter; then
+> tag suggestions from neighbours; scene labels last, if still wanted, with a threshold
+> per label.
+
 Find faces, eyes and the main subject (a person, an animal, a vehicle) in a photo, as a
 property of the capture like 8.9's sharpness map: measured once per photo, in the
 sensor frame.
