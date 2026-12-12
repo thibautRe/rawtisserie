@@ -1097,7 +1097,13 @@ developer's panels, assume a wide window.
   drops the photosites past the last whole block, so crops and masks drawn on it would land
   a pixel off on the original); a binning factor capped from both sides (24 MP files got
   2×, 3,000 px); **X-Trans** (not binnable this way: no proxy at first); raw denoise and
-  anything measured waiting for the original (auto-tunes are the server's already). Open:
-  when to use it (Safari has no Network Information API: time the first bytes, plus a
-  setting), prefetching the next photos' proxies from the loupe, and timing a real phone's
-  decode (naive JS took 0.2–0.7 s on a Mac; Rust in wasm should be far less).
+  anything measured waiting for the original (auto-tunes are the server's already).
+  **Decided** 2026-12-12: phones (`usePhoneLayout`) always open the proxy; desktops use it
+  too, on slow connections (a poor Wi-Fi takes ~10 s for a full RAW). An original already
+  in the browser's cache (`api/originals.ts`) always opens as is. What's shown and what's
+  downloading is said in the status bar, through the save indicator (`SaveIndicator`),
+  from which the full RAW can be asked for. No prefetching from the loupe: it's used for
+  much more than editing, so few prefetches would be used. Open: the desktop's default
+  and how "slow" is measured (Safari has no Network Information API: time downloads),
+  whether phones fetch the full RAW in the background, and timing a real phone's decode
+  (naive JS took 0.2–0.7 s on a Mac; Rust in wasm should be far less).
