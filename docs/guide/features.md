@@ -115,7 +115,8 @@ each time.
 - Compare the edit with an earlier entry of its history (the original included) or with
   another version of the photo, side by side or split.
 - Fast mode, on phones and slow connections: the photo opens from a lighter copy of its
-  RAW file (a few MB) that edits the same way, and the high-res file comes when you ask
+  RAW file (a few MB) that edits the same way (a multiple exposure blends in its photo's
+  copy too), and the high-res file comes when you ask
   (the status bar's cloud), to export, to denoise or to see focus areas. On a desktop,
   Automatic downloads it behind the copy when your downloads have been slow. Choose when
   it's used from the same menu: Automatic, Always or Never.

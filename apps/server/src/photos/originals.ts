@@ -159,7 +159,16 @@ export function originalRoutes(
     },
   );
 
-  // By its hash: what multiple exposures refer to another photo by.
+  // By its hash: what multiple exposures refer to another photo by, and its fast copy
+  // (roadmap 10.4), which the developer blends in while in Fast mode.
+  app.get(
+    '/api/originals/:sha256/fast',
+    { config: { mcp: notForAgents('a light copy of an original, for the browser’s developer: agents see renders') } },
+    async (request, reply) => {
+      const sha256 = Sha256.parse((request.params as { sha256: string }).sha256);
+      return sendFast(reply, await photos(db).findOne({ sha256, owner_id: currentUser(request).id }), zoom);
+    },
+  );
   app.get(
     '/api/originals/:sha256',
     {

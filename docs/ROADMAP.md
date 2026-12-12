@@ -1092,9 +1092,11 @@ developer's panels, assume a wide window.
   last went (`knownSpeed`, measured by `fetchOriginal`: Safari has no Network Information
   API), then downloads the original behind it and swaps it in (the worker loads it; every
   view renders again). Exports download the original first; raw denoise and focus areas
-  ask for High-res (a copy can't be denoised, and would look all blurred); zoomed past what
-  a cell stands for, the indicator turns orange. `test:library` covers Always and
-  Automatic.
+  ask for High-res (a copy can't be denoised, and would look all blurred); a multiple
+  exposure blends in the other photo's copy too (`/api/originals/:sha256/fast`, and through
+  shares), its original once in High-res; zoomed past what
+  a cell stands for, the indicator turns orange. `test:library` covers Always, Automatic
+  and a multiple exposure.
   **Spiked first**: 8 bits fails pushed photos (posterised, tinted shadows), and lossy image
   codecs on the Bayer planes worse (8 bits only in sharp and canvases, colour blotches once
   pushed; AVIF took 22 s on the VPS). 9 bits is barely visible, 10 indistinguishable. The

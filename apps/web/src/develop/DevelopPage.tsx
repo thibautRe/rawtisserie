@@ -14,6 +14,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, fetchBytes } from '../api/client.ts';
 import {
+  fastByHash,
   fetchDenoised,
   fetchOriginal,
   hasOriginal,
@@ -45,6 +46,7 @@ import { fileExportInfo, photoExportInfo } from './exportInfo.ts';
 import type { HistoryOp, HistorySnapshot } from './history.ts';
 import { VersionMenu } from './VersionMenu.tsx';
 import { LocalRenderBackend } from './localRenderBackend.ts';
+import { useStableCallback } from './useStableCallback.ts';
 import { fetchDenoiseModel } from './denoiseModels.ts';
 import { lutTable, lutTableAt } from './luts.ts';
 import { defaultRecipeFor, preloadLensfun } from './lensfun.ts';
@@ -436,7 +438,41 @@ function LibraryDeveloper({ id }: { id: string }) {
     () => (shared ? { exposures: originalByHashAt(scope.api), luts: lutTableAt(scope.api) } : null),
     [shared, scope.api],
   );
-  const backend = useLocalBackend(sources?.exposures ?? originalByHash, sources?.luts);
+  // A multiple exposure blends in the other photo's fast copy while this one is in Fast
+  // mode (roadmap 10.4), its original otherwise. Asked for before that's decided (the
+  // developer checks the photos it blends as it opens), it waits (`decided`).
+  const fastExposures = useRef({ fast: false, decided: Promise.resolve(), decide: () => {} });
+  /** Whether photos were sent as fast copies, as originals, since the source was last set. */
+  const sentAs = useRef(new Set<boolean>());
+  const exposures = useMemo<ExposureSource>(() => {
+    const original = sources?.exposures ?? originalByHash;
+    const base = shared ? scope.api : '/api';
+    return async (sha256) => {
+      await fastExposures.current.decided;
+      const { fast } = fastExposures.current;
+      sentAs.current.add(fast);
+      return (fast ? await fastByHash(base, sha256) : null) ?? original(sha256);
+    };
+  }, [sources, shared, scope.api]);
+  const backend = useLocalBackend(exposures, sources?.luts);
+  /** Until `blendFast`, photos blended in wait: the photo's opening is being chosen. */
+  const deciding = useStableCallback(() => {
+    const now = fastExposures.current;
+    now.decide();
+    let decide!: () => void;
+    const decided = new Promise<void>((resolve) => (decide = resolve));
+    fastExposures.current = { fast: now.fast, decided, decide };
+  });
+  /** Blend in fast copies or originals from now on: those sent as the other are sent again. */
+  const blendFast = useStableCallback((fast: boolean) => {
+    const now = fastExposures.current;
+    now.fast = fast;
+    if (backend && sentAs.current.has(!fast)) {
+      sentAs.current.clear();
+      backend.setExposureSource(exposures);
+    }
+    now.decide();
+  });
   const { data: photo, error: photoError } = usePhoto(id);
   const location = useLocation();
   // What the film roll knew of it, until its details are in.
@@ -495,6 +531,7 @@ function LibraryDeveloper({ id }: { id: string }) {
     };
     let done = false;
     let download: HighResDownload | null = null;
+    deciding();
     loadedUrl.current = originalUrl;
     setLoaded(null);
     setError(null);
@@ -506,6 +543,7 @@ function LibraryDeveloper({ id }: { id: string }) {
       .then(async (denoised) => {
         live();
         if (denoised) {
+          blendFast(false);
           at({ state: 'decoding', progress: 1 });
           return backend.loadDenoised(denoised);
         }
@@ -530,6 +568,7 @@ function LibraryDeveloper({ id }: { id: string }) {
               )
             : null;
         live();
+        blendFast(!!fast);
         if (fast) {
           at({ state: 'decoding', progress: 1 });
           const metadata = await backend.load(fast);
@@ -540,7 +579,10 @@ function LibraryDeveloper({ id }: { id: string }) {
               !signal.aborted && setFastLoad((f) => (f && f.download === download ? { ...f, ...patch } : f));
             download = new HighResDownload(
               ({ signal: s, onProgress }) => fetchOriginal(originalUrl, { signal: s, onProgress }),
-              (bytes) => backend.load(bytes),
+              (bytes) => {
+                blendFast(false);
+                return backend.load(bytes);
+              },
               ({ progress, error, done: shown }) =>
                 update(shown ? { progress, error, shown: false } : { progress, error }),
             );
@@ -564,14 +606,19 @@ function LibraryDeveloper({ id }: { id: string }) {
         (err) =>
           !signal.aborted && setError({ url: originalUrl, message: err instanceof Error ? err.message : String(err) }),
       )
-      .finally(() => (done = !signal.aborted));
+      .finally(() => {
+        done = !signal.aborted;
+        // Failed: what waits goes on (with originals).
+        fastExposures.current.decide();
+      });
     return () => {
       abort.abort();
       download?.abort();
+      fastExposures.current.decide();
       // An interrupted load must start over next time.
       if (!done && loadedUrl.current === originalUrl) loadedUrl.current = null;
     };
-  }, [backend, originalUrl]);
+  }, [backend, originalUrl, blendFast, deciding]);
   const metadata = loaded && loaded.url === originalUrl ? loaded.metadata : null;
   const fastNow = fastLoad && fastLoad.url === originalUrl ? fastLoad : null;
   const fast = useMemo<FastState | null>(

@@ -7,6 +7,7 @@
  * that has none (X-Trans, a small file) keeps an empty one, so it's asked only once.
  * Derived data, like renders and focus maps: outside the storage quota.
  */
+import { FAST_FORMAT } from '@rawtisserie/api';
 import type { FastifyReply } from 'fastify';
 import path from 'node:path';
 import { db, sql } from '../db.ts';
@@ -15,12 +16,6 @@ import type Photos from '../__generated__/photos.ts';
 import type { ZoomRenderer } from '../render/zoom.ts';
 import { storage } from '../storage/index.ts';
 import { IMAGE_EXTENSIONS, originalKey } from './storage.ts';
-
-/**
- * The copies' format: in their keys and URLs, so copies of another format are made
- * again rather than read. Bump it with `fast.rs`'s `MAGIC`.
- */
-export const FAST_FORMAT = 1;
 
 export const fastKey = (storageKey: string) => `fast/${storageKey}.${FAST_FORMAT}`;
 

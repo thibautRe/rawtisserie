@@ -29,6 +29,7 @@ const COVERED = [
   'GET /api/shared/:key/photos/:id/original',
   'GET /api/shared/:key/photos/:id/fast',
   'GET /api/shared/:key/originals/:sha256',
+  'GET /api/shared/:key/originals/:sha256/fast',
   'GET /api/shared/:key/luts/:lutId/data',
 ];
 
@@ -320,6 +321,7 @@ test(
         // Originals: refused while the share doesn't give them, then only those in it.
         await get(`${base}/photos/${inside.photoId}/original`, 403);
         await get(`${base}/photos/${inside.photoId}/fast`, 403);
+        await get(`${base}/originals/${inside.sha}/fast`, 403);
         await ownerApi('PATCH', `/api/shares/${share.id}`, { allowOriginals: true });
         await get(`${base}/photos/${inside.photoId}/original`);
         await get(`${base}/photos/${outside.photoId}/original`, 404);
@@ -328,6 +330,9 @@ test(
         await get(`${base}/originals/${inside.sha}`);
         await get(`${base}/originals/${outside.sha}`, 404);
         await get(`${base}/originals/${trashed.sha}`, 404);
+        await get(`${base}/originals/${inside.sha}/fast`);
+        await get(`${base}/originals/${outside.sha}/fast`, 404);
+        await get(`${base}/originals/${trashed.sha}/fast`, 404);
         await ownerApi('PATCH', `/api/shares/${share.id}`, { allowOriginals: false });
 
         await get(`${base}/luts/${sharedLut}/data`);

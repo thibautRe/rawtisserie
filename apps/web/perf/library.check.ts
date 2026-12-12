@@ -15,7 +15,7 @@ import { type Browser, type Download, type Page, chromium, firefox } from 'playw
 import { type PreviewServer, build, preview } from 'vite';
 import { existsSync, readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import { defaultEditParams, updateInstance } from '@rawtisserie/pipeline';
+import { type ModuleInstance, defaultEditParams, defaultModuleParams, updateInstance } from '@rawtisserie/pipeline';
 import { DEMO_LABEL, demoSearch } from '../src/landing/handoff.ts';
 import type { Photo, PhotoDetail, ServerExport, Share, TrashItem, ZoomInfo } from '@rawtisserie/api';
 
@@ -618,6 +618,12 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
     const fastCopy = /^\/api\/photos\/(p\d+)\/fast$/.exec(path)?.[1];
     if (fastCopy && fastCopies[fastCopy])
       return route.fulfill({ body: Buffer.from(fastCopies[fastCopy]), contentType: 'application/octet-stream' });
+    const fastByHash = /^\/api\/originals\/0*(\d+)\/fast$/.exec(path)?.[1];
+    if (fastByHash && fastCopies[`p${fastByHash}`])
+      return route.fulfill({
+        body: Buffer.from(fastCopies[`p${fastByHash}`]!),
+        contentType: 'application/octet-stream',
+      });
     const original = /^\/api\/photos\/(p\d+)\/original$/.exec(path)?.[1];
     if (original && flaky.delete(original)) return route.fulfill({ status: 503, json: { error: 'busy' } });
     if (original && originals[original]) return route.fulfill({ path: originals[original] });
@@ -1571,6 +1577,55 @@ test(
     await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
     await page.locator('[data-status-bar] [aria-label="Saved"]').waitFor();
     assert.deepEqual(downloads, { original: 1, fast: 1 });
+  },
+);
+
+test(
+  'in Fast mode, a multiple exposure blends in the other photo’s fast copy, and its original in High-res',
+  { skip: !existsSync(RAW) },
+  async () => {
+    await open('/?q=beach');
+    await cards().first().waitFor();
+    const copy = await fastCopyOfRaw();
+    originals = { p1: RAW, p3: RAW };
+    fastCopies = { p1: copy, p3: copy };
+    // Its recipe blends in photo 3, by its hash.
+    const recipe = structuredClone(defaultEditParams);
+    const blended = {
+      id: '',
+      label: null,
+      enabled: true,
+      kind: 'multipleExposure',
+      params: {
+        ...defaultModuleParams.multipleExposure,
+        photo: { sha256: '3'.padStart(64, '0'), name: 'beach-3.ARW' },
+      },
+    } as ModuleInstance<'multipleExposure'>;
+    recipe.modules = [...recipe.modules.filter((m) => m.kind !== 'multipleExposure'), blended];
+    const entry = { seq: 0, label: 'Multiple exposure', recipe, createdAt: new Date().toISOString() };
+    patched.set('v1', {
+      fastUrl: '/api/photos/p1/fast?format=1',
+      fileSize: 25_000_000,
+      historyEnd: 1,
+      history: [entry],
+      editParams: recipe,
+    } as never);
+    const asked: string[] = [];
+    page.on('request', (r) => {
+      const path = new URL(r.url()).pathname;
+      if (path.startsWith('/api/originals/') || path.startsWith('/api/photos/p1/')) asked.push(path);
+    });
+    await page.evaluate(() => localStorage.setItem('developer.fastMode', 'always'));
+    await page.goto(`${URL_}/versions/v1/develop`);
+    await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+    const hash = '3'.padStart(64, '0');
+    for (let i = 0; i < 100 && !asked.includes(`/api/originals/${hash}/fast`); i++) await page.waitForTimeout(100);
+    assert.deepEqual(asked, ['/api/photos/p1/fast', `/api/originals/${hash}/fast`]);
+    await page.locator('[data-status-bar] button[aria-label*="Fast mode"]').click();
+    await page.getByRole('menuitem', { name: /Switch to High-res/ }).click();
+    await page.locator('[data-status-bar] button[aria-label*="High-res mode"]').waitFor({ timeout: 120_000 });
+    for (let i = 0; i < 100 && !asked.includes(`/api/originals/${hash}`); i++) await page.waitForTimeout(100);
+    assert.deepEqual(asked.slice(2), ['/api/photos/p1/original', `/api/originals/${hash}`]);
   },
 );
 

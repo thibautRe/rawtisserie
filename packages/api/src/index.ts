@@ -920,6 +920,12 @@ export interface SharedWithMe {
 // ── Exports rendered on the server (roadmap M6) ────────────────────────────
 
 /** Photos one server export takes at most. */
+/**
+ * The format of fast copies (roadmap 10.4, `fast.rs`'s `MAGIC`): in their storage keys and
+ * addresses (`?format=`), so copies of another format are made again rather than read.
+ */
+export const FAST_FORMAT = 1;
+
 export const MAX_SERVER_EXPORT = 50;
 /** How long a server export's files are kept, from when it was made. */
 export const SERVER_EXPORT_HOURS = 24;

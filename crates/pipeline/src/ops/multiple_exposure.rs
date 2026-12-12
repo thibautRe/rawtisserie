@@ -91,6 +91,8 @@ impl Layer {
         let transition = m.transition.clamp(0.0, 10.0);
         let mut h = std::collections::hash_map::DefaultHasher::new();
         photo_ref.sha256.to_ascii_lowercase().hash(&mut h);
+        // Its fast copy or the file (roadmap 10.4): the same photo, not the same samples.
+        photo.fast_block().hash(&mut h);
         m.blend.hash(&mut h);
         gains.map(f32::to_bits).hash(&mut h);
         transition.to_bits().hash(&mut h);

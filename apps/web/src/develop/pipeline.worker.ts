@@ -503,6 +503,8 @@ async function handle(msg: WorkerRequest) {
     }
     if (msg.type === 'exposure') {
       exposureBytes.set(msg.sha256, new Uint8Array(msg.bytes));
+      // Sent again (its high-res file after its fast copy, roadmap 10.4): decoded again.
+      if (developer?.hasExposure(msg.sha256)) developer.unloadExposure(msg.sha256);
       post({ type: 'done', id: msg.id });
       return;
     }

@@ -625,7 +625,7 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
    * By its hash: a photo in the share, or one that a multiple exposure in the share
    * blends in (`PhotoRef`), which may not be in it itself.
    */
-  app.get(`${SHARED_BASE}/:key/originals/:sha256`, files, async (request, reply) => {
+  const byHash = async (request: FastifyRequest) => {
     const { key, sha256 } = Key.extend({ sha256: z.string().regex(/^[0-9a-f]{64}$/) }).parse(request.params);
     const access = await accessOf(request, key);
     originalsAllowed(access);
@@ -639,8 +639,15 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
             LIMIT 1`)) as { id: string }[]
         )[0],
     );
-    return sendOriginal(reply, found ? await photos(db).findOne({ id: found.id }) : null);
-  });
+    return found ? await photos(db).findOne({ id: found.id }) : null;
+  };
+  app.get(`${SHARED_BASE}/:key/originals/:sha256`, files, async (request, reply) =>
+    sendOriginal(reply, await byHash(request)),
+  );
+  /** Its fast copy (roadmap 10.4), blended in while the developer is in Fast mode. */
+  app.get(`${SHARED_BASE}/:key/originals/:sha256/fast`, viewer(), async (request, reply) =>
+    sendFast(reply, await byHash(request), zoom),
+  );
 
   /** A LUT's table that a recipe in the share uses (built-in ones are public anyway). */
   app.get(

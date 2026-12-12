@@ -8,6 +8,7 @@
  * someone else signs in or they log out (`clearOriginals`). Without a user, or where the Cache API isn't
  * available (plain HTTP), originals are downloaded every time.
  */
+import { FAST_FORMAT } from '@rawtisserie/api';
 import { fetchBytes } from './client.ts';
 
 const PREFIX = 'originals:';
@@ -127,6 +128,17 @@ export async function fetchOriginal(
  */
 export function originalByHash(sha256: string): Promise<ArrayBuffer | null> {
   return fetchOriginal(`/api/originals/${encodeURIComponent(sha256)}`).catch(() => null);
+}
+
+/**
+ * The fast copy (roadmap 10.4) of the photo `sha256` that a multiple exposure blends in,
+ * from `base` (`/api`, or a share's): null when it has none, or when its original is in the
+ * browser already (then that's quicker).
+ */
+export async function fastByHash(base: string, sha256: string): Promise<ArrayBuffer | null> {
+  const at = `${base}/originals/${encodeURIComponent(sha256)}`;
+  if (await hasOriginal(at)) return null;
+  return fetchBytes(`${at}/fast?format=${FAST_FORMAT}`).catch(() => null);
 }
 
 /** `originalByHash` through a share (roadmap 8.18): the photos its multiple exposures blend in. */
