@@ -1,6 +1,8 @@
 services:
   db:
-    image: docker.io/library/postgres:18-alpine
+    # As deployed: Postgres 18 (Alpine) with pgvector.
+    build: ./deploy/db
+    image: rawtisserie-db
     environment:
       POSTGRES_USER: rawtisserie
       POSTGRES_PASSWORD: rawtisserie

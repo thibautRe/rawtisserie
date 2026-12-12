@@ -58,7 +58,9 @@ jobs:
     # A database for the server's tests that need one (TEST_DATABASE_URL), as deployed.
     services:
       postgres:
-        image: docker.io/library/postgres:18-alpine
+        # pgvector's own image (services can't be built): Debian rather than deployed's
+        # Alpine (deploy/db), which only changes text collation, on a database made fresh.
+        image: docker.io/pgvector/pgvector:0.8.7-pg18-trixie
         env:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci

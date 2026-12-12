@@ -55,9 +55,9 @@ fi
 sed -i "s|^RAWTISSERIE_IMAGE=.*|RAWTISSERIE_IMAGE=$image|" .env
 grep -q "^RAWTISSERIE_IMAGE=$image\$" .env || echo "RAWTISSERIE_IMAGE=$image" >>.env
 # Everything, so a service whose configuration changed is recreated (the others are left
-# running). Backup and monitor are built here: their layers are cached, so this is quick
-# unless their files changed.
-docker compose build -q backup monitor
+# running). The database (pgvector), backup and monitor are built here: their layers are
+# cached, so this is quick unless their files changed.
+docker compose build -q db backup monitor
 docker compose up -d
 # Caddy reads its file at start: a new one is reloaded (no restart, no dropped requests).
 if [ "${caddy_changed:-}" ]; then

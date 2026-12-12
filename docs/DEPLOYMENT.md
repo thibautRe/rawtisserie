@@ -37,7 +37,7 @@ terminates HTTPS. It ships as a [container image](#container-image), run on a VP
    └─────────────┬──────────────────────┬───────────────┘
                  │ DATABASE_URL         │ S3_BUCKET, or STORAGE_DIR
    ┌─────────────▼─────────┐  ┌─────────▼───────────────────────────┐
-   │ Postgres 18           │  │ object store (apps/server/storage)  │
+   │ Postgres 18, pgvector │  │ object store (apps/server/storage)  │
    │ users, photos,        │  │ originals/<storage_key>             │
    │ versions, history,    │  │ renders/<xx>/<version>-<size>.avif  │
    │                       │  │   (.jpg: made before AVIF)          │
@@ -196,7 +196,7 @@ moves to a managed instance later, when failover is worth the cost.
                           │        │     volume app-data: uploads in progress,│
                           │        │     web app files of the last builds     │
                           │        ▼                                          │
-                          │ db           Postgres 18, volume db-data          │
+                          │ db           Postgres 18, pgvector, volume db-data │
                           │   ▲                                               │
                           │ backup       nightly pg_dump, moved to the bucket │
                           │              (30 days kept there) ────────────────┼──┐
@@ -396,7 +396,7 @@ request. Five jobs run in parallel:
 - **TypeScript:** builds the wasm (`wasm-bindgen` pinned to the crate's version), then
   `format:check`, `typecheck`, `lint` (oxlint, `.oxlintrc.json`), the workspaces' tests and the production web build. The
   tests get an S3 server (`rclone serve s3`, `TEST_S3_*`) and a Postgres service (the
-  deployed version, `TEST_DATABASE_URL`) for those that need one, which skip without them.
+  deployed version, with pgvector: pgvector's Debian image, `TEST_DATABASE_URL`) for those that need one, which skip without them.
 - **Browser checks:** builds the wasm and fetches the golden RAWs as above, installs
   Playwright's Chromium (cached by the lockfile's hash), and runs `test:browser`: every
   `apps/web/perf/*.check.ts`, one file at a time (each builds the app and serves it on its

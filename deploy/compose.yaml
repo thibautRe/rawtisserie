@@ -57,7 +57,9 @@ services:
 
   db:
     logging: *logging
-    image: docker.io/library/postgres:18-alpine
+    # Postgres 18 (Alpine) with pgvector, built here like backup and monitor.
+    build: ./db
+    image: rawtisserie-db
     restart: unless-stopped
     environment:
       POSTGRES_USER: rawtisserie
