@@ -1065,3 +1065,39 @@ developer's panels, assume a wide window.
   server serves no other folder. No service worker: nothing works offline, and nothing
   needs to yet. On iOS a home-screen app has its own cookies: it signs in once more.
   `test:phone` asks Chromium whether it's installable.
+- **10.4 Proxy RAWs for slow connections (L) — spiked** 2026-12-12. Opening a 42 MP RAW on a
+  phone downloads 40–80 MB. For a culling pass (raise the exposure, crop roughly), the
+  developer would open a proxy first: the photo's mosaic binned (each photosite the mean of
+  its colour's in a `k × k` block, as `examples/demo_raw.rs` does, so still a RAW the
+  pipeline develops), then swap in the original in the background, or at once for what
+  needs it (zooming past the proxy, exporting, raw denoise), as raw denoise swaps its photo.
+  Recipes are resolution-free, so an edit made on the proxy is the same edit.
+  **Made on demand** rather than stored for every photo (~6 MB × every photo): on the VPS,
+  in the production container (five 43 MB ARWs), fetching the original takes 0.37–0.66 s,
+  decoding it in wasm 0.39–0.49 s (1.0 s cold), binning ~0.25 s, the encoding below
+  ~0.1 s: **~1.3 s**, a sixth of a render. Cache what's made for a while; the zoom worker
+  may already hold the RAW decoded.
+  **Encoding** (spike: proxies rebuilt as DNGs and rendered at 1,200 px by `Developer`
+  against the original, on the golden RAWs, default and +3 EV, and on a dark production
+  photo edited +4 EV with lifted shadows): a square-root curve from 64 below black to
+  white, quantised to **10 bits** (9 for the slowest links), predicted from same-colour
+  neighbours (LOCO-I's median predictor), residuals as low/high byte planes, zstd level 3
+  (Brotli and gzip are no smaller and 5–10× slower to encode). 3.2–4.4 bits a photosite:
+  **~1.9–2.6 MB at 2,650 px** (6 MB for a lossless DNG, 43 MB the original), ~1.1–1.5 MB at
+  2,000 px. At 10 bits it can't be told from the lossless proxy (mean ΔE ≤ 0.7 against it),
+  9 bits barely (≤ 1.2). **8 bits fails pushed photos**: posterised, tinted shadows. Lossy
+  image codecs on the Bayer planes (JPEG, WebP, AVIF: 0.04–1.9 MB) fail worse: 8 bits only
+  (sharp's prebuilt libvips and browsers' canvases), and each plane's errors become colour
+  blotches once pushed. AVIF at sharp's default effort also took 22 s on the VPS.
+  Binning itself shows nothing at phone size (same means, fine detail intact).
+  **Needed before building**: a container of our own (the planes, levels, CFA, colour
+  matrices, white balance), read by the wasm (zstd in Rust, e.g. `ruzstd`), not a DNG;
+  the **lens data** the DNG writer loses with the maker notes (dropping it moved renders
+  most of all: mean ΔE 4.7–11.8); the **exact sensor area** the proxy covers (binning
+  drops the photosites past the last whole block, so crops and masks drawn on it would land
+  a pixel off on the original); a binning factor capped from both sides (24 MP files got
+  2×, 3,000 px); **X-Trans** (not binnable this way: no proxy at first); raw denoise and
+  anything measured waiting for the original (auto-tunes are the server's already). Open:
+  when to use it (Safari has no Network Information API: time the first bytes, plus a
+  setting), prefetching the next photos' proxies from the loupe, and timing a real phone's
+  decode (naive JS took 0.2–0.7 s on a Mac; Rust in wasm should be far less).
