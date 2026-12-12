@@ -102,6 +102,9 @@ test('an image that is not a RAW file starts empty and has no filmic or lens cor
   // Its modules start neutral: no +0.7 EV push, no white balance.
   assert.equal(instanceDefaults('exposure', 0, originalRecipe(jpeg)).ev, 0);
   assert.equal(instanceDefaults('colorCalibration', 0, originalRecipe(jpeg)).adaptation, 'none');
+  // A new calibration takes the pipeline's light, as shot only on the photo's own.
+  assert.equal(instanceDefaults('colorCalibration', 1).illuminant, 'pipeline');
+  assert.equal(instanceDefaults('colorCalibration', 0).illuminant, 'asShot');
   assert.equal(instanceDefaults('exposure', 0).ev, defaultModuleParams.exposure.ev);
 });
 
@@ -698,6 +701,7 @@ test('instances can be duplicated, moved, renamed, reset and removed', () => {
   assert.equal(findModule(calibrations, 'colorCalibration')!.params.adaptation, 'cat16');
   assert.deepEqual(calibrations.modules[2]!.params, {
     ...defaultModuleParams.colorCalibration,
+    illuminant: 'pipeline',
     adaptation: 'none',
     gamut: 0,
     clip: false,

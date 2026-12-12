@@ -2051,7 +2051,9 @@ export function instanceDefaults<K extends ModuleKind>(
   const defaults = structuredClone(defaultModuleParams[kind]);
   if (position === 0 && original.modules.some((m) => m.kind === kind)) return defaults;
   if (kind === 'exposure') return { ...defaults, ev: 0 };
-  if (kind === 'colorCalibration') return { ...defaults, adaptation: 'none', gamut: 0, clip: false };
+  // Another calibration adapts nothing more unless asked: its light is the pipeline's.
+  if (kind === 'colorCalibration')
+    return { ...defaults, illuminant: 'pipeline', adaptation: 'none', gamut: 0, clip: false };
   return defaults;
 }
 
