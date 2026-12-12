@@ -1065,45 +1065,40 @@ developer's panels, assume a wide window.
   server serves no other folder. No service worker: nothing works offline, and nothing
   needs to yet. On iOS a home-screen app has its own cookies: it signs in once more.
   `test:phone` asks Chromium whether it's installable.
-- **10.4 Proxy RAWs for slow connections (L) — spiked** 2026-12-12. Opening a 42 MP RAW on a
-  phone downloads 40–80 MB. For a culling pass (raise the exposure, crop roughly), the
-  developer would open a proxy first: the photo's mosaic binned (each photosite the mean of
-  its colour's in a `k × k` block, as `examples/demo_raw.rs` does, so still a RAW the
-  pipeline develops), then swap in the original in the background, or at once for what
-  needs it (zooming past the proxy, exporting, raw denoise), as raw denoise swaps its photo.
-  Recipes are resolution-free, so an edit made on the proxy is the same edit.
-  **Made on demand** rather than stored for every photo (~6 MB × every photo): on the VPS,
-  in the production container (five 43 MB ARWs), fetching the original takes 0.37–0.66 s,
-  decoding it in wasm 0.39–0.49 s (1.0 s cold), binning ~0.25 s, the encoding below
-  ~0.1 s: **~1.3 s**, a sixth of a render. Cache what's made for a while; the zoom worker
-  may already hold the RAW decoded.
-  **Encoding** (spike: proxies rebuilt as DNGs and rendered at 1,200 px by `Developer`
-  against the original, on the golden RAWs, default and +3 EV, and on a dark production
-  photo edited +4 EV with lifted shadows): a square-root curve from 64 below black to
-  white, quantised to **10 bits** (9 for the slowest links), predicted from same-colour
-  neighbours (LOCO-I's median predictor), residuals as low/high byte planes, zstd level 3
-  (Brotli and gzip are no smaller and 5–10× slower to encode). 3.2–4.4 bits a photosite:
-  **~1.9–2.6 MB at 2,650 px** (6 MB for a lossless DNG, 43 MB the original), ~1.1–1.5 MB at
-  2,000 px. At 10 bits it can't be told from the lossless proxy (mean ΔE ≤ 0.7 against it),
-  9 bits barely (≤ 1.2). **8 bits fails pushed photos**: posterised, tinted shadows. Lossy
-  image codecs on the Bayer planes (JPEG, WebP, AVIF: 0.04–1.9 MB) fail worse: 8 bits only
-  (sharp's prebuilt libvips and browsers' canvases), and each plane's errors become colour
-  blotches once pushed. AVIF at sharp's default effort also took 22 s on the VPS.
-  Binning itself shows nothing at phone size (same means, fine detail intact).
-  **Needed before building**: a container of our own (the planes, levels, CFA, colour
-  matrices, white balance), read by the wasm (zstd in Rust, e.g. `ruzstd`), not a DNG;
-  the **lens data** the DNG writer loses with the maker notes (dropping it moved renders
-  most of all: mean ΔE 4.7–11.8); the **exact sensor area** the proxy covers (binning
-  drops the photosites past the last whole block, so crops and masks drawn on it would land
-  a pixel off on the original); a binning factor capped from both sides (24 MP files got
-  2×, 3,000 px); **X-Trans** (not binnable this way: no proxy at first); raw denoise and
-  anything measured waiting for the original (auto-tunes are the server's already).
-  **Decided** 2026-12-12: phones (`usePhoneLayout`) always open the proxy; desktops use it
-  too, on slow connections (a poor Wi-Fi takes ~10 s for a full RAW). An original already
-  in the browser's cache (`api/originals.ts`) always opens as is. What's shown and what's
-  downloading is said in the status bar, through the save indicator (`SaveIndicator`),
-  from which the full RAW can be asked for. No prefetching from the loupe: it's used for
-  much more than editing, so few prefetches would be used. Open: the desktop's default
-  and how "slow" is measured (Safari has no Network Information API: time downloads),
-  whether phones fetch the full RAW in the background, and timing a real phone's decode
-  (naive JS took 0.2–0.7 s on a Mac; Rust in wasm should be far less).
+- **10.4 Fast mode for phones and slow connections (L) — done** 2026-12-12. Opening a
+  42 MP RAW on a phone downloads 40–80 MB. The library's developer now opens a **fast
+  copy** first (2–6 MB) on phones, and on desktops whose last downloads were slow, and
+  says so in the status bar: the save indicator becomes Fast mode's (a cloud with a bolt),
+  whose menu tells what's shown, switches to High-res, and sets when Fast mode is used
+  (Automatic, Always, Never: the device's, `develop/fastMode.ts`). The app never says
+  "proxy".
+  **The copy** (`crates/pipeline/src/fast.rs`, `RTFAST1`): the Bayer mosaic binned by
+  `block` = ⌊long side / 2,400⌋ (none under 2: small files, X-Trans and images have no
+  copy), each cell the mean of its colour's photosites (saturated when the mean is, as
+  renders bin), on a square-root curve from just below black, at **10 bits**, predicted
+  from same-colour neighbours (LOCO-I's median), residuals as low/high byte planes,
+  deflated. A JSON header carries what decoding read (levels, matrices, white balance,
+  metadata, the lens profile). It **opens at the original's size** (`Source::Fast`, each
+  photosite reading its cell), so crops, masks, lens correction and spatial settings are
+  the original's, and an edit made on it is the same edit. 25–43 MB files → 1.9–5.6 MB;
+  renders at 1,200 px within 0.03–2.4 levels of the original's, +3 EV too (`tests/fast.rs`).
+  **The server** makes it the first time it's asked for (`GET /api/photos/:id/fast`, and
+  through shares that give originals), in the zoom worker (~0.5–0.9 s with the fetch and
+  decode, ~0.2 s to encode), and keeps it (`fast/<storage key>.<FAST_FORMAT>`, outside the
+  quota, deleted with the photo; an empty file says there's none).
+  **The page** (`LibraryDeveloper`): an original already in the browser opens as is;
+  phones and Always open the copy and download the original only when asked; Automatic on
+  a desktop opens the copy when the original would take over 4 s at the speed downloads
+  last went (`knownSpeed`, measured by `fetchOriginal`: Safari has no Network Information
+  API), then downloads the original behind it and swaps it in (the worker loads it; every
+  view renders again). Exports download the original first; raw denoise and focus areas
+  ask for High-res (a copy can't be denoised, and would look all blurred); zoomed past what
+  a cell stands for, the indicator turns orange. `test:library` covers Always and
+  Automatic.
+  **Spiked first**: 8 bits fails pushed photos (posterised, tinted shadows), and lossy image
+  codecs on the Bayer planes worse (8 bits only in sharp and canvases, colour blotches once
+  pushed; AVIF took 22 s on the VPS). 9 bits is barely visible, 10 indistinguishable. The
+  spike's zstd became deflate: flate2 was in the pipeline already (exports), so the wasm
+  gains no decoder. No prefetching from the loupe: it's used for much more than
+  editing. Open: timing a real phone's decode of a copy, and whether auto-tunes resolved
+  on a copy (written into the history like any) should wait for the original.

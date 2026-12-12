@@ -12,8 +12,16 @@ import { FolderOpen, LibraryBig } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { api } from '../api/client.ts';
-import { fetchDenoised, fetchOriginal, keepDenoised, originalByHash, originalByHashAt } from '../api/originals.ts';
+import { api, fetchBytes } from '../api/client.ts';
+import {
+  fetchDenoised,
+  fetchOriginal,
+  hasOriginal,
+  keepDenoised,
+  originalByHash,
+  originalByHashAt,
+} from '../api/originals.ts';
+import { type FastState, HighResDownload, chooseOpening, fastModePreference } from './fastMode.ts';
 import { scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
 import { useLibraryAccess } from '../lib/libraryAccess.tsx';
 import { useFollowVersion, useMe, usePhoto, useSaveHistory, type UploadResult } from '../api/hooks.ts';
@@ -447,6 +455,19 @@ function LibraryDeveloper({ id }: { id: string }) {
   const originalUrl = photo?.originalUrl;
   // Versions of the same photo share the original: switching between them keeps it loaded.
   const loadedUrl = useRef<string | null>(null);
+  // Fast mode (roadmap 10.4): the fast copy loaded in place of the original (by its URL),
+  // and its high-res file's download.
+  const [fastLoad, setFastLoad] = useState<{
+    url: string;
+    block: number;
+    shown: boolean;
+    progress: number | null;
+    error: string | null;
+    download: HighResDownload;
+  } | null>(null);
+  const phone = usePhoneLayout() !== null;
+  const fastChoice = useRef({ phone, fastUrl: photo?.fastUrl ?? null, fileSize: photo?.fileSize ?? 0 });
+  fastChoice.current = { phone, fastUrl: photo?.fastUrl ?? null, fileSize: photo?.fileSize ?? 0 };
 
   // The recipe the photo opens with: its denoised photo, if one is kept, opens instead of the RAW file.
   const openingKey = photo?.editParams ? denoiseKeyName(normalizeEditParams(photo.editParams)) : null;
@@ -473,9 +494,11 @@ function LibraryDeveloper({ id }: { id: string }) {
       if (signal.aborted) throw new DOMException('Left for another photo', 'AbortError');
     };
     let done = false;
+    let download: HighResDownload | null = null;
     loadedUrl.current = originalUrl;
     setLoaded(null);
     setError(null);
+    setFastLoad(null);
     const at = (loading: PhotoLoading) => !signal.aborted && setPhase({ url: originalUrl, loading });
     at({ state: 'downloading', progress: 0 });
     const key = opening.current;
@@ -485,6 +508,46 @@ function LibraryDeveloper({ id }: { id: string }) {
         if (denoised) {
           at({ state: 'decoding', progress: 1 });
           return backend.loadDenoised(denoised);
+        }
+        const { phone, fastUrl, fileSize } = fastChoice.current;
+        const choice = chooseOpening({
+          preference: fastModePreference(),
+          phone,
+          fastUrl,
+          cached: !!fastUrl && (await hasOriginal(originalUrl)),
+          fileSize,
+        });
+        live();
+        // A copy that can't be had (being made, or failed) leaves the original to download.
+        const fast =
+          choice.fast && fastUrl
+            ? await fetchBytes(fastUrl, (progress) => at({ state: 'downloading', progress }), signal).catch(
+                (err: unknown) => {
+                  live();
+                  console.warn('No fast copy', err);
+                  return null;
+                },
+              )
+            : null;
+        live();
+        if (fast) {
+          at({ state: 'decoding', progress: 1 });
+          const metadata = await backend.load(fast);
+          live();
+          const block = backend.fastBlock;
+          if (block > 1) {
+            const update = (patch: Partial<NonNullable<typeof fastLoad>>) =>
+              !signal.aborted && setFastLoad((f) => (f && f.download === download ? { ...f, ...patch } : f));
+            download = new HighResDownload(
+              ({ signal: s, onProgress }) => fetchOriginal(originalUrl, { signal: s, onProgress }),
+              (bytes) => backend.load(bytes),
+              ({ progress, error, done: shown }) =>
+                update(shown ? { progress, error, shown: false } : { progress, error }),
+            );
+            setFastLoad({ url: originalUrl, block, shown: true, progress: null, error: null, download });
+            if (choice.highResBehind) void download.start().catch(() => {});
+          }
+          return metadata;
         }
         const bytes = await fetchOriginal(originalUrl, {
           signal,
@@ -504,11 +567,25 @@ function LibraryDeveloper({ id }: { id: string }) {
       .finally(() => (done = !signal.aborted));
     return () => {
       abort.abort();
+      download?.abort();
       // An interrupted load must start over next time.
       if (!done && loadedUrl.current === originalUrl) loadedUrl.current = null;
     };
   }, [backend, originalUrl]);
   const metadata = loaded && loaded.url === originalUrl ? loaded.metadata : null;
+  const fastNow = fastLoad && fastLoad.url === originalUrl ? fastLoad : null;
+  const fast = useMemo<FastState | null>(
+    () =>
+      fastNow && {
+        shown: fastNow.shown,
+        block: fastNow.block,
+        progress: fastNow.progress,
+        error: fastNow.error,
+        fileSize: photo?.fileSize ?? 0,
+        highRes: () => fastNow.download.start(),
+      },
+    [fastNow, photo?.fileSize],
+  );
   // Until it's decoded, what the server read of the file when it rendered it (if it has).
   const known = metadata ?? photo?.exif ?? null;
   const userLuts = useUserLutNames();
@@ -591,6 +668,7 @@ function LibraryDeveloper({ id }: { id: string }) {
         // entry (and its import) after the developer opened (the version keeps it either way).
         startWith={startWith ?? null}
         importedEdits={photo?.importedEdits ?? null}
+        fast={fast}
         // Exports on the server (roadmap M6): admins, in their own library.
         serverExport={
           me?.isAdmin && !shared && access.edit && photo

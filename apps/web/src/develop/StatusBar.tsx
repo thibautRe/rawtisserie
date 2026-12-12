@@ -1,10 +1,12 @@
-import { Box, Button, Center, HStack, IconButton, Menu, Portal, Separator, Spinner, Text } from '@chakra-ui/react';
-import { ChevronDown, CloudAlert, CloudCheck, Eye, Focus, Frame, Pipette, SunMoon, Zap, ZoomIn } from 'lucide-react';
+import { Box, Button, HStack, IconButton, Menu, Portal, Separator, Text } from '@chakra-ui/react';
+import { ChevronDown, Eye, Focus, Frame, Pipette, SunMoon, Zap, ZoomIn } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { FIGURE_SPACE, SampleValues } from './PinnedSamples.tsx';
 import { usePixelSample } from './picker.ts';
 import type { ClipMode } from './protocol.ts';
 import type { SaveStatus } from './useAutosave.ts';
+import type { FastState } from './fastMode.ts';
+import { PhotoStatus } from './PhotoStatus.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { ZEN_HIDE } from './zen.tsx';
 
@@ -41,6 +43,10 @@ export function useClippingSettings() {
 interface Props {
   /** Autosave state (library mode only). */
   save?: { status: SaveStatus; retry: () => void };
+  /** Fast mode (roadmap 10.4), for a photo that has a fast copy: said by the save state's icon. */
+  fast?: FastState | null;
+  /** Zoomed in past the detail the fast copy has. */
+  zoomedPast?: boolean;
   /** Render time of the last frame, if any. */
   ms: number | null;
   /** Zoom level (device pixels per full-resolution pixel), or null at fit. */
@@ -73,6 +79,8 @@ interface Props {
 /** A slim bar under the image: save state, render time and view toggles. */
 export function StatusBar({
   save,
+  fast,
+  zoomedPast,
   ms,
   zoom,
   fitScale,
@@ -107,7 +115,7 @@ export function StatusBar({
         data-status-bar=""
         {...ZEN_HIDE}
       >
-        {save && <SaveIndicator {...save} />}
+        <PhotoStatus save={save} fast={fast} zoomedPast={zoomedPast} />
         {time}
         <Box flex="1" />
         <ZoomMenu zoom={zoom} fitScale={fitScale} onZoom={onZoom} size="sm" />
@@ -137,7 +145,7 @@ export function StatusBar({
       css={{ containerType: 'inline-size', containerName: 'status-bar' }}
       {...ZEN_HIDE}
     >
-      {save && <SaveIndicator {...save} />}
+      <PhotoStatus save={save} fast={fast} zoomedPast={zoomedPast} />
       {time}
       {onPipette && (
         <IconButton
@@ -415,48 +423,6 @@ const ZoomMenu = memo(function ZoomMenu({
     </Menu.Root>
   );
 });
-
-/** Only show the saving state once a save has taken this long. */
-const SAVING_DELAY_MS = 1000;
-
-/** A fixed-size icon, so state changes don't move anything. */
-function SaveIndicator({ status, retry }: { status: SaveStatus; retry: () => void }) {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    setSlow(false);
-    if (status !== 'saving') return;
-    const timer = setTimeout(() => setSlow(true), SAVING_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [status]);
-
-  if (status === 'error' || status === 'conflict') {
-    const conflict = status === 'conflict';
-    return (
-      <IconButton
-        aria-label={conflict ? 'Changed elsewhere — reload' : 'Not saved — retry'}
-        title={conflict ? 'This version changed elsewhere — click to reload' : 'Not saved — click to retry'}
-        size="2xs"
-        variant="ghost"
-        color="fg.error"
-        minW="5"
-        onClick={conflict ? () => location.reload() : retry}
-      >
-        <CloudAlert />
-      </IconButton>
-    );
-  }
-  const saving = status === 'saving' && slow;
-  return (
-    <Center
-      boxSize="5"
-      color="fg.subtle"
-      title={saving ? 'Saving…' : 'All changes saved'}
-      aria-label={saving ? 'Saving' : 'Saved'}
-    >
-      {saving ? <Spinner size="xs" borderWidth="1.5px" /> : <CloudCheck size={14} />}
-    </Center>
-  );
-}
 
 /**
  * The colour picker's readout (roadmap 2.7): the pixel under the pointer, as shown

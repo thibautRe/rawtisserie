@@ -31,7 +31,8 @@ terminates HTTPS. It ships as a [container image](#container-image), run on a VP
    │  render queue ─▶ RENDER_CONCURRENCY worker threads │  thumbnails, previews,
    │                  (wasm, AVIF by sharp), stopped    │  auto-tune write-back
    │                  after 2 min idle                  │
-   │  zoom worker ─▶ 1 thread, last RAW kept decoded    │  loupe tiles at 100 %
+   │  zoom worker ─▶ 1 thread, last RAW kept decoded    │  loupe tiles at 100 %,
+   │                                                    │  fast copies (10.4)
    │  export worker ─▶ 1 thread, one photo at a time    │  exports on the server
    │                   (admins), stopped after 2 min    │  (kept 24 h, swept hourly)
    └─────────────┬──────────────────────┬───────────────┘
@@ -42,6 +43,7 @@ terminates HTTPS. It ships as a [container image](#container-image), run on a VP
    │ versions, history,    │  │ renders/<xx>/<version>-<size>.avif  │
    │                       │  │   (.jpg: made before AVIF)          │
    │ presets, LUT rows,    │  │ luts/<xx>/<id>.clut                 │
+   │                       │  │ fast/<storage_key>.<format>         │
    │ export jobs           │  │ exports/<export>/<position>         │
    └───────────────────────┘  └─────────────────────────────────────┘
 ```

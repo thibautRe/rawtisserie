@@ -119,6 +119,7 @@ import { type Follow, type SaveFn, useAutosave } from './useAutosave.ts';
 import { useRenderLoop } from './useRenderLoop.ts';
 import { GatedBackend } from './gatedBackend.ts';
 import { useStableCallback } from './useStableCallback.ts';
+import type { FastState } from './fastMode.ts';
 import { type ZoomLayout, visibleRegion } from './zoom.ts';
 import { useElementSize } from '../lib/useElementSize.ts';
 import { useZoom } from './useZoom.ts';
@@ -169,6 +170,11 @@ interface Props {
   startWith?: HistorySnapshot | null;
   /** Edits from another application the version was imported with: warned about while their entry is current. */
   importedEdits?: string | null;
+  /**
+   * Fast mode (roadmap 10.4), for a photo that has a fast copy: whether it's shown, and
+   * how to get the high-res file. Renders again when it changes (the backend's photo did).
+   */
+  fast?: FastState | null;
   /**
    * Export the version on the server (roadmap M6: admins, a library version), with its
    * saved history: offered in the export dialog when given.
@@ -278,6 +284,11 @@ function phoneImageTracks(
 const NO_SELECT = { userSelect: 'none', '& input, & textarea': { userSelect: 'text' } } as const;
 
 const MAX_PREVIEW = 3200;
+/**
+ * Zoomed in this far (device pixels per photosite, times what a fast copy's sample stands
+ * for), Fast mode shows less detail than the high-res file (roadmap 10.4).
+ */
+const ZOOMED_PAST = 1.5;
 /** Rendering takes ~70 ns per pixel, so this allows ~25 image updates per second during a drag. */
 const DRAFT_PIXELS = 500_000;
 const FULL_CROP: CropRect = { x: 0, y: 0, width: 1, height: 1 };
@@ -311,6 +322,7 @@ export function DeveloperView({
   revision = 0,
   startWith,
   importedEdits = null,
+  fast = null,
   serverExport,
   actions,
   versions,
@@ -422,8 +434,23 @@ export function DeveloperView({
   const [showFocus, setShowFocus] = useState(() => localStorage.getItem('developer.focus') === '1');
   useEffect(() => localStorage.setItem('developer.focus', showFocus ? '1' : '0'), [showFocus]);
   const [focusMap, setFocusMap] = useState<FocusMap | null>(null);
+  // Fast mode (roadmap 10.4): the photo underneath changes when the high-res file comes
+  // in. Everything rendered renders again (`fastShown` in the jobs), and the focus map is
+  // measured on the high-res file only (a fast copy's would show it all blurred).
+  const fastShown = fast?.shown ?? false;
+  const highRes = useStableCallback(() => void fast?.highRes().catch(() => {}));
   useEffect(() => {
-    if (!showFocus || focusMap) return;
+    if (!fastShown || !showFocus) return;
+    toaster.create({
+      id: 'focus-high-res',
+      type: 'info',
+      title: 'Focus areas need High-res mode',
+      description: 'Fast mode’s lighter copy can’t say what’s sharp.',
+      action: { label: 'Switch to High-res', onClick: highRes },
+    });
+  }, [fastShown, showFocus, highRes]);
+  useEffect(() => {
+    if (!showFocus || focusMap || fastShown) return;
     let live = true;
     backend.focusMap().then(
       (map) => live && setFocusMap(map),
@@ -432,7 +459,7 @@ export function DeveloperView({
     return () => {
       live = false;
     };
-  }, [showFocus, focusMap, backend]);
+  }, [showFocus, focusMap, backend, fastShown]);
   const [scopes, setScopes] = useScopeSettings();
   // Phones (roadmap 10.2): the image above the controls (beside them, held sideways), and
   // in the controls' place the scopes or the history when the header's buttons ask.
@@ -462,6 +489,11 @@ export function DeveloperView({
   const [denoise, setDenoise] = useState<DenoiseStatus | null>(null);
   const [denoisedRenders, setDenoisedRenders] = useState(0);
   const denoiseState = useRef<DenoiseStatus['state'] | null>(null);
+  // A fast copy can't be denoised (roadmap 10.4): the panel offers High-res instead.
+  const panelDenoise = useMemo<DenoiseStatus | null>(
+    () => (fastShown && denoise?.state === 'unsupported' ? { ...denoise, state: 'needsHighRes' } : denoise),
+    [fastShown, denoise],
+  );
   useEffect(
     () =>
       backend.onDenoiseStatus((status) => {
@@ -663,9 +695,10 @@ export function DeveloperView({
       toneRange: comparing || framing ? null : rangeOverlay,
     };
     return { params: fitEffective, width, height, scale, overlays, scope: scopeRequest };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`: render again once denoised.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`: render again once denoised or high-res.
   }, [
     denoisedRenders,
+    fastShown,
     fitEffective,
     pane.width,
     pane.height,
@@ -720,8 +753,8 @@ export function DeveloperView({
         },
         compare: true,
       },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`: render again once denoised.
-    [compareParams, job.width, job.height, clipping, dpr, denoisedRenders, comparedOverlays],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`: render again once denoised or high-res.
+    [compareParams, job.width, job.height, clipping, dpr, denoisedRenders, fastShown, comparedOverlays],
   );
   const { frame: compareFrame, pending: comparePending } = useRenderLoop(renderer, compareJob);
   // The pins' places in the frame, where the worker reads them.
@@ -782,7 +815,7 @@ export function DeveloperView({
       toneRange: comparing || framing ? null : rangeOverlay,
     };
     return { params: effective, width, height, region, scale, overlays };
-  }, [zoom, JSON.stringify(layout), effective, live, dpr, clipping, maskOverlay, toneOverlay, rangeOverlay]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [zoom, JSON.stringify(layout), effective, live, dpr, clipping, maskOverlay, toneOverlay, rangeOverlay, fastShown]); // eslint-disable-line react-hooks/exhaustive-deps
   const { frame: regionFrame, pending: regionPending } = useRenderLoop(renderer, regionJob);
   const compareRegionJob = useMemo(() => {
     const visible = layout && visibleRegion(layout, zoom);
@@ -796,7 +829,7 @@ export function DeveloperView({
       ...comparedOverlays,
     };
     return { params: compareParams, width, height, region, scale: 1, overlays, compare: true };
-  }, [zoom, JSON.stringify(layout), compareParams, dpr, clipping, comparedOverlays]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [zoom, JSON.stringify(layout), compareParams, dpr, clipping, comparedOverlays, fastShown]); // eslint-disable-line react-hooks/exhaustive-deps
   const { frame: compareRegionFrame, pending: compareRegionPending } = useRenderLoop(renderer, compareRegionJob);
   // A frame of the same image (not of another crop, or of the unedited image).
   const sameImage = (f: Frame | null) =>
@@ -1129,6 +1162,8 @@ export function DeveloperView({
     setExporting(true);
     exportSetup.remember(settings);
     try {
+      // Exports are of the high-res file, never the fast copy (roadmap 10.4).
+      if (fast?.shown) await fast.highRes();
       const format = EXPORT_FORMATS.find((f) => f.value === settings.format)!;
       const blob = await backend.export(params, exportOptions(settings), exportInfo.metadata);
       saveBlob(blob, exportFilename(settings.filename, exportInfo.filename, format.extension));
@@ -2204,6 +2239,9 @@ export function DeveloperView({
               pipette={pipette}
               onPipette={() => setPipette((p) => !p)}
               save={saveState}
+              fast={fast}
+              // Past what a sample of the copy stands for, with some leeway: it shows less detail there.
+              zoomedPast={fastShown && !!zoom && zoom.scale * (fast?.block ?? 1) > ZOOMED_PAST}
               ms={(region ? regionFrame?.ms : frame?.ms) ?? null}
               zoom={zoom ? zoom.scale : null}
               fitScale={layout?.fitScale ?? 1}
@@ -2256,7 +2294,8 @@ export function DeveloperView({
                   only={spotlight.focus}
                   revealed={spotlight.revealed}
                   params={params}
-                  denoise={denoise}
+                  denoise={panelDenoise}
+                  onHighRes={highRes}
                   lensCorrection={metadata?.lensCorrection ?? null}
                   lensShot={lensShot}
                   asShotIlluminant={metadata?.asShotIlluminant ?? null}

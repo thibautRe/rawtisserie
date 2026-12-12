@@ -49,6 +49,35 @@ function dropAllBut(id: string | null) {
     .catch(() => {});
 }
 
+/** Whether the original at `url` is in the browser already (it then opens at once). */
+export async function hasOriginal(url: string): Promise<boolean> {
+  const name = user && available() ? cacheName(user) : null;
+  const cache = name ? await caches.open(name).catch(() => null) : null;
+  return !!(await cache?.match(url).catch(() => undefined));
+}
+
+const SPEED_KEY = 'downloads.speed';
+/** Downloads smaller or quicker than this don't say much about the connection. */
+const MIN_BYTES = 1_000_000;
+const MIN_MS = 300;
+/** How much a new measure counts against what was known. */
+const WEIGHT = 0.5;
+
+/** Note how fast a download went (for Fast mode, roadmap 10.4: `slowFor`). */
+function recordDownload(bytes: number, ms: number) {
+  if (bytes < MIN_BYTES || ms < MIN_MS) return;
+  const speed = bytes / (ms / 1000);
+  const known = knownSpeed();
+  const next = known === null ? speed : known * (1 - WEIGHT) + speed * WEIGHT;
+  localStorage.setItem(SPEED_KEY, String(Math.round(next)));
+}
+
+/** Bytes per second the last downloads went at, or null before any. */
+export function knownSpeed(): number | null {
+  const v = Number(localStorage.getItem(SPEED_KEY));
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
 export interface FetchOriginalOptions {
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
@@ -75,7 +104,9 @@ export async function fetchOriginal(
     }
   }
   // Not in the HTTP cache as well: it would only be a second copy.
+  const started = performance.now();
   const bytes = await fetchBytes(url, onProgress, signal, cache ? 'no-store' : undefined);
+  recordDownload(bytes.byteLength, performance.now() - started);
   if (cache && keep) {
     // The response copies the bytes now, so the caller may transfer `bytes` meanwhile.
     const stored = new Response(bytes, { headers: { 'content-length': String(bytes.byteLength) } });

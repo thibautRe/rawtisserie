@@ -13,7 +13,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type Download, type Page, chromium, firefox } from 'playwright';
 import { type PreviewServer, build, preview } from 'vite';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { defaultEditParams, updateInstance } from '@rawtisserie/pipeline';
 import { DEMO_LABEL, demoSearch } from '../src/landing/handoff.ts';
@@ -104,6 +104,8 @@ let manyPending = false;
 let patched = new Map<string, Partial<PhotoDetail>>();
 /** Files served as originals, by photo id (the others aren't found). */
 let originals: Record<string, string> = {};
+/** Fast copies served (`/api/photos/:id/fast`, roadmap 10.4), by photo id. */
+let fastCopies: Record<string, Uint8Array> = {};
 /** Versions whose current recipe is known (`/api/versions/recipes`); the others aren't read yet. */
 let recipes: Record<string, unknown> = {};
 /** The user's own shares, in Settings › Sharing. */
@@ -260,6 +262,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   lastExport = null;
   patched = new Map();
   originals = {};
+  fastCopies = {};
   recipes = {};
   flaky = new Set();
   zoomInfos = {};
@@ -612,6 +615,9 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
     // By hash (multiple exposure): photo `pN`'s is N padded with zeros.
     const byHash = /^\/api\/originals\/0*(\d+)$/.exec(path)?.[1];
     if (byHash && originals[`p${byHash}`]) return route.fulfill({ path: originals[`p${byHash}`] });
+    const fastCopy = /^\/api\/photos\/(p\d+)\/fast$/.exec(path)?.[1];
+    if (fastCopy && fastCopies[fastCopy])
+      return route.fulfill({ body: Buffer.from(fastCopies[fastCopy]), contentType: 'application/octet-stream' });
     const original = /^\/api\/photos\/(p\d+)\/original$/.exec(path)?.[1];
     if (original && flaky.delete(original)) return route.fulfill({ status: 503, json: { error: 'busy' } });
     if (original && originals[original]) return route.fulfill({ path: originals[original] });
@@ -1513,6 +1519,103 @@ test(
       return n;
     });
     assert.equal(left, 1);
+  },
+);
+
+/** The golden RAW's fast copy (roadmap 10.4), made as the server's zoom worker makes it. */
+async function fastCopyOfRaw(): Promise<Uint8Array> {
+  const { Developer, initPipeline } = await import('@rawtisserie/pipeline/node');
+  initPipeline();
+  const dev = new Developer(new Uint8Array(readFileSync(RAW)));
+  try {
+    const copy = dev.fastCopy();
+    assert.ok(copy, 'the golden RAW has no fast copy');
+    return copy;
+  } finally {
+    dev.free();
+  }
+}
+
+test(
+  'Fast mode opens the fast copy, and High-res downloads the original when asked',
+  { skip: !existsSync(RAW) },
+  async () => {
+    await open('/?q=beach');
+    await cards().first().waitFor();
+    originals = { p1: RAW };
+    fastCopies = { p1: await fastCopyOfRaw() };
+    patched.set('v1', { fastUrl: '/api/photos/p1/fast?format=1', fileSize: 25_000_000 } as never);
+    const downloads = { original: 0, fast: 0 };
+    page.on('request', (r) => {
+      if (r.url().endsWith('/api/photos/p1/original')) downloads.original++;
+      if (r.url().includes('/api/photos/p1/fast')) downloads.fast++;
+    });
+    // Always: the copy everywhere, the original only when asked.
+    await page.evaluate(() => localStorage.setItem('developer.fastMode', 'always'));
+    await page.goto(`${URL_}/versions/v1/develop`);
+    await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+    const status = page.locator('[data-status-bar] button[aria-label*="Fast mode"]');
+    await status.waitFor();
+    assert.deepEqual(downloads, { original: 0, fast: 1 });
+    await status.click();
+    await page.getByRole('menuitem', { name: /Switch to High-res/ }).click();
+    await page.locator('[data-status-bar] button[aria-label*="High-res mode"]').waitFor({ timeout: 120_000 });
+    assert.deepEqual(downloads, { original: 1, fast: 1 });
+    // Kept: opened again, the original is in the browser, and opens as is.
+    await page.waitForFunction(async () => {
+      for (const name of await caches.keys())
+        if (await (await caches.open(name)).match('/api/photos/p1/original')) return true;
+      return false;
+    });
+    await page.reload();
+    await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+    await page.locator('[data-status-bar] [aria-label="Saved"]').waitFor();
+    assert.deepEqual(downloads, { original: 1, fast: 1 });
+  },
+);
+
+test(
+  'Automatic Fast mode on a slow connection opens the copy, then swaps the original in',
+  { skip: !existsSync(RAW) },
+  async () => {
+    await open('/?q=beach');
+    await cards().first().waitFor();
+    originals = { p1: RAW };
+    fastCopies = { p1: await fastCopyOfRaw() };
+    patched.set('v1', { fastUrl: '/api/photos/p1/fast?format=1', fileSize: 25_000_000 } as never);
+    // The last downloads went at 1 MB/s: 25 s for the original.
+    await page.evaluate(() => localStorage.setItem('downloads.speed', '1000000'));
+    // The original holds back until the copy is shown.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/photos/p1/original', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    // What the page asks its worker: the photo loaded, then renders.
+    await page.addInitScript(() => {
+      const asked: string[] = ((window as unknown as { asked: string[] }).asked = []);
+      const post = Object.getOwnPropertyDescriptor(Worker.prototype, 'postMessage')!.value as (
+        this: Worker,
+        ...args: unknown[]
+      ) => void;
+      Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest: never[]) {
+        const type = (message as { type?: string })?.type;
+        if (type === 'load' || type === 'render') asked.push(type);
+        post.call(this, message, ...rest);
+      } as Worker['postMessage'];
+    });
+    const asked = () => page.evaluate(() => (window as unknown as { asked: string[] }).asked.join(' '));
+    await page.goto(`${URL_}/versions/v1/develop`);
+    await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+    await page.locator('[data-status-bar] button[aria-label*="Fast mode"]').waitFor();
+    assert.match(await asked(), /^load( render)+$/);
+    release();
+    await page.locator('[data-status-bar] button[aria-label*="High-res mode"]').waitFor({ timeout: 120_000 });
+    // The original is loaded in the copy's place, and the image rendered again from it.
+    await page.waitForFunction(() =>
+      / load( render)+$/.test((window as unknown as { asked: string[] }).asked.join(' ')),
+    );
   },
 );
 

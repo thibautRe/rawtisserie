@@ -222,6 +222,15 @@ impl RawPhoto {
         matches!(self.source, Source::Fast { .. })
     }
 
+    /// How many of the original's photosites (along each side) a fast copy's sample
+    /// stands for: 1 for anything else. Zoomed in past that, it shows less detail.
+    pub fn fast_block(&self) -> usize {
+        match self.source {
+            Source::Fast { block, .. } => block,
+            _ => 1,
+        }
+    }
+
     /// Whether its samples are a denoised mosaic ([`RawPhoto::with_denoised`]).
     pub fn is_denoised(&self) -> bool {
         matches!(self.source, Source::Denoised { .. })

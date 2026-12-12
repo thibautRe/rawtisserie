@@ -41,6 +41,7 @@ export function RawDenoiseControls({
           status={denoise}
           model={v.model}
           onUpgrade={() => e.set({ model: { ...v.model, version: LATEST_DENOISE_VERSION } })}
+          onHighRes={() => latest.current.onHighRes?.()}
         />
       )}
       {iso !== null && (

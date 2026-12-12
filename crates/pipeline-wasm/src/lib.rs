@@ -376,6 +376,13 @@ impl Developer {
         self.inner.photo().is_fast()
     }
 
+    /// How many of the original's photosites (along each side) a fast copy's sample
+    /// stands for (1 for the file itself): zoomed in past that, it shows less detail.
+    #[wasm_bindgen(getter, js_name = fastBlock)]
+    pub fn fast_block(&self) -> u32 {
+        self.inner.photo().fast_block() as u32
+    }
+
     /// The photo's fast copy (roadmap 10.4): a few MB the developer opens like the RAW
     /// file, until the file is there. `undefined` when it has none (an image, X-Trans,
     /// a small file).

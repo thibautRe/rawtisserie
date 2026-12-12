@@ -223,10 +223,20 @@ export class LocalRenderBackend implements RenderBackend {
     );
   }
 
-  /** Decode a RAW file. The buffer is transferred (and becomes unusable here). */
+  /**
+   * What a sample of the photo loaded stands for, along each side, in the original's
+   * photosites: its fast copy's block (roadmap 10.4), or 1 for the file itself.
+   */
+  fastBlock = 1;
+
+  /**
+   * Decode a RAW file, or its fast copy (roadmap 10.4). The buffer is transferred (and
+   * becomes unusable here).
+   */
   async load(bytes: ArrayBuffer): Promise<PhotoMetadata> {
     this.denoiseStatus = null;
     const r = await this.call<Extract<WorkerResponse, { type: 'loaded' }>>({ type: 'load', bytes }, [bytes]);
+    this.fastBlock = r.fastBlock;
     return r.metadata;
   }
 
@@ -234,6 +244,7 @@ export class LocalRenderBackend implements RenderBackend {
   async loadDenoised(bytes: ArrayBuffer): Promise<PhotoMetadata> {
     this.denoiseStatus = null;
     const r = await this.call<Extract<WorkerResponse, { type: 'loaded' }>>({ type: 'loadDenoised', bytes }, [bytes]);
+    this.fastBlock = r.fastBlock;
     return r.metadata;
   }
 

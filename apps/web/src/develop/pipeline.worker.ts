@@ -530,7 +530,13 @@ async function handle(msg: WorkerRequest) {
       focusMap = null;
       picker.fit = picker.region = null;
       pool?.invalidate();
-      post({ type: 'loaded', id: msg.id, metadata: JSON.parse(developer.metadata()), ms: performance.now() - started });
+      post({
+        type: 'loaded',
+        id: msg.id,
+        metadata: JSON.parse(developer.metadata()),
+        fastBlock: developer.fastBlock,
+        ms: performance.now() - started,
+      });
       return;
     }
     if (!developer) throw new Error('No RAW file loaded');

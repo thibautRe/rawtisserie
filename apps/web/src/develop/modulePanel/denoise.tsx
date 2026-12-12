@@ -20,10 +20,12 @@ export function DenoiseState({
   status,
   model,
   onUpgrade,
+  onHighRes,
 }: {
   status: DenoiseStatus | null;
   model: DenoiseModel;
   onUpgrade: () => void;
+  onHighRes: () => void;
 }) {
   const lines: React.ReactNode[] = [];
   // Work going on, in a box of its own (the selects' fill), with its count on the right.
@@ -50,6 +52,15 @@ export function DenoiseState({
     );
   else if (status?.state === 'needsOriginal') lines.push(working('Downloading the RAW file…'));
   else if (status?.state === 'unsupported') lines.push("This photo's sensor can't be denoised (not Bayer or X-Trans).");
+  else if (status?.state === 'needsHighRes')
+    lines.push(
+      <HStack gap="2">
+        <Text>Fast mode: denoising needs the high-res file.</Text>
+        <Button size="2xs" variant="outline" onClick={onHighRes}>
+          Switch to High-res
+        </Button>
+      </HStack>,
+    );
   else if (status?.state === 'pending') {
     const { done = 0, total = 1 } = status;
     lines.push(
@@ -60,7 +71,7 @@ export function DenoiseState({
       ),
     );
   }
-  if (status && !status.profileMatched && status.state !== 'unsupported')
+  if (status && !status.profileMatched && status.state !== 'unsupported' && status.state !== 'needsHighRes')
     lines.push('No noise profile for this camera: a generic one is used. Adjust the noise corrections if needed.');
   if (denoiseUpgradable(model))
     lines.push(

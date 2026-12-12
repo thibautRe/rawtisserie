@@ -114,6 +114,8 @@ export interface ModulePanelProps {
   onRemoveLut: (lut: LutChoice) => unknown;
   /** Where the recipe's raw denoise stands (null: nothing heard yet). */
   denoise: DenoiseStatus | null;
+  /** Switch to High-res mode (roadmap 10.4): raw denoise `needsHighRes`. */
+  onHighRes?: () => void;
   /** Ask the user for another photo to blend in (multiple exposure); null if they didn't pick one. */
   onChooseExposure: (current: PhotoRef | null) => Promise<PhotoRef | null>;
   /** The other photos recipes refer to that can't be had, by SHA-256. */

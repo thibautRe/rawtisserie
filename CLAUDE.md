@@ -554,6 +554,18 @@ documentation site) are in docs/guide/.
   with the recipe's `SensorMapping` (`focusView`, `useFocusView`). The overlay's opacity
   curve is in `focusOverlay.ts` and `examples/focus.rs`, which draws it over photos:
   look at them after changing the measure.
+- Fast mode (roadmap 10.4): a RAW file's fast copy (`fast.rs`, `RTFAST1`, a few MB: the
+  mosaic binned by `fast::block`, 10 bits, predicted and deflated, with a `PhotoHeader` of
+  what decoding read) opens at the original's size (`Source::Fast`: each photosite reads
+  its cell), so recipes, shapes and the sensor mapping are the same on both. Anything that
+  reads samples must work on it, or refuse it (`denoise::supported`). The server makes it
+  in the zoom worker on first ask and keeps it at `fast/<storage key>.<FAST_FORMAT>`
+  (`photos/fast.ts`), deleted with the photo. Bump `FAST_FORMAT` when the format changes,
+  and remove the old format's files with it: `deleteFast` only knows the current key. In the app, `LibraryDeveloper` chooses what to
+  open (`chooseOpening`, `develop/fastMode.ts`) and swaps the original in
+  (`HighResDownload`); `DeveloperView`'s `fast` renders again on the swap, and what needs
+  the original (exports, raw denoise's `needsHighRes`, focus areas) asks for it. The app
+  says "Fast mode" and "High-res", never "proxy". In a browser: `test:library`'s Fast mode cases.
 - White balance is colour calibration's job: the base image is balanced for D65 light
   (camera reference multipliers), and every recipe has a `colorCalibration` instance
   adapting from the as-shot light. A recipe without it renders D65-balanced colours.

@@ -111,7 +111,11 @@ export type WorkerRequest =
 
 /** Where the recipe's raw denoise stands (`Developer.denoiseStatus`), as the page sees it. */
 export interface DenoiseStatus {
-  state: 'off' | 'unsupported' | 'needsModel' | 'needsOriginal' | 'pending' | 'ready';
+  /**
+   * `needsHighRes`: the page's, never the worker's: the photo is in Fast mode (roadmap
+   * 10.4), whose copy can't be denoised (the worker says `unsupported`).
+   */
+  state: 'off' | 'unsupported' | 'needsModel' | 'needsOriginal' | 'needsHighRes' | 'pending' | 'ready';
   /** The model's id (`needsModel`). */
   model?: string;
   /** Tiles done and in all (`pending`). */
@@ -180,7 +184,8 @@ export interface ToneCurveInput {
 export type IlluminantDetection = 'surfaces' | 'edges';
 
 export type WorkerResponse =
-  | { type: 'loaded'; id: number; metadata: PhotoMetadata; ms: number }
+  /** `fastBlock`: what a fast copy's sample stands for (roadmap 10.4), 1 for a file. */
+  | { type: 'loaded'; id: number; metadata: PhotoMetadata; fastBlock: number; ms: number }
   | {
       type: 'rendered';
       id: number;
