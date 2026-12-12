@@ -255,9 +255,9 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
   Ansel's model, homogeneous, isn't), and a smaller tile while a grain slider is dragged
   (each step simulates again: 70–170 ms natively).
 
-### 4.20 Film color (L) — started
+### 4.20 Film color (L) — mostly done
 
-> **Started** on the `film-color` branch (2026-12-11). First built as a module of its own
+> **Built** 2026-12-11 (on `main`; the `film-color` branch is merged and gone). First built as a module of its own
 > (log-space crosstalk, a tint and saturation per range, luminance kept); dropped because
 > it overlapped colour balance (its tints and saturation) and the mixers (its crosstalk).
 > What was new went into them instead: **log mixing** (`logMix`, `ops/log_mix.rs`, the
