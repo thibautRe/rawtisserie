@@ -105,13 +105,14 @@ async function ownExport(ownerId: string, id: string): Promise<ExportRow> {
 /** The versions a target holds, in its order: the ids' as given, a filter's as the library sorts it. */
 async function targetIds(ownerId: string, target: Target): Promise<string[]> {
   if ('ids' in target) {
-    const rows = await db.query(sql`SELECT v.id FROM ${VERSIONS_FROM} WHERE ${targetClause(ownerId, target)}`);
+    const rows = await db.query(sql`SELECT v.id FROM ${VERSIONS_FROM} WHERE ${await targetClause(ownerId, target)}`);
     const found = new Set(rows.map((r) => r.id as string));
     return [...new Set(target.ids)].filter((id) => found.has(id));
   }
+  const where = await targetClause(ownerId, target);
   const rows = await db.query(sql`
-    SELECT v.id FROM ${VERSIONS_FROM} WHERE ${targetClause(ownerId, target)}
-    ORDER BY ${orderBy(parseLibraryQuery(target.filter))}
+    SELECT v.id FROM ${VERSIONS_FROM} WHERE ${where}
+    ORDER BY ${orderBy(ownerId, parseLibraryQuery(target.filter))}
     LIMIT ${MAX_SERVER_EXPORT + 1}`);
   return rows.map((r) => r.id as string);
 }

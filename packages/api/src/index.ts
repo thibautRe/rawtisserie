@@ -97,7 +97,17 @@ export const FLAG_FILTERS = ['picked', 'rejected', 'unflagged'] as const;
  * `photos/query.ts`, one for each) and agents' `search_photos` all read this list.
  */
 export const LIBRARY_SORTS = [
-  { value: 'capturedDesc', label: 'Newest first', description: 'Most recently captured first (the default)' },
+  {
+    value: 'relevance',
+    label: 'Best match',
+    description:
+      'The default. With a search: photos with its text first, then those its description fits best (then newest); without one, newest first',
+  },
+  {
+    value: 'capturedDesc',
+    label: 'Newest first',
+    description: 'Most recently captured first (the order without a search by default)',
+  },
   { value: 'capturedAsc', label: 'Oldest first', description: 'Earliest captured first' },
   { value: 'importedDesc', label: 'Recently imported', description: 'Most recently imported first' },
   {

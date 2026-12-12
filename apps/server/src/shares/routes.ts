@@ -174,7 +174,7 @@ const memberDto = (m: MemberRow): ShareMember => ({
 /** How many versions a share shows now. */
 async function countIn(scope: Scope): Promise<number> {
   const [{ count }] = (await db.query(sql`
-    SELECT count(*)::int AS count FROM ${VERSIONS_FROM} WHERE ${whereClause(scope, {})}`)) as [{ count: number }];
+    SELECT count(*)::int AS count FROM ${VERSIONS_FROM} WHERE ${await whereClause(scope, {})}`)) as [{ count: number }];
   return count;
 }
 
@@ -205,7 +205,7 @@ async function shareQuery(ownerId: string, target: Target): Promise<string> {
   } else {
     const rows = await db.query(sql`
       SELECT v.id FROM ${VERSIONS_FROM}
-      WHERE ${listClause(ownerId, parseLibraryQuery(target.filter), target.keep)} AND v.id <> ALL(${target.except}::uuid[])
+      WHERE ${await listClause(ownerId, parseLibraryQuery(target.filter), target.keep)} AND v.id <> ALL(${target.except}::uuid[])
       LIMIT ${MAX_SHARE_IDS + 1}`);
     ids = rows.map((r) => r.id as string);
   }
@@ -270,10 +270,12 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
       (
         await db.query(
           sql.join(
-            shares.map(
-              (share) => sql`
-                SELECT ${share.id}::uuid AS id WHERE EXISTS (
-                  SELECT 1 FROM ${VERSIONS_FROM} WHERE ${whereClause(scopeOf(share), {})} AND v.id = ${id})`,
+            await Promise.all(
+              shares.map(
+                async (share) => sql`
+                  SELECT ${share.id}::uuid AS id WHERE EXISTS (
+                    SELECT 1 FROM ${VERSIONS_FROM} WHERE ${await whereClause(scopeOf(share), {})} AND v.id = ${id})`,
+              ),
             ),
             sql` UNION ALL `,
           ),
@@ -517,13 +519,14 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
     const { key, id } = Key.extend(Id.shape).parse(request.params);
     const access = await accessOf(request, key);
     const row = await findInScope(access.scope, id);
+    const inScope = await whereClause(access.scope, {});
     const [photo, history, siblings] = await Promise.all([
       photos(db).findOne({ id: row.photo_id }),
       // All of it, as stored: a share can show how a photo was developed.
       historyEntries(db).find({ version_id: id }).orderByAsc('seq').all(),
       // Its photo's other versions in the share.
       db.query(sql`
-        SELECT v.* FROM ${VERSIONS_FROM} WHERE v.photo_id = ${row.photo_id} AND ${whereClause(access.scope, {})}
+        SELECT v.* FROM ${VERSIONS_FROM} WHERE v.photo_id = ${row.photo_id} AND ${inScope}
         ORDER BY v.position, v.id`) as Promise<Versions[]>,
     ]);
     return sharedVersionDetailDto(row, photo!, history, siblings, access.as);
@@ -588,7 +591,7 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
     const access = await accessOf(request, key);
     originalsAllowed(access);
     const [inScope] = await db.query(sql`
-      SELECT 1 FROM ${VERSIONS_FROM} WHERE p.id = ${id} AND ${whereClause(access.scope, {})} LIMIT 1`);
+      SELECT 1 FROM ${VERSIONS_FROM} WHERE p.id = ${id} AND ${await whereClause(access.scope, {})} LIMIT 1`);
     return sendOriginal(reply, inScope ? await photos(db).findOne({ id }) : null);
   });
 
@@ -598,10 +601,10 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
    * whole, so any of their entries counts (`current`: the current recipes only, which
    * are asked first, being far fewer to read).
    */
-  const referencedIn = (scope: Scope, value: string, current: boolean) => sql`EXISTS (
+  const referencedIn = async (scope: Scope, value: string, current: boolean) => sql`EXISTS (
     SELECT 1 FROM ${VERSIONS_FROM}
       JOIN history_entries h ON h.version_id = v.id ${current ? sql`AND h.seq = v.history_end` : sql``}
-    WHERE ${whereClause(scope, {})} AND strpos(h.recipe::text, ${JSON.stringify(value)}) > 0)`;
+    WHERE ${await whereClause(scope, {})} AND strpos(h.recipe::text, ${JSON.stringify(value)}) > 0)`;
   /** Whether `found` finds it among the current recipes, else among the whole histories. */
   const inCurrentThenAll = async <T>(found: (current: boolean) => Promise<T | undefined>) =>
     (await found(true)) ?? (await found(false));
@@ -619,8 +622,8 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
         (
           (await db.query(sql`
             SELECT p.id FROM photos p WHERE p.owner_id = ${access.share.owner_id} AND p.sha256 = ${sha256}
-              AND (EXISTS (SELECT 1 FROM ${VERSIONS_FROM} WHERE p.sha256 = ${sha256} AND ${whereClause(access.scope, {})})
-                OR ${referencedIn(access.scope, sha256, current)})
+              AND (EXISTS (SELECT 1 FROM ${VERSIONS_FROM} WHERE p.sha256 = ${sha256} AND ${await whereClause(access.scope, {})})
+                OR ${await referencedIn(access.scope, sha256, current)})
             LIMIT 1`)) as { id: string }[]
         )[0],
     );
@@ -640,7 +643,7 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
             (
               await db.query(sql`
                 SELECT 1 FROM user_luts WHERE owner_id = ${access.share.owner_id} AND lut_id = ${lutId}
-                  AND ${referencedIn(access.scope, lutId, current)} LIMIT 1`)
+                  AND ${await referencedIn(access.scope, lutId, current)} LIMIT 1`)
             )[0],
         );
         if (!owned) throw notFound('LUT not found');

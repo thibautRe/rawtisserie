@@ -153,6 +153,17 @@ documentation site) are in docs/guide/.
   their collection. The import review sorts new photos (`importCollections.ts`, capture
   times read in the browser by `captureTime.ts`, since the server learns them only when
   it renders); the sidebar's block (`CollectionFilter.tsx`) never scrolls on its own.
+- Search by description (roadmap 8.16, `apps/server/src/embeddings/`): each version's
+  thumbnail is embedded by SigLIP 2 (onnxruntime-node, models in `models/embeddings`,
+  `scripts/fetch-embedding-models.sh`) into `version_embeddings` (pgvector; the database
+  image is `deploy/db`, Alpine with pgvector built in), in the background after each
+  render (`EmbeddingQueue`, told by the render queue). The library's `q` runs the text
+  search and the description search together (`parseSearch`: `tag:`, `file:`… search one
+  field). `whereClause`, `listClause` and `targetClause` are async (a search embeds its
+  text first): always await them, since a promise left in a `sql` template type-checks.
+  The `relevance` sort (the default; newest first without a search) reads the search
+  `whereClause` made, so build the where before `orderBy`. Without the models, searches
+  match text only. A new model is a new `EMBEDDING_MODEL`: every version is embedded again.
 - Library actions on a selection take a `Target` (roadmap 8.13): ids, or `{ filter, except }`
   when Ctrl+A selected everything the filters match (`useGridSelection`'s `target()`).
   Server routes resolve it with `targetClause` (`photos/query.ts`) in their own query; a

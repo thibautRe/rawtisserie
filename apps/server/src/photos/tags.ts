@@ -251,7 +251,7 @@ export async function tagRoutes(app: FastifyInstance) {
   /** Every tag in the user's library, most used first (then those of the tag manager no photo has): for completing tags as they're typed. */
   app.get('/api/tags', { config: { mcp: agents('list_tags') } }, async (request) => {
     const user = currentUser(request);
-    const where = whereClause(user.id, PhotoFilters.parse({}));
+    const where = await whereClause(user.id, PhotoFilters.parse({}));
     return db.query(sql`
       SELECT value, max(count)::int AS count FROM (
         SELECT t AS value, count(*) AS count FROM ${VERSIONS_FROM}, unnest(v.tags) t WHERE ${where} GROUP BY 1

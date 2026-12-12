@@ -244,7 +244,7 @@ export async function merge(
     }
   } else {
     const ids = (await tx.query(sql`
-      SELECT v.id FROM ${VERSIONS_FROM} WHERE ${targetClause(ownerId, body.find!)} LIMIT ${MAX_MERGE + 1}`)) as {
+      SELECT v.id FROM ${VERSIONS_FROM} WHERE ${await targetClause(ownerId, body.find!)} LIMIT ${MAX_MERGE + 1}`)) as {
       id: string;
     }[];
     if (ids.length > MAX_MERGE) throw badRequest(`At most ${MAX_MERGE} sources at once (narrow the filters)`);

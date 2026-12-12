@@ -163,7 +163,7 @@ export async function sendRoutes(app: FastifyInstance, { runner }: { runner: Tra
         INSERT INTO transfer_items (transfer_id, version_id, position)
         SELECT ${t!.id}, v.id, row_number() OVER (ORDER BY p.created_at, p.id, v.position, v.id)
         FROM versions v JOIN photos p ON p.id = v.photo_id
-        WHERE ${'everything' in body ? sql`p.owner_id = ${user.id} AND v.trashed_at IS NULL` : targetClause(user.id, body)}`);
+        WHERE ${'everything' in body ? sql`p.owner_id = ${user.id} AND v.trashed_at IS NULL` : await targetClause(user.id, body)}`);
         return t!.id;
       });
       runner.kick();

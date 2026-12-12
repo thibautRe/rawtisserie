@@ -659,7 +659,7 @@ test('the film roll lists the photos of a filter set just before opening one', a
   await open('/');
   await cards().first().waitFor();
   assert.equal(await cards().count(), 6);
-  await page.getByPlaceholder('Search filename').fill('beach');
+  await page.getByPlaceholder('Search names').fill('beach');
   await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
   await cards().first().dblclick();
   await page.waitForURL(/\/versions\/v\d\/develop/);
@@ -892,7 +892,7 @@ test('going back restores the filter, and the roll follows a new one', async () 
   await page.waitForURL((u) => u.pathname === '/');
   assert.equal(new URL(page.url()).searchParams.get('q'), 'city');
   // The search box shows the restored filter; clear it and open another photo.
-  await page.getByPlaceholder('Search filename').fill('');
+  await page.getByPlaceholder('Search names').fill('');
   await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 6);
   await cards().first().dblclick();
   await page.waitForURL(/\/develop/);
@@ -1703,7 +1703,7 @@ test('a multiple exposure blends in a photo picked from the library (4.16)', { s
   await choose.click();
   // The library's grid, on the filters the library was left with.
   const dialog = page.getByRole('dialog', { name: 'Blend in another photo' });
-  const searchBox = dialog.getByPlaceholder('Search filename, title, tags, collections…');
+  const searchBox = dialog.getByPlaceholder('Search names, tags… or describe a photo');
   assert.equal(await searchBox.inputValue(), 'beach');
   await dialog.locator('[data-photo-id="v3"]').dblclick();
   await dialog.waitFor({ state: 'detached' });
@@ -2825,14 +2825,14 @@ test('Clear all leaves the trees unfolded where they showed a picked collection 
 
 test('the search box shows the filters’ query, and Enter searches for it alone', async () => {
   await open('/?q=beach&tag=People%7CAlice&sort=filename');
-  const box = () => page.getByPlaceholder('Search filename, title, tags, collections…');
+  const box = () => page.getByPlaceholder('Search names, tags… or describe a photo');
   await box().waitFor();
   assert.equal(await box().inputValue(), 'beach');
   // Cleared with the rest: the box doesn't keep a query that isn't applied.
   await page.getByRole('button', { name: 'Clear all' }).click();
   await page.waitForURL((u) => u.search === '?sort=filename');
   await page.waitForFunction(
-    () => (document.querySelector('input[placeholder^="Search filename"]') as HTMLInputElement).value === '',
+    () => (document.querySelector('input[placeholder^="Search names"]') as HTMLInputElement).value === '',
   );
   // Typed with filters on, Enter leaves the query alone (and the sort).
   await open('/?q=bea&tag=People%7CAlice&sort=filename');
@@ -2855,7 +2855,7 @@ test('the search box searches once typing pauses, not on every key', async () =>
   };
   page.on('request', onRequest);
   try {
-    await page.getByPlaceholder('Search filename').pressSequentially('beach', { delay: 40 });
+    await page.getByPlaceholder('Search names').pressSequentially('beach', { delay: 40 });
     await page.waitForURL((u) => u.searchParams.get('q') === 'beach');
     await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
     assert.deepEqual([...new Set(queries)], ['beach']);
@@ -3049,7 +3049,7 @@ test('back from the developer, the library is where it was, and a filter then sh
   assert.ok((await cardsOnScreen()) > 0, 'no photo on screen');
 
   // A filter with a few photos, without scrolling first: they're on screen.
-  await page.getByPlaceholder('Search filename').fill('many-599');
+  await page.getByPlaceholder('Search names').fill('many-599');
   await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 1);
   await page.waitForTimeout(300);
   assert.equal(await cardsOnScreen(), 1);
@@ -3328,14 +3328,14 @@ test('Ctrl+A selects every photo the filters match, loaded or not; actions on it
   await page.getByText('1 of 600 photos').waitFor();
   await page.keyboard.press('Control+a');
   await page.getByText('All 600 photos selected').waitFor();
-  await page.getByPlaceholder('Search filename').fill('many-5');
+  await page.getByPlaceholder('Search names').fill('many-5');
   await page.getByText('111 photos', { exact: true }).waitFor();
 
   // The trash too, with an Undo for all of them.
-  await page.getByPlaceholder('Search filename').fill('many');
+  await page.getByPlaceholder('Search names').fill('many');
   await page.getByText('600 photos', { exact: true }).waitFor();
   // Not the search's text: the grid's.
-  await page.getByPlaceholder('Search filename').blur();
+  await page.getByPlaceholder('Search names').blur();
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Delete');
   await dialog.getByText('Move 600 photos to the trash?').waitFor();

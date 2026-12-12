@@ -41,10 +41,17 @@ each time.
 
 ### Finding
 
+- **Search** finds the words in file names, titles, descriptions, tags, collections,
+  cameras and lenses, and photos that look like what they describe: "a cat on a sofa",
+  "snow", "un gâteau d'anniversaire" (any language). Photos with the words come first,
+  then those the description fits best. `tag:`, `file:`, `camera:`, `lens:` or
+  `collection:` search one field only (`tag:"New York"`, quoted when it has spaces).
+  New photos can be searched by description a few seconds after their preview is made.
 - Filter by camera, lens, ISO, focal length, aperture, file format (all RAW files, all
   images, or some formats), date, collection, rating range, flags, labels and tags. Tags can be combined: all of them, any of them, or excluded (from a tag's menu).
 - Save filters to come back to them.
-- Sort by capture date, import, last edit, rating or file name, or shuffle (**Random**:
+- Sort by capture date (the default), import, last edit, rating or file name, by best
+  match while searching (the default then), or shuffle (**Random**:
   the order stays put while you browse, page after page and in the loupe; the shuffle
   button beside it reshuffles).
 - The address has the filters and, when one photo is selected, that photo: bookmark it

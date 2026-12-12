@@ -236,8 +236,8 @@ export async function photoRoutes(
   // ── Library (versions) ────────────────────────────────────────────────────
 
   /** A page of the user's library, the versions kept (`listClause`) listed too. */
-  const listPage = (ownerId: string, q: ListQuery, keep: readonly string[] = []): Promise<VersionPage> =>
-    libraryPage({ ownerId }, q, versionDto, { where: listClause(ownerId, q, keep), keep });
+  const listPage = async (ownerId: string, q: ListQuery, keep: readonly string[] = []): Promise<VersionPage> =>
+    libraryPage({ ownerId }, q, versionDto, { where: await listClause(ownerId, q, keep), keep });
 
   app.get('/api/versions', { config: { mcp: agents('search_photos') } }, async (request) =>
     listPage(currentUser(request).id, PhotoListQuery.parse(request.query)),
@@ -342,7 +342,7 @@ export async function photoRoutes(
     const [matched, updated] = await db.tx(async (tx) => {
       // Read once, before anything changes: a filter may be on what the change sets (the lens).
       const targeted = (await tx.query(sql`
-        SELECT v.id, v.photo_id FROM ${VERSIONS_FROM} WHERE ${targetClause(user.id, target)}`)) as {
+        SELECT v.id, v.photo_id FROM ${VERSIONS_FROM} WHERE ${await targetClause(user.id, target)}`)) as {
         id: string;
         photo_id: string;
       }[];
@@ -382,7 +382,7 @@ export async function photoRoutes(
     const trashed = await db.query(sql`
       UPDATE versions SET trashed_at = now(), updated_at = now(),
         trashed_via = ${request.actingAgent ? 'agent' : 'app'}, trashed_via_name = ${request.actingAgent}
-      WHERE id IN (SELECT v.id FROM ${VERSIONS_FROM} WHERE ${targetClause(user.id, target)})
+      WHERE id IN (SELECT v.id FROM ${VERSIONS_FROM} WHERE ${await targetClause(user.id, target)})
       RETURNING id`);
     return { trashed: trashed.map((v) => v.id as string) };
   });
@@ -405,10 +405,11 @@ export async function photoRoutes(
         })
         .parse(request.body);
       const query = parseLibraryQuery(filter);
+      const where = await listClause(user.id, query, keep);
       const rows = await db.query(sql`
       SELECT v.id FROM ${VERSIONS_FROM}
-      WHERE ${listClause(user.id, query, keep)} AND v.id <> ALL(${except}::uuid[])
-      ORDER BY ${orderBy(query)}`);
+      WHERE ${where} AND v.id <> ALL(${except}::uuid[])
+      ORDER BY ${orderBy(user.id, query)}`);
       return { ids: rows.map((r) => r.id as string) };
     },
   );

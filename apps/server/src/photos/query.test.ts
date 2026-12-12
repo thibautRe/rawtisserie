@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ListRequest, Target, normalizeFilterQuery, parseLibraryQuery, parseListQuery } from './query.ts';
+import { ListRequest, Target, normalizeFilterQuery, parseLibraryQuery, parseListQuery, parseSearch } from './query.ts';
 
 test("the library's query string reads as /api/versions' does: repeated keys are lists", () => {
   const q = parseLibraryQuery('q=beach&tag=People&tag=Places%7CParis&flag=picked&ratingMin=3&sort=filename');
@@ -11,10 +11,33 @@ test("the library's query string reads as /api/versions' does: repeated keys are
   assert.equal(q.sort, 'filename');
 });
 
-test('an empty query string is the whole library, newest first', () => {
+test('an empty query string is the whole library, by relevance: newest first without a search', () => {
   const q = parseLibraryQuery('');
-  assert.equal(q.sort, 'capturedDesc');
+  assert.equal(q.sort, 'relevance');
   assert.equal(q.tag, undefined);
+});
+
+test("a search's fields are taken out of its text, quoted or not, any case", () => {
+  assert.deepEqual(parseSearch('a cat'), { text: 'a cat', fields: [] });
+  assert.deepEqual(parseSearch('tag:People|Alice  on the beach File:DSC0'), {
+    text: 'on the beach',
+    fields: [
+      ['tag', 'People|Alice'],
+      ['file', 'DSC0'],
+    ],
+  });
+  assert.deepEqual(parseSearch('tag:"New York" collection:"Japan'), {
+    text: '',
+    fields: [
+      ['tag', 'New York'],
+      ['collection', 'Japan'],
+    ],
+  });
+  // Not a field: within a word, an unknown one, or empty.
+  assert.deepEqual(parseSearch('ratio 16:9 phototag:x url:y tag:'), {
+    text: 'ratio 16:9 phototag:x url:y tag:',
+    fields: [],
+  });
 });
 
 test('"no tags" is its own filter', () => {

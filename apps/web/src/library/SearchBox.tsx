@@ -39,7 +39,12 @@ export function SearchBox({ search }: { search: LibrarySearch }) {
     <InputGroup startElement={<Search size={14} />} maxW={{ md: 'xs' }} flex={{ base: '1', md: 'initial' }}>
       <Input
         size={HEADER_SIZE}
-        placeholder="Search filename, title, tags, collections…"
+        placeholder="Search names, tags… or describe a photo"
+        title={
+          'Finds the words in file names, titles, tags and collections, and photos that look like what they ' +
+          'describe. tag:, file:, camera:, lens: or collection: search that one field (quote what has spaces: ' +
+          'tag:"New York")'
+        }
         value={text}
         onChange={(e) => {
           const value = e.target.value;

@@ -12,6 +12,7 @@ import {
 import { sql, type SQLQuery } from '@databases/pg';
 import { z } from 'zod';
 import { badRequest } from '../errors.ts';
+import { describedBy, describedScore, describedSearch, lastDescribedSearch } from '../embeddings/search.ts';
 import { collectionSubtree, collectionsNamedLike } from './collections.ts';
 import { SEPARATOR } from './tags.ts';
 
@@ -42,7 +43,7 @@ export const PhotoFilters = z.object({
     .trim()
     .optional()
     .describe(
-      'Words in the file name, title, description, camera, lens, tags or collections (a collection finds the photos under it too)',
+      'Words in the file name, title, description, camera, lens, tags or collections (a collection finds the photos under it too), and a description of what photos show ("a cat on a sofa", in any language): photos matching the text first with the relevance sort, then those the description fits best. Prefixes search one field only, without the description: tag:, file:, camera:, lens:, collection: (quote values with spaces: tag:"New York")',
     ),
   /** Original file names without their extension, any of them, case ignored. */
   stem: z
@@ -128,7 +129,7 @@ export type PhotoFilters = z.infer<typeof PhotoFilters>;
  * Capture times tie within a burst: many cameras (Sony's) record whole seconds only. The
  * file name's counter orders those, in the same direction as the date.
  */
-const FIXED_SORTS: Record<Exclude<LibrarySort, 'random'>, SQLQuery> = {
+const FIXED_SORTS: Record<Exclude<LibrarySort, 'random' | 'relevance'>, SQLQuery> = {
   capturedDesc: sql`p.captured_at DESC NULLS LAST, p.original_filename DESC, p.id, v.position, v.id`,
   capturedAsc: sql`p.captured_at ASC NULLS LAST, p.original_filename, p.id, v.position, v.id`,
   importedDesc: sql`p.created_at DESC, p.original_filename DESC, p.id, v.position, v.id`,
@@ -147,9 +148,33 @@ export const SORT_VALUES = LIBRARY_SORTS.map((s) => s.value) as [LibrarySort, ..
  * seed gives the same order, so pages (`offset`), positions and the film roll agree,
  * and a new seed shuffles again.
  */
-export function orderBy({ sort, seed }: { sort: LibrarySort; seed?: string | undefined }): SQLQuery {
+export function orderBy(
+  owner: string | Scope,
+  { sort, seed, q }: { sort: LibrarySort; seed?: string | undefined; q?: string | undefined },
+): SQLQuery {
   if (sort === 'random') return sql`md5(${seed ?? ''}::text || v.id::text), v.id`;
+  if (sort === 'relevance') return relevance(owner, q);
   return FIXED_SORTS[sort];
+}
+
+/**
+ * `relevance`: with a search, the versions whose text it's in first, then by how well its
+ * description fits them (`whereClause` searched it before, so it's at hand); then, and
+ * without one, newest first.
+ */
+function relevance(owner: string | Scope, q: string | undefined): SQLQuery {
+  const { text } = parseSearch(q ?? '');
+  if (!text) return FIXED_SORTS.capturedDesc;
+  const { ownerId, hideMetadata } = typeof owner === 'string' ? { ownerId: owner } : owner;
+  const described = lastDescribedSearch(ownerId, text);
+  return sql.join(
+    [
+      sql`(${textCondition(ownerId, text, !!hideMetadata)}) IS TRUE DESC`,
+      ...(described ? [sql`${describedScore(described)} DESC NULLS LAST`] : []),
+      FIXED_SORTS.capturedDesc,
+    ],
+    sql`, `,
+  );
 }
 
 /** `random`'s seed: a short word, any one. */
@@ -161,7 +186,8 @@ export const SortSeed = z
   .describe('For the random sort: the same seed gives the same order (keep it to page through), another reshuffles');
 
 export const PhotoListQuery = PhotoFilters.extend({
-  sort: z.enum(SORT_VALUES).default('capturedDesc'),
+  // Without a search, the same order as `capturedDesc`.
+  sort: z.enum(SORT_VALUES).default('relevance'),
   seed: SortSeed,
   limit: z.coerce.number().int().min(1).max(500).default(200),
   offset: z.coerce.number().int().min(0).default(0),
@@ -249,21 +275,78 @@ export function parseShareQuery(query: string): PhotoFilters {
   return ShareFilters.parse(queryFields(query));
 }
 
-export function whereClause(owner: string | Scope, filters: PhotoFilters): SQLQuery {
+/**
+ * The search's fields (`PhotoFilters.q`): `tag:x`, `file:x`… search that field only, and
+ * the rest is text, searched in every field and as a description of what photos show.
+ */
+export const SEARCH_FIELDS = ['tag', 'file', 'camera', 'lens', 'collection'] as const;
+type SearchField = (typeof SEARCH_FIELDS)[number];
+const FIELD = new RegExp(`(?<=^|\\s)(${SEARCH_FIELDS.join('|')}):(?:"([^"]*)"?|(\\S+))`, 'gi');
+
+/** A search (`q`) as its fields' values and its text. */
+export function parseSearch(q: string): { text: string; fields: [SearchField, string][] } {
+  const fields: [SearchField, string][] = [];
+  const text = q.replace(FIELD, (_, field: string, quoted?: string, word?: string) => {
+    const value = (quoted ?? word ?? '').trim();
+    if (value) fields.push([field.toLowerCase() as SearchField, value]);
+    return ' ';
+  });
+  return { text: text.trim().replace(/\s+/g, ' '), fields };
+}
+
+const likeOf = (value: string) => `%${value.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+const tagLike = (like: string) => sql`EXISTS (SELECT 1 FROM unnest(v.tags) t WHERE t ILIKE ${like})`;
+/** A collection's name finds the photos in it and under it. */
+const collectionLike = (ownerId: string, like: string) =>
+  sql`p.collection_id IN ${collectionsNamedLike(ownerId, like)}`;
+
+/** `text` is in one of the version's fields (tags and collections only where they show). */
+function textCondition(ownerId: string, text: string, hideMetadata: boolean): SQLQuery {
+  const like = likeOf(text);
+  const filed = hideMetadata ? sql`` : sql` OR ${tagLike(like)} OR ${collectionLike(ownerId, like)}`;
+  return sql`(p.original_filename ILIKE ${like} OR v.name ILIKE ${like} OR v.title ILIKE ${like}
+    OR v.description ILIKE ${like} OR p.camera_model ILIKE ${like} OR p.lens ILIKE ${like}${filed})`;
+}
+
+/** One field's value (`tag:x`), or null for a field that doesn't show (a share without metadata). */
+function fieldCondition(ownerId: string, field: SearchField, value: string, hideMetadata: boolean): SQLQuery | null {
+  const like = likeOf(value);
+  switch (field) {
+    case 'tag':
+      return hideMetadata ? null : tagLike(like);
+    case 'collection':
+      return hideMetadata ? null : collectionLike(ownerId, like);
+    case 'file':
+      return sql`p.original_filename ILIKE ${like}`;
+    case 'camera':
+      return sql`p.camera_model ILIKE ${like}`;
+    case 'lens':
+      return sql`p.lens ILIKE ${like}`;
+  }
+}
+
+/** The search's conditions: every field's, and its text in a field or describing the photo. */
+async function searchConditions(ownerId: string, q: string, hideMetadata: boolean): Promise<SQLQuery[]> {
+  const { text, fields } = parseSearch(q);
+  const c = fields.flatMap(([field, value]) => fieldCondition(ownerId, field, value, hideMetadata) ?? []);
+  if (text) {
+    const described = await describedSearch(ownerId, text);
+    const inText = textCondition(ownerId, text, hideMetadata);
+    c.push(described ? sql`(${inText} OR ${describedBy(described)})` : inText);
+  }
+  return c;
+}
+
+/**
+ * The filters as a condition over `versions v JOIN photos p` (`VERSIONS_FROM`), in the
+ * owner's library or a share's scope. Async: a search by description embeds its text first.
+ */
+export async function whereClause(owner: string | Scope, filters: PhotoFilters): Promise<SQLQuery> {
   const { ownerId, within, hideMetadata } = typeof owner === 'string' ? { ownerId: owner } : owner;
   const f = hideMetadata ? withoutMetadata(filters) : filters;
   const c: SQLQuery[] = [sql`p.owner_id = ${ownerId}`, sql`v.trashed_at IS NULL`];
-  if (within) c.push(sql`(${whereClause(ownerId, within)})`);
-  if (f.q) {
-    const like = `%${f.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-    // Tags and collections (a collection's name finds the photos in it and under it).
-    const filed = hideMetadata
-      ? sql``
-      : sql` OR EXISTS (SELECT 1 FROM unnest(v.tags) t WHERE t ILIKE ${like})
-        OR p.collection_id IN ${collectionsNamedLike(ownerId, like)}`;
-    c.push(sql`(p.original_filename ILIKE ${like} OR v.name ILIKE ${like} OR v.title ILIKE ${like}
-      OR v.description ILIKE ${like} OR p.camera_model ILIKE ${like} OR p.lens ILIKE ${like}${filed})`);
-  }
+  if (within) c.push(sql`(${await whereClause(ownerId, within)})`);
+  if (f.q) c.push(...(await searchConditions(ownerId, f.q, !!hideMetadata)));
   if (f.stem?.length) c.push(sql`lower(${STEM}) = ANY(${f.stem.map((n) => n.toLowerCase())}::text[])`);
   if (f.camera?.length) c.push(sql`p.camera_model = ANY(${f.camera})`);
   if (f.lens?.length) c.push(sql`p.lens = ANY(${f.lens})`);
@@ -360,8 +443,12 @@ export const MAX_KEPT = 5000;
 export const Kept = z.array(z.uuid()).max(MAX_KEPT);
 
 /** `whereClause`, and the versions kept (`Kept`) among the owner's outside the trash. */
-export function listClause(ownerId: string, f: PhotoFilters, keep: readonly string[] | undefined): SQLQuery {
-  const where = whereClause(ownerId, f);
+export async function listClause(
+  ownerId: string,
+  f: PhotoFilters,
+  keep: readonly string[] | undefined,
+): Promise<SQLQuery> {
+  const where = await whereClause(ownerId, f);
   if (!keep?.length) return where;
   return sql`(${where} OR (p.owner_id = ${ownerId} AND v.trashed_at IS NULL AND v.id = ANY(${keep}::uuid[])))`;
 }
@@ -396,10 +483,10 @@ type _SentTarget = Fits<ApiTarget, z.input<typeof Target>>;
  * The target's versions among the owner's outside the trash: a condition over
  * `versions v JOIN photos p` (`VERSIONS_FROM`).
  */
-export function targetClause(ownerId: string, target: Target): SQLQuery {
+export async function targetClause(ownerId: string, target: Target): Promise<SQLQuery> {
   if ('ids' in target)
     return sql`p.owner_id = ${ownerId} AND v.trashed_at IS NULL AND v.id = ANY(${target.ids}::uuid[])`;
-  return sql`${listClause(ownerId, parseLibraryQuery(target.filter), target.keep)} AND v.id <> ALL(${target.except}::uuid[])`;
+  return sql`${await listClause(ownerId, parseLibraryQuery(target.filter), target.keep)} AND v.id <> ALL(${target.except}::uuid[])`;
 }
 
 /** The filters of a library query string, checked: only the filters' keys, in a stable order. */

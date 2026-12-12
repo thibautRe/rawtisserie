@@ -76,6 +76,7 @@ launch, is done), 4.2's auto-apply rules.
    budget, render queue fairness).
 4. [8.16 subject detection](#816-subject-detection-l-after-10): faces, eyes and
    subjects, which 8.9's focus area waits for.
+   Search by description, its first part, is built (2026-12-12).
 5. **Possible directions, from an agent editing through MCP** (2026-11-30, not planned):
    what it missed for a film look, kept as ideas to weigh rather than commitments.
    - ~~**Film grain**~~: done 2026-12-10 (4.19), before exposure rather than after filmic.
@@ -708,8 +709,24 @@ equalizer (rings of curves, another module). rgb curve comes through as Tones (e
 curve's gain in EV at our nodes, linked through its norm or per channel). Later: Lightroom (`crs:` XMP) and Capture One
 (`.cos`) through the same report and warning.
 
-### 8.16 Subject detection (L, after 1.0)
+### 8.16 Subject detection (L, after 1.0) — search by description built
 
+> **Search by description built** 2026-12-12 (the spike's proposed first step). Each
+> version's thumbnail is embedded by SigLIP 2 (`apps/server/src/embeddings/`: onnxruntime-node,
+> no transformers.js) into `version_embeddings` (pgvector `halfvec(768)`; Postgres built
+> with pgvector on its Alpine image, `deploy/db`), in the background beside the renders:
+> just rendered first, then the library, most recent first; again on each new render or
+> model. The library's one search box runs both: the text in its fields, or a description
+> its embedding fits (`whereClause`, async since: it embeds the query, cached). A version
+> matches when its score is `MARGIN` (0.045) above the query's median over the library:
+> absolute scores don't separate (file names score like cats), standing out does (tuned on
+> the local library: file names, names and gibberish match 0–5 photos). `tag:`, `file:`,
+> `camera:`, `lens:`, `collection:` search one field. A `relevance` sort ("Best match", the
+> default, newest first without a search): text matches, then by score. Agents get it
+> through `q` unchanged. Not done: tag suggestions from neighbours and scene labels (the
+> spike's next steps), the median per share rather than per library, any index (an exact
+> scan per search: fine for thousands of photos per library, to measure at tens).
+>
 > **Spike** 2026-12-12, scene detection only (branch `spike/scenes`, `spikes/scenes/`):
 > transformers.js on onnxruntime-node, the local library's 746 photos from their 320 px
 > thumbnails, against their tags. OpenAI CLIP B/32 (MIT), SigLIP B/16 and SigLIP 2 B/16

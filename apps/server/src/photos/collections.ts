@@ -313,7 +313,7 @@ export async function collectionRoutes(app: FastifyInstance) {
     if (collectionId && !(await collectionPath(db, user.id, collectionId))) throw notFound('Collection not found');
     const moved = await db.query(sql`
       UPDATE photos SET collection_id = ${collectionId}, updated_at = now()
-      WHERE id IN (SELECT v.photo_id FROM ${VERSIONS_FROM} WHERE ${targetClause(user.id, target)})
+      WHERE id IN (SELECT v.photo_id FROM ${VERSIONS_FROM} WHERE ${await targetClause(user.id, target)})
         AND collection_id IS DISTINCT FROM ${collectionId}::uuid
       RETURNING id`);
     return { count: moved.length };

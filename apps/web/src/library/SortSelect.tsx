@@ -12,17 +12,22 @@ const SORTS = LIBRARY_SORTS;
 const UNRATED_SORTS = SORTS.filter((s) => s.value !== 'ratingDesc');
 
 /**
- * The library's sort, kept with its filters (`sort`; none: newest first). The random
+ * The library's sort, kept with its filters (`sort`; none: the best match, which is
+ * newest first without a search, so it's offered only with one). The random
  * sort gets a seed in the address too (`seed`), so its pages, the loupe and the film roll
  * keep one order, and a link shows it; Shuffle picks a new one.
  */
 export function SortSelect({ search }: { search: LibrarySearch }) {
-  const sorts = useLibraryAccess().metadata ? SORTS : UNRATED_SORTS;
-  const asked = search.params.get('sort') ?? 'capturedDesc';
-  const sort = sorts.some((s) => s.value === asked) ? asked : 'capturedDesc';
+  const searching = !!search.params.get('q');
+  const byDefault = searching ? 'relevance' : 'capturedDesc';
+  const asked = search.params.get('sort') ?? byDefault;
+  const sorts = (useLibraryAccess().metadata ? SORTS : UNRATED_SORTS).filter(
+    (s) => s.value !== 'relevance' || searching || asked === 'relevance',
+  );
+  const sort = sorts.some((s) => s.value === asked) ? asked : byDefault;
   const choose = (value: string) =>
     search.edit((next) => {
-      if (value === 'capturedDesc') next.delete('sort');
+      if (value === byDefault || value === 'relevance') next.delete('sort');
       else next.set('sort', value);
       if (value === 'random') next.set('seed', newSortSeed());
       else next.delete('seed');

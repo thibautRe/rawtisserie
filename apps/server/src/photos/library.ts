@@ -7,6 +7,7 @@
 import type { Facets, Photo, VersionPage, VersionPosition } from '@rawtisserie/api';
 import type { FastifyReply } from 'fastify';
 import type { Readable } from 'node:stream';
+import type { SQLQuery } from '@databases/pg';
 import { db, sql } from '../db.ts';
 import { HttpError, notFound } from '../errors.ts';
 import type Photos from '../__generated__/photos.ts';
@@ -32,7 +33,7 @@ type ListQuery = z.infer<typeof PhotoListQuery>;
 export async function findInScope(scope: Scope, id: string): Promise<VersionRow> {
   const [row] = (await db.query(sql`
     SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM}
-    WHERE v.id = ${id} AND ${whereClause(scope, {})}`)) as VersionRow[];
+    WHERE v.id = ${id} AND ${await whereClause(scope, {})}`)) as VersionRow[];
   if (!row) throw notFound('Photo not found');
   return row;
 }
@@ -47,21 +48,21 @@ export async function listPage(
   scope: Scope,
   q: ListQuery,
   dto: (row: VersionRow) => Photo,
-  {
-    where = whereClause(scope, q),
-    keep = [],
-  }: { where?: ReturnType<typeof whereClause>; keep?: readonly string[] } = {},
+  { where: given, keep = [] }: { where?: SQLQuery; keep?: readonly string[] } = {},
 ): Promise<VersionPage> {
+  // Before the order: it reads the search `whereClause` made (`orderBy`'s relevance).
+  const [filtered, inScope] = await Promise.all([whereClause(scope, q), whereClause(scope, {})]);
+  const where = given ?? filtered;
   const [rows, [{ count }], outside] = await Promise.all([
     db.query(sql`
       SELECT ${VERSION_COLUMNS} FROM ${VERSIONS_FROM}
-      WHERE ${where} ORDER BY ${orderBy(listSort(scope, q))} LIMIT ${q.limit} OFFSET ${q.offset}`),
+      WHERE ${where} ORDER BY ${orderBy(scope, listSort(scope, q))} LIMIT ${q.limit} OFFSET ${q.offset}`),
     db.query(sql`SELECT count(*)::int AS count FROM ${VERSIONS_FROM} WHERE ${where}`),
     keep.length
       ? db.query(sql`
           SELECT count(*)::int AS count FROM ${VERSIONS_FROM}
-          WHERE ${whereClause(scope, {})} AND v.id = ANY(${keep}::uuid[])
-            AND (${whereClause(scope, q)}) IS NOT TRUE`)
+          WHERE ${inScope} AND v.id = ANY(${keep}::uuid[])
+            AND (${filtered}) IS NOT TRUE`)
       : null,
   ]);
   return {
@@ -73,10 +74,11 @@ export async function listPage(
 
 /** Where a version is in the list the filters and sort make (`VersionPosition`). */
 export async function positionOf(scope: Scope, q: ListQuery, version: string): Promise<VersionPosition> {
+  const where = await whereClause(scope, q);
   const [row] = await db.query(sql`
     SELECT n FROM (
-      SELECT v.id, (row_number() OVER (ORDER BY ${orderBy(listSort(scope, q))}) - 1)::int AS n
-      FROM ${VERSIONS_FROM} WHERE ${whereClause(scope, q)}
+      SELECT v.id, (row_number() OVER (ORDER BY ${orderBy(scope, listSort(scope, q))}) - 1)::int AS n
+      FROM ${VERSIONS_FROM} WHERE ${where}
     ) listed WHERE id = ${version}`);
   return { index: (row?.n as number | undefined) ?? null };
 }
@@ -95,20 +97,22 @@ export async function facetsOf(scope: Scope, filters: PhotoFilters, { imports = 
 }
 
 async function allFacetsOf(scope: Scope, filters: PhotoFilters, imports: boolean): Promise<Facets> {
-  const where = whereClause(scope, filters);
+  const [where, notByImport, notByRating, notByCollection, notByFormat] = await Promise.all([
+    whereClause(scope, filters),
+    // Imports are listed under the other filters, not their own: picking one shows the others still.
+    whereClause(scope, { ...filters, import: undefined }),
+    // Ratings too: the rating filter's bars show what each rating would give.
+    whereClause(scope, { ...filters, ratingMin: undefined, rating: undefined }),
+    // Collections too: each one's photos (not those under it; null for none) under the other filters.
+    whereClause(scope, { ...filters, collection: undefined }),
+    // Formats too: the filter is a checklist of them.
+    whereClause(scope, { ...filters, format: undefined }),
+  ]);
   const facet = (column: SQLColumn) =>
     db.query(sql`
       SELECT ${sql.ident('p', column)} AS value, count(*)::int AS count FROM ${VERSIONS_FROM}
       WHERE ${where} AND ${sql.ident('p', column)} IS NOT NULL
       GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 100`);
-  // Imports are listed under the other filters, not their own: picking one shows the others still.
-  const notByImport = whereClause(scope, { ...filters, import: undefined });
-  // Ratings too: the rating filter's bars show what each rating would give.
-  const notByRating = whereClause(scope, { ...filters, ratingMin: undefined, rating: undefined });
-  // Collections too: each one's photos (not those under it; null for none) under the other filters.
-  const notByCollection = whereClause(scope, { ...filters, collection: undefined });
-  // Formats too: the filter is a checklist of them.
-  const notByFormat = whereClause(scope, { ...filters, format: undefined });
   const [cameras, lenses, formats, tags, ratings, ranges, importRows, collections, files] = await Promise.all([
     facet('camera_model'),
     facet('lens'),
@@ -163,7 +167,7 @@ export async function collectionsIn(scope: Scope) {
   if (scope.hideMetadata) return [];
   const counts = sql`
     SELECT p.collection_id, count(DISTINCT p.id) AS photos, max(p.captured_at) AS latest
-    FROM ${VERSIONS_FROM} WHERE ${whereClause(scope, {})} GROUP BY 1`;
+    FROM ${VERSIONS_FROM} WHERE ${await whereClause(scope, {})} GROUP BY 1`;
   const columns = sql`c.id, c.parent_id AS "parentId", c.name, c.created_at AS "createdAt",
     coalesce(s.photos, 0)::int AS photos, s.latest`;
   if (!scope.within)
