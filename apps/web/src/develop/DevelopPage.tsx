@@ -621,17 +621,31 @@ function LibraryDeveloper({ id }: { id: string }) {
   }, [backend, originalUrl, blendFast, deciding]);
   const metadata = loaded && loaded.url === originalUrl ? loaded.metadata : null;
   const fastNow = fastLoad && fastLoad.url === originalUrl ? fastLoad : null;
+  // A photo that has a fast copy says which mode shows it, opened in High-res too: its
+  // menu is where Fast mode is set (`PhotoStatus`).
+  const hasFastCopy = !!photo?.fastUrl && !!metadata;
   const fast = useMemo<FastState | null>(
     () =>
-      fastNow && {
-        shown: fastNow.shown,
-        block: fastNow.block,
-        progress: fastNow.progress,
-        error: fastNow.error,
-        fileSize: photo?.fileSize ?? 0,
-        highRes: () => fastNow.download.start(),
-      },
-    [fastNow, photo?.fileSize],
+      fastNow
+        ? {
+            shown: fastNow.shown,
+            block: fastNow.block,
+            progress: fastNow.progress,
+            error: fastNow.error,
+            fileSize: photo?.fileSize ?? 0,
+            highRes: () => fastNow.download.start(),
+          }
+        : hasFastCopy
+          ? {
+              shown: false,
+              block: 1,
+              progress: null,
+              error: null,
+              fileSize: photo?.fileSize ?? 0,
+              highRes: () => Promise.resolve(),
+            }
+          : null,
+    [fastNow, hasFastCopy, photo?.fileSize],
   );
   // Until it's decoded, what the server read of the file when it rendered it (if it has).
   const known = metadata ?? photo?.exif ?? null;

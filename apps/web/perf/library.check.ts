@@ -1575,7 +1575,10 @@ test(
     });
     await page.reload();
     await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
-    await page.locator('[data-status-bar] [aria-label="Saved"]').waitFor();
+    // Opened in High-res, it says so, and its menu still sets when Fast mode is used.
+    await page.locator('[data-status-bar] button[aria-label*="High-res mode"]').click();
+    await page.getByRole('menuitemradio', { name: /Never/ }).click();
+    assert.equal(await page.evaluate(() => localStorage.getItem('developer.fastMode')), 'never');
     assert.deepEqual(downloads, { original: 1, fast: 1 });
   },
 );
