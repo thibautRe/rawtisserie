@@ -727,7 +727,7 @@ curve's gain in EV at our nodes, linked through its norm or per channel). Later:
 > spike's next steps), the median per share rather than per library, any index (an exact
 > scan per search: fine for thousands of photos per library, to measure at tens).
 >
-> **Spike** 2026-12-12, scene detection only (branch `spike/scenes`, `spikes/scenes/`):
+> **Spike** 2026-12-12, scene detection only (throwaway scripts, deleted once built on):
 > transformers.js on onnxruntime-node, the local library's 746 photos from their 320 px
 > thumbnails, against their tags. OpenAI CLIP B/32 (MIT), SigLIP B/16 and SigLIP 2 B/16
 > (Apache-2.0; SigLIP 2 multilingual).
@@ -753,7 +753,7 @@ curve's gain in EV at our nodes, linked through its norm or per channel). Later:
 >   far (median cosine to fp32 0.76): not usable as is. Its text encoder is 1.1 GB in
 >   fp32 (a 256k-token vocabulary), 550 MB in fp16 with identical results, 20 ms a query.
 >   An embedding is 768 floats (3 kB, half in fp16). On the production VPS (6 Haswell
->   vCPUs, 11 GB; `bench.mjs`, 2026-12-12): 590 ms a photo on one thread, 190 ms on six,
+>   vCPUs, 11 GB; 2026-12-12): 590 ms a photo on one thread, 190 ms on six,
 >   150 ms in batches of 8; int8 no faster there (no VNNI); a query 60 ms in fp32, 70–130
 >   ms in fp16. About 0.9 GB resident for the image encoder, 1.6 GB with the fp32 text
 >   one: a whole library at one thread is ~10 minutes per 1,000 photos.
