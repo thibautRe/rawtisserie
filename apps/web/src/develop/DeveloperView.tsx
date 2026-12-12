@@ -362,12 +362,20 @@ export function DeveloperView({
    * known then, the original's until the version's history is in) would show first.
    */
   const [begun, setBegun] = useState(false);
+  /** A style or preset picked in the spotlight while the photo loaded: applied before the first render. */
+  const queuedApply = useRef<{ pick: SpotlightPick; more: boolean } | null>(null);
   useEffect(() => {
     if (!ready || started.current) return;
     started.current = true;
     if (startWith && store.getState().entries.length === 0) store.restore(startWith);
-    setBegun(true);
-  }, [ready, startWith, store]);
+    const queued = queuedApply.current;
+    queuedApply.current = null;
+    // A stable callback, defined below: called after the render that defines it. Its
+    // auto-tunes, if any, run before the first render too.
+    const applied = queued ? applySpotlightPick(queued.pick, queued.more) : undefined;
+    if (applied) void applied.finally(() => setBegun(true));
+    else setBegun(true);
+  }, [ready, startWith, store]); // eslint-disable-line react-hooks/exhaustive-deps -- `applySpotlightPick` is stable.
   const renderer = begun ? backend : null;
 
   /** The original shows while \ is held. */
@@ -1486,20 +1494,31 @@ export function DeveloperView({
       target,
     ];
   };
-  const onSpotlightPreview = useStableCallback((pick: SpotlightPick | null) =>
-    stylePreview.preview(pick && ((p) => withPick(p, pick, false)?.[0] ?? p)),
-  );
-  const onSpotlightApply = useStableCallback((pick: SpotlightPick, more: boolean) => {
+  // Nothing to preview on until the first render: a pick then is applied to it.
+  const onSpotlightPreview = useStableCallback((pick: SpotlightPick | null) => {
+    if (begun) stylePreview.preview(pick && ((p) => withPick(p, pick, false)?.[0] ?? p));
+  });
+  /** Apply a spotlight pick; the promise is there while its auto-tunes run. */
+  const applySpotlightPick = useStableCallback((pick: SpotlightPick, more: boolean): Promise<void> | undefined => {
     const made = withPick(stylePreview.end(), pick, more);
     if (!made) return;
     if (pick.type === 'style') {
       setCropDraft(null);
       setGuides(null);
     }
-    commit(made[0], made[1]);
+    // As `commit`, its auto-tunes awaited.
+    let committed: Promise<void> | undefined;
+    if (hasPendingAutoTune(made[0])) committed = commitTuned(made[0], made[1]);
+    else commitNow(made[0], made[1]);
     // A preset's module is scrolled to, once the spotlight has put the panel back.
     const target = made[2];
     if (target) requestAnimationFrame(() => scrollToInstance(target));
+    return committed;
+  });
+  // Before the first render, a pick waits for it (`queuedApply`).
+  const onSpotlightApply = useStableCallback((pick: SpotlightPick, more: boolean) => {
+    if (begun) void applySpotlightPick(pick, more);
+    else queuedApply.current = { pick, more };
   });
   // Closed on anything, or on nothing: the recipe from before the previews (an applied one is committed).
   const onSpotlightClose = useStableCallback((result: SpotlightResult | null) => {
@@ -2278,9 +2297,9 @@ export function DeveloperView({
               css={NO_SELECT}
               onScroll={spotlight.onScroll}
             >
-              {/* Inert until the photo is in, its contents but not the panel: it scrolls meanwhile. */}
+              {/* Usable while the photo loads: a style or preset picked then waits for it (`queuedApply`). */}
               {spotlight.open && (
-                <Box position="sticky" top="0" zIndex="2" inert={!ready || undefined}>
+                <Box position="sticky" top="0" zIndex="2">
                   <Spotlight
                     params={params}
                     imageFormat={metadata?.imageFormat ?? null}

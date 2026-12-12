@@ -1633,6 +1633,56 @@ test(
 );
 
 test(
+  'the spotlight works while the photo loads: a preset picked then is in the first render',
+  { skip: !existsSync(RAW) },
+  async () => {
+    await open('/?q=beach');
+    await cards().first().waitFor();
+    originals = { p1: RAW };
+    // The original holds back until the preset is picked.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/photos/p1/original', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    // The tone curve of every render the page asks its worker for.
+    await page.addInitScript(() => {
+      const curves: string[] = ((window as unknown as { curves: string[] }).curves = []);
+      const post = Object.getOwnPropertyDescriptor(Worker.prototype, 'postMessage')!.value as (
+        this: Worker,
+        ...args: unknown[]
+      ) => void;
+      Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest: never[]) {
+        const m = message as { type?: string; params?: { modules: { kind: string; params: unknown }[] } };
+        if (m?.type === 'render' && m.params)
+          curves.push(JSON.stringify(m.params.modules.find((x) => x.kind === 'toneCurve')?.params ?? null));
+        post.call(this, message, ...rest);
+      } as Worker['postMessage'];
+    });
+    await page.goto(`${URL_}/versions/v1/develop`);
+    await page.locator('[data-status-bar]').waitFor();
+    await page.keyboard.press('Control+Space');
+    await page.locator('[data-spotlight] input').waitFor();
+    await page.keyboard.type('lift');
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Enter');
+    await page.locator('[data-spotlight]').waitFor({ state: 'detached' });
+    release();
+    await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+    // Saved as its own entry.
+    const saved = () => JSON.stringify(sent.filter((x) => x.path === '/api/versions/v1/history').map((x) => x.body));
+    for (let i = 0; i < 100 && !saved().includes('Tones: preset Lift shadows'); i++) await page.waitForTimeout(100);
+    assert.ok(saved().includes('Tones: preset Lift shadows'), saved());
+    await page.waitForTimeout(1000);
+    const curves = await page.evaluate(() => (window as unknown as { curves: string[] }).curves);
+    assert.ok(curves.length > 0, 'nothing rendered');
+    assert.equal(curves[0], curves.at(-1), 'the first render has the preset already');
+    assert.equal(new Set(curves).size, 1);
+  },
+);
+
+test(
   'Automatic Fast mode on a slow connection opens the copy, then swaps the original in',
   { skip: !existsSync(RAW) },
   async () => {
