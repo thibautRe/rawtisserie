@@ -383,6 +383,9 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
                 }}
                 // The spotlight's Enter focuses a control: it stays unfolded once the spotlight closes.
                 onFocusControls={folded ? () => e.setView({ folded: false }) : undefined}
+                // A header button the spotlight closed on (Geometry's Guides, Crop): its module
+                // unfolds too, as it would for a control. Clicked, a header button folds nothing.
+                onFocusActions={folded && props.revealed === id ? () => e.setView({ folded: false }) : undefined}
                 onToggle={(on) =>
                   commit((p) => updateInstance(p, kind, id, { enabled: on, params: m ? undefined : e.defaults }))
                 }

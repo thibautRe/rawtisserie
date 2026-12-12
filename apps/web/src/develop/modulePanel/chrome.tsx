@@ -139,6 +139,7 @@ export function Module({
   onReset,
   fold,
   onFocusControls,
+  onFocusActions,
   children,
 }: {
   /** Marks the block, to find it (`data-instance`), with the views it shows (`data-views`). */
@@ -157,6 +158,8 @@ export function Module({
   fold?: { collapsed: boolean; onChange: (collapsed: boolean) => void };
   /** The focus went into the controls (the spotlight's Enter does it). */
   onFocusControls?: () => void;
+  /** The focus went to a button of the header (the spotlight's Enter on Guides, Crop…). */
+  onFocusActions?: () => void;
   children: React.ReactNode;
 }) {
   const Chevron = fold?.collapsed ? ChevronRight : ChevronDown;
@@ -216,7 +219,7 @@ export function Module({
         ) : (
           heading
         )}
-        <HStack gap="1">
+        <HStack gap="1" onFocus={onFocusActions}>
           {menu}
           {actions}
           <IconButton aria-label={`Reset ${title}`} size="2xs" variant="ghost" disabled={!modified} onClick={onReset}>
