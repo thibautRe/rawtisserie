@@ -782,6 +782,7 @@ export function ShapeOverlay(props: Props) {
   return (
     <svg
       ref={svg}
+      data-shape-overlay=""
       {...(ui.tool !== 'select' && !props.readOnly ? noPan : {})}
       viewBox={`0 0 ${width} ${height}`}
       style={{

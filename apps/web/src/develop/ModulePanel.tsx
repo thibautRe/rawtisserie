@@ -331,6 +331,16 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
               if (ui.maskOverlay?.id === id) latest.current.onShapeUi({ maskOverlay: null });
               if (ui.pick?.kind === 'maskRange' && ui.pick.id === id) latest.current.onShapeUi({ pick: null });
             };
+            /** Folded: nothing of it stays on the image (its mask, spots, picking, tone or range view). */
+            const hideAllOnImage = () => {
+              hideOnImage();
+              const { shapeUi: ui, toneView, rangeView } = latest.current;
+              if (isEditing(ui, 'retouch', id))
+                latest.current.onShapeUi({ editing: false, tool: 'select', selected: null });
+              if (ui.pick?.id === id) latest.current.onShapeUi({ pick: null });
+              if (toneView?.id === id) latest.current.onToneView(null);
+              if (rangeView?.id === id) latest.current.onRangeView(null);
+            };
             const onMaskOpen = (open: boolean) => {
               if (!open) hideOnImage();
               e.setView({ maskOpen: open });
@@ -379,7 +389,10 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
                 modified={modified}
                 fold={{
                   collapsed: folded && only?.id !== id && props.revealed !== id,
-                  onChange: (collapsed) => e.setView({ folded: collapsed }),
+                  onChange: (collapsed) => {
+                    if (collapsed) hideAllOnImage();
+                    e.setView({ folded: collapsed });
+                  },
                 }}
                 // The spotlight's Enter focuses a control: it stays unfolded once the spotlight closes.
                 onFocusControls={folded ? () => e.setView({ folded: false }) : undefined}

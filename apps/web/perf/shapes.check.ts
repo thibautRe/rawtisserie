@@ -364,3 +364,15 @@ test('a mask shape’s settings are in its row’s menu; another module’s mask
   await shot('mask-of-another-module');
   await page.keyboard.press('Escape');
 });
+
+test('folding a module takes its mask off the image, as folding its mask does', async () => {
+  const overlay = page.locator('svg[data-shape-overlay]');
+  await overlay.waitFor();
+  const exposure = page.locator('aside [data-instance="exposure"]');
+  await exposure.locator('button[aria-expanded="true"]').first().click();
+  await overlay.waitFor({ state: 'detached' });
+  // Unfolded again, nothing comes back on its own.
+  await exposure.locator('button[aria-expanded="false"]').first().click();
+  await page.waitForTimeout(300);
+  assert.equal(await overlay.count(), 0);
+});
