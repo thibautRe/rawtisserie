@@ -94,7 +94,8 @@ fi
 
 ts_staged=()
 for f in "${staged[@]}"; do
-  case $f in *.ts | *.tsx) ts_staged+=("$f") ;; esac
+  # Not generated files: oxlint ignores them (.oxlintrc.json), and fails given only those.
+  case $f in */__generated__/*) ;; *.ts | *.tsx) ts_staged+=("$f") ;; esac
 done
 if [ ${#ts_staged[@]} -gt 0 ]; then
   if [ -x "$oxlint" ]; then
