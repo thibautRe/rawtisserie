@@ -369,6 +369,21 @@ impl Developer {
         serde_json::to_string(self.inner.metadata()).map_err(js_err)
     }
 
+    /// Whether it was opened from a RAW file's fast copy (`fastCopy`, roadmap 10.4)
+    /// rather than the file.
+    #[wasm_bindgen(getter, js_name = isFast)]
+    pub fn is_fast(&self) -> bool {
+        self.inner.photo().is_fast()
+    }
+
+    /// The photo's fast copy (roadmap 10.4): a few MB the developer opens like the RAW
+    /// file, until the file is there. `undefined` when it has none (an image, X-Trans,
+    /// a small file).
+    #[wasm_bindgen(js_name = fastCopy)]
+    pub fn fast_copy(&self) -> Option<Vec<u8>> {
+        rawtisserie_pipeline::fast::encode(self.inner.photo())
+    }
+
     /// Where the photo is sharp (`focus::FocusMap`, roadmap 8.9), as JSON. Takes a
     /// fraction of a second: measured on the sensor data, whatever the recipe.
     #[wasm_bindgen(js_name = focusMap)]

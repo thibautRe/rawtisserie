@@ -202,9 +202,10 @@ impl Sensor<'_> {
     }
 }
 
-/// Whether `photo` can be denoised: a RAW file with a Bayer or X-Trans mosaic.
+/// Whether `photo` can be denoised: a RAW file with a Bayer or X-Trans mosaic (not its
+/// fast copy, whose binning changed the noise the networks were trained on).
 pub fn supported(photo: &RawPhoto) -> bool {
-    matches!(&photo.layout, Layout::Mosaic(cfa) if !photo.is_bitmap() && matches!(cfa.width, 2 | 6) && cfa.width == cfa.height)
+    matches!(&photo.layout, Layout::Mosaic(cfa) if !photo.is_bitmap() && !photo.is_fast() && matches!(cfa.width, 2 | 6) && cfa.width == cfa.height)
 }
 
 fn is_xtrans(cfa: &CFA) -> bool {

@@ -66,7 +66,7 @@ impl Orient {
 
 /// Where the samples come from.
 #[allow(clippy::large_enum_variant)] // One per photo: boxing the RAW image would gain nothing.
-enum Source {
+pub(crate) enum Source {
     /// A RAW file's sensor data, with its levels.
     Sensor {
         raw: RawImage,
@@ -82,12 +82,18 @@ enum Source {
     /// of the usable area, row by row, and which photosites were saturated before (one
     /// bit each), as denoising moves values near the clipping point.
     Denoised { samples: Vec<f32>, saturated: Vec<u64> },
+    /// A RAW file's fast copy ([`crate::fast`]): its mosaic binned in `block × block`
+    /// blocks of each colour, normalised, `cols × rows`. The photo keeps the original's
+    /// size: each photosite reads its block's value, so everything placed on the sensor
+    /// (crops, masks, lens correction, spatial settings in full-resolution pixels) is
+    /// the original's.
+    Fast { block: usize, cols: usize, samples: Vec<f32> },
 }
 
 /// A decoded file: a RAW file's sensor data, or an image developed already (see
 /// [`crate::bitmap`]) read the same way, as a plain RGB or grey layout.
 pub struct RawPhoto {
-    source: Source,
+    pub(crate) source: Source,
     pub layout: Layout,
     /// Usable area of the sensor, in raw pixel coordinates.
     pub origin_x: usize,
@@ -112,6 +118,9 @@ pub struct RawPhoto {
 }
 
 pub fn decode(bytes: &[u8]) -> Result<RawPhoto> {
+    if crate::fast::is_fast(bytes) {
+        return crate::fast::decode(bytes);
+    }
     if let Some(format) = bitmap::detect(bytes) {
         let (image, metadata) = bitmap::decode(bytes, format)?;
         return Ok(RawPhoto::from_bitmap(image, metadata));
@@ -208,6 +217,11 @@ impl RawPhoto {
         matches!(self.source, Source::Bitmap(_))
     }
 
+    /// Whether it's a fast copy of a RAW file ([`crate::fast`]) rather than the file itself.
+    pub fn is_fast(&self) -> bool {
+        matches!(self.source, Source::Fast { .. })
+    }
+
     /// Whether its samples are a denoised mosaic ([`RawPhoto::with_denoised`]).
     pub fn is_denoised(&self) -> bool {
         matches!(self.source, Source::Denoised { .. })
@@ -253,21 +267,7 @@ impl RawPhoto {
     pub fn to_denoised_file(&self, key: &str) -> Option<Vec<u8>> {
         let (samples, saturated) = self.denoised_parts()?;
         let Layout::Mosaic(cfa) = &self.layout else { return None };
-        let header = DenoisedHeader {
-            key: key.to_string(),
-            cfa: cfa.name.clone(),
-            origin_x: self.origin_x,
-            origin_y: self.origin_y,
-            width: self.width,
-            height: self.height,
-            wb: self.wb,
-            wb_reference: self.wb_reference,
-            as_shot_illuminant: self.as_shot_illuminant,
-            working_from_camera: self.working_from_camera,
-            orientation: self.orientation,
-            metadata: self.metadata.clone(),
-            lens: self.lens.clone(),
-        };
+        let header = DenoisedHeader { key: key.to_string(), photo: self.header(cfa) };
         let json = serde_json::to_vec(&header).ok()?;
         let padded = json.len().next_multiple_of(8);
         let mut out = Vec::with_capacity(16 + padded + samples.len() * 2 + saturated.len() * 8);
@@ -294,29 +294,32 @@ impl RawPhoto {
         let len = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
         let json = bytes.get(16..16 + len).ok_or_else(|| bad("truncated header"))?;
         let h: DenoisedHeader = serde_json::from_slice(json).map_err(|e| bad(&e.to_string()))?;
-        let n = h.width * h.height;
+        let n = h.photo.width * h.photo.height;
         let data = &bytes[16 + len..];
-        if h.width == 0 || h.height == 0 || data.len() != n * 2 + n.div_ceil(64) * 8 {
+        if h.photo.width == 0 || h.photo.height == 0 || data.len() != n * 2 + n.div_ceil(64) * 8 {
             return Err(bad("wrong size"));
         }
         let samples = data[..n * 2].as_chunks::<2>().0.iter().map(|&b| f16_to_f32(u16::from_le_bytes(b))).collect();
         let saturated = data[n * 2..].as_chunks::<8>().0.iter().map(|&b| u64::from_le_bytes(b)).collect();
-        let photo = RawPhoto {
-            source: Source::Denoised { samples, saturated },
-            layout: Layout::Mosaic(CFA::new(&h.cfa)),
-            origin_x: h.origin_x,
-            origin_y: h.origin_y,
-            width: h.width,
-            height: h.height,
-            wb: h.wb,
-            wb_reference: h.wb_reference,
-            as_shot_illuminant: h.as_shot_illuminant,
-            working_from_camera: h.working_from_camera,
-            orientation: h.orientation,
-            metadata: h.metadata,
-            lens: h.lens,
-        };
-        Ok((h.key, photo))
+        Ok((h.key, h.photo.into_photo(Source::Denoised { samples, saturated })))
+    }
+
+    /// What decoding read of a mosaic, for a file kept apart from the RAW file.
+    pub(crate) fn header(&self, cfa: &CFA) -> PhotoHeader {
+        PhotoHeader {
+            cfa: cfa.name.clone(),
+            origin_x: self.origin_x,
+            origin_y: self.origin_y,
+            width: self.width,
+            height: self.height,
+            wb: self.wb,
+            wb_reference: self.wb_reference,
+            as_shot_illuminant: self.as_shot_illuminant,
+            working_from_camera: self.working_from_camera,
+            orientation: self.orientation,
+            metadata: self.metadata.clone(),
+            lens: self.lens.clone(),
+        }
     }
 
     fn with_source(&self, source: Source) -> RawPhoto {
@@ -371,6 +374,11 @@ impl RawPhoto {
             }
             Source::Bitmap(image) => return image.sample(x, y, channel),
             Source::Denoised { samples, .. } => return samples[y * self.width + x],
+            Source::Fast { block, cols, samples } => {
+                let col = x / (2 * block) * 2 + (x & 1);
+                let row = y / (2 * block) * 2 + (y & 1);
+                return samples[row * cols + col];
+            }
         };
         let (rx, ry) = (x + self.origin_x, y + self.origin_y);
         let cpp = raw.cpp;
@@ -402,6 +410,15 @@ const DENOISED_MAGIC: &[u8; 8] = b"RTDN1\0\0\0";
 #[serde(rename_all = "camelCase")]
 struct DenoisedHeader {
     key: String,
+    #[serde(flatten)]
+    photo: PhotoHeader,
+}
+
+/// What decoding read of a RAW file's mosaic, kept in files made from it (a denoised
+/// photo, a fast copy) so they open without it.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PhotoHeader {
     cfa: String,
     origin_x: usize,
     origin_y: usize,
@@ -414,6 +431,30 @@ struct DenoisedHeader {
     orientation: Orient,
     metadata: PhotoMetadata,
     lens: Option<LensProfile>,
+}
+
+impl PhotoHeader {
+    pub(crate) fn size(&self) -> (usize, usize) {
+        (self.width, self.height)
+    }
+
+    pub(crate) fn into_photo(self, source: Source) -> RawPhoto {
+        RawPhoto {
+            source,
+            layout: Layout::Mosaic(CFA::new(&self.cfa)),
+            origin_x: self.origin_x,
+            origin_y: self.origin_y,
+            width: self.width,
+            height: self.height,
+            wb: self.wb,
+            wb_reference: self.wb_reference,
+            as_shot_illuminant: self.as_shot_illuminant,
+            working_from_camera: self.working_from_camera,
+            orientation: self.orientation,
+            metadata: self.metadata,
+            lens: self.lens,
+        }
+    }
 }
 
 /// IEEE half precision, rounded to nearest even (no `f16` in stable Rust yet).
