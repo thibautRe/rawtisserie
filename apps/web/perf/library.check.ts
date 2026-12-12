@@ -104,6 +104,8 @@ let manyPending = false;
 let patched = new Map<string, Partial<PhotoDetail>>();
 /** Files served as originals, by photo id (the others aren't found). */
 let originals: Record<string, string> = {};
+/** Versions moved to the trash by id (`/api/versions/delete`): the library's lists leave them out. */
+let trashedIds = new Set<string>();
 /** Fast copies served (`/api/photos/:id/fast`, roadmap 10.4), by photo id. */
 let fastCopies: Record<string, Uint8Array> = {};
 /** Versions whose current recipe is known (`/api/versions/recipes`); the others aren't read yet. */
@@ -262,6 +264,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   lastExport = null;
   patched = new Map();
   originals = {};
+  trashedIds = new Set();
   fastCopies = {};
   recipes = {};
   flaky = new Set();
@@ -484,7 +487,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
       // Only the search, "unflagged" and versions by id are filtered here.
       const unflagged = params.getAll('flag').join() === 'unflagged';
       const ids = params.getAll('id');
-      const current = PHOTOS.map((p) => ({ ...p, ...patched.get(p.id) }) as Photo);
+      const current = PHOTOS.filter((p) => !trashedIds.has(p.id)).map((p) => ({ ...p, ...patched.get(p.id) }) as Photo);
       const matches = (p: Photo) =>
         p.filename.includes(q) && (!unflagged || !p.flag) && (!ids.length || ids.includes(p.id));
       const keep = new Set(listed?.keep ?? []);
@@ -601,6 +604,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
       const body = route.request().postDataJSON() as { ids?: string[]; filter?: string; except?: string[] };
       const q = new URLSearchParams(body.filter ?? '').get('q') ?? '';
       const matched = body.ids ?? MANY.filter((p) => p.filename.includes(q)).map((p) => p.id);
+      for (const id of body.ids ?? []) trashedIds.add(id);
       return json({ trashed: matched.filter((id) => !body.except?.includes(id)) });
     }
     if (path === '/api/versions/recipes') {
@@ -3555,6 +3559,22 @@ test('Ctrl+A selects every photo the filters match, loaded or not; actions on it
   await dialog.getByRole('button', { name: 'Move to trash' }).click();
   await page.getByText('Moved 600 photos to the trash').waitFor();
   assert.deepEqual(sent.find((r) => r.path === '/api/versions/delete')?.body, { filter: 'q=many', except: [] });
+});
+
+test('after a photo is moved to the trash, the arrows go on from its place', async () => {
+  for (const [key, expected] of [
+    ['ArrowRight', 'v4'],
+    ['ArrowLeft', 'v2'],
+  ] as const) {
+    await open('/');
+    await page.locator('[data-photo-id="v3"]').click();
+    await page.locator('[data-photo-id="v3"][data-selected]').waitFor();
+    await page.keyboard.press('Delete');
+    await page.locator('[data-photo-id="v3"]').waitFor({ state: 'detached' });
+    await page.keyboard.press(key);
+    await page.locator(`[data-photo-id="${expected}"][data-selected]`).waitFor();
+    assert.equal(await page.locator('[data-photo-id][data-selected]').count(), 1);
+  }
 });
 
 test('the status bar says how much the photos listed weigh, by the facets', async () => {

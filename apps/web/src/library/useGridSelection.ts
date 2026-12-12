@@ -76,6 +76,12 @@ export function useGridSelection<T extends Photo>(
   const count = all ? Math.max(0, total - all.except.size) : picked.size;
 
   const focusedIndex = useMemo(() => items.findIndex((p) => p?.id === focusedId), [items, focusedId]);
+  // Where the focused photo was: deleted (or gone otherwise), the arrows go on from its place.
+  const lastFocusedIndex = useRef<number | null>(null);
+  useEffect(() => {
+    if (focusedIndex >= 0) lastFocusedIndex.current = focusedIndex;
+    else if (!focusedId) lastFocusedIndex.current = null;
+  }, [focusedIndex, focusedId]);
   const selected = useMemo(() => photos.filter((p) => selection.has(p.id)), [photos, selection]);
 
   const selectOne = useCallback((id: string) => {
@@ -151,7 +157,11 @@ export function useGridSelection<T extends Photo>(
    */
   const step = useCallback(
     (delta: number, extend: boolean): number | null => {
-      const at = Math.min(items.length - 1, Math.max(0, focusedIndex < 0 ? 0 : focusedIndex + delta));
+      // The focused photo gone, its place is between its neighbours: forward lands on the
+      // photo that took it, backward on the one before.
+      const gap = focusedIndex < 0 && focusedId ? lastFocusedIndex.current : null;
+      const from = focusedIndex >= 0 ? focusedIndex + delta : gap !== null ? gap + (delta > 0 ? delta - 1 : delta) : 0;
+      const at = Math.min(items.length - 1, Math.max(0, from));
       const next = items[at];
       if (!next) return at;
       if (!extend) {
