@@ -185,8 +185,8 @@ export function MixerControls({
             key={`${t.keyPrefix}primaries-whitePurity`}
             label="White purity"
             min={0}
-            max={0.1}
-            hardMax={2}
+            max={t.whitePurity?.max ?? 0.1}
+            hardMax={t.whitePurity?.hardMax ?? 2}
             step={0.0005}
             format={(p) => p.toFixed(4)}
             {...bindMixer(t, 'primaries', 'whitePurity')}

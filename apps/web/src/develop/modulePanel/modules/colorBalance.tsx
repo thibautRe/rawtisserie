@@ -110,6 +110,8 @@ export function ColorBalanceControls({
     return {
       id: `${e.id}.${range}`,
       keyPrefix: `${range}-`,
+      // A grade tints its range's white much more than a calibration would.
+      whitePurity: { max: 0.5, hardMax: 10 },
       white: RGB_WHITE,
       values: e.values[range],
       current: () => ({ white: RGB_WHITE, rows: e.current()[range] }),

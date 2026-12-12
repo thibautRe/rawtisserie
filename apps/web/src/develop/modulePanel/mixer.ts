@@ -47,6 +47,8 @@ export interface MixerTarget {
   edit: (rows: Partial<MixerRows & LogMix>) => EditParams;
   /** Commit a change. */
   set: (rows: Partial<MixerRows & LogMix>) => void;
+  /** White purity's range on the slider and when typed, if not calibration's (0.1, up to 2). */
+  whitePurity?: { max: number; hardMax: number };
 }
 export type MixerKey = keyof MixerPrimaries | keyof MixerWhitePreserving;
 
