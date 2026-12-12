@@ -927,6 +927,16 @@ results, `search_photos`' `compact` and `curate_photos`' unchanged count are don
   kept as the RAW's companion (8.11's "later"), shown as one in the library. Merging may
   make it unnecessary. (L)
 
+### 8.22 Originals for agents (M)
+
+Agents can't download a photo's original: the originals routes are `notForAgents`, and a
+tool's answer is no place for a RAW file. A `get_original` tool would answer an address
+that authorises by itself (hashed like export and upload links, `link_hash`), for the
+agent's `curl`, expiring after an hour: a table of links (counted in `MAX_COUNT`, swept,
+deleted with the account), and through a share only when the share gives originals. Open:
+the fast copy (10.4) as an option for agents that only look, and several originals at
+once (a zip, or one link each).
+
 ---
 
 ## M9 — Branding (M–L, before 1.0) — started
