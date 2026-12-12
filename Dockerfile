@@ -69,8 +69,10 @@ COPY apps/web/package.json apps/web/
 COPY packages/api/package.json packages/api/
 COPY packages/pipeline/package.json packages/pipeline/
 # onnxruntime-node ships its library for every platform: Linux's only (~230 MB less).
+# No install scripts: the only one is onnxruntime-node's, which downloads CUDA's libraries
+# (the server runs on the CPU); check-image.ts below runs it and sharp all the same.
 RUN --mount=type=cache,target=/root/.npm \
-  npm ci --omit=dev -w @rawtisserie/server \
+  npm ci --omit=dev --ignore-scripts -w @rawtisserie/server \
   && rm -rf node_modules/onnxruntime-node/bin/napi-v*/darwin node_modules/onnxruntime-node/bin/napi-v*/win32
 # The whole package (its data: LUTs, lensfun's database…), not a list of its folders: one
 # added later comes with it. Its wasm is built above (left out by .dockerignore).
