@@ -53,14 +53,25 @@ export function MixerControls({
       const { white, rows } = t.current();
       const next = mixerValues(t.id, mode, white, rows);
       if (!next) return latest.current.params;
+      const was = next[key];
       next[key] = v;
       // Remember the angles, so that one survives its magnitude going through zero.
       for (const [angle] of MIXER_ANGLES[mode]) setAngle(t.id, `${mode}.${angle}`, next[angle]);
-      const m = write(white, next as never);
-      // A mix this mode can't read back (e.g. a primary on the white, at purity 0, or a
-      // hue that makes it singular) would replace the sliders with a message mid-drag:
-      // the slider stops at the last mix it can show instead.
-      return m && read(white, m) ? t.edit(mixerRows(m)) : latest.current.params;
+      const readable = () => {
+        const m = write(white, next as never);
+        return m && read(white, m) ? m : null;
+      };
+      // A mix this mode can't read back (e.g. a primary on the white, at purity 0, the
+      // white on the primaries' edge, at purity 1, or a hue that makes it singular) would
+      // replace the sliders with a message mid-drag. A value right on such a point (typed)
+      // takes the nearest one that works, back towards where it was; otherwise the slider
+      // stops at the last mix it can show.
+      let m = readable();
+      if (!m && v !== was) {
+        next[key] = v - Math.sign(v - was) * 1e-4;
+        m = readable();
+      }
+      return m ? t.edit(mixerRows(m)) : latest.current.params;
     };
     const defaultValue = (identity as Record<MixerKey, number>)[key];
     return {

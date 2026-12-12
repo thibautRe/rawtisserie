@@ -198,6 +198,19 @@ test('typing past the hard limit stops there', async () => {
   assert.equal(await value(contrast), 5);
 });
 
+test('a white purity of exactly 1, typed, lands next to it rather than nowhere', async () => {
+  // At 1 the white is on the primaries' edge: a mix the sliders can't show.
+  await page.getByRole('tablist', { name: 'Color calibration tabs' }).getByRole('tab', { name: 'Mixer' }).click();
+  const purity = /^White purity/;
+  await type(purity, '1');
+  await page.keyboard.press('Enter');
+  assert.equal(await value(purity), 0.9999);
+  await page.keyboard.press('Control+z');
+  await settle();
+  assert.equal(await value(purity), 0);
+  await page.getByRole('tablist', { name: 'Color calibration tabs' }).getByRole('tab').first().click();
+});
+
 test('Esc cancels typing, and tells the developer not to leave', async () => {
   const exposure = /^Exposure/;
   const start = await value(exposure);
@@ -301,6 +314,16 @@ test('instances of a module do not affect each other', async () => {
   // Every slider of the second instance moves it and leaves the first alone.
   for (const kind of ['Exposure', 'Color calibration', 'Color balance', 'Contrast equalizer', 'Color primaries']) {
     await addSecond(kind);
+    // A new calibration instance adapts from the pipeline's light: no slider on its first
+    // page. Its mixer has some.
+    if (kind === 'Color calibration') {
+      await page
+        .getByRole('tablist', { name: 'Color calibration tabs' })
+        .last()
+        .getByRole('tab', { name: 'Mixer' })
+        .click();
+      await settle();
+    }
     const count = await sliders(`${kind} 2`).count();
     assert.ok(count > 0, kind);
     for (let i = 0; i < count; i++) {
