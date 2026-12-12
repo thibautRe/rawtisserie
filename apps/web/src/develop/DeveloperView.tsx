@@ -2078,7 +2078,12 @@ export function DeveloperView({
                         {!framing && !comparing && layout && (
                           <PinMarkers places={pinPlaces} zoom={zoom ? Math.max(1, zoom.scale / layout.fitScale) : 1} />
                         )}
-                        {pickOn && <PickOverlay onPick={onPickArea} />}
+                        {pickOn && (
+                          <PickOverlay
+                            onPick={onPickArea}
+                            zoom={zoom && layout ? Math.max(1, zoom.scale / layout.fitScale) : 1}
+                          />
+                        )}
                         {cropDraft && !comparing && (
                           <CropOverlay
                             rect={cropDraft}

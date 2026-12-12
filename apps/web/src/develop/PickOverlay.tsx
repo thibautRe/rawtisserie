@@ -14,7 +14,14 @@ const DRAG = 4;
  * asks to `extend` what was picked before. Left-button presses are its own (`data-no-pan`):
  * the middle button still pans and the wheel zooms.
  */
-export function PickOverlay({ onPick }: { onPick: (area: PickArea, extend: boolean) => void }) {
+export function PickOverlay({
+  onPick,
+  zoom = 1,
+}: {
+  onPick: (area: PickArea, extend: boolean) => void;
+  /** How much the stage is enlarged: the rectangle's lines stay as thin on screen. */
+  zoom?: number;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
   const [rect, setRect] = useState<PickArea | null>(null);
@@ -74,11 +81,11 @@ export function PickOverlay({ onPick }: { onPick: (area: PickArea, extend: boole
         <Box
           position="absolute"
           pointerEvents="none"
-          borderWidth="1px"
           borderStyle="dashed"
           borderColor="white"
-          boxShadow="0 0 0 1px rgba(0,0,0,.6)"
           style={{
+            borderWidth: `${1 / zoom}px`,
+            boxShadow: `0 0 0 ${1 / zoom}px rgba(0,0,0,.6)`,
             left: `${rect[0] * 100}%`,
             top: `${rect[1] * 100}%`,
             width: `${(rect[2] - rect[0]) * 100}%`,
