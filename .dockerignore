@@ -6,3 +6,6 @@ data
 apps/web/dist
 packages/pipeline/wasm
 crates/pipeline/tests/golden/raws
+# Fetched by the image itself (its *-models stages), never from here.
+models
+spikes
