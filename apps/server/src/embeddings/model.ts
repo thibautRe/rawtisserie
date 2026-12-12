@@ -148,6 +148,9 @@ export async function embedText(description: string): Promise<Float32Array> {
   });
 }
 
+/** A vector as pgvector reads it. */
+export const vectorLiteral = (v: ArrayLike<number>) => `[${Array.from(v).join(',')}]`;
+
 /** Release both encoders now (the server's stop). */
 export async function releaseModels(): Promise<void> {
   await Promise.all([vision.unload(), text.unload()]);

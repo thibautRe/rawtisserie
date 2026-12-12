@@ -10,9 +10,11 @@ import { startUploadSweep } from './photos/uploads.ts';
 
 if (config.migrateOnStart) await migrate(db);
 
-const { app, renderQueue, transfers, exports } = await buildApp();
+const { app, renderQueue, embeddings, transfers, exports } = await buildApp();
 renderQueue.start();
 await renderQueue.enqueuePending();
+// Versions rendered but not embedded yet (all of them the first time, or for a new model).
+embeddings.start();
 await deleteExpiredSessions();
 await collectLuts(db);
 startTrashPurge(app.log);

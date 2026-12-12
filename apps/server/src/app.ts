@@ -31,6 +31,7 @@ import { tokenRoutes } from './transfer/tokens.ts';
 import { presetRoutes } from './presets/routes.ts';
 import { shareRoutes } from './shares/routes.ts';
 import { RenderQueue } from './render/queue.ts';
+import { EmbeddingQueue } from './embeddings/queue.ts';
 import { ZoomRenderer } from './render/zoom.ts';
 import { keepAssets } from './webAssets.ts';
 import { oauthRoutes } from './oauth/routes.ts';
@@ -45,7 +46,9 @@ export async function buildApp() {
   });
   // Every /api/ route says whether agents can do what it does (roadmap 8.17): before any.
   requireMcpExposure(app);
-  const renderQueue = new RenderQueue(app.log);
+  // Each render stored is embedded again (search by description, roadmap 8.16).
+  const embeddings = new EmbeddingQueue(app.log);
+  const renderQueue = new RenderQueue(app.log, { afterRender: (id) => embeddings.rendered(id) });
   const zoom = new ZoomRenderer(app.log);
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
@@ -147,8 +150,8 @@ export async function buildApp() {
   }
 
   app.addHook('onClose', async () => {
-    await Promise.all([renderQueue.stop(), zoom.stop(), exports.stop()]);
+    await Promise.all([renderQueue.stop(), zoom.stop(), exports.stop(), embeddings.stop()]);
   });
 
-  return { app, renderQueue, transfers, exports };
+  return { app, renderQueue, embeddings, transfers, exports };
 }

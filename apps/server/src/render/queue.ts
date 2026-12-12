@@ -110,9 +110,12 @@ export class RenderQueue {
   private pool: PoolWorker[] = [];
   private nextJobId = 1;
   private log: FastifyBaseLogger;
+  /** Told of each render stored (the embedding queue: a new render is embedded again). */
+  private readonly afterRender: ((versionId: string) => void) | undefined;
 
-  constructor(log: FastifyBaseLogger) {
+  constructor(log: FastifyBaseLogger, { afterRender }: { afterRender?: (versionId: string) => void } = {}) {
     this.log = log;
+    this.afterRender = afterRender;
     this.stats = new RenderStats(writeRenderStats(db), {
       onError: (err) => log.warn({ err }, 'could not write render stats'),
     });
@@ -341,6 +344,7 @@ export class RenderQueue {
     if (!stored) await deleteRenders(versionId);
     // Rendered in another format than before (JPEG, before 7.11): those files are stale.
     else if (stored.previous !== FORMAT) await deleteRenders(versionId, [stored.previous]);
+    if (stored) this.afterRender?.(versionId);
   }
 }
 
