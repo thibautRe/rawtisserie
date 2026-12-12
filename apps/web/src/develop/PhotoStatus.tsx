@@ -78,8 +78,9 @@ export function PhotoStatus({ save, fast, zoomedPast = false }: PhotoStatusProps
           {saving ? (
             <Spinner size="xs" borderWidth="1.5px" />
           ) : downloading ? (
-            <ProgressCircle.Root size="xs" value={Math.round(fast.progress! * 100)}>
-              <ProgressCircle.Circle css={{ '--thickness': '2px' }}>
+            <ProgressCircle.Root value={Math.round(fast.progress! * 100)}>
+              {/* The size of the icons it stands in for (the recipe sizes the circle). */}
+              <ProgressCircle.Circle css={{ '--size': '14px', '--thickness': '2px' }}>
                 <ProgressCircle.Track />
                 <ProgressCircle.Range />
               </ProgressCircle.Circle>
