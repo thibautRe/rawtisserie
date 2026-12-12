@@ -23,10 +23,12 @@
     "@fastify/multipart": "^10.1.6",
     "@fastify/rate-limit": "^10.3.0",
     "@fastify/static": "^10.1.7",
+    "@huggingface/tokenizers": "^0.2.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "@rawtisserie/api": "*",
     "@rawtisserie/pipeline": "*",
     "fastify": "^5.12.7",
+    "onnxruntime-node": "^1.31.1",
     "sharp": "^0.35.5",
     "zod": "^4.6.7"
   },

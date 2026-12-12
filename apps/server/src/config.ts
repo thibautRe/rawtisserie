@@ -44,6 +44,11 @@ export const config = {
   storageDir: path.resolve(repoRoot, process.env.STORAGE_DIR ?? 'data'),
   s3: s3Config(),
   webDistDir: path.resolve(repoRoot, 'apps/web/dist'),
+  /**
+   * The model behind search by description (`scripts/fetch-embedding-models.sh`). Without
+   * it, photos aren't embedded and searches match text only.
+   */
+  embeddingModelsDir: path.resolve(repoRoot, process.env.EMBEDDING_MODELS_DIR ?? 'models/embeddings'),
   /** Raw denoise models (`scripts/fetch-denoise-models.sh`), served as they are. */
   denoiseModelsDir: path.resolve(repoRoot, process.env.DENOISE_MODELS_DIR ?? 'models/denoise'),
   /** Sign-up without an invitation. */

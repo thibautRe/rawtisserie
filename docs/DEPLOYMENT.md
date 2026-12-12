@@ -137,29 +137,35 @@ too.
 
 ## Container image
 
-`Dockerfile` at the root, in four stages:
+`Dockerfile` at the root, in five stages:
 
 1. **wasm** (`rust:1-slim`): `scripts/build-wasm.sh`, with the prebuilt `wasm-bindgen`
    matching the crate's version (`WASM_BINDGEN_VERSION`, keep it in step with
    `Cargo.toml`).
 2. **denoise-models** (`debian:stable-slim`): `scripts/fetch-denoise-models.sh`, the raw
    denoise networks (ansel-denoise's, ~100 MB, pinned by SHA-256) into `models/denoise`.
-3. **web** (`node:26-slim`): `npm ci`, then the Vite build.
-4. **runtime** (`node:26-slim`): the server's production dependencies only
-   (`npm ci --omit=dev -w @rawtisserie/server`), the whole of `packages/pipeline`
+3. **embedding-models** (`debian:stable-slim`): `scripts/fetch-embedding-models.sh`,
+   SigLIP 2 as ONNX (search by description, roadmap 8.16; ~0.9 GB, pinned by revision
+   and SHA-256) into `models/embeddings` (`EMBEDDING_MODELS_DIR`).
+4. **web** (`node:26-slim`): `npm ci`, then the Vite build.
+5. **runtime** (`node:26-slim`): the server's production dependencies only
+   (`npm ci --omit=dev -w @rawtisserie/server`; onnxruntime-node's libraries for other
+   platforms than Linux removed), the whole of `packages/pipeline`
    (sources, built-in LUTs, lensfun's database; its wasm from stage 1) and of
    `packages/api` (the API's types, and values like `COLOR_LABELS`), the server's
    sources and migrations, `apps/web/dist` and `models/denoise` (served at
    `/api/denoise-models/:id`, `DENOISE_MODELS_DIR`; browsers download a model the first
-   time a recipe uses it). Its last step runs `apps/server/src/scripts/check-image.ts`:
+   time a recipe uses it) and `models/embeddings`. Its last step runs `apps/server/src/scripts/check-image.ts`:
    what the server reads at run time, used as it uses it (an image decoded, its default
-   recipe with lensfun's database, rendered and encoded by sharp; the LUTs, the models,
+   recipe with lensfun's database, rendered and encoded by sharp; the LUTs, the models
+   (both encoders of the embedding model run),
    the web app, the migrations, the API package). An image missing a file fails to build, in CI before
    it's published, rather than in production (lensfun's database did, 2026-11-19).
    Runs as `node`.
 
 Anything the server imports at run time must be in its `dependencies`, not
-`devDependencies`, or the image fails to start. The one native dependency is `sharp`
+`devDependencies`, or the image fails to start. The native dependencies are
+`onnxruntime-node` (its prebuilt libraries are in the package) and `sharp`
 (libvips with libaom, encoding the renders as AVIF): npm installs its prebuilt binaries
 for the platform it runs on (`@img/sharp-linux-x64` or `-arm64`, glibc), from the
 optional dependencies the lockfile lists, so the runtime stage must not omit optional

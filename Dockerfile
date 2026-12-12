@@ -34,6 +34,15 @@ WORKDIR /src
 COPY scripts/fetch-denoise-models.sh scripts/
 RUN ./scripts/fetch-denoise-models.sh models/denoise
 
+# The model behind search by description (models/embeddings, roadmap 8.16), pinned by
+# revision and hash: ~0.9 GB, fetched once per change of the script.
+FROM --platform=$BUILDPLATFORM docker.io/library/debian:stable-slim AS embedding-models
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY scripts/fetch-embedding-models.sh scripts/
+RUN ./scripts/fetch-embedding-models.sh models/embeddings
+
 # The web app (apps/web/dist).
 FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-slim AS web
 WORKDIR /src
@@ -59,8 +68,10 @@ COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/api/package.json packages/api/
 COPY packages/pipeline/package.json packages/pipeline/
+# onnxruntime-node ships its library for every platform: Linux's only (~230 MB less).
 RUN --mount=type=cache,target=/root/.npm \
-  npm ci --omit=dev -w @rawtisserie/server
+  npm ci --omit=dev -w @rawtisserie/server \
+  && rm -rf node_modules/onnxruntime-node/bin/napi-v*/darwin node_modules/onnxruntime-node/bin/napi-v*/win32
 # The whole package (its data: LUTs, lensfun's database…), not a list of its folders: one
 # added later comes with it. Its wasm is built above (left out by .dockerignore).
 COPY packages/pipeline packages/pipeline
@@ -71,6 +82,7 @@ COPY apps/server/migrations apps/server/migrations
 COPY apps/server/src apps/server/src
 COPY --from=web /src/apps/web/dist apps/web/dist
 COPY --from=denoise-models /src/models/denoise models/denoise
+COPY --from=embedding-models /src/models/embeddings models/embeddings
 # What the server reads at runtime, read the way it does (render included): an image
 # missing one of its files fails to build here, not in production.
 RUN node apps/server/src/scripts/check-image.ts

@@ -1,7 +1,8 @@
 /**
  * Checks that what the server reads at runtime is there and works, the way it uses it:
- * the pipeline's WebAssembly, lensfun's database, the built-in LUTs, the denoise models,
- * the web app, the migrations, the API package and sharp. Run as the production image's last build step
+ * the pipeline's WebAssembly, lensfun's database, the built-in LUTs, the denoise and
+ * embedding models, the web app, the migrations, the API package and sharp. Run as the
+ * production image's last build step
  * (`Dockerfile`), so an image missing a file the code needs can't be built: files the
  * image copies are listed there by hand, and one added to the code but not to that list
  * otherwise only fails in production (lensfun's database did, 2026-11-19).
@@ -18,6 +19,14 @@ import { BUILTIN_LUTS, DENOISE_MODEL_BYTES, defaultRecipe } from '@rawtisserie/p
 import { describeModule } from '../mcp/modules.ts';
 import { Developer, builtinLutUrl, initPipeline, lensfun, parseLut, readMetadata } from '@rawtisserie/pipeline/node';
 import { config } from '../config.ts';
+import {
+  EMBEDDING_DIMS,
+  EMBEDDING_MODEL,
+  embedImage,
+  embedText,
+  embeddingModelFiles,
+  releaseModels,
+} from '../embeddings/model.ts';
 
 const ok = (what: string) => console.log(`ok  ${what}`);
 
@@ -62,6 +71,14 @@ for (const [id, bytes] of Object.entries(DENOISE_MODEL_BYTES)) {
     throw new Error(`denoise model ${id}: missing or not ${bytes} bytes`);
 }
 ok(`denoise models (${Object.keys(DENOISE_MODEL_BYTES).length})`);
+
+// Search by description: onnxruntime's library, and both encoders run, as the server does.
+for (const file of embeddingModelFiles()) if (!existsSync(file)) throw new Error(`embedding model: no ${file}`);
+const [photoVector, queryVector] = [await embedImage(jpeg), await embedText('a photo of an orange')];
+if (photoVector.length !== EMBEDDING_DIMS || queryVector.length !== EMBEDDING_DIMS)
+  throw new Error(`embeddings of ${photoVector.length} and ${queryVector.length} values, not ${EMBEDDING_DIMS}`);
+await releaseModels();
+ok(`embedding model (${EMBEDDING_MODEL})`);
 
 if (!existsSync(path.join(config.webDistDir, 'index.html'))) throw new Error(`no web app in ${config.webDistDir}`);
 ok('web app');
