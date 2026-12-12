@@ -32,6 +32,8 @@ test('the copy picks what was picked last time, and the defaults for instances i
   const ids = (r: typeof recipe) => lastSelection(r).ids;
   assert.ok(!ids(recipe).includes('retouch'), 'retouch is not copied by default');
   assert.ok(ids(recipe).includes('exposure'));
+  // Auto-tunes on, as for a style: what's pasted goes onto other photos.
+  assert.equal(lastSelection(recipe).autoTune.filmic, true);
 
   rememberPick(recipe, {
     ids: ['retouch', 'filmic'],
@@ -44,5 +46,8 @@ test('the copy picks what was picked last time, and the defaults for instances i
   assert.ok(picked.ids.includes('exposure-2'), 'not seen last time: picked by default');
   assert.ok(!picked.ids.includes('exposure'), 'unpicked last time');
   assert.deepEqual(picked.groups, { filmic: ['look'] });
-  assert.deepEqual(picked.autoTune, { filmic: true });
+  assert.equal(picked.autoTune.filmic, true);
+  // Turned off, it stays off.
+  rememberPick(recipe, { ids: ['filmic'], modes: {}, groups: {}, autoTune: { filmic: false } });
+  assert.equal(lastSelection(recipe).autoTune.filmic, false);
 });

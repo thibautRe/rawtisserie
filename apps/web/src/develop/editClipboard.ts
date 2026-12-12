@@ -4,6 +4,7 @@
  * applies it like a style (`applyStyle`): each instance by its mode, or all appended.
  */
 import {
+  AUTO_TUNE_KINDS,
   COPY_EXCLUDED,
   type EditParams,
   type StyleMode,
@@ -95,7 +96,10 @@ export function rememberPick(recipe: EditParams, selection: StyleSelection) {
   localStorage.setItem(PICK_KEY, JSON.stringify(pick));
 }
 
-/** The default picks (enabled instances, without `COPY_EXCLUDED`), with what was picked last time. */
+/**
+ * The default picks (enabled instances, without `COPY_EXCLUDED`, auto-tunes on as when
+ * saving a style: what's pasted goes onto other photos), with what was picked last time.
+ */
 export function lastSelection(recipe: EditParams): StyleSelection {
   let last: Partial<LastPick> = {};
   try {
@@ -114,7 +118,12 @@ export function lastSelection(recipe: EditParams): StyleSelection {
     .map((m) => m.id);
   const only = <T>(record: Record<string, T> | undefined) =>
     Object.fromEntries(Object.entries(record ?? {}).filter(([id]) => ids.includes(id)));
-  return { ids, modes: only(last.modes), groups: only(last.groups), autoTune: only(last.autoTune) };
+  const autoTune = Object.fromEntries(
+    recipe.modules
+      .filter((m) => ids.includes(m.id) && AUTO_TUNE_KINDS.includes(m.kind))
+      .map((m) => [m.id, last.autoTune?.[m.id] ?? true]),
+  );
+  return { ids, modes: only(last.modes), groups: only(last.groups), autoTune };
 }
 
 /** Pasting the clipboard, each instance by its mode or, with `appendAll`, all appended. */
