@@ -678,13 +678,13 @@ export function DeveloperView({
   // Not while cropping or placing guides, which show the whole uncropped image.
   const comparison = compareOn && !framing;
   const sideBySide = comparison && compareLayout === 'sideBySide';
-  // A mode's bar sits at the bottom of the viewport (`modeBars`): the image keeps clear
-  // of it, whether a mode is on or not (entering one doesn't move it), its margin (and
-  // assessment's frame) taking what room they already give.
+  // A mode's bar sits at the bottom of the viewport (`modeBars`): the image, and
+  // assessment's frame, keep clear of it whether a mode is on or not (entering one
+  // doesn't move them), the margin around them taking what room it already gives.
   // Side by side, each image has half of the viewport.
   const paneWidth = sideBySide ? Math.max(0, Math.floor((size.width - COMPARE_GAP) / 2)) : size.width;
   const { margin, frameWidth } = assessmentLayout({ width: paneWidth, height: size.height }, assessment);
-  const barRoom = phone ? 0 : Math.max(0, MODE_BAR_SPACE - margin - frameWidth);
+  const barRoom = phone ? 0 : Math.max(0, MODE_BAR_SPACE - margin);
   const pane = { width: paneWidth, height: Math.max(0, size.height - barRoom) };
   // It follows the edited image's committed framing, not its look.
   const committedFraming = framingKey(committed);
@@ -2068,6 +2068,7 @@ export function DeveloperView({
                   {/* Always mounted: it holds the zoom's event listeners. */}
                   <Box
                     ref={zoomWindow}
+                    data-image-window=""
                     position={assessment ? 'relative' : 'absolute'}
                     inset={assessment ? undefined : '0'}
                     boxSizing="content-box"
@@ -2267,6 +2268,11 @@ export function DeveloperView({
                 <Text position="absolute" bottom="3" color="fg.error" textStyle="sm">
                   {error}
                 </Text>
+              )}
+              {/* The crop shades the image's window, which is the pane without assessment:
+                  the bar's room below it too, so the shade reaches the bottom. */}
+              {cropDraft && !assessment && barRoom > 0 && (
+                <Box position="absolute" insetX="0" bottom="0" bg="rgba(0,0,0,0.55)" style={{ height: barRoom }} />
               )}
               {!phone && modeBars}
             </Center>

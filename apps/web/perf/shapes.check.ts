@@ -64,15 +64,15 @@ async function on(x: number, y: number): Promise<[number, number]> {
 }
 const previews = () => page.locator('[data-path-preview]').count();
 
-/** A mode's bar stays below the image. */
-const clearOfImage = (bar: string) =>
+/** A mode's bar stays below the image (or its window: assessment's frame). */
+const clearOfImage = (bar: string, image = 'canvas[data-image="edited"]') =>
   page.waitForFunction(
-    (selector) => {
-      const bar = document.querySelector(selector)?.getBoundingClientRect();
-      const image = document.querySelector('canvas[data-image="edited"]')?.getBoundingClientRect();
-      return !!bar && !!image && image.height > 0 && image.bottom <= bar.top;
+    ([barAt, imageAt]) => {
+      const b = document.querySelector(barAt)?.getBoundingClientRect();
+      const i = document.querySelector(imageAt)?.getBoundingClientRect();
+      return !!b && !!i && i.height > 0 && i.bottom <= b.top;
     },
-    bar,
+    [bar, image] as const,
     { timeout: 5000 },
   );
 
@@ -205,7 +205,7 @@ test('in assessment, a path may have nodes on the frame and the surround too', a
   const before = await entries();
   await page.getByRole('button', { name: /^Path/ }).first().click();
   await bar().waitFor();
-  await clearOfImage('[data-path-bar]');
+  await clearOfImage('[data-path-bar]', '[data-image-window]');
   await page.mouse.click(...(await on(0.3, 0.3)));
   // Above the image: over its white frame, then the grey around it.
   for (const y of [-0.02, -0.15]) {
