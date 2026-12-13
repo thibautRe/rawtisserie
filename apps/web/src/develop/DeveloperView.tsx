@@ -177,6 +177,11 @@ interface Props {
    */
   fast?: FastState | null;
   /**
+   * Where the photo is in focus (roadmap 8.9), as the server measured it from the original
+   * (a library version). Without it, the backend measures the photo it has.
+   */
+  focusSource?: () => Promise<FocusMap | null>;
+  /**
    * Export the version on the server (roadmap M6: admins, a library version), with its
    * saved history: offered in the export dialog when given.
    */
@@ -324,6 +329,7 @@ export function DeveloperView({
   startWith,
   importedEdits = null,
   fast = null,
+  focusSource,
   serverExport,
   actions,
   versions,
@@ -445,31 +451,19 @@ export function DeveloperView({
   useEffect(() => localStorage.setItem('developer.focus', showFocus ? '1' : '0'), [showFocus]);
   const [focusMap, setFocusMap] = useState<FocusMap | null>(null);
   // Fast mode (roadmap 10.4): the photo underneath changes when the high-res file comes
-  // in. Everything rendered renders again (`fastShown` in the jobs), and the focus map is
-  // measured on the high-res file only (a fast copy's would show it all blurred).
+  // in. Everything rendered renders again (`fastShown` in the jobs).
   const fastShown = fast?.shown ?? false;
+  const measureFocus = useStableCallback(() => (focusSource ? focusSource() : backend.focusMap()));
+  // Raw denoise needs the high-res file (`needsHighRes`).
   const highRes = useStableCallback(() => void fast?.highRes().catch(() => {}));
   useEffect(() => {
-    if (!fastShown || !showFocus) return;
-    toaster.create({
-      id: 'focus-high-res',
-      type: 'info',
-      title: 'Focus areas need High-res mode',
-      description: 'Fast mode’s lighter copy can’t say what’s sharp.',
-      action: { label: 'Switch to High-res', onClick: highRes },
-    });
-  }, [fastShown, showFocus, highRes]);
-  useEffect(() => {
-    if (!showFocus || focusMap || fastShown) return;
+    if (!showFocus || focusMap) return;
     let live = true;
-    backend.focusMap().then(
-      (map) => live && setFocusMap(map),
-      () => {},
-    );
+    void measureFocus().then((map) => live && setFocusMap(map));
     return () => {
       live = false;
     };
-  }, [showFocus, focusMap, backend, fastShown]);
+  }, [showFocus, focusMap, backend, measureFocus]);
   const [scopes, setScopes] = useScopeSettings();
   // Phones (roadmap 10.2): the image above the controls (beside them, held sideways), and
   // in the controls' place the scopes or the history when the header's buttons ask.

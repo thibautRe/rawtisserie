@@ -15,7 +15,14 @@ import { type Browser, type Download, type Page, chromium, firefox } from 'playw
 import { type PreviewServer, build, preview } from 'vite';
 import { existsSync, readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import { type ModuleInstance, defaultEditParams, defaultModuleParams, updateInstance } from '@rawtisserie/pipeline';
+import {
+  FOCUS_VERSION,
+  type FocusMap,
+  type ModuleInstance,
+  defaultEditParams,
+  defaultModuleParams,
+  updateInstance,
+} from '@rawtisserie/pipeline';
 import { DEMO_LABEL, demoSearch } from '../src/landing/handoff.ts';
 import type { Photo, PhotoDetail, ServerExport, Share, TrashItem, ZoomInfo } from '@rawtisserie/api';
 
@@ -120,6 +127,8 @@ let shareMetadata = true;
 let flaky = new Set<string>();
 /** What `/api/versions/:id/zoom` gives, by version (the others aren't found). */
 let zoomInfos: Record<string, ZoomInfo> = {};
+/** Focus maps the server measured (`/api/versions/:id/focus`), by version id. */
+let focusMaps: Record<string, FocusMap> = {};
 /** Until it settles, a version's details (`/api/versions/:id`) aren't given. */
 let detailsHeld: Promise<void> | null = null;
 /** The account was deleted (`DELETE /api/account`): signed out from then on. */
@@ -269,6 +278,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   recipes = {};
   flaky = new Set();
   zoomInfos = {};
+  focusMaps = {};
   zoomHeld = null;
   detailsHeld = null;
   accountDeleted = false;
@@ -528,6 +538,8 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
           { value: null, count: 1 },
         ],
       });
+    const focusOf = /^\/api\/versions\/(v\d+)\/focus$/.exec(path)?.[1];
+    if (focusOf) return json({ map: focusMaps[focusOf] ?? null });
     const zoomed = /^\/api\/versions\/(v\d+)\/zoom$/.exec(path)?.[1];
     if (zoomed && zoomInfos[zoomed]) return (zoomHeld ?? Promise.resolve()).then(() => json(zoomInfos[zoomed]!));
     // The developer's saves, and what it asks to follow edits made elsewhere (8.17).
@@ -1584,6 +1596,48 @@ test(
     await page.getByRole('menuitemradio', { name: /Never/ }).click();
     assert.equal(await page.evaluate(() => localStorage.getItem('developer.fastMode')), 'never');
     assert.deepEqual(downloads, { original: 1, fast: 1 });
+  },
+);
+
+test(
+  'in Fast mode, F shows where the photo is in focus as the server measured it, without the original',
+  { skip: !existsSync(RAW) },
+  async () => {
+    await open('/');
+    originals = { p1: RAW };
+    fastCopies = { p1: await fastCopyOfRaw() };
+    patched.set('v1', { fastUrl: '/api/photos/p1/fast?format=1', fileSize: 25_000_000 } as never);
+    // Sharp on the left half only.
+    focusMaps.v1 = {
+      version: FOCUS_VERSION,
+      cols: 4,
+      rows: 2,
+      cells: deflateSync(Uint8Array.from([0, 0, 255, 255, 0, 0, 255, 255])).toString('base64'),
+    } as FocusMap;
+    let originalAsked = false;
+    page.on('request', (r) => {
+      if (r.url().endsWith('/api/photos/p1/original')) originalAsked = true;
+    });
+    await page.evaluate(() => localStorage.setItem('developer.fastMode', 'always'));
+    await page.goto(`${URL_}/versions/v1/develop`);
+    await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+    await page.locator('[data-status-bar] button[aria-label*="Fast mode"]').waitFor();
+    await page.locator('body').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('f');
+    const overlay = page.locator('[data-focus-overlay]');
+    await overlay.waitFor();
+    // The server's map (sharp on the left half), placed on the frame, not a measure of the fast copy.
+    const sharpLeft = await overlay.locator('canvas').evaluate((c: HTMLCanvasElement) => {
+      const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+      const shown = (x: number, y: number) => data[(y * c.width + x) * 4 + 3]! > 0;
+      const rows = Array.from({ length: c.height }, (_, y) => Array.from({ length: c.width }, (_, x) => shown(x, y)));
+      return rows.every((row) => row.every((on, x) => on === x < c.width / 2));
+    });
+    assert.ok(sharpLeft, 'the server’s map');
+    assert.equal(await page.getByText('Focus areas need High-res mode').count(), 0);
+    await page.locator('[data-status-bar] button[aria-label*="Fast mode"]').waitFor();
+    assert.equal(originalAsked, false);
+    await page.keyboard.press('f');
   },
 );
 

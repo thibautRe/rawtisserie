@@ -22,6 +22,7 @@ import type {
   VersionShare,
   VersionPosition,
   ZoomInfo,
+  VersionFocus,
 } from '@rawtisserie/api';
 import { LUT_ID, isBuiltinLut } from '@rawtisserie/pipeline';
 import { createHash, randomBytes } from 'node:crypto';
@@ -35,7 +36,7 @@ import { MAX_COUNT, RATE_LIMITS, checkCount } from '../limits.ts';
 import { streamLut } from '../luts/files.ts';
 import { notForAgents } from '../mcp/exposure.ts';
 import { type SharedAs, VERSIONS_FROM, sharedVersionDetailDto, sharedVersionDto } from '../photos/dto.ts';
-import { storeFocus } from '../photos/focus.ts';
+import { photoFocus, storeFocus } from '../photos/focus.ts';
 import {
   clientGone,
   collectionsIn,
@@ -557,6 +558,16 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
     });
     if (measured) await storeFocus(source.photoId, source.storageKey, measured);
     return { key: String(source.revision), tileSize: ZOOM_TILE, levels, focus } satisfies ZoomInfo;
+  });
+
+  /** Where the photo is in focus (as `/api/versions/:id/focus`). */
+  app.get(`${SHARED_BASE}/:key/versions/:id/focus`, viewer(), async (request, reply) => {
+    const { key, id } = Key.extend(Id.shape).parse(request.params);
+    const source = await zoomSource(request, key, id);
+    const map = await photoFocus(zoom, source, clientGone(reply)).catch((err) => {
+      throw zoomFailed(err);
+    });
+    return { map } satisfies VersionFocus;
   });
 
   app.get(

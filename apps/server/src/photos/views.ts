@@ -10,6 +10,7 @@ import {
   type VersionSharpness,
   type OutputMeasures,
   type ZoomInfo,
+  type VersionFocus,
 } from '@rawtisserie/api';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -26,7 +27,7 @@ import { paintFocus, sharpnessOf } from './sharpness.ts';
 import { outputMeasures } from '../render/measure.ts';
 import { clientGone, zoomFailed } from './library.ts';
 
-import { storeFocus } from './focus.ts';
+import { photoFocus, storeFocus } from './focus.ts';
 import { RATE_LIMITS } from '../limits.ts';
 import { type McpExposure, agents, notForAgents } from '../mcp/exposure.ts';
 import { Id, findVersion } from './routes.ts';
@@ -56,6 +57,23 @@ export function viewRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRenderer 
       });
       if (measured) await storeFocus(source.photoId, source.storageKey, measured);
       return { key: String(source.revision), tileSize: ZOOM_TILE, levels, focus } satisfies ZoomInfo;
+    },
+  );
+
+  /**
+   * Where the photo is in focus (roadmap 8.9): its stored map, measured once from the
+   * original, whatever file the developer has open (a fast copy can't tell).
+   */
+  app.get(
+    '/api/versions/:id/focus',
+    { config: { mcp: notForAgents('the developer’s focus overlay: agents use sharpness and view_photo’s focus') } },
+    async (request, reply) => {
+      const { id } = Id.parse(request.params);
+      const source = await zoomSource(currentUser(request).id, id);
+      const map = await photoFocus(zoom, source, clientGone(reply)).catch((err) => {
+        throw zoomFailed(err);
+      });
+      return { map } satisfies VersionFocus;
     },
   );
 

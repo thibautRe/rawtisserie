@@ -551,7 +551,8 @@ documentation site) are in docs/guide/.
   measured again, by the render worker or the zoom worker (`isCurrentFocus`). Maps are
   hundreds of KB, so they're files in the object store (`photos/focus.ts`: `storeFocus`,
   `readFocus`, `focus/<storage key>.json`), `photos.focus_version` saying which measure;
-  keep them out of the database (in one, they made it 18 GB). It's a property of the capture, never of a recipe: views place it
+  keep them out of the database (in one, they made it 18 GB). The developer shows the stored one (`photoFocus`: measured
+  then if it never was), whatever file it has open, and measures locally only outside the library. It's a property of the capture, never of a recipe: views place it
   with the recipe's `SensorMapping` (`focusView`, `useFocusView`). The overlay's opacity
   curve is in `focusOverlay.ts` and `examples/focus.rs`, which draws it over photos:
   look at them after changing the measure.
@@ -565,7 +566,8 @@ documentation site) are in docs/guide/.
   and remove the old format's files with it: `deleteFast` only knows the current key. In the app, `LibraryDeveloper` chooses what to
   open (`chooseOpening`, `develop/fastMode.ts`) and swaps the original in
   (`HighResDownload`); `DeveloperView`'s `fast` renders again on the swap, and what needs
-  the original (exports, raw denoise's `needsHighRes`, focus areas) asks for it. A
+  the original (exports, raw denoise's `needsHighRes`) asks for it. Focus areas don't: a
+  library version's come from the server (`/api/versions/:id/focus`, `focusSource`). A
   multiple exposure blends in the other photo's copy meanwhile (`fastByHash`,
   `/api/originals/:sha256/fast`), its original after the swap; `Layer::key` tells them
   apart (`fast_block`). The app

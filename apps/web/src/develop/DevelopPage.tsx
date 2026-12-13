@@ -31,7 +31,7 @@ import { toaster } from '../components/toaster.tsx';
 import { type LibraryReturnState, libraryPath } from '../library/libraryView.ts';
 import { PHOTO_ACCEPT, versionLabel } from '../lib/format.ts';
 import type { DevelopState } from './FilmRoll.tsx';
-import type { PhotoDetail } from '@rawtisserie/api';
+import type { PhotoDetail, VersionFocus } from '@rawtisserie/api';
 import type { CompareVersion } from './compare.ts';
 import type { PhotoLoading } from './stage.tsx';
 import { useLeaveWarning } from '../lib/useLeaveWarning.ts';
@@ -730,6 +730,10 @@ function LibraryDeveloper({ id }: { id: string }) {
         startWith={startWith ?? null}
         importedEdits={photo?.importedEdits ?? null}
         fast={fast}
+        // Measured on the server from the original, whatever file is open here.
+        focusSource={
+          photo ? () => api.get<VersionFocus>(`${scope.api}/versions/${photo.id}/focus`).then((r) => r.map) : undefined
+        }
         // Exports on the server (roadmap M6): admins, in their own library.
         serverExport={
           me?.isAdmin && !shared && access.edit && photo

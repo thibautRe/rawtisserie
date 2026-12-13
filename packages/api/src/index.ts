@@ -680,6 +680,11 @@ export interface ZoomInfo {
   focus: { map: FocusMap; mapping: SensorMapping } | null;
 }
 
+/** What `GET /api/versions/:id/focus` gives: where the photo is in focus, in the sensor frame (null: it can't be told). */
+export interface VersionFocus {
+  map: FocusMap | null;
+}
+
 // ── Inspecting a version (roadmap 8.17: what agents see of a photo to mask it) ──
 
 /** What `GET /api/versions/:id/frame` gives: the current recipe's frame and how it maps onto the sensor. */

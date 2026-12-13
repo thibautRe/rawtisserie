@@ -8,6 +8,8 @@
 import { FOCUS_VERSION, type FocusMap, isCurrentFocus } from '@rawtisserie/pipeline';
 import { db, sql } from '../db.ts';
 import { storage } from '../storage/index.ts';
+import type { RenderSource } from '../render/source.ts';
+import type { ZoomRenderer } from '../render/zoom.ts';
 
 export const focusKey = (storageKey: string) => `focus/${storageKey}.json`;
 
@@ -32,6 +34,22 @@ export async function storeFocus(photoId: string, storageKey: string, map: Focus
     sql`UPDATE photos SET focus_version = ${map.version} WHERE id = ${photoId} RETURNING id`,
   );
   if (!updated.length) await deleteFocus(storageKey);
+}
+
+/**
+ * A photo's map: the stored one, or else measured now by the zoom worker (then stored,
+ * as the loupe's levels do). Null if the photo has none.
+ */
+export async function photoFocus(
+  zoom: ZoomRenderer,
+  source: RenderSource,
+  signal?: AbortSignal,
+): Promise<FocusMap | null> {
+  const stored = source.focusStored ? await readFocus(source.storageKey) : null;
+  if (stored) return stored;
+  const { focus, measured } = await zoom.levels(source, signal);
+  if (measured) await storeFocus(source.photoId, source.storageKey, measured);
+  return focus?.map ?? null;
 }
 
 export async function deleteFocus(storageKey: string): Promise<void> {
