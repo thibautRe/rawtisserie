@@ -134,9 +134,15 @@ test('in the assessment mode, the divider crosses the white frame and the grey a
     const c = document.querySelector('canvas[data-image="compared"]')!.parentElement!.parentElement!;
     return Number.parseFloat(getComputedStyle(c).borderTopWidth) > 0;
   });
-  await page.waitForTimeout(500);
-  const area = await box(page.locator('[data-split-divider]'));
-  const w = await box(win);
+  // Then the image is fitted again inside it (later on a slow machine): the window, framed,
+  // is smaller than the pane.
+  let area = await box(page.locator('[data-split-divider]'));
+  let w = await box(win);
+  for (let i = 0; i < 40 && !(area.height > w.height + 20 && area.width > w.width + 20); i++) {
+    await page.waitForTimeout(250);
+    area = await box(page.locator('[data-split-divider]'));
+    w = await box(win);
+  }
   // The whole pane: taller and wider than the framed image.
   assert.ok(area.height > w.height + 20 && area.width > w.width + 20, `${JSON.stringify(area)} ${JSON.stringify(w)}`);
   // `inset(0 Npx 0 0)`, which the browser writes `inset(0px)` when nothing is hidden.
