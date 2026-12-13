@@ -64,6 +64,18 @@ async function on(x: number, y: number): Promise<[number, number]> {
 }
 const previews = () => page.locator('[data-path-preview]').count();
 
+/** A mode's bar stays below the image. */
+const clearOfImage = (bar: string) =>
+  page.waitForFunction(
+    (selector) => {
+      const bar = document.querySelector(selector)?.getBoundingClientRect();
+      const image = document.querySelector('canvas[data-image="edited"]')?.getBoundingClientRect();
+      return !!bar && !!image && image.height > 0 && image.bottom <= bar.top;
+    },
+    bar,
+    { timeout: 5000 },
+  );
+
 test('the path tool has a bar like the crop’s, previews the next segment, and undoes its own nodes', async () => {
   // Exposure's mask (its settings open with it), drawn with the path tool.
   await page
@@ -73,8 +85,14 @@ test('the path tool has a bar like the crop’s, previews the next segment, and 
     .click();
   // Its tools come before retouch's.
   await page.getByRole('button', { name: 'Hide the mask settings' }).waitFor();
+  const image = () => page.locator('canvas[data-image="edited"]').boundingBox();
+  const placed = await image();
   await page.getByRole('button', { name: /^Path/ }).first().click();
   await bar().waitFor();
+  // The bar's room is kept without a mode: the image stays where it was.
+  await page.waitForTimeout(500);
+  assert.deepEqual(await image(), placed);
+  await clearOfImage('[data-path-bar]');
   assert.equal(await apply().isDisabled(), true);
   const before = await entries();
 
@@ -277,18 +295,6 @@ test('comparing leaves the drawing tool, keeping the path; a tool picked while c
   assert.equal(await comparing(), 'false');
   await page.keyboard.press('Escape');
 });
-
-/** A mode's bar stays below the image (once rendered again to make room for it). */
-const clearOfImage = (bar: string) =>
-  page.waitForFunction(
-    (selector) => {
-      const bar = document.querySelector(selector)?.getBoundingClientRect();
-      const image = document.querySelector('canvas[data-image="edited"]')?.getBoundingClientRect();
-      return !!bar && !!image && image.height > 0 && image.bottom <= bar.top;
-    },
-    bar,
-    { timeout: 5000 },
-  );
 
 test('the modes over the image are one at a time, each left keeping what it did', async () => {
   const cropBar = page.locator('[data-mode-bar="crop"]');

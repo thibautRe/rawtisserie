@@ -678,17 +678,13 @@ export function DeveloperView({
   // Not while cropping or placing guides, which show the whole uncropped image.
   const comparison = compareOn && !framing;
   const sideBySide = comparison && compareLayout === 'sideBySide';
-  // Side by side, each image has half of the viewport.
   // A mode's bar sits at the bottom of the viewport (`modeBars`): the image keeps clear
-  // of it, its margin (and assessment's frame) taking what room they already give.
-  const modeBarShown =
-    !phone &&
-    (framing ||
-      (!comparing && !pipette && shapeUi.editing && shapeUi.tool !== 'select') ||
-      (!comparing && !!shapeUi.pick));
+  // of it, whether a mode is on or not (entering one doesn't move it), its margin (and
+  // assessment's frame) taking what room they already give.
+  // Side by side, each image has half of the viewport.
   const paneWidth = sideBySide ? Math.max(0, Math.floor((size.width - COMPARE_GAP) / 2)) : size.width;
   const { margin, frameWidth } = assessmentLayout({ width: paneWidth, height: size.height }, assessment);
-  const barRoom = modeBarShown ? Math.max(0, MODE_BAR_SPACE - margin - frameWidth) : 0;
+  const barRoom = phone ? 0 : Math.max(0, MODE_BAR_SPACE - margin - frameWidth);
   const pane = { width: paneWidth, height: Math.max(0, size.height - barRoom) };
   // It follows the edited image's committed framing, not its look.
   const committedFraming = framingKey(committed);
