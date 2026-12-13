@@ -132,6 +132,7 @@ export function Module({
   viewState,
   title,
   enabled,
+  inMode,
   modified,
   menu,
   actions,
@@ -147,6 +148,8 @@ export function Module({
   viewState?: string;
   title: string;
   enabled: boolean;
+  /** A mode on the image works for it (Geometry's crop or guides, drawing its spots or mask, picking for it): not dimmed, even off. */
+  inMode?: boolean;
   modified: boolean;
   /** Absent for single-instance kinds. */
   menu?: React.ReactNode;
@@ -241,7 +244,7 @@ export function Module({
       {/* Folded, the controls stay in the page, hidden: the spotlight finds them there. */}
       <Stack
         gap="1.5"
-        opacity={enabled ? 1 : 0.5}
+        opacity={enabled || inMode ? 1 : 0.5}
         // Not undefined: Stack would lose its flex, and with it the gaps.
         display={fold?.collapsed ? 'none' : 'flex'}
         onFocus={onFocusControls}

@@ -386,6 +386,12 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
                 viewState={spotlightViewState(kind, e.view)}
                 title={title}
                 enabled={enabled}
+                inMode={
+                  (kind === 'geometry' && (cropping || guides)) ||
+                  ((isEditing(shapeUi, 'retouch', id) || isEditing(shapeUi, 'mask', id)) &&
+                    shapeUi.tool !== 'select') ||
+                  shapeUi.pick?.id === id
+                }
                 modified={modified}
                 fold={{
                   collapsed: folded && only?.id !== id && props.revealed !== id,
@@ -397,7 +403,7 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
                 // The spotlight's Enter focuses a control: it stays unfolded once the spotlight closes.
                 onFocusControls={folded ? () => e.setView({ folded: false }) : undefined}
                 // A header button the spotlight closed on (Geometry's Guides, Crop): its module
-                // unfolds too, as it would for a control. Clicked, a header button folds nothing.
+                // unfolds too, as it would for a control. Clicked, Crop and Guides unfold it themselves.
                 onFocusActions={folded && props.revealed === id ? () => e.setView({ folded: false }) : undefined}
                 onToggle={(on) =>
                   commit((p) => updateInstance(p, kind, id, { enabled: on, params: m ? undefined : e.defaults }))
