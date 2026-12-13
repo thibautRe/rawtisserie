@@ -187,6 +187,7 @@ test('in assessment, a path may have nodes on the frame and the surround too', a
   const before = await entries();
   await page.getByRole('button', { name: /^Path/ }).first().click();
   await bar().waitFor();
+  await clearOfImage('[data-path-bar]');
   await page.mouse.click(...(await on(0.3, 0.3)));
   // Above the image: over its white frame, then the grey around it.
   for (const y of [-0.02, -0.15]) {
@@ -277,6 +278,18 @@ test('comparing leaves the drawing tool, keeping the path; a tool picked while c
   await page.keyboard.press('Escape');
 });
 
+/** A mode's bar stays below the image (once rendered again to make room for it). */
+const clearOfImage = (bar: string) =>
+  page.waitForFunction(
+    (selector) => {
+      const bar = document.querySelector(selector)?.getBoundingClientRect();
+      const image = document.querySelector('canvas[data-image="edited"]')?.getBoundingClientRect();
+      return !!bar && !!image && image.height > 0 && image.bottom <= bar.top;
+    },
+    bar,
+    { timeout: 5000 },
+  );
+
 test('the modes over the image are one at a time, each left keeping what it did', async () => {
   const cropBar = page.locator('[data-mode-bar="crop"]');
   const drawBar = page.locator('[data-mode-bar="draw"]');
@@ -293,6 +306,7 @@ test('the modes over the image are one at a time, each left keeping what it did'
   await page.keyboard.press('c');
   await cropBar.waitFor();
   await bar().waitFor({ state: 'detached' });
+  await clearOfImage('[data-mode-bar="crop"]');
   assert.equal(await entries(), before + 1);
   // A tool while cropping: the crop is applied (its bar goes) and the tool is on.
   await page
@@ -301,11 +315,13 @@ test('the modes over the image are one at a time, each left keeping what it did'
     .click();
   await drawBar.waitFor();
   await cropBar.waitFor({ state: 'detached' });
+  await clearOfImage('[data-mode-bar="draw"]');
   await shot('mode-bar-draw');
   // Picking a range: the tool is left; a tool again: picking stops.
   await page.getByRole('button', { name: 'Pick the luminance from the image' }).click();
   await pickBar.waitFor();
   await drawBar.waitFor({ state: 'detached' });
+  await clearOfImage('[data-mode-bar="pick"]');
   const brushOn = () =>
     page.getByRole('button', { name: 'Brush: paint a stroke' }).first().getAttribute('aria-pressed');
   await page.waitForFunction(

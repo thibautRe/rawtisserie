@@ -311,6 +311,12 @@ const NO_PLACES: [number, number][] = [];
 /** How long commits must settle before tone curve inputs are measured again. */
 const TONE_MEASURE_DELAY_MS = 500;
 
+/**
+ * Room a mode's bar takes at the bottom of the viewport, a gap above it included (CSS
+ * pixels): placed `bottom: 4`, a bar of extra-small buttons is 48 px high.
+ */
+const MODE_BAR_SPACE = 72;
+
 /** The modes that take the image's clicks: one at a time. */
 const MODES = ['crop', 'guides', 'draw', 'pick', 'pipette'] as const;
 type Mode = (typeof MODES)[number];
@@ -673,17 +679,23 @@ export function DeveloperView({
   const comparison = compareOn && !framing;
   const sideBySide = comparison && compareLayout === 'sideBySide';
   // Side by side, each image has half of the viewport.
-  const pane = {
-    width: sideBySide ? Math.max(0, Math.floor((size.width - COMPARE_GAP) / 2)) : size.width,
-    height: size.height,
-  };
+  // A mode's bar sits at the bottom of the viewport (`modeBars`): the image keeps clear
+  // of it, its margin (and assessment's frame) taking what room they already give.
+  const modeBarShown =
+    !phone &&
+    (framing ||
+      (!comparing && !pipette && shapeUi.editing && shapeUi.tool !== 'select') ||
+      (!comparing && !!shapeUi.pick));
+  const paneWidth = sideBySide ? Math.max(0, Math.floor((size.width - COMPARE_GAP) / 2)) : size.width;
+  const { margin, frameWidth } = assessmentLayout({ width: paneWidth, height: size.height }, assessment);
+  const barRoom = modeBarShown ? Math.max(0, MODE_BAR_SPACE - margin - frameWidth) : 0;
+  const pane = { width: paneWidth, height: Math.max(0, size.height - barRoom) };
   // It follows the edited image's committed framing, not its look.
   const committedFraming = framingKey(committed);
   const compareParams = useMemo(
     () => (comparison && targetRecipe ? compareRecipe(targetRecipe, committed) : null),
     [comparison, targetRecipe, committedFraming], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const { margin, frameWidth } = assessmentLayout(pane, assessment);
   const job = useMemo(() => {
     const inset = 2 * (margin + frameWidth);
     const width = Math.min(MAX_PREVIEW, Math.floor((pane.width - inset) * dpr));
@@ -2044,6 +2056,7 @@ export function DeveloperView({
               <Grid
                 position="absolute"
                 inset="0"
+                style={{ bottom: barRoom }}
                 gap={`${COMPARE_GAP}px`}
                 templateColumns={sideBySide ? '1fr 1fr' : '1fr'}
                 templateRows="100%"
