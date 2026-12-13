@@ -1799,7 +1799,6 @@ export function DeveloperView({
       {showShapes && shapeUi.tool !== 'select' && shapeUi.tool !== 'path' && (
         <ModeBar
           {...ZEN_HIDE}
-
           data-mode-bar="draw"
           hint={`${
             shapeUi.tool === 'brush'
@@ -1815,7 +1814,6 @@ export function DeveloperView({
       {pickOn && pickTool && (
         <ModeBar
           {...ZEN_HIDE}
-
           data-mode-bar="pick"
           hint={`${
             pickTool.kind === 'neutral'
@@ -1831,7 +1829,6 @@ export function DeveloperView({
       {guides && (
         <ModeBar
           {...ZEN_HIDE}
-
           data-mode-bar="guides"
           hint={
             detectingLines
@@ -1887,7 +1884,6 @@ export function DeveloperView({
       {cropDraft && (
         <ModeBar
           {...ZEN_HIDE}
-
           data-mode-bar="crop"
           hint={phone ? 'Drag to crop' : 'Drag to crop · Enter to apply · Esc to cancel'}
         >
@@ -2381,21 +2377,44 @@ export function DeveloperView({
               <div ref={spotlight.below} data-space="below" />
             </Box>
             {/* Wide, a mode's bar is at the bottom of the controls, over them: they scroll
-                past it, their last one above it. */}
+                past it, their last one above it. Hidden in zen, its shadow too. */}
             {!phone && (
-              <Box ref={columnBar} gridArea="right" w="80" alignSelf="end" zIndex="3" minW="0">
-                {/* Slides up from the bottom of the screen as a mode starts; from one mode to
-                    another, it stays. */}
+              <Box
+                ref={columnBar}
+                {...ZEN_HIDE}
+                gridArea="right"
+                w="80"
+                alignSelf="end"
+                zIndex="3"
+                minW="0"
+                // It slides from the controls' bottom edge, never over what's below the
+                // developer (the film roll); its shadow still reaches up and over the image.
+                clipPath="inset(-24px -24px 0 -24px)"
+              >
+                {/* Slides up as a mode starts; from one mode to another, it stays. Only the
+                    slide moves: nothing in it fades in. */}
                 {modeBarShown && (
                   <Box
-                    borderLeftWidth="1px"
-                    boxShadow="0 -4px 12px rgba(0,0,0,0.25)"
+                    p="2.5"
                     animationName="slide-from-bottom-full"
                     animationDuration="moderate"
                     animationTimingFunction="ease-out"
                     css={{ '@media (prefers-reduced-motion: reduce)': { animation: 'none' } }}
                   >
-                    {modeBars}
+                    {/* Inset and in the light theme, so it stands out from the controls (its
+                        palette declared again, or buttons keep the page's dark one). */}
+                    <Box
+                      className="light"
+                      colorPalette="gray"
+                      bg="bg.panel"
+                      color="fg"
+                      borderRadius="l3"
+                      overflow="hidden"
+                      boxShadow="0 4px 16px rgba(0,0,0,0.5)"
+                      css={{ '& *': { transition: 'none !important' } }}
+                    >
+                      {modeBars}
+                    </Box>
                   </Box>
                 )}
               </Box>

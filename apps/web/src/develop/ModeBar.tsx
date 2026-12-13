@@ -9,7 +9,8 @@ import { Check } from 'lucide-react';
 import { type ReactNode, createContext, useContext } from 'react';
 
 /**
- * Where the bars go: over the image (`false`), at the bottom of the controls (`column`),
+ * Where the bars go: over the image (`false`), at the bottom of the controls (`column`,
+ * inset there in the light theme: `DeveloperView`),
  * or on phones (roadmap 10.2) above the controls (`phone`). In the controls, they're as
  * wide as they are, wrapping; on phones, their buttons big enough for a finger.
  */
@@ -26,7 +27,7 @@ export function ModeBar({ hint, children, ...props }: { hint: ReactNode; childre
         gap="1"
         flexWrap="wrap"
         justify="end"
-        borderTopWidth="1px"
+        borderTopWidth={compact === 'phone' ? '1px' : undefined}
         css={compact === 'phone' ? { '& button': { minHeight: '9', paddingInline: '3' } } : undefined}
         {...props}
       >
