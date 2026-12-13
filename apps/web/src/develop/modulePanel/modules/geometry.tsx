@@ -18,10 +18,13 @@ import { defaultModuleParams } from '@rawtisserie/pipeline';
 
 /** Geometry's header buttons: crop and guides, which stay at hand while the module is folded. */
 export function GeometryActions({
+  e,
   cropping,
   guides,
 }: ControlsProps<'geometry', Pick<ModulePanelProps, 'cropping' | 'aspect' | 'guides' | 'fittingPerspective'>>) {
   const { latest } = usePanel();
+  // Starting a mode shows the module's settings, which go with it (aspect, perspective).
+  const unfold = () => e.setView({ folded: false });
   return (
     <>
       <IconButton
@@ -30,7 +33,10 @@ export function GeometryActions({
         size="2xs"
         variant={cropping ? 'solid' : 'ghost'}
         colorPalette={cropping ? 'orange' : 'gray'}
-        onClick={() => latest.current.onStartCrop()}
+        onClick={() => {
+          if (!cropping) unfold();
+          latest.current.onStartCrop();
+        }}
       >
         <Crop />
       </IconButton>
@@ -44,7 +50,10 @@ export function GeometryActions({
         size="2xs"
         variant={guides ? 'solid' : 'ghost'}
         colorPalette={guides ? 'orange' : 'gray'}
-        onClick={() => latest.current.onStartGuides()}
+        onClick={() => {
+          if (!guides) unfold();
+          latest.current.onStartGuides();
+        }}
       >
         <Ruler />
       </IconButton>

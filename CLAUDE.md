@@ -365,7 +365,7 @@ documentation site) are in docs/guide/.
   `docs/PERFORMANCE.md`; read it before another performance pass.
 - Any module folds to its header by its title (`Module`'s `fold`, `InstanceView.folded`;
   null: as by default). By default, one that's off with its default settings and no
-  mask, and Lens correction always, is folded (unfolded by switching it on, by being
+  mask, and Lens correction always, is folded (unfolded by switching it on, by Crop and Guides, by being
   added as an instance, or by the spotlight: `revealed`). Folded, its controls
   stay in the page, hidden, for the spotlight to find: a button that must stay at hand
   goes in the header (`Actions`, as Geometry's crop and guides). Browser checks that
