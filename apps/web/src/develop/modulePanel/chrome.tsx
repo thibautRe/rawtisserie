@@ -296,7 +296,7 @@ export function GroupTitle({ children, hint }: { children: React.ReactNode; hint
 }
 /**
  * Tabs that choose what a module's panel shows (not the image), with a dot on those whose
- * parameters differ from the defaults.
+ * parameters differ from the defaults. In normal case, unlike the panel's group titles.
  */
 export function PageTabs<P extends string>({
   label,
@@ -328,10 +328,6 @@ export function PageTabs<P extends string>({
             flex="auto"
             justifyContent="center"
             textStyle="2xs"
-            fontFamily="label"
-            fontWeight="semibold"
-            textTransform="uppercase"
-            letterSpacing="wider"
             position="relative"
           >
             {labels[p]}

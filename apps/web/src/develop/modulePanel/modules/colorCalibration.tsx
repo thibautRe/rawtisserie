@@ -1,5 +1,5 @@
 /** Colour calibration: its controls in the module panel (`ModulePanel.tsx`, see `panel.ts`). */
-import { Box, Button, HStack, IconButton, Menu, NativeSelect, Portal, Switch, Tabs, Text } from '@chakra-ui/react';
+import { Button, HStack, IconButton, Menu, NativeSelect, Portal, Switch, Text } from '@chakra-ui/react';
 import {
   ADAPTATIONS,
   type Adaptation,
@@ -31,7 +31,7 @@ import {
   OUTPUT_GROUPS,
 } from '../../panelCatalog.ts';
 import { tracks } from '../../slider.ts';
-import { SelectRow } from '../chrome.tsx';
+import { PageTabs, SelectRow } from '../chrome.tsx';
 import {
   ADAPTATION_LABELS,
   CALIBRATION_PAGE_KEYS,
@@ -142,41 +142,15 @@ export function ColorCalibrationControls({
   return (
     <>
       {/* Tabs, not a select: they choose what the panel shows, not the image. */}
-      <Tabs.Root
-        size="sm"
-        variant="line"
+      <PageTabs
+        label="Color calibration tabs"
+        pages={CALIBRATION_PAGES}
+        labels={CALIBRATION_PAGE_LABELS}
+        titles={CALIBRATION_PAGE_TITLES}
         value={page}
-        onValueChange={(d) => e.setView({ calibration: d.value as CalibrationPage })}
-      >
-        <Tabs.List aria-label="Color calibration tabs" gap="0">
-          {CALIBRATION_PAGES.map((p) => (
-            <Tabs.Trigger
-              key={p}
-              value={p}
-              title={CALIBRATION_PAGE_TITLES[p]}
-              h="7"
-              px="1.5"
-              flex="auto"
-              justifyContent="center"
-              textStyle="2xs"
-              position="relative"
-            >
-              {CALIBRATION_PAGE_LABELS[p]}
-              {modified(p) && (
-                <Box
-                  position="absolute"
-                  top="1"
-                  right="0.5"
-                  boxSize="1"
-                  borderRadius="full"
-                  bg="orange.solid"
-                  aria-label="modified"
-                />
-              )}
-            </Tabs.Trigger>
-          ))}
-        </Tabs.List>
-      </Tabs.Root>
+        modified={modified}
+        onChange={(calibration) => e.setView({ calibration })}
+      />
       {page === 'illuminant' && (
         <>
           {adapts && (
