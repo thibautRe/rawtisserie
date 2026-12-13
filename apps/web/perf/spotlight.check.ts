@@ -370,19 +370,3 @@ test('geometry guides and crop: a header button, and its folded module unfolds',
     await geometry.and(page.locator(':not([data-collapsed])')).waitFor();
   }
 });
-
-test('Fix verticals, found only here: Geometry’s guides detected and fitted vertically, in one entry', async () => {
-  await page.keyboard.press('Control+Space');
-  await page.keyboard.type('fixv');
-  const option = spotlight().getByRole('option').first();
-  await option.getByText('Geometry › Fix verticals').waitFor();
-  await option.getByLabel('Action').waitFor();
-  await page.keyboard.press('Enter');
-  await spotlight().waitFor({ state: 'detached' });
-  // The golden photo has verticals: the fit is committed as Geometry's Fit Vertical's is.
-  await page
-    .getByText(/^Perspective \(vertical\)/)
-    .first()
-    .waitFor({ timeout: 30_000 });
-  await shot('fix-verticals');
-});

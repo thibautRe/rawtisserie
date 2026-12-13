@@ -376,8 +376,7 @@ documentation site) are in docs/guide/.
   too: `panelCatalog.test.ts` fails for one missing, and `npm run test:spotlight -w
 @rawtisserie/web` focuses each one, failing for one misplaced. Presets and styles are entries too,
   previewed and applied through `DeveloperView`'s style preview (`onSpotlightApply`), as
-  their menus do: a new way to apply one should match there. Actions found only there (`SPOTLIGHT_ACTIONS`: Geometry's
-  Fix verticals) run through `onAction`; one picked while the photo loads waits for it.
+  their menus do: a new way to apply one should match there.
 - The developer's main thread must stay idle during a drag: Chakra's style resolution is
   what's expensive, not the pixels. Sections of `ModulePanel` and the other panels are
   memoised. A module's controls are a component of their own (`modulePanel/modules/`):

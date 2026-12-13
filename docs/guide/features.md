@@ -121,7 +121,7 @@ each time.
   measured from the original when it's uploaded). On a desktop,
   Automatic downloads it behind the copy when your downloads have been slow. Choose when
   it's used from the same menu: Automatic, Always or Never.
-- A spotlight (Ctrl/⌘+P or Ctrl/⌘+K, experimental) to jump to any slider, or apply a preset or a style, by typing a few letters. It also has actions of its own: Fix verticals detects the photo's vertical lines and straightens them (Geometry's Guides, then Fit Vertical).
+- A spotlight (Ctrl/⌘+P or Ctrl/⌘+K, experimental) to jump to any slider, or apply a preset or a style, by typing a few letters.
 
 ### Modules
 

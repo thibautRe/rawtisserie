@@ -61,7 +61,6 @@ import { MODULE_TITLES, instanceTitle } from './changes.ts';
 import { presetTarget, scrollToInstance } from './modulePanel/chrome.tsx';
 import { CompareMenu } from './CompareMenu.tsx';
 import { Spotlight, type SpotlightApplies, type SpotlightPick, type SpotlightResult } from './Spotlight.tsx';
-import type { SpotlightAction } from './spotlight.ts';
 import { useSpotlightPanel } from './useSpotlightPanel.ts';
 import {
   type CompareLayout,
@@ -370,7 +369,7 @@ export function DeveloperView({
    */
   const [begun, setBegun] = useState(false);
   /** A style or preset picked in the spotlight while the photo loaded: applied before the first render. */
-  const queuedApply = useRef<{ pick: SpotlightPick; more: boolean } | { action: SpotlightAction } | null>(null);
+  const queuedApply = useRef<{ pick: SpotlightPick; more: boolean } | null>(null);
   useEffect(() => {
     if (!ready || started.current) return;
     started.current = true;
@@ -379,11 +378,10 @@ export function DeveloperView({
     queuedApply.current = null;
     // A stable callback, defined below: called after the render that defines it. Its
     // auto-tunes, if any, run before the first render too.
-    if (queued && 'action' in queued) runSpotlightAction(queued.action);
-    const applied = queued && 'pick' in queued ? applySpotlightPick(queued.pick, queued.more) : undefined;
+    const applied = queued ? applySpotlightPick(queued.pick, queued.more) : undefined;
     if (applied) void applied.finally(() => setBegun(true));
     else setBegun(true);
-  }, [ready, startWith, store]); // eslint-disable-line react-hooks/exhaustive-deps -- `applySpotlightPick` and `runSpotlightAction` are stable.
+  }, [ready, startWith, store]); // eslint-disable-line react-hooks/exhaustive-deps -- `applySpotlightPick` is stable.
   const renderer = begun ? backend : null;
 
   /** The original shows while \ is held. */
@@ -1517,15 +1515,6 @@ export function DeveloperView({
     if (target) requestAnimationFrame(() => scrollToInstance(target));
     return committed;
   });
-  /** Geometry › Fix verticals: lines detected and fitted, as Guides and Fit Vertical would. */
-  const runSpotlightAction = useStableCallback((action: SpotlightAction) => {
-    if (action === 'fixVerticals') void fitPerspective('vertical');
-  });
-  // An action waits for the photo too.
-  const onSpotlightAction = useStableCallback((action: SpotlightAction) => {
-    if (begun) runSpotlightAction(action);
-    else queuedApply.current = { action };
-  });
   // Before the first render, a pick waits for it (`queuedApply`).
   const onSpotlightApply = useStableCallback((pick: SpotlightPick, more: boolean) => {
     if (begun) void applySpotlightPick(pick, more);
@@ -2317,7 +2306,6 @@ export function DeveloperView({
                     onFocus={spotlight.setFocus}
                     onPreview={onSpotlightPreview}
                     onApply={onSpotlightApply}
-                    onAction={onSpotlightAction}
                     onClose={onSpotlightClose}
                   />
                 </Box>
