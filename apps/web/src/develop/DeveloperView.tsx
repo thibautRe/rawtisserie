@@ -1790,6 +1790,8 @@ export function DeveloperView({
 
   // The bars of the modes that take the image's clicks: at the bottom of the controls, or
   // on phones in a place of their own above them (`mode` in `LAYOUTS`), wrapped to its width.
+  const modeBarShown =
+    (showShapes && shapeUi.tool !== 'select') || (pickOn && !!pickTool) || guides !== null || cropDraft !== null;
   const modeBars = (
     <>
       {/* The path tool's bar, which its overlay puts here (`ShapeOverlay`'s `bar`). */}
@@ -2381,17 +2383,21 @@ export function DeveloperView({
             {/* Wide, a mode's bar is at the bottom of the controls, over them: they scroll
                 past it, their last one above it. */}
             {!phone && (
-              <Box
-                ref={columnBar}
-                gridArea="right"
-                w="80"
-                alignSelf="end"
-                zIndex="3"
-                minW="0"
-                borderLeftWidth="1px"
-                boxShadow={modeBarHeight ? '0 -4px 12px rgba(0,0,0,0.25)' : undefined}
-              >
-                {modeBars}
+              <Box ref={columnBar} gridArea="right" w="80" alignSelf="end" zIndex="3" minW="0">
+                {/* Slides up from the bottom of the screen as a mode starts; from one mode to
+                    another, it stays. */}
+                {modeBarShown && (
+                  <Box
+                    borderLeftWidth="1px"
+                    boxShadow="0 -4px 12px rgba(0,0,0,0.25)"
+                    animationName="slide-from-bottom-full"
+                    animationDuration="moderate"
+                    animationTimingFunction="ease-out"
+                    css={{ '@media (prefers-reduced-motion: reduce)': { animation: 'none' } }}
+                  >
+                    {modeBars}
+                  </Box>
+                )}
               </Box>
             )}
             {copying && (
