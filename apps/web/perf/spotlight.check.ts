@@ -353,10 +353,10 @@ test('a style that adds an instance: previewing it changes neither the panel nor
   await own.close();
 });
 
-test('geometry guides and crop: a header button, and its folded module unfolds', async () => {
-  for (const [query, button] of [
-    ['geoguides', 'Guides'],
-    ['geocrop', 'Crop'],
+test('geometry guides and crop: a header button, pressed, and its folded module unfolds', async () => {
+  for (const [query, button, mode] of [
+    ['geoguides', 'Guides', 'guides'],
+    ['geocrop', 'Crop', 'crop'],
   ] as const) {
     const geometry = page.locator('aside [data-instance="geometry"]');
     // Folded first, as by default.
@@ -368,5 +368,10 @@ test('geometry guides and crop: a header button, and its folded module unfolds',
     await spotlight().waitFor({ state: 'detached' });
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), button);
     await geometry.and(page.locator(':not([data-collapsed])')).waitFor();
+    // Pressed: its mode started.
+    const bar = page.locator(`[data-mode-bar="${mode}"]`);
+    await bar.waitFor();
+    await bar.getByRole('button', { name: 'Cancel' }).click();
+    await bar.waitFor({ state: 'detached' });
   }
 });

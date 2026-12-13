@@ -7,7 +7,7 @@ import { useStableCallback } from './useStableCallback.ts';
  * The spotlight in the right panel (roadmap 2.6): open or not, what the panel shows
  * meanwhile, and closing it without moving anything. Closed on a module, the whole panel
  * comes back with that module where it was on screen, and what was named takes the
- * focus. Where the panel can't scroll that far (the first module, the last), empty space
+ * focus (a button named is pressed). Where the panel can't scroll that far (the first module, the last), empty space
  * is added above or below, and taken away once it's scrolled out of sight. Closed on
  * nothing, the panel goes back to where it was scrolled.
  */
@@ -73,7 +73,10 @@ export function useSpotlightPanel() {
     const most = box.scrollHeight - box.clientHeight;
     if (top > most) below.current!.style.height = `${space(below.current) + top - most}px`;
     box.scrollTop = top;
-    findTarget(block, result.target)?.focus.focus({ preventScroll: true });
+    const found = findTarget(block, result.target);
+    found?.focus.focus({ preventScroll: true });
+    // A button named (Crop, Guides, Fit Vertical…) is pressed too: going there is to use it.
+    if (found && 'control' in result.target && found.kind === 'button') found.focus.click();
     setRevealed(null);
   }, [open]);
 

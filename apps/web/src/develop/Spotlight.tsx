@@ -3,7 +3,7 @@
  * module, a tab or a control ("filcon": Filmic › Contrast, "cbm": Color balance › Mixer,
  * "temp": a Temperature slider). It sits at the top of the right panel, which shows only
  * the module named meanwhile (`ModulePanel`'s `only`), on the tabs named. Enter closes
- * it and focuses what was named (a slider: the arrow keys move it), with the module where
+ * it and focuses what was named (a slider: the arrow keys move it; a button is pressed too), with the module where
  * it was on screen (`onClose`'s `top`: the developer keeps it there). Esc closes it.
  *
  * Modules, tabs and sliders are known up front (`panelCatalog.ts`). Other controls
