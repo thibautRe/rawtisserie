@@ -16,7 +16,23 @@ interface Props {
 const MIN = 0.02;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** Interactive crop rectangle drawn over the (uncropped) preview. */
+const pct = (v: number) => `${v * 100}%`;
+const placed = (rect: CropRect) =>
+  ({ position: 'absolute', left: pct(rect.x), top: pct(rect.y), w: pct(rect.width), h: pct(rect.height) }) as const;
+
+/** The shade outside the crop, clipped with the image (under `CropOverlay`). */
+export function CropShade({ rect }: { rect: CropRect }) {
+  return (
+    <Box position="absolute" inset="0" pointerEvents="none">
+      <Box {...placed(rect)} boxShadow="0 0 0 9999px rgba(0,0,0,0.55)" />
+    </Box>
+  );
+}
+
+/**
+ * Interactive crop rectangle and its handles over the (uncropped) preview, in a layer that
+ * isn't clipped with the image: handles on its edges show whole over assessment's frame.
+ */
 export function CropOverlay({ rect, aspect, frameAspect, onChange }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ handle: Handle; start: CropRect; x: number; y: number } | null>(null);
@@ -50,13 +66,28 @@ export function CropOverlay({ rect, aspect, frameAspect, onChange }: Props) {
     height = bottom - y;
     if (aspect) {
       const k = aspect / frameAspect;
-      // Drive by the dominant axis of the drag, then anchor the opposite edge.
-      if (d.handle === 'n' || d.handle === 's' || Math.abs(dy) > Math.abs(dx)) width = height * k;
-      else height = width / k;
-      if (width > 1) [width, height] = [1, 1 / k];
-      if (height > 1) [width, height] = [k, 1];
-      if (d.handle.includes('w')) x = right - width;
-      if (d.handle.includes('n')) y = bottom - height;
+      if (d.handle === 'n' || d.handle === 's') {
+        // An edge's middle: the crop stays centred across it, both sides moving alike.
+        const cx = s.x + s.width / 2;
+        width = Math.min(height * k, 2 * Math.min(cx, 1 - cx));
+        height = width / k;
+        if (d.handle === 'n') y = bottom - height;
+        x = cx - width / 2;
+      } else if (d.handle === 'e' || d.handle === 'w') {
+        const cy = s.y + s.height / 2;
+        height = Math.min(width / k, 2 * Math.min(cy, 1 - cy));
+        width = height * k;
+        if (d.handle === 'w') x = right - width;
+        y = cy - height / 2;
+      } else {
+        // A corner: driven by the dominant axis of the drag, the opposite corner anchored.
+        if (Math.abs(dy) > Math.abs(dx)) width = height * k;
+        else height = width / k;
+        if (width > 1) [width, height] = [1, 1 / k];
+        if (height > 1) [width, height] = [k, 1];
+        if (d.handle.includes('w')) x = right - width;
+        if (d.handle.includes('n')) y = bottom - height;
+      }
       x = clamp(x, 0, 1 - width);
       y = clamp(y, 0, 1 - height);
     }
@@ -74,28 +105,25 @@ export function CropOverlay({ rect, aspect, frameAspect, onChange }: Props) {
       boxShadow="0 0 0 1px rgba(0,0,0,.5)"
       transform="translate(-50%, -50%)"
       cursor={`${h}-resize`}
+      data-crop-handle={h}
       onPointerDown={onPointerDown(h)}
       {...css}
     />
   );
 
-  const pct = (v: number) => `${v * 100}%`;
   return (
     <Box
       ref={box}
       position="absolute"
       inset="0"
+      pointerEvents="auto"
       onPointerMove={onPointerMove}
       onPointerUp={() => (drag.current = null)}
       touchAction="none"
     >
       <Box
-        position="absolute"
-        left={pct(rect.x)}
-        top={pct(rect.y)}
-        w={pct(rect.width)}
-        h={pct(rect.height)}
-        boxShadow="0 0 0 9999px rgba(0,0,0,0.55)"
+        {...placed(rect)}
+        data-crop-rect=""
         outline="1px solid white"
         cursor="move"
         onPointerDown={onPointerDown('move')}

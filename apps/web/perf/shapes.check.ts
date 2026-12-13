@@ -399,3 +399,45 @@ test('folding a module takes its mask off the image, as folding its mask does', 
   await page.waitForTimeout(300);
   assert.equal(await overlay.count(), 0);
 });
+
+test('cropping: handles whole over assessment’s frame; an edge’s middle, at a fixed ratio, keeps the crop centred', async () => {
+  const assessment = page.getByRole('button', { name: /Assessment/ });
+  await assessment.click();
+  await page.waitForTimeout(500);
+  // The header's Crop unfolds Geometry, where the ratio is.
+  await page.getByRole('button', { name: 'Crop', exact: true }).click();
+  const cropBar = page.locator('[data-mode-bar="crop"]');
+  await cropBar.waitFor();
+  await page
+    .locator('aside [data-instance="geometry"]')
+    .getByRole('combobox', { name: 'Aspect', exact: true })
+    .selectOption('1:1');
+  const handle = (h: string) => page.locator(`[data-crop-handle="${h}"]`);
+  await handle('s').waitFor();
+  // Every handle is what's at its centre: nothing (the frame, a clip) is over it.
+  for (const h of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
+    const b = (await handle(h).boundingBox())!;
+    const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.getAttribute('data-crop-handle'), [
+      b.x + b.width / 2,
+      b.y + b.height / 2,
+    ] as const);
+    assert.equal(hit, h, `the ${h} handle is covered`);
+  }
+  await shot('crop-assessment');
+  const rect = async () => (await page.locator('[data-crop-rect]').boundingBox())!;
+  const before = await rect();
+  const s = (await handle('s').boundingBox())!;
+  await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2 - 120, { steps: 5 });
+  await page.mouse.up();
+  const after = await rect();
+  assert.ok(after.height < before.height - 100, 'the crop got shorter');
+  // Narrower too, by as much on each side.
+  assert.ok(after.width < before.width - 100, 'the crop got narrower');
+  assert.ok(Math.abs(after.x + after.width / 2 - (before.x + before.width / 2)) < 1.5, 'the crop stays centred');
+  assert.ok(Math.abs(after.y - before.y) < 1.5, 'the top edge stays');
+  await cropBar.getByRole('button', { name: 'Cancel' }).click();
+  await cropBar.waitFor({ state: 'detached' });
+  await assessment.click();
+});

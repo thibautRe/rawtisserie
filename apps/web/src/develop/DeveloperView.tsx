@@ -52,7 +52,7 @@ import {
   isCropped,
   isPortrait,
 } from './aspect.ts';
-import { CropOverlay } from './CropOverlay.tsx';
+import { CropOverlay, CropShade } from './CropOverlay.tsx';
 import { ModeBar, ModeBarCompact, ModeBarDone } from './ModeBar.tsx';
 import type { DetachedMenu } from './detachedMenu.ts';
 import { PickOverlay } from './PickOverlay.tsx';
@@ -2101,18 +2101,11 @@ export function DeveloperView({
                             zoom={zoom && layout ? Math.max(1, zoom.scale / layout.fitScale) : 1}
                           />
                         )}
-                        {cropDraft && !comparing && (
-                          <CropOverlay
-                            rect={cropDraft}
-                            aspect={aspectRatio(aspect, originalAspect)}
-                            frameAspect={frameAspect}
-                            onChange={setCropDraft}
-                          />
-                        )}
+                        {cropDraft && !comparing && <CropShade rect={cropDraft} />}
                       </Box>
                     </Box>
-                    {/* The shapes: moved with the image, not clipped with it. Only the overlay's
-                        own parts take the pointer. */}
+                    {/* The shapes and the crop's handles: moved with the image, not clipped with
+                        it. Only the overlays' own parts take the pointer. */}
                     <Box
                       ref={shapeStage}
                       position="absolute"
@@ -2123,6 +2116,15 @@ export function DeveloperView({
                       pointerEvents="none"
                       style={{ width: fitWidth, height: fitHeight }}
                     >
+                      {/* The crop's rectangle and handles, whole over assessment's frame. */}
+                      {cropDraft && !comparing && (
+                        <CropOverlay
+                          rect={cropDraft}
+                          aspect={aspectRatio(aspect, originalAspect)}
+                          frameAspect={frameAspect}
+                          onChange={setCropDraft}
+                        />
+                      )}
                       {shapeUi.editing && frame && layout && (
                         <ShapeOverlay
                           hidden={!showShapes}
