@@ -150,8 +150,15 @@ export function GeometryControls({
         {...e.bind('angle')}
       />
       <PerspectiveTools fitting={fittingPerspective} onFit={(mode) => latest.current.onFitPerspective(mode)} />
-      <ParamSlider label="Vertical" min={-40} max={40} step={0.1} format={degrees} {...e.bind('vertical')} />
-      <ParamSlider label="Horizontal" min={-40} max={40} step={0.1} format={degrees} {...e.bind('horizontal')} />
+      <ParamSlider label="Vertical keystone" min={-40} max={40} step={0.1} format={degrees} {...e.bind('vertical')} />
+      <ParamSlider
+        label="Horizontal keystone"
+        min={-40}
+        max={40}
+        step={0.1}
+        format={degrees}
+        {...e.bind('horizontal')}
+      />
       <ParamSlider label="Shear" min={-0.5} max={0.5} step={0.005} format={(v) => v.toFixed(3)} {...e.bind('shear')} />
       <ParamSlider label="Aspect" min={-1} max={1} step={0.01} format={fmt.fixed2} {...e.bind('aspect')} />
       <AutoCropSelect value={e.values.autoCrop} onChange={(autoCrop) => e.set({ autoCrop })} />

@@ -45,10 +45,10 @@ export const PerspectiveTools = memo(
   (a, b) => a.fitting === b.fitting,
 );
 
-/** Geometry's auto-crop mode ('off' is offered only when set). Memoised like `PerspectiveTools`. */
+/** Geometry's auto-crop mode, "Trim borders" ('off' is offered only when set). Memoised like `PerspectiveTools`. */
 export const AutoCropSelect = memo(
   ({ value, onChange }: { value: AutoCrop; onChange: (v: AutoCrop) => void }) => (
-    <SelectRow label="Auto-crop">
+    <SelectRow label="Trim borders">
       {(id) => (
         <NativeSelect.Root size="xs" flex="1">
           <NativeSelect.Field id={id} value={value} onChange={(ev) => onChange(ev.target.value as AutoCrop)}>

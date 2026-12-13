@@ -337,7 +337,7 @@ export const SPOTLIGHT_SLIDERS: Partial<Record<ModuleKind, SpotlightSlider[]>> =
   ],
   lut: sliders(['Strength']),
   lens: sliders(['Distortion', 'Chromatic aberration', 'Vignetting']),
-  geometry: sliders(['Straighten', 'Vertical', 'Horizontal', 'Shear', 'Aspect']),
+  geometry: sliders(['Straighten', 'Vertical keystone', 'Horizontal keystone', 'Shear', 'Aspect']),
   retouch: [
     { label: 'Opacity', conditional: 'a spot selected' },
     { label: 'Feather', conditional: 'a spot selected other than a brush stroke' },

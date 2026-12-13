@@ -53,7 +53,7 @@ export function parseAspect(text: string): number | null {
 /**
  * The width / height ratio in pixels the crop must keep, or null for free-form.
  * `originalAspect`: the photo's, oriented but not corrected (the frame's can be anything
- * with "Auto-crop: largest area"). Like the presets, "Original" is landscape until flipped.
+ * with "Trim borders: Largest area"). Like the presets, "Original" is landscape until flipped.
  */
 export function aspectRatio(aspect: CropAspect, originalAspect: number): number | null {
   const preset = ASPECTS.find((a) => a.value === aspect.preset)?.ratio ?? null;
