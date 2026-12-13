@@ -1,5 +1,5 @@
 /**
- * The bar below the image while a mode has the image's clicks (crop, guides, a drawing
+ * The bar at the bottom of the controls while a mode has the image's clicks (crop, guides, a drawing
  * tool, picking from the image): what a click does, then the mode's buttons, the last one
  * leaving it (Apply, or Done when what it did is applied already). Modes are one at a
  * time: entering one leaves the others, keeping what they did (`DeveloperView`).
@@ -9,10 +9,11 @@ import { Check } from 'lucide-react';
 import { type ReactNode, createContext, useContext } from 'react';
 
 /**
- * On phones (roadmap 10.2) the bar is above the controls, not over the image: as wide as
- * they are, wrapping, and its buttons big enough for a finger.
+ * Where the bars go: over the image (`false`), at the bottom of the controls (`column`),
+ * or on phones (roadmap 10.2) above the controls (`phone`). In the controls, they're as
+ * wide as they are, wrapping; on phones, their buttons big enough for a finger.
  */
-export const ModeBarCompact = createContext(false);
+export const ModeBarCompact = createContext<false | 'column' | 'phone'>(false);
 
 export function ModeBar({ hint, children, ...props }: { hint: ReactNode; children?: ReactNode } & StackProps) {
   const compact = useContext(ModeBarCompact);
@@ -26,7 +27,7 @@ export function ModeBar({ hint, children, ...props }: { hint: ReactNode; childre
         flexWrap="wrap"
         justify="end"
         borderTopWidth="1px"
-        css={{ '& button': { minHeight: '9', paddingInline: '3' } }}
+        css={compact === 'phone' ? { '& button': { minHeight: '9', paddingInline: '3' } } : undefined}
         {...props}
       >
         {/* Beside the buttons when they fit, else on a line of its own; the buttons together. */}

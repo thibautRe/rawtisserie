@@ -311,12 +311,6 @@ const NO_PLACES: [number, number][] = [];
 /** How long commits must settle before tone curve inputs are measured again. */
 const TONE_MEASURE_DELAY_MS = 500;
 
-/**
- * Room a mode's bar takes at the bottom of the viewport, a gap above it included (CSS
- * pixels): placed `bottom: 4`, a bar of extra-small buttons is 48 px high.
- */
-const MODE_BAR_SPACE = 72;
-
 /** The modes that take the image's clicks: one at a time. */
 const MODES = ['crop', 'guides', 'draw', 'pick', 'pipette'] as const;
 type Mode = (typeof MODES)[number];
@@ -651,6 +645,8 @@ export function DeveloperView({
   // Scopes of the fitted render, as wide as the sidebar allows (less its padding). On
   // phones, as high as the controls' place allows too (less the scopes' header).
   const [sidebar, sidebarSize] = useElementSize<HTMLDivElement>();
+  /** Wide, a mode's bar over the bottom of the controls, and its height. */
+  const [columnBar, { height: modeBarHeight }] = useElementSize<HTMLDivElement>();
   const scopeWidth = Math.max(
     0,
     Math.min(
@@ -678,14 +674,12 @@ export function DeveloperView({
   // Not while cropping or placing guides, which show the whole uncropped image.
   const comparison = compareOn && !framing;
   const sideBySide = comparison && compareLayout === 'sideBySide';
-  // A mode's bar sits at the bottom of the viewport (`modeBars`): the image, and
-  // assessment's frame, keep clear of it whether a mode is on or not (entering one
-  // doesn't move them), the margin around them taking what room it already gives.
   // Side by side, each image has half of the viewport.
-  const paneWidth = sideBySide ? Math.max(0, Math.floor((size.width - COMPARE_GAP) / 2)) : size.width;
-  const { margin, frameWidth } = assessmentLayout({ width: paneWidth, height: size.height }, assessment);
-  const barRoom = phone ? 0 : Math.max(0, MODE_BAR_SPACE - margin);
-  const pane = { width: paneWidth, height: Math.max(0, size.height - barRoom) };
+  const pane = {
+    width: sideBySide ? Math.max(0, Math.floor((size.width - COMPARE_GAP) / 2)) : size.width,
+    height: size.height,
+  };
+  const { margin, frameWidth } = assessmentLayout(pane, assessment);
   // It follows the edited image's committed framing, not its look.
   const committedFraming = framingKey(committed);
   const compareParams = useMemo(
@@ -1794,17 +1788,16 @@ export function DeveloperView({
     [saves, autosave.status, autosave.flush],
   );
 
-  // The bars of the modes that take the image's clicks: over the image, or on phones in a
-  // place of their own above the controls (`mode` in `LAYOUTS`), wrapped to its width.
-  const modeBarPlace = phone ? {} : ({ position: 'absolute', bottom: '4' } as const);
+  // The bars of the modes that take the image's clicks: at the bottom of the controls, or
+  // on phones in a place of their own above them (`mode` in `LAYOUTS`), wrapped to its width.
   const modeBars = (
     <>
       {/* The path tool's bar, which its overlay puts here (`ShapeOverlay`'s `bar`). */}
-      {showShapes && shapeUi.tool === 'path' && <Box ref={setPathBar} {...ZEN_HIDE} {...modeBarPlace} />}
+      {showShapes && shapeUi.tool === 'path' && <Box ref={setPathBar} {...ZEN_HIDE} />}
       {showShapes && shapeUi.tool !== 'select' && shapeUi.tool !== 'path' && (
         <ModeBar
           {...ZEN_HIDE}
-          {...modeBarPlace}
+
           data-mode-bar="draw"
           hint={`${
             shapeUi.tool === 'brush'
@@ -1820,7 +1813,7 @@ export function DeveloperView({
       {pickOn && pickTool && (
         <ModeBar
           {...ZEN_HIDE}
-          {...modeBarPlace}
+
           data-mode-bar="pick"
           hint={`${
             pickTool.kind === 'neutral'
@@ -1836,7 +1829,7 @@ export function DeveloperView({
       {guides && (
         <ModeBar
           {...ZEN_HIDE}
-          {...modeBarPlace}
+
           data-mode-bar="guides"
           hint={
             detectingLines
@@ -1892,7 +1885,7 @@ export function DeveloperView({
       {cropDraft && (
         <ModeBar
           {...ZEN_HIDE}
-          {...modeBarPlace}
+
           data-mode-bar="crop"
           hint={phone ? 'Drag to crop' : 'Drag to crop · Enter to apply · Esc to cancel'}
         >
@@ -1929,7 +1922,7 @@ export function DeveloperView({
     <SampleContext.Provider value={samples}>
       <ThumbnailContext.Provider value={thumbnails}>
         {/* At the root: the path tool's bar is portalled from the image's overlay. */}
-        <ModeBarCompact.Provider value={phone !== null}>
+        <ModeBarCompact.Provider value={phone ? 'phone' : 'column'}>
           {/* One grid whatever the layout (`LAYOUTS`): turning a phone moves its areas, and
             nothing is mounted again (the canvases, the zoom's listeners). */}
           <Grid ref={grid} h="full" minH="0" {...LAYOUTS[phone ?? 'wide']} {...phoneTracks}>
@@ -2052,7 +2045,6 @@ export function DeveloperView({
               <Grid
                 position="absolute"
                 inset="0"
-                style={{ bottom: barRoom }}
                 gap={`${COMPARE_GAP}px`}
                 templateColumns={sideBySide ? '1fr 1fr' : '1fr'}
                 templateRows="100%"
@@ -2269,12 +2261,6 @@ export function DeveloperView({
                   {error}
                 </Text>
               )}
-              {/* The crop shades the image's window, which is the pane without assessment:
-                  the bar's room below it too, so the shade reaches the bottom. */}
-              {cropDraft && !assessment && barRoom > 0 && (
-                <Box position="absolute" insetX="0" bottom="0" bg="rgba(0,0,0,0.55)" style={{ height: barRoom }} />
-              )}
-              {!phone && modeBars}
             </Center>
             {phone && (
               <Box gridArea="mode" minW="0">
@@ -2316,6 +2302,7 @@ export function DeveloperView({
               borderTopWidth={phone === 'portrait' ? '1px' : undefined}
               bg="bg"
               overflowY="auto"
+              style={phone ? undefined : { paddingBottom: modeBarHeight }}
               // Not anchored by the browser: the spotlight keeps the module in place itself.
               overflowAnchor="none"
               css={NO_SELECT}
@@ -2391,6 +2378,22 @@ export function DeveloperView({
               </Box>
               <div ref={spotlight.below} data-space="below" />
             </Box>
+            {/* Wide, a mode's bar is at the bottom of the controls, over them: they scroll
+                past it, their last one above it. */}
+            {!phone && (
+              <Box
+                ref={columnBar}
+                gridArea="right"
+                w="80"
+                alignSelf="end"
+                zIndex="3"
+                minW="0"
+                borderLeftWidth="1px"
+                boxShadow={modeBarHeight ? '0 -4px 12px rgba(0,0,0,0.25)' : undefined}
+              >
+                {modeBars}
+              </Box>
+            )}
             {copying && (
               <CopyEditsDialog
                 recipe={store.getState().live}

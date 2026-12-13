@@ -64,13 +64,14 @@ async function on(x: number, y: number): Promise<[number, number]> {
 }
 const previews = () => page.locator('[data-path-preview]').count();
 
-/** A mode's bar stays below the image (or its window: assessment's frame). */
+/** A mode's bar stays off the image (or its window: assessment's frame). */
 const clearOfImage = (bar: string, image = 'canvas[data-image="edited"]') =>
   page.waitForFunction(
     ([barAt, imageAt]) => {
       const b = document.querySelector(barAt)?.getBoundingClientRect();
       const i = document.querySelector(imageAt)?.getBoundingClientRect();
-      return !!b && !!i && i.height > 0 && i.bottom <= b.top;
+      if (!b || !i || !b.height || !i.height) return false;
+      return i.bottom <= b.top || b.bottom <= i.top || i.right <= b.left || b.right <= i.left;
     },
     [bar, image] as const,
     { timeout: 5000 },

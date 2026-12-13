@@ -891,7 +891,7 @@ const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
  * path (three nodes at least), Cancel drops it; both leave the tool.
  */
 function PathBar({ nodes, onCancel, onApply }: { nodes: number; onCancel: () => void; onApply: () => void }) {
-  const tap = useContext(ModeBarCompact) ? 'Tap' : 'Click';
+  const tap = useContext(ModeBarCompact) === 'phone' ? 'Tap' : 'Click';
   const hint =
     nodes === 0
       ? `${tap} to place the first node, drag for a curve`
