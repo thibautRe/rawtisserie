@@ -184,9 +184,10 @@ export function Module({
     // A block a shade lighter than the panel's background, with gaps between them, shows
     // where each module starts and ends.
     <Stack
-      gap="1.5"
+      // The header's own padding, even above and below, parts it from the controls.
+      gap="0"
       px="3"
-      pb={fold?.collapsed ? '2' : '3'}
+      pb={fold?.collapsed ? '0' : '3'}
       bg="bg.panel"
       data-instance={instanceId}
       data-views={viewState}
@@ -198,7 +199,7 @@ export function Module({
         justify="space-between"
         h="6"
         boxSizing="content-box"
-        pt="2"
+        py="2"
         position="sticky"
         top="0"
         zIndex="1"
