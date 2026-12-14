@@ -1,11 +1,11 @@
 /**
  * The landing page's photos: their edits from the library (AVIF, 1400 px on the long
- * side) for the page's gallery, and for the demo's, the RAW file too, its framing and a
- * thumbnail of where the demo starts.
+ * side) for the page's gallery, and for the samples the public developer offers
+ * (`/develop?sample=`), the RAW file too, its framing and a thumbnail of where it starts.
  *
  * The RAW files are DNGs binned down from the camera's (`crates/pipeline/examples/
- * demo_raw.rs`, ~2000 photosites on the long side, a few MB), so the demo loads quickly
- * yet develops the sensor's data. The demo starts each from scratch, as a new import
+ * demo_raw.rs`, ~2000 photosites on the long side, a few MB), opened away from
+ * rawtisserie.com, where the originals aren't (`sampleFile.ts`). The public developer starts each from scratch, as a new import
  * (`defaultRecipe`, auto-tuned), framed by the geometry of its version in
  * rawtisserie.com's library (`version`, in the showcase's share). Each `.thumb.avif` is that start,
  * rendered from the DNG at 480 px as the server's render worker does, by
@@ -38,7 +38,7 @@ export interface Photo {
   id: string;
   /** Its version in rawtisserie.com's library, in the showcase's share (`SHOWCASE`): where it opens. */
   version: string;
-  /** What it shows, as its alt text and the demo picker's label. */
+  /** What it shows, as its alt text and the sample picker's label. */
   title: string;
   /** Its edit, as the library shows it. */
   edited: string;
@@ -49,18 +49,18 @@ export interface Photo {
 export interface Sample extends Photo {
   /** The binned RAW file. */
   raw: string;
-  /** Its version's framing, which the demo keeps (none: the whole frame). */
+  /** Its version's framing, which the public developer keeps (none: the whole frame). */
   geometry?: Partial<ModuleParams['geometry']>;
   /** Its start developed, for the picker and while the RAW file loads. */
   thumb: string;
-  /** Its width / height as the demo shows it (the edit may be cropped). */
+  /** Its width / height as the picker shows it (the edit may be cropped). */
   rawAspect: number;
 }
 
 const LANDSCAPE = 1400 / 934;
 const PORTRAIT = 934 / 1400;
 
-/** The demo's photos, the first one shown first. Landscape: they fill its stage best. */
+/** The samples, the first one the landing page's live developer (`LandingPage`). */
 const DEMO: (Omit<Sample, 'aspect' | 'rawAspect'> & { aspect?: number })[] = [
   {
     id: 'stockholm',

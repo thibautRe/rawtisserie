@@ -1161,7 +1161,15 @@ once (a zip, or one link each).
   capped at ±55°), hold-to-compare and reset. `npm run test:landing`. Screenshots of the
   library and the developer 2026-12-08; since then too, the server marks a signed-out
   visit to `/` (`landingPage.ts`), so the page shows without a spinner while the API
-  answers. Still to do: hosted plans or sign-up when they exist,
+  answers. Rewritten 2026-12-14 from a review of its messaging: the headline kept, a
+  subhead with fast mode, editing anywhere and sharing; the demo replaced by a still of
+  the real developer (the showcase's, opening it) and a button for one's own file; three
+  promises (safe, fast with phones and the spotlight, serious processing), sharing,
+  agents, who's behind it and an FAQ (safety, cameras, leaving, darktable, cost,
+  offline). Screenshots through the showcase's share by `scripts/landing-screenshots.mjs`.
+  Still to do there: a visual of fast mode (a timed recording), a description search's
+  screenshot from a signed-in library, the gallery's before/after on hover, the author's
+  photo, HEIC files (the FAQ names it once they open). Still to do: hosted plans or sign-up when they exist,
   a link to the docs once they're a site (`docs.rawtisserie.com`), SEO (the page is
   rendered in the browser: a prebuilt static page later if it matters), the OpenGraph
   image.

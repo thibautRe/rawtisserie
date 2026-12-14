@@ -1,7 +1,7 @@
 /**
- * The demo's photos' framing: the geometry of their versions in rawtisserie.com's library
- * (`samples.ts`), which the demo keeps (none: the whole frame). Apart from `samples.ts`,
- * which imports the files, so that `scripts/landing-thumbs.ts` reads it in Node too.
+ * The samples' framing: the geometry of their versions in rawtisserie.com's library
+ * (`samples.ts`), which the public developer keeps (none: the whole frame). Apart from
+ * `samples.ts`, which imports the files, so that `scripts/landing-thumbs.ts` reads it in Node too.
  */
 import type { ModuleParams } from '@rawtisserie/pipeline';
 

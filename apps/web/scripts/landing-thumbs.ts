@@ -1,6 +1,6 @@
 /**
- * The landing demo's thumbnails (`src/landing/samples/<id>.thumb.avif`): where the demo
- * starts each sample, as a new import would (the default recipe, auto-tuned), in its
+ * The samples' thumbnails (`src/landing/samples/<id>.thumb.avif`), in the public
+ * developer's sample picker: where it starts each sample, as a new import would (the default recipe, auto-tuned), in its
  * framing (`sampleFraming.ts`), rendered at 480 px and encoded as the server's render
  * worker does. Run again when the start changes (the default recipe, the auto-tune), after
  * `npm run build:wasm`:
@@ -27,7 +27,7 @@ for (const [id, geometry] of Object.entries(FRAMING)) {
   const bytes = readFileSync(`${samples}${id}.dng`);
   const dev = new Developer(bytes);
   try {
-    // As the demo does (`Demo.tsx`): without lensfun, framed, then auto-tuned.
+    // Without lensfun (too small to tell), framed, then auto-tuned.
     let recipe = defaultRecipe(JSON.parse(readMetadata(bytes)));
     if (geometry) recipe = updateInstance(recipe, 'geometry', 'geometry', { params: geometry });
     const start = await resolveAutoTunes(recipe, developerMeasures(dev));

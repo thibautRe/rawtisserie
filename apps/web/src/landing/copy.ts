@@ -4,6 +4,13 @@
  */
 export const HEADLINE = { lead: 'Tools for photographers', accent: 'with better things to do.' } as const;
 
+/**
+ * What the headline promises, under it: in `index.html`'s description too, as link
+ * previews read it (the landing check compares them).
+ */
+export const SUBHEAD =
+  'Fast mode opens any RAW file in seconds. Edit on any screen, share in bulk anytime. No hard drive management needed.';
+
 /** The landing page's title (the headline, without its full stop). */
 export const LANDING_TITLE = `RAWtisserie — ${HEADLINE.lead} ${HEADLINE.accent.replace(/\.$/, '')}`;
 

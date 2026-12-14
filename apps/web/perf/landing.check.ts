@@ -1,7 +1,8 @@
 /**
  * The landing page (roadmap M9): signed out, `/` shows it where the instance has it on
- * (`LANDING_PAGE`), the sign-in page otherwise; its demo develops a sample RAW file and
- * follows the sliders; it fits a phone and follows the system's light mode. API mocked. With `LANDING_SHOTS=dir`, saves
+ * (`LANDING_PAGE`), the sign-in page otherwise; its photos and its developer's still open
+ * the developer, a file of one's own the public one; it fits a phone and follows the
+ * system's light mode. API mocked. With `LANDING_SHOTS=dir`, saves
  * screenshots.
  *
  *   npm run test:landing -w @rawtisserie/web
@@ -12,7 +13,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type Page, chromium } from 'playwright';
 import { type PreviewServer, build, preview } from 'vite';
-import { APP_TITLE, LANDING_TITLE } from '../src/landing/copy.ts';
+import { APP_TITLE, LANDING_TITLE, SUBHEAD } from '../src/landing/copy.ts';
 import { SHOWCASE } from '../src/landing/handoff.ts';
 import { landingHtml } from '../../server/src/landingPage.ts';
 
@@ -91,10 +92,10 @@ test('signed out, the developer, signing in and signing up are tabs of one page'
     await page.getByRole('tab', { name: 'Log in' }).getAttribute('href'),
     '/login?next=%2Fsettings&invite=abc',
   );
-  // The developer's samples: one opens in the developer, framed as in the demo.
+  // The developer's samples: one opens in the developer, framed as its version is.
   await page.getByRole('tab', { name: 'Develop' }).click();
   await page.waitForURL(/\/develop$/);
-  // A link (another tab with Cmd/Ctrl); off rawtisserie.com, the demo's binned DNG.
+  // A link (another tab with Cmd/Ctrl); off rawtisserie.com, the binned DNG.
   const stockholm = page.getByRole('link', { name: 'A blue car in Stockholm' });
   assert.equal(await stockholm.getAttribute('href'), '/develop?sample=stockholm');
   await stockholm.click();
@@ -171,30 +172,31 @@ test('signed out, a library address signs in first, landing page or not', async 
   await page.close();
 });
 
-test('the landing page, and its demo developing a sample and following a slider', async () => {
+test('the landing page: its ways in, its screenshots, and the developer its photos open', async () => {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await signedOut(page, true);
   await page.goto(`http://localhost:${PORT}/`);
   await page.getByRole('heading', { level: 1 }).waitFor();
-  // Its title is its headline, in the page as served too (link previews read that).
+  // Its title is its headline, and its description its subhead, in the page as served too
+  // (link previews read that).
   assert.equal(await page.title(), LANDING_TITLE);
-  assert.match(
-    await (await page.request.get(`http://localhost:${PORT}/`)).text(),
-    new RegExp(`<title>${LANDING_TITLE}</title>`),
-  );
-  assert.equal(await page.getByRole('link', { name: /Try the developer/ }).getAttribute('href'), '/develop');
+  const served = await (await page.request.get(`http://localhost:${PORT}/`)).text();
+  assert.match(served, new RegExp(`<title>${LANDING_TITLE}</title>`));
+  assert.ok(served.includes(SUBHEAD), 'the description says what the subhead says');
+  await page.getByText(SUBHEAD).waitFor();
+  assert.equal(await page.getByRole('link', { name: /Develop a photo/ }).getAttribute('href'), '/develop');
   // The other way in: asking for an invitation, in another tab.
   const invitation = page.getByRole('link', { name: 'Request an invitation' });
   assert.equal(await invitation.getAttribute('href'), 'https://forms.gle/9QYkryvZgP6NBGjW7');
   assert.equal(await invitation.getAttribute('target'), '_blank');
   assert.equal(await page.getByRole('link', { name: 'Log in' }).first().getAttribute('href'), '/login');
   await page
-    .getByText(/Full access to the library is by invitation only/)
+    .getByText(/The cloud library is in private beta, by invitation/)
     .first()
     .waitFor();
-  // Nothing of the demo loads before the visitor goes near it.
+  // Nothing of the pipeline loads on the landing page.
   assert.equal(await page.locator('canvas').count(), 0);
   if (shots) await page.screenshot({ path: `${shots}/landing-top.png` });
 
@@ -219,24 +221,12 @@ test('the landing page, and its demo developing a sample and following a slider'
   await page.waitForTimeout(400);
   if (shots) await page.locator('header').screenshot({ path: `${shots}/landing-header-top.png` });
 
-  // The library and the developer each have a screenshot, which loads once near.
-  for (const name of [/^The library:/, /^The developer:/]) {
-    const screen = page.getByRole('img', { name });
-    await screen.scrollIntoViewIfNeeded();
-    await page.waitForFunction(
-      (el) => el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0,
-      await screen.elementHandle(),
-    );
-    if (shots) await page.screenshot({ path: `${shots}/landing-${name.source.slice(5, -1).toLowerCase()}.png` });
-  }
-  await page.getByRole('heading', { name: 'Made and stored in Europe' }).scrollIntoViewIfNeeded();
-  if (shots) await page.screenshot({ path: `${shots}/landing-bottom.png` });
-
   // The gallery's photos open in the developer, through the showcase's share on
   // rawtisserie.com (this isn't it); hovered, a call to action pops up over them.
   const stockholm = page.getByRole('link', { name: /A blue car in Stockholm/ }).first();
   const developIn = `${SHOWCASE.origin}/shared/${SHOWCASE.share}/versions`;
-  assert.equal(await stockholm.getAttribute('href'), `${developIn}/052225a6-9c60-41ce-b8ed-09a44b2c2e06/develop`);
+  const stockholmDeveloper = `${developIn}/052225a6-9c60-41ce-b8ed-09a44b2c2e06/develop`;
+  assert.equal(await stockholm.getAttribute('href'), stockholmDeveloper);
   assert.equal(await page.getByRole('link', { name: /: edit it in RAWtisserie/ }).count(), 9);
   const cta = stockholm.getByText('Edit', { exact: true });
   const ctaOpacity = () => cta.evaluate((e) => getComputedStyle(e).opacity);
@@ -247,77 +237,41 @@ test('the landing page, and its demo developing a sample and following a slider'
   if (shots) await stockholm.screenshot({ path: `${shots}/landing-gallery-hover.png` });
   await page.mouse.move(0, 0);
 
-  await page.getByRole('heading', { name: 'Develop a RAW file, right here' }).scrollIntoViewIfNeeded();
-  const image = page.getByRole('img', { name: /as developed/ });
-  await image.waitFor({ timeout: 60_000 });
-  const exposure = page.getByRole('slider', { name: 'Exposure' });
-  await exposure.waitFor();
-  await page.waitForFunction(() => !document.querySelector('[role="slider"][aria-disabled="true"]'));
-  await page.waitForTimeout(500);
-  const before = await image.screenshot();
-  await exposure.focus();
-  for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowRight');
-  await page.waitForTimeout(1500);
-  const brighter = await image.screenshot();
-  assert.notDeepEqual(brighter, before, 'the render follows the exposure slider');
-  if (shots) await page.screenshot({ path: `${shots}/landing-demo.png` });
+  // The developer's still opens the same developer.
+  const live = page.getByRole('link', { name: 'Open the developer on A blue car in Stockholm' });
+  assert.equal(await live.getAttribute('href'), stockholmDeveloper);
 
-  // Continued in the app: the sample's version, with the demo's settings in the address,
-  // its framing (a module the demo hides) with them.
-  const go = page.getByRole('link', { name: /Continue editing in RAWtisserie/ }).first();
-  const address = new URL((await go.getAttribute('href'))!);
-  assert.equal(address.pathname, new URL(`${developIn}/052225a6-9c60-41ce-b8ed-09a44b2c2e06/develop`).pathname);
-  const handed = JSON.parse(Buffer.from(address.searchParams.get('demo')!, 'base64url').toString()) as {
-    version: string;
-    modules: Record<string, Record<string, unknown>>;
-  };
-  assert.equal(handed.version, '052225a6-9c60-41ce-b8ed-09a44b2c2e06');
-  assert.ok(typeof handed.modules.exposure?.ev === 'number' && handed.modules.exposure.ev > 0, 'the brighter exposure');
-  // (Its `autoCrop: 'aspect'` is the default: not sent.)
-  assert.deepEqual(handed.modules.geometry, { angle: 0.67, vertical: 4.69 });
-  assert.ok(handed.modules.filmic && handed.modules.colorCalibration, 'and the rest of what the demo set');
+  // Every screenshot loads once near.
+  for (const name of [/^The library:/, /^The developer:/, /^The spotlight/, /on a phone/]) {
+    for (const screen of await page.getByRole('img', { name }).all()) {
+      await screen.scrollIntoViewIfNeeded();
+      await page.waitForFunction(
+        (el) => el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0,
+        await screen.elementHandle(),
+      );
+    }
+  }
+  const liveImage = live.locator('img');
+  await liveImage.scrollIntoViewIfNeeded();
+  await page.waitForFunction(
+    (el) => el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0,
+    await liveImage.elementHandle(),
+  );
+  if (shots) await page.screenshot({ path: `${shots}/landing-live.png` });
 
-  // The mixer's hues are fine around 0, as in the developer: an arrow is a tenth of a
-  // degree, and 60 % of the track is about 2°.
-  await page.getByRole('tab', { name: 'Mixer' }).click();
-  const hue = page.getByRole('group', { name: 'Red channel' }).getByRole('slider', { name: 'Hue' });
-  await hue.focus();
-  // (Signed with a minus sign, '−'.)
-  const degreesOf = async () =>
-    parseFloat((await hue.getAttribute('aria-valuetext'))!.replace('−', '-').replace('±', ''));
-  const from = await degreesOf();
-  await page.keyboard.press('ArrowRight');
-  assert.equal(Math.round(((await degreesOf()) - from) * 10) / 10, 0.1);
-  const track = (await page
-    .getByRole('group', { name: 'Red channel' })
-    .locator('[data-part="control"]')
-    .first()
-    .boundingBox())!;
-  await page.mouse.click(track.x + track.width * 0.6, track.y + track.height / 2);
-  const degrees = await degreesOf();
-  assert.ok(degrees > 1 && degrees < 3, `60 % of the hue track is ${degrees}°`);
-  // Capped before a primary passes its neighbour.
-  await hue.focus();
-  await page.keyboard.press('End');
-  assert.equal(await hue.getAttribute('aria-valuetext'), '+55.0°');
-  if (shots) await page.screenshot({ path: `${shots}/landing-mixer.png` });
-
-  // Another sample replaces it.
-  const red = await image.screenshot();
-  await page.getByRole('button', { name: 'Sunset over Brooklyn' }).click();
-  // The placeholder while it loads, then its first frame.
-  const shown = (display: string) =>
-    page.waitForFunction(
-      (d) => document.querySelector<HTMLCanvasElement>('canvas[role="img"]')?.style.display === d,
-      display,
-    );
-  await shown('none');
-  await shown('block');
-  await page.waitForTimeout(500);
-  assert.notDeepEqual(await image.screenshot(), red, 'another photo shows');
+  // The safe section's link and the footer's reach the FAQ.
+  const faq = page.getByRole('heading', { name: 'Questions' });
+  await page.getByRole('button', { name: 'How we keep your photos safe' }).click();
+  await page.waitForFunction((el) => Math.abs(el!.getBoundingClientRect().top - 56) < 120, await faq.elementHandle());
+  await page.getByRole('heading', { name: 'Who’s behind it' }).scrollIntoViewIfNeeded();
+  if (shots) await page.screenshot({ path: `${shots}/landing-bottom.png` });
+  await main.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+  await page.locator('footer').getByRole('button', { name: 'FAQ' }).click();
+  await page.waitForFunction((el) => Math.abs(el!.getBoundingClientRect().top - 56) < 120, await faq.elementHandle());
   await fullShot(page, 'landing-desktop');
 
-  // One's own file, after the samples: picked, it opens in the public developer.
+  // One's own file: picked, it opens in the public developer.
+  await page.setViewportSize({ width: 1400, height: 900 });
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Open your own RAW file' }).click();
   await (await chooser).setFiles(fileURLToPath(new URL('../src/landing/samples/beach.dng', import.meta.url)));
@@ -389,7 +343,7 @@ test('the gallery’s call to action fits every photo, portrait ones on a medium
   }
 });
 
-test('the landing page on a phone: nothing overflows, and the demo develops', async () => {
+test('the landing page on a phone: nothing overflows', async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -406,24 +360,17 @@ test('the landing page on a phone: nothing overflows, and the demo develops', as
   );
   assert.ok(shown.length > 3, `${shown.length} tiles`);
   assert.deepEqual(shown, ['1', ...shown.slice(1).map(() => '0')]);
-  await page.getByRole('heading', { name: 'Develop a RAW file, right here' }).scrollIntoViewIfNeeded();
-  await page.getByRole('img', { name: /as developed/ }).waitFor({ timeout: 60_000 });
+  // Every image in, down to the footer.
+  for (const image of await page.locator('img:visible').all()) {
+    await image.scrollIntoViewIfNeeded();
+    await page.waitForFunction((el) => el instanceof HTMLImageElement && el.complete, await image.elementHandle());
+  }
+  await page.locator('footer').scrollIntoViewIfNeeded();
   const overflow = await page.evaluate(() => {
     const scroller = document.querySelector('main > div')!;
     return scroller.scrollWidth - scroller.clientWidth;
   });
   assert.equal(overflow, 0, 'the page scrolls sideways');
-  // The last of the mixer's sliders in view, the image is still on screen, whole.
-  await page.getByRole('tab', { name: 'Mixer' }).tap();
-  const blue = page.getByRole('group', { name: 'Blue channel' }).getByRole('slider', { name: 'Saturation' });
-  await blue.scrollIntoViewIfNeeded();
-  const slider = (await blue.boundingBox())!;
-  const image = (await page.getByRole('img', { name: /as developed/ }).boundingBox())!;
-  assert.ok(
-    image.y >= 0 && image.y + image.height <= slider.y,
-    `the image is at ${image.y}, the slider at ${slider.y}`,
-  );
-  if (shots) await page.screenshot({ path: `${shots}/landing-phone-mixer.png` });
   await fullShot(page, 'landing-phone');
   assert.deepEqual(errors, []);
   await page.close();
@@ -438,10 +385,9 @@ test('the landing page follows the system to light mode, and the sign-in page to
   await page.getByRole('heading', { level: 1 }).waitFor();
   const look = () => page.evaluate(() => document.documentElement.className);
   assert.match(await look(), /\blight\b/);
-  await page.getByRole('heading', { name: 'Develop a RAW file, right here' }).scrollIntoViewIfNeeded();
-  await page.getByRole('img', { name: /as developed/ }).waitFor({ timeout: 60_000 });
+  await page.getByRole('heading', { name: 'Fast, wherever you are' }).scrollIntoViewIfNeeded();
   await page.waitForTimeout(500);
-  if (shots) await page.screenshot({ path: `${shots}/landing-light-demo.png` });
+  if (shots) await page.screenshot({ path: `${shots}/landing-light-fast.png` });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
   await page.emulateMedia({ colorScheme: 'light' });
