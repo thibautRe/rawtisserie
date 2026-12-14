@@ -403,3 +403,27 @@ test('installable on a home screen, opening without the browser’s bars (roadma
   for (const icon of manifest.icons as { src: string }[]) assert.match(icon.src, /^\/assets\//);
   assert.match(new URL(url).pathname, /^\/assets\//);
 });
+
+test('signed in, Copy settings from the styles’ menu opens its dialog', async () => {
+  const own = await browser.newPage({ viewport: PORTRAIT, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  await own.route('**/api/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/auth/me') return route.fulfill({ json: { user: { id: 'u', email: 'a@b.c', name: 'A' } } });
+    if (path === '/api/presets') return route.fulfill({ json: { presets: [] } });
+    return route.fulfill({ status: 404, json: { error: 'not found' } });
+  });
+  await own.goto(`http://localhost:${PORT}/develop`);
+  await own.locator('input[type="file"]').setInputFiles(raw);
+  await own.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+  await own.locator('[data-developer-header]').getByRole('button', { name: 'Developer menu' }).tap();
+  await own.getByRole('menuitem', { name: 'Styles…' }).tap();
+  await own.getByRole('menuitem', { name: /Copy settings/ }).tap();
+  const dialog = own.getByRole('dialog', { name: 'Copy settings' });
+  await dialog.waitFor({ timeout: 5000 });
+  await own.waitForTimeout(500);
+  assert.ok(await dialog.isVisible(), 'the dialog closed right away');
+  if (shots) await own.screenshot({ path: join(shots, 'copy-settings.png') });
+  await dialog.getByRole('button', { name: 'Cancel' }).tap();
+  await dialog.waitFor({ state: 'hidden' });
+  await own.close();
+});

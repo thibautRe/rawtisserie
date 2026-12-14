@@ -831,9 +831,11 @@ export const StyleMenu = memo(function StyleMenu({
           }
         }}
         onSelect={({ value }) => {
-          if (value === 'create') return onCreate();
-          if (value === 'copy') return onCopy();
-          if (value === 'manage') return setManaging(true);
+          // Dialogs open once the menu has closed: opened in the same turn, a detached
+          // menu's closing (phones) dismissed them as they opened.
+          if (value === 'create') return void setTimeout(onCreate);
+          if (value === 'copy') return void setTimeout(onCopy);
+          if (value === 'manage') return void setTimeout(() => setManaging(true));
           const found = find(value);
           const appendAll = shift.ref.current || append.take();
           if (found === 'paste') onPaste(appendAll);
