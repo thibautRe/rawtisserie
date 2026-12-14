@@ -14,25 +14,35 @@
  */
 import type { ModuleParams } from '@rawtisserie/pipeline';
 import { FRAMING } from './sampleFraming.ts';
+import { VERSIONS } from './showcase.ts';
 import beachRaw from './samples/beach.dng?url';
 import beachThumb from './samples/beach.thumb.avif';
 import beach from './samples/beach.avif';
+import beachBefore from './samples/beach.before.avif';
 import bergamo from './samples/bergamo.avif';
+import bergamoBefore from './samples/bergamo.before.avif';
 import brooklynRaw from './samples/brooklyn.dng?url';
 import brooklynThumb from './samples/brooklyn.thumb.avif';
 import brooklyn from './samples/brooklyn.avif';
+import brooklynBefore from './samples/brooklyn.before.avif';
 import camogli from './samples/camogli.avif';
+import camogliBefore from './samples/camogli.before.avif';
 import cappadociaRaw from './samples/cappadocia.dng?url';
 import cappadociaThumb from './samples/cappadocia.thumb.avif';
 import cappadocia from './samples/cappadocia.avif';
+import cappadociaBefore from './samples/cappadocia.before.avif';
 import carousel from './samples/carousel.avif';
+import carouselBefore from './samples/carousel.before.avif';
 import florenceRaw from './samples/florence.dng?url';
 import florenceThumb from './samples/florence.thumb.avif';
 import florence from './samples/florence.avif';
+import florenceBefore from './samples/florence.before.avif';
 import gate from './samples/gate.avif';
+import gateBefore from './samples/gate.before.avif';
 import stockholmRaw from './samples/stockholm.dng?url';
 import stockholmThumb from './samples/stockholm.thumb.avif';
 import stockholm from './samples/stockholm.avif';
+import stockholmBefore from './samples/stockholm.before.avif';
 
 export interface Photo {
   id: string;
@@ -42,6 +52,11 @@ export interface Photo {
   title: string;
   /** Its edit, as the library shows it. */
   edited: string;
+  /**
+   * As it came off the sensor: framed as the edit is (lens correction and geometry),
+   * nothing else, by `apps/web/scripts/landing-befores.ts`. The gallery's wipe goes from it.
+   */
+  before: string;
   /** The edit's width / height, to lay out the gallery before it loads. */
   aspect: number;
 }
@@ -64,45 +79,50 @@ const PORTRAIT = 934 / 1400;
 const DEMO: (Omit<Sample, 'aspect' | 'rawAspect'> & { aspect?: number })[] = [
   {
     id: 'stockholm',
-    version: '052225a6-9c60-41ce-b8ed-09a44b2c2e06',
+    version: VERSIONS.stockholm,
     title: 'A blue car in Stockholm',
     edited: stockholm,
+    before: stockholmBefore,
     raw: stockholmRaw,
     thumb: stockholmThumb,
     geometry: FRAMING.stockholm,
   },
   {
     id: 'brooklyn',
-    version: 'c9c8f896-a798-46cc-ab6f-fb0c3be819a4',
+    version: VERSIONS.brooklyn,
     title: 'Sunset over Brooklyn',
     edited: brooklyn,
+    before: brooklynBefore,
     raw: brooklynRaw,
     thumb: brooklynThumb,
     geometry: FRAMING.brooklyn,
   },
   {
     id: 'cappadocia',
-    version: 'abba21c9-e08e-4664-b0d5-0429451609bb',
+    version: VERSIONS.cappadocia,
     title: 'A balloon over Cappadocia',
     edited: cappadocia,
+    before: cappadociaBefore,
     raw: cappadociaRaw,
     thumb: cappadociaThumb,
     geometry: FRAMING.cappadocia,
   },
   {
     id: 'florence',
-    version: '7c2d803f-4dc3-471a-b48d-0d48a0eecefe',
+    version: VERSIONS.florence,
     title: 'A street in Florence',
     edited: florence,
+    before: florenceBefore,
     raw: florenceRaw,
     thumb: florenceThumb,
     geometry: FRAMING.florence,
   },
   {
     id: 'beach',
-    version: 'cc81950e-0d69-427b-9ed7-003818a3c201',
+    version: VERSIONS.beach,
     title: 'The beach at Camogli',
     edited: beach,
+    before: beachBefore,
     raw: beachRaw,
     thumb: beachThumb,
     aspect: 1400 / 932,
@@ -115,30 +135,34 @@ const byId = Object.fromEntries(SAMPLES.map((s) => [s.id, s as Photo]));
 const portraits: Record<string, Photo> = {
   camogli: {
     id: 'camogli',
-    version: '4cde99fc-bae8-4d31-b24d-707e674bbf13',
+    version: VERSIONS.camogli,
     title: 'Camogli at dusk',
     edited: camogli,
+    before: camogliBefore,
     aspect: PORTRAIT,
   },
   carousel: {
     id: 'carousel',
-    version: '41c7773a-2252-4187-97a2-5080c08e98f8',
+    version: VERSIONS.carousel,
     title: 'A carousel in the rain, Zurich',
     edited: carousel,
+    before: carouselBefore,
     aspect: PORTRAIT,
   },
   bergamo: {
     id: 'bergamo',
-    version: '2dec4055-2b91-4c08-bc46-256f5e8945b9',
+    version: VERSIONS.bergamo,
     title: 'Hills below Bergamo',
     edited: bergamo,
-    aspect: 991 / 1400,
+    before: bergamoBefore,
+    aspect: PORTRAIT,
   },
   gate: {
     id: 'gate',
-    version: '3f17f1bb-8815-4de1-aa19-190d76b45a1f',
+    version: VERSIONS.gate,
     title: 'A lit tree behind a gate, Zurich',
     edited: gate,
+    before: gateBefore,
     aspect: PORTRAIT,
   },
 };
@@ -146,7 +170,8 @@ const photo = (id: string) => byId[id] ?? portraits[id]!;
 
 /**
  * The gallery's rows, each filling the width at one height: two on wide screens (their
- * aspects add up to about the same, so the rows are about as tall), pairs on phones.
+ * aspects add up to about the same, so the rows are about as tall), pairs on phones,
+ * three of them: the gallery is pinned while it develops, so it fits the screen.
  */
 export const GALLERY_ROWS: readonly (readonly Photo[])[] = [
   ['stockholm', 'camogli', 'brooklyn', 'carousel', 'bergamo'],
@@ -156,6 +181,4 @@ export const GALLERY_ROWS_NARROW: readonly (readonly Photo[])[] = [
   ['stockholm', 'camogli'],
   ['carousel', 'brooklyn'],
   ['cappadocia', 'gate'],
-  ['bergamo', 'florence'],
-  ['beach'],
 ].map((row) => row.map(photo));

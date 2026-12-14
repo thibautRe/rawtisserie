@@ -62,6 +62,7 @@ import phoneLibraryScreen from './screens/phone-library.avif';
 import spotlightScreen from './screens/spotlight.avif';
 import { GALLERY_ROWS, GALLERY_ROWS_NARROW, type Photo, SAMPLES } from './samples.ts';
 import { ShowcaseLink } from './ShowcaseLink.tsx';
+import { VERSIONS } from './showcase.ts';
 
 const REPOSITORY = 'https://github.com/thibautRe/rawtisserie';
 /** The FAQ's anchor, which the Safe section and the footer link to. */
@@ -134,13 +135,8 @@ export function LandingPage() {
         </Stack>
       </Container>
 
-      {/* ── The library's photos ──────────────────────────────────────────── */}
-      <Box px={{ base: '4', md: '8' }} maxW="1600px" mx="auto">
-        <Gallery />
-        <Text textAlign="center" textStyle="xs" color="fg.subtle" mt="3">
-          Developed in RAWtisserie. Open one to see every step of its edit.
-        </Text>
-      </Box>
+      {/* ── The library's photos, developed as the page scrolls ────────────── */}
+      <Gallery scroller={scroller} />
 
       {/* ── The real developer ────────────────────────────────────────────── */}
       <Container maxW="6xl" pt={{ base: '16', md: '24' }}>
@@ -174,35 +170,38 @@ export function LandingPage() {
               text="Your library is wherever you are, and it doesn’t make you wait."
             />
             <Grid templateColumns={{ base: '1fr', lg: '3fr 2fr' }} gap={{ base: '8', lg: '12' }} alignItems="center">
-              <SimpleGrid columns={{ base: 1, sm: 2 }} gap={{ base: '6', md: '8' }}>
-                <Point
-                  icon={<Zap />}
-                  title="Fast mode"
-                  text="A RAW file opens from a light copy of a few MB in about 3 seconds, even on a phone connection. The full file follows when you need it."
-                />
-                <Point
-                  icon={<Smartphone />}
-                  title="On your phone"
-                  text="Browse, cull and develop from your phone, with layouts made for it: not a shrunken desktop, and not a watered-down version of the desktop experience."
-                />
-                <Point
-                  icon={<Laptop />}
-                  title="On your own computer, too"
-                  text="On a poor connection, like airport wifi, run RAWtisserie locally: import your SD card, cull and develop, then push the result to the cloud when you’re back online."
-                />
-                <Point
-                  icon={<Search />}
-                  title="Find anything"
-                  text="Search by what’s in a photo (“red boat at sunset”), by camera, lens or date, or by where it’s in focus."
-                />
-              </SimpleGrid>
+              <Stack gap={{ base: '6', md: '8' }}>
+                <SimpleGrid columns={{ base: 1, sm: 2 }} gap={{ base: '6', md: '8' }}>
+                  <Point
+                    icon={<Zap />}
+                    title="Fast mode"
+                    text="A RAW file opens from a light copy of a few MB in about 3 seconds, even on a phone connection. The full file follows when you need it."
+                  />
+                  <Point
+                    icon={<Smartphone />}
+                    title="On your phone"
+                    text="Browse, cull and develop from your phone, with layouts made for it: not a shrunken desktop, and not a watered-down version of the desktop experience."
+                  />
+                  <Point
+                    icon={<Laptop />}
+                    title="On your own computer, too"
+                    text="On a poor connection, like airport wifi, run RAWtisserie locally: import your SD card, cull and develop, then push the result to the cloud when you’re back online."
+                  />
+                  <Point
+                    icon={<Search />}
+                    title="Find anything"
+                    text="Search by what’s in a photo (“red boat at sunset”), by camera, lens or date, or by where it’s in focus."
+                  />
+                </SimpleGrid>
+                <TryOnPhone />
+              </Stack>
               <Phones />
             </Grid>
           </Stack>
           <Screen
             icon={<Command />}
             title="Every control, one keystroke away"
-            text="Press ⌘K in the developer and type: any slider, preset or style comes up, and the panel opens right at it. No hunting through modules."
+            text="On a computer, press ⌘K in the developer and type: any slider, preset or style comes up, and the panel opens right at it. No hunting through modules."
             src={spotlightScreen}
             alt="The spotlight in the developer: “sat” typed, the saturation sliders of every module listed under it"
             width={1024}
@@ -415,6 +414,57 @@ function Point({ icon, title, text }: { icon: ReactNode; title: string; text: st
   );
 }
 
+/**
+ * Fast mode, felt rather than told: the gallery's photos open in fast mode, so the
+ * call-out sends phones there (and a computer to the first photo, which opens the same).
+ */
+function TryOnPhone() {
+  return (
+    <HStack
+      gap="4"
+      align="start"
+      p={{ base: '4', md: '5' }}
+      borderRadius="xl"
+      borderWidth="1px"
+      borderColor="orange.muted"
+      bg="orange.subtle/40"
+    >
+      <Icon size="lg" color="orange.fg" mt="0.5" flexShrink={0}>
+        <Smartphone />
+      </Icon>
+      <Stack gap="2">
+        <Heading as="h3" fontSize="md">
+          <OnPhone yes="Try it now" no="Try it on your phone" />
+        </Heading>
+        <Text color="fg.muted" textStyle="sm" lineHeight="1.6">
+          <OnPhone yes="You’re on one: tap" no="Open rawtisserie.com on your phone, on mobile data, and tap" /> any
+          photo of the gallery above. Its RAW file opens in the developer, with its whole edit, in seconds. No account,
+          no app to install.
+        </Text>
+        <ChakraLink asChild color="orange.fg" fontWeight="medium" textStyle="sm" alignSelf="start">
+          <ShowcaseLink path={showcasePath(VERSIONS.stockholm)}>
+            <OnPhone yes="Open one" no="Or open one here" /> <ArrowRight size="1em" />
+          </ShowcaseLink>
+        </ChakraLink>
+      </Stack>
+    </HStack>
+  );
+}
+
+/** One text or the other, by the screen's width (the page's phone layout below `md`). */
+function OnPhone({ yes, no }: { yes: string; no: string }) {
+  return (
+    <>
+      <Box as="span" display={{ base: 'inline', md: 'none' }}>
+        {yes}
+      </Box>
+      <Box as="span" display={{ base: 'none', md: 'inline' }}>
+        {no}
+      </Box>
+    </>
+  );
+}
+
 /** The library and the developer on a phone, side by side, the developer a little lower. */
 function Phones() {
   const phone = (src: string, alt: string, offset: string) => (
@@ -596,27 +646,167 @@ function Header({ scroller }: { scroller: React.RefObject<HTMLDivElement | null>
   );
 }
 
+/** Where the gallery is pinned, under the header (3.5rem) with a little room. */
+const PIN_TOP = 72;
+/** How far the page scrolls with the gallery pinned, as a share of the window's height. */
+const PIN_FOR = 0.6;
+/** How far up the window the gallery's top is when it starts to develop, as a share of its height. */
+const DEVELOP_FROM = 0.45;
+/** Without motion: no pin, no wipe, the edits. */
+const STILL = '@media (prefers-reduced-motion: reduce)';
+
 /**
  * The edits, in rows that each fill the width at one height (each photo's width grows
  * with its aspect): `GALLERY_ROWS` on wide screens, `GALLERY_ROWS_NARROW` on phones. The
  * other set is hidden, and its images (lazy) aren't fetched.
+ *
+ * They start as shot (`Photo.before`) and develop as the page scrolls: a line sweeps
+ * across, the edits on its left. The gallery is pinned under the header meanwhile (it
+ * fits the window: its width is capped by the window's height). The photos as shot are a
+ * layer over the edits that the pointer goes through, clipped from the left, so the
+ * edits' links and calls to action are always there. The scroll sets `--wipe` on the
+ * element itself: nothing renders as it moves.
  */
-function Gallery() {
-  const rows = (set: readonly (readonly Photo[])[], display: { base: string; md: string }) => (
+function Gallery({ scroller }: { scroller: React.RefObject<HTMLDivElement | null> }) {
+  // The whole of it, pinned part and room: its top keeps moving while the gallery is pinned.
+  const outer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = scroller.current;
+    const box = outer.current;
+    if (!el || !box || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let frame = 0;
+    const follow = () => {
+      frame = 0;
+      const top = box.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      const from = PIN_TOP + DEVELOP_FROM * el.clientHeight;
+      const span = from - PIN_TOP + PIN_FOR * el.clientHeight;
+      const done = Math.min(1, Math.max(0, (from - top) / span));
+      box.style.setProperty('--wipe', `${(done * 100).toFixed(2)}%`);
+      box.dataset.developed = done >= 1 ? 'true' : done > 0 ? 'partly' : 'false';
+    };
+    const onScroll = () => void (frame ||= requestAnimationFrame(follow));
+    follow();
+    el.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      el.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [scroller]);
+
+  const rows = (set: readonly (readonly Photo[])[], display: { base: string; md: string }, asShot?: boolean) => (
     <Stack gap={{ base: '2', md: '3' }} display={display}>
       {set.map((row, r) => (
-        <Flex key={row.map((p) => p.id).join()} gap={{ base: '2', md: '3' }} role="list">
-          {row.map((p, i) => (
-            <ShowcaseTile key={p.id} photo={p} first={r === 0 && i === 0} />
-          ))}
+        <Flex key={row.map((p) => p.id).join()} gap={{ base: '2', md: '3' }} role={asShot ? undefined : 'list'}>
+          {row.map((p, i) =>
+            asShot ? (
+              <Box
+                key={p.id}
+                flex={`${p.aspect} 1 0`}
+                minW="0"
+                style={{ aspectRatio: p.aspect }}
+                borderRadius={{ base: 'md', md: 'lg' }}
+                overflow="hidden"
+                bg="bg.muted"
+              >
+                <Image src={p.before} alt="" w="full" h="full" objectFit="cover" loading="lazy" decoding="async" />
+              </Box>
+            ) : (
+              <ShowcaseTile key={p.id} photo={p} first={r === 0 && i === 0} />
+            ),
+          )}
         </Flex>
       ))}
     </Stack>
   );
+  const label = (text: string, side: 'left' | 'right') => (
+    <Box
+      aria-hidden
+      position="absolute"
+      top={{ base: '2', md: '3' }}
+      {...{ [side]: { base: '2', md: '3' } }}
+      px="2.5"
+      py="1"
+      borderRadius="full"
+      bg="blackAlpha.600"
+      color="white"
+      backdropFilter="blur(6px)"
+      fontFamily="label"
+      textStyle="2xs"
+      textTransform="uppercase"
+      letterSpacing="wider"
+      fontWeight="semibold"
+      pointerEvents="none"
+      transition="opacity 0.3s"
+      css={{
+        [`[data-developed="${side === 'left' ? 'false' : 'true'}"] &`]: { opacity: 0 },
+        [STILL]: { display: 'none' },
+      }}
+    >
+      {text}
+    </Box>
+  );
+
   return (
-    <Box role="group" aria-label="Photos developed in RAWtisserie">
-      {rows(GALLERY_ROWS, { base: 'none', md: 'flex' })}
-      {rows(GALLERY_ROWS_NARROW, { base: 'flex', md: 'none' })}
+    <Box
+      ref={outer}
+      data-developed="false"
+      css={{ '--wipe': '0%', [STILL]: { '& [data-pin-room]': { display: 'none' } } }}
+    >
+      <Box
+        position="sticky"
+        top={`${PIN_TOP}px`}
+        px={{ base: '4', md: '8' }}
+        mx="auto"
+        // Its height follows its width: capped so that it fits the window, pinned.
+        maxW={{ base: 'min(100%, calc((100svh - 120px) / 1.45))', md: 'min(1600px, calc((100svh - 130px) * 2.45))' }}
+        css={{ [STILL]: { position: 'static' } }}
+      >
+        <Box role="group" aria-label="Photos developed in RAWtisserie" position="relative">
+          {rows(GALLERY_ROWS, { base: 'none', md: 'flex' })}
+          {rows(GALLERY_ROWS_NARROW, { base: 'flex', md: 'none' })}
+          {/* The photos as shot, over the edits, clipped from the left as they develop. */}
+          <Box
+            aria-hidden
+            position="absolute"
+            inset="0"
+            pointerEvents="none"
+            css={{ clipPath: 'inset(0 0 0 var(--wipe))', [STILL]: { display: 'none' } }}
+          >
+            {rows(GALLERY_ROWS, { base: 'none', md: 'flex' }, true)}
+            {rows(GALLERY_ROWS_NARROW, { base: 'flex', md: 'none' }, true)}
+          </Box>
+          {/* The line, where they develop. */}
+          <Box
+            aria-hidden
+            position="absolute"
+            top={{ base: '-2', md: '-3' }}
+            bottom={{ base: '-2', md: '-3' }}
+            left="var(--wipe)"
+            w="2px"
+            ms="-1px"
+            bg="orange.solid"
+            boxShadow="0 0 12px rgba(0, 0, 0, 0.35)"
+            pointerEvents="none"
+            transition="opacity 0.3s"
+            css={{
+              '[data-developed="false"] &, [data-developed="true"] &': { opacity: 0 },
+              [STILL]: { display: 'none' },
+            }}
+          />
+          {label('Developed', 'left')}
+          {label('As shot', 'right')}
+        </Box>
+        <Text textAlign="center" textStyle="xs" color="fg.subtle" mt="3">
+          <Box as="span" css={{ [STILL]: { display: 'none' } }}>
+            As shot, then developed in RAWtisserie as you scroll.{' '}
+          </Box>
+          Open one to see every step of its edit.
+        </Text>
+      </Box>
+      {/* The room the page scrolls through with the gallery pinned. */}
+      <Box data-pin-room h={`${PIN_FOR * 100}svh`} />
     </Box>
   );
 }

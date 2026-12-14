@@ -545,7 +545,8 @@ documentation site) are in docs/guide/.
   Its photos are versions in a link share of rawtisserie.com's library (`landing/handoff.ts`,
   `SHOWCASE`): the gallery opens them in the developer, and so does the developer's still
   (`LiveDeveloper`; it loads nothing of the pipeline). A photo added there needs its version
-  in that share. Its screenshots are taken from rawtisserie.com: signed in by
+  in that share (`showcase.ts`), and its photo as shot (`.before.avif`, the gallery's wipe:
+  its recipe's framing alone, by `scripts/landing-befores.ts`). Its screenshots are taken from rawtisserie.com: signed in by
   `scripts/app-screenshots.mjs`, through that share by `scripts/landing-screenshots.mjs`.
   What it says is checked against what production does (the FAQ's safety answers follow
   `docs/DISASTER-RECOVERY.md`): change it with the facts. The public developer (`/develop`)

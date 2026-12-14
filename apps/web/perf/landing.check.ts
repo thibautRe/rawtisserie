@@ -343,6 +343,57 @@ test('the gallery’s call to action fits every photo, portrait ones on a medium
   }
 });
 
+test('the gallery develops as the page scrolls, pinned, and stays developed without motion', async () => {
+  for (const [viewport, reducedMotion] of [
+    [{ width: 1440, height: 900 }, 'no-preference'],
+    [{ width: 390, height: 844 }, 'no-preference'],
+    [{ width: 1440, height: 900 }, 'reduce'],
+  ] as const) {
+    const page = await browser.newPage({ viewport, reducedMotion });
+    await signedOut(page, true);
+    await page.goto(`http://localhost:${PORT}/`);
+    await page.getByRole('heading', { level: 1 }).waitFor();
+    const main = page.locator('main > div').first();
+    const gallery = page.getByRole('group', { name: 'Photos developed in RAWtisserie' });
+    const state = async (top: number) => {
+      await main.evaluate((el, top) => el.scrollTo({ top, behavior: 'instant' }), top);
+      await page.waitForTimeout(150);
+      return page.evaluate(() => {
+        const el = document.querySelector<HTMLElement>('[data-developed]')!;
+        return { developed: el.dataset.developed, wipe: el.style.getPropertyValue('--wipe') };
+      });
+    };
+    const name = `${viewport.width} px, ${reducedMotion}`;
+    if (reducedMotion === 'reduce') {
+      // No wipe: the photos as shot are hidden, and the edits there from the start.
+      assert.equal((await state(0)).wipe, '', name);
+      assert.equal(await page.locator('[data-pin-room]').isVisible(), false, name);
+      await page.close();
+      continue;
+    }
+    assert.deepEqual(await state(0), { developed: 'false', wipe: '0.00%' }, name);
+    const partly = await state(viewport.height * 0.7);
+    assert.equal(partly.developed, 'partly', `${name}: ${partly.wipe}`);
+    // Pinned meanwhile: the gallery doesn't move as the page scrolls on.
+    const y = (await gallery.boundingBox())!.y;
+    await state(viewport.height * 0.8);
+    assert.equal((await gallery.boundingBox())!.y, y, `${name}: the gallery moved`);
+    // The photos' links answer through the photos as shot.
+    const link = page.getByRole('link', { name: /: edit it in RAWtisserie/ }).first();
+    assert.equal(
+      await link.evaluate((el) =>
+        el.contains(
+          document.elementFromPoint(el.getBoundingClientRect().right - 10, el.getBoundingClientRect().top + 10),
+        ),
+      ),
+      true,
+      name,
+    );
+    assert.deepEqual(await state(viewport.height * 2), { developed: 'true', wipe: '100.00%' }, name);
+    await page.close();
+  }
+});
+
 test('the landing page on a phone: nothing overflows', async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 });
   const errors: string[] = [];
