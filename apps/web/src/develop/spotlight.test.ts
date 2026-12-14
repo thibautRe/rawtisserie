@@ -172,6 +172,12 @@ test('in the real catalogue, every slider typed out in full comes first', () => 
     shadows?.named?.map((v) => v.labels[0]),
     ['Mixer', 'Shadows'],
   );
+  // A word everyday sliders share with others leads to them.
+  const first = (q: string) => rankEntries(q, all)[0]?.entry;
+  assert.deepEqual([first('sat')?.group, first('sat')?.control?.label], ['Saturation', 'Global']);
+  assert.equal(first('sat')?.module?.kind, 'colorBalance');
+  assert.equal(first('temp')?.module?.kind, 'colorCalibration');
+  assert.equal(first('vib')?.control?.label, 'Vibrance');
   // And every built-in preset typed out in full, after its module's title.
   const named = all.filter((e) => e.apply?.type === 'preset');
   assert.equal(named.length, BUILTIN_PRESETS.length);

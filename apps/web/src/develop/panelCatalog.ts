@@ -247,7 +247,7 @@ const ADVANCED = 'true';
  * depends on the module's settings, so it may not be there (the spotlight then focuses
  * the module's first slider).
  */
-export const SPOTLIGHT_SLIDERS: Partial<Record<ModuleKind, SpotlightSlider[]>> = {
+const CATALOG: Partial<Record<ModuleKind, SpotlightSlider[]>> = {
   exposure: sliders(['Exposure', 'Black level']),
   colorCalibration: [
     { label: 'Temperature', views: { calibration: 'illuminant' }, conditional: 'a daylight or black body light' },
@@ -351,3 +351,27 @@ export const SPOTLIGHT_SLIDERS: Partial<Record<ModuleKind, SpotlightSlider[]>> =
     ...sliders(['Noise level', ...CHANNELS.map((c) => `${c} correction`)], { denoiseAdvanced: ADVANCED }),
   ],
 };
+
+/**
+ * The sliders most edits use, by kind, label and group: ranked a little higher, so a
+ * word they share with others leads to them ("sat" is Color balance's global
+ * saturation, not Glow's tint saturation).
+ */
+const EVERYDAY: readonly { kind: ModuleKind; label: string; group?: string }[] = [
+  { kind: 'exposure', label: 'Exposure' },
+  { kind: 'colorCalibration', label: 'Temperature' },
+  { kind: 'colorBalance', label: 'Vibrance' },
+  { kind: 'colorBalance', label: 'Global', group: 'Saturation' },
+  { kind: 'filmic', label: 'Contrast' },
+];
+
+export const SPOTLIGHT_SLIDERS: Partial<Record<ModuleKind, SpotlightSlider[]>> = Object.fromEntries(
+  Object.entries(CATALOG).map(([kind, sliders]) => [
+    kind,
+    sliders.map((s) =>
+      EVERYDAY.some((e) => e.kind === kind && e.label === s.label && e.group === s.group)
+        ? { ...s, everyday: true }
+        : s,
+    ),
+  ]),
+);

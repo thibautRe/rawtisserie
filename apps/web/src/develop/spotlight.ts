@@ -52,6 +52,8 @@ export interface SpotlightSlider {
   views?: Readonly<Record<string, string>>;
   /** It also depends on the module's settings: when, in words. */
   conditional?: string;
+  /** One of the sliders most edits use: ranked `EVERYDAY` higher. */
+  everyday?: boolean;
 }
 
 /** The controls an instance showed, with the views it showed them on. */
@@ -85,6 +87,8 @@ export interface SpotlightEntry {
    * among the colour balance mixer's ranges). Absent: `views` without the defaults.
    */
   named?: readonly SpotlightView[];
+  /** An everyday slider (`SpotlightSlider.everyday`). */
+  everyday?: boolean;
   /** A preset of the module, or a style. */
   apply?: SpotlightApply;
   words: readonly string[];
@@ -109,6 +113,8 @@ export const wordsOf = (label: string) =>
 const SKIP = 1;
 const TRAILING = 0.25;
 const APPLIED = 1;
+/** What an everyday slider gains: enough to win over a slider abbreviated a little better. */
+const EVERYDAY = 0.5;
 
 /**
  * How well `query` abbreviates `words` as a whole: each part of it is a prefix of a later
@@ -201,7 +207,7 @@ export function buildEntries(
         ...wordsOf(slider.group ?? ''),
         ...wordsOf(slider.label),
       ];
-      out.push({ module, views: path, named: shown, control, group: slider.group, words });
+      out.push({ module, views: path, named: shown, control, group: slider.group, everyday: slider.everyday, words });
     }
     for (const shown of index.get(module.id)?.values() ?? []) {
       const path = pathOf(shown.views);
@@ -232,7 +238,7 @@ export function rankEntries(query: string, entries: readonly SpotlightEntry[]): 
   entries.forEach((entry, order) => {
     const matched = abbreviationScore(q, entry.words);
     if (matched === null) return;
-    const score = entry.apply ? matched - APPLIED : matched;
+    const score = entry.apply ? matched - APPLIED : entry.everyday ? matched + EVERYDAY : matched;
     const key = entryKey(entry);
     const old = best.get(key);
     if (!old || old.score < score) best.set(key, { entry, score, order });
