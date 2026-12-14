@@ -3,7 +3,7 @@ import { AppShell } from './components/AppShell.tsx';
 import { RequireAuth } from './components/RequireAuth.tsx';
 import { LibraryDevelopPage, LocalDevelopPage } from './develop/DevelopPage.tsx';
 import { LibraryPage } from './library/LibraryPage.tsx';
-import { HomePage } from './pages/HomePage.tsx';
+import { HomePage, LandingRoute } from './pages/HomePage.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
 import { SignupPage } from './pages/SignupPage.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
@@ -39,6 +39,8 @@ export const router = createBrowserRouter([
       },
       // The library, signed in; signed out, the landing page or the sign-in page (`LANDING_PAGE`).
       { path: '/', element: <HomePage /> },
+      // The landing page, signed in too (where the instance has one).
+      { path: '/home', element: <LandingRoute /> },
       {
         element: <RequireAuth />,
         children: [

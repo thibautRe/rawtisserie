@@ -35,7 +35,9 @@ import {
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { LogoMark, Tagline, Wordmark } from '../components/Logo.tsx';
+import { useMe } from '../api/hooks.ts';
 import { useDocumentLook, useSystemLook } from '../lib/documentLook.ts';
+import { useHomePath } from '../lib/homePath.ts';
 import { APP_TITLE, HEADLINE, INVITATION_FORM, LANDING_TITLE } from './copy.ts';
 import { showcasePath } from './handoff.ts';
 // Screenshots of rawtisserie.com, signed in: the library at
@@ -249,6 +251,9 @@ const TAGLINE_UNTIL = 50;
 function Header({ scroller }: { scroller: React.RefObject<HTMLDivElement | null> }) {
   // At the top of the page, the tagline under the name.
   const [top, setTop] = useState(true);
+  // Signed in (`/home`), the library rather than signing in.
+  const { data: me } = useMe();
+  const home = useHomePath();
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -271,7 +276,7 @@ function Header({ scroller }: { scroller: React.RefObject<HTMLDivElement | null>
       <Container maxW="6xl">
         <Flex h="14" align="center" gap="3">
           <HStack gap="2" asChild>
-            <Link to="/" aria-label="RAWtisserie">
+            <Link to={home} aria-label="RAWtisserie">
               <LogoMark size={28} />
               <Stack gap="0">
                 <Wordmark fontSize="18px" />
@@ -300,7 +305,7 @@ function Header({ scroller }: { scroller: React.RefObject<HTMLDivElement | null>
               <Link to="/develop">Developer</Link>
             </Button>
             <Button size="sm" variant="outline" borderRadius="full" px="4" asChild>
-              <Link to="/login">Log in</Link>
+              {me ? <Link to="/">Your library</Link> : <Link to="/login">Log in</Link>}
             </Button>
           </HStack>
         </Flex>

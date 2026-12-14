@@ -457,6 +457,8 @@ documentation site) are in docs/guide/.
 - The landing page (roadmap M9, `landing/`): signed out, `/` (`pages/HomePage.tsx`) shows it
   when the server says so (`LANDING_PAGE`, in `GET /api/auth/config`), else the sign-in
   page; an address with a search (the library's filters, `selected`) always signs in first.
+  Signed in, it's at `/home` (`LandingRoute`; nothing in the app links there), where the
+  entry pages' logo leads (`useHomePath`).
   Its demo develops sample RAW files bundled from `landing/samples/`: DNGs binned down by
   `cargo run --release --example demo_raw -- photo.ARW out.dng 1800`, listed in
   `samples.ts` with their edit (AVIF), their version's geometry and a thumbnail of the

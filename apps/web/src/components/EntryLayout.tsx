@@ -14,6 +14,7 @@ import { Aperture } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuthConfig, useMe } from '../api/hooks.ts';
 import { libraryPath } from '../library/libraryView.ts';
+import { useHomePath } from '../lib/homePath.ts';
 import { Logo } from './Logo.tsx';
 
 export type EntryTab = 'develop' | 'login' | 'signup';
@@ -52,6 +53,7 @@ export function EntryLayout({
   const { data: me } = useMe();
   const { data: config } = useAuthConfig();
   const [params] = useSearchParams();
+  const home = useHomePath();
   return (
     // From the top, not centred: the logo and the tabs stay put as the tabs change cards.
     <Flex
@@ -66,7 +68,9 @@ export function EntryLayout({
       {...props}
     >
       <Stack gap="6" w="full" maxW="md" align="center">
-        <Logo size="lg" tagline />
+        <Link to={home} aria-label="RAWtisserie home">
+          <Logo size="lg" tagline />
+        </Link>
         <Stack gap="3" w="full">
           {/* Undefined is still asking: the account's tabs, as most who come here are signed out. */}
           <EntryTabs tab={tab} signup={hasSignup(config, params.get('invite'))} signedIn={!!me} />

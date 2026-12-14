@@ -333,6 +333,44 @@ test('the landing page, and its demo developing a sample and following a slider'
   await page.close();
 });
 
+test('the entry pages’ logo leads home, and /home is the landing page signed in too', async () => {
+  // Signed out, the logo leads to /, the landing page.
+  const out = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  await signedOut(out, true);
+  await out.goto(`http://localhost:${PORT}/login`);
+  const logo = out.getByRole('link', { name: 'RAWtisserie home' });
+  assert.equal(await logo.getAttribute('href'), '/');
+  await logo.click();
+  await out.getByRole('heading', { level: 1 }).waitFor();
+  assert.equal(new URL(out.url()).pathname, '/');
+  // Without the landing page, /home is /: the sign-in page there.
+  const plain = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  await signedOut(plain, false);
+  await plain.goto(`http://localhost:${PORT}/home`);
+  await plain.waitForURL(/\/login/);
+  await plain.close();
+  await out.close();
+
+  // Signed in, /home shows the landing page, which leads to the library rather than signing in.
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route('**/api/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/auth/me')
+      return route.fulfill({ json: { user: { id: 'u', email: 'a@b.c', displayName: 'A', isAdmin: false } } });
+    if (path === '/api/auth/config') return route.fulfill({ json: { allowSignup: false, landingPage: true } });
+    return route.fulfill({ status: 404, json: { error: 'not found' } });
+  });
+  await page.goto(`http://localhost:${PORT}/home`);
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Your library' }).getAttribute('href'), '/');
+  assert.equal(await page.getByRole('link', { name: 'Log in' }).count(), 0);
+  assert.equal(await page.getByRole('link', { name: 'RAWtisserie', exact: true }).getAttribute('href'), '/home');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('the gallery’s call to action fits every photo, portrait ones on a medium screen included', async () => {
   for (const width of [800, 1100, 1600]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });

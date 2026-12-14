@@ -41,6 +41,16 @@ export function HomePage() {
   return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
 }
 
+/**
+ * `/home`: the landing page, signed in too, where the instance shows one (no link leads
+ * here from the library: it's for whoever wants both at hand). Elsewhere, `/`.
+ */
+export function LandingRoute() {
+  const { data: authConfig, isPending } = useAuthConfig();
+  if (isPending) return waiting;
+  return authConfig?.landingPage ? <Landing /> : <Navigate to="/" replace />;
+}
+
 /** The landing page; nothing while its code loads (the page's background, no spinner). */
 function Landing() {
   return (
