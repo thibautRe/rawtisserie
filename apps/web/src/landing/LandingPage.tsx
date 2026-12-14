@@ -62,7 +62,6 @@ import phoneLibraryScreen from './screens/phone-library.avif';
 import spotlightScreen from './screens/spotlight.avif';
 import { GALLERY_ROWS, GALLERY_ROWS_NARROW, type Photo, SAMPLES } from './samples.ts';
 import { ShowcaseLink } from './ShowcaseLink.tsx';
-import { VERSIONS } from './showcase.ts';
 
 const REPOSITORY = 'https://github.com/thibautRe/rawtisserie';
 /** The FAQ's anchor, which the Safe section and the footer link to. */
@@ -170,31 +169,28 @@ export function LandingPage() {
               text="Your library is wherever you are, and it doesn’t make you wait."
             />
             <Grid templateColumns={{ base: '1fr', lg: '3fr 2fr' }} gap={{ base: '8', lg: '12' }} alignItems="center">
-              <Stack gap={{ base: '6', md: '8' }}>
-                <SimpleGrid columns={{ base: 1, sm: 2 }} gap={{ base: '6', md: '8' }}>
-                  <Point
-                    icon={<Zap />}
-                    title="Fast mode"
-                    text="A RAW file opens from a light copy of a few MB in about 3 seconds, even on a phone connection. The full file follows when you need it."
-                  />
-                  <Point
-                    icon={<Smartphone />}
-                    title="On your phone"
-                    text="Browse, cull and develop from your phone, with layouts made for it: not a shrunken desktop, and not a watered-down version of the desktop experience."
-                  />
-                  <Point
-                    icon={<Laptop />}
-                    title="On your own computer, too"
-                    text="On a poor connection, like airport wifi, run RAWtisserie locally: import your SD card, cull and develop, then push the result to the cloud when you’re back online."
-                  />
-                  <Point
-                    icon={<Search />}
-                    title="Find anything"
-                    text="Search by what’s in a photo (“red boat at sunset”), by camera, lens or date, or by where it’s in focus."
-                  />
-                </SimpleGrid>
-                <TryOnPhone />
-              </Stack>
+              <SimpleGrid columns={{ base: 1, sm: 2 }} gap={{ base: '6', md: '8' }}>
+                <Point
+                  icon={<Zap />}
+                  title="Fast mode"
+                  text="A RAW file opens from a light copy of a few MB in about 3 seconds, even on a slow connection. The full file follows when you need it."
+                />
+                <Point
+                  icon={<Smartphone />}
+                  title="On your phone"
+                  text="Browse, cull and develop from your phone, with layouts made for it: not a shrunken desktop, and not a watered-down version of the desktop experience. Try it: tap any photo of the gallery above on your phone, and its RAW file opens in the developer in seconds, no account needed."
+                />
+                <Point
+                  icon={<Laptop />}
+                  title="On your own computer, too"
+                  text="On a poor connection, like airport wifi, run RAWtisserie locally: import your SD card, cull and develop, then push the result to the cloud when you’re back online."
+                />
+                <Point
+                  icon={<Search />}
+                  title="Find anything"
+                  text="Search by what’s in a photo (“red boat at sunset”), by camera, lens or date, or by where it’s in focus."
+                />
+              </SimpleGrid>
               <Phones />
             </Grid>
           </Stack>
@@ -214,7 +210,7 @@ export function LandingPage() {
           <Screen
             icon={<Aperture />}
             title="Serious processing, easy to start"
-            text="The developer works on the light itself, from the sensor to the screen. Its processing comes from Ansel and darktable, ported module by module, alongside modules of its own: filmic tone mapping, colour calibration and colour balance, raw denoise, lens correction, and masks that follow edges. Every photo starts auto-toned, and early users who aren’t professionals found it easy to pick up. When you want more, nothing is hidden or simplified."
+            text="The developer works on the light itself, from the sensor to the screen. Its processing comes from Ansel and darktable, ported module by module, alongside modules of its own: filmic tone mapping, colour calibration and colour balance, raw denoise, lens correction, and masks that follow edges. Every photo starts auto-toned. When you want more, nothing is hidden or simplified."
             src={developerScreen}
             alt="The developer: the scopes and the history on the left, the photo in the middle, color balance’s controls on the right"
           />
@@ -414,57 +410,6 @@ function Point({ icon, title, text }: { icon: ReactNode; title: string; text: st
   );
 }
 
-/**
- * Fast mode, felt rather than told: the gallery's photos open in fast mode, so the
- * call-out sends phones there (and a computer to the first photo, which opens the same).
- */
-function TryOnPhone() {
-  return (
-    <HStack
-      gap="4"
-      align="start"
-      p={{ base: '4', md: '5' }}
-      borderRadius="xl"
-      borderWidth="1px"
-      borderColor="orange.muted"
-      bg="orange.subtle/40"
-    >
-      <Icon size="lg" color="orange.fg" mt="0.5" flexShrink={0}>
-        <Smartphone />
-      </Icon>
-      <Stack gap="2">
-        <Heading as="h3" fontSize="md">
-          <OnPhone yes="Try it now" no="Try it on your phone" />
-        </Heading>
-        <Text color="fg.muted" textStyle="sm" lineHeight="1.6">
-          <OnPhone yes="You’re on one: tap" no="Open rawtisserie.com on your phone, on mobile data, and tap" /> any
-          photo of the gallery above. Its RAW file opens in the developer, with its whole edit, in seconds. No account,
-          no app to install.
-        </Text>
-        <ChakraLink asChild color="orange.fg" fontWeight="medium" textStyle="sm" alignSelf="start">
-          <ShowcaseLink path={showcasePath(VERSIONS.stockholm)}>
-            <OnPhone yes="Open one" no="Or open one here" /> <ArrowRight size="1em" />
-          </ShowcaseLink>
-        </ChakraLink>
-      </Stack>
-    </HStack>
-  );
-}
-
-/** One text or the other, by the screen's width (the page's phone layout below `md`). */
-function OnPhone({ yes, no }: { yes: string; no: string }) {
-  return (
-    <>
-      <Box as="span" display={{ base: 'inline', md: 'none' }}>
-        {yes}
-      </Box>
-      <Box as="span" display={{ base: 'none', md: 'inline' }}>
-        {no}
-      </Box>
-    </>
-  );
-}
-
 /** The library and the developer on a phone, side by side, the developer a little lower. */
 function Phones() {
   const phone = (src: string, alt: string, offset: string) => (
@@ -649,9 +594,9 @@ function Header({ scroller }: { scroller: React.RefObject<HTMLDivElement | null>
 /** Where the gallery is pinned, under the header (3.5rem) with a little room. */
 const PIN_TOP = 72;
 /** How far the page scrolls with the gallery pinned, as a share of the window's height. */
-const PIN_FOR = 0.6;
-/** How far up the window the gallery's top is when it starts to develop, as a share of its height. */
-const DEVELOP_FROM = 0.45;
+const PIN_FOR = 0.9;
+/** How far below where it's pinned the gallery's top is when it starts to develop, as a share of the window's height: almost there. */
+const DEVELOP_FROM = 0.08;
 /** Without motion: no pin, no wipe, the edits. */
 const STILL = '@media (prefers-reduced-motion: reduce)';
 
