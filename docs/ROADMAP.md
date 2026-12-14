@@ -984,6 +984,13 @@ once (a zip, or one link each).
 - **`/develop` page:** the public developer is the front door. Give it a proper landing
   state (drop zone, short pitch, sample RAWs to try, link to sign up) and polish its
   empty and loading states.
+  **Another file while one is open (M):** the developer takes a file only from its empty
+  state. A file dropped on it while one is developed, or picked with an Open button in
+  its header, should replace it, after asking whether to export the current edit or
+  discard it (what `LeaveWarning` guards today). The same in a share's developer, where
+  edits aren't saved either: there the new file opens in the public developer. Open: the
+  dialog's choices (export first, discard, cancel) and whether "export first" runs the
+  export dialog or the last export's settings.
 - Check light and dark themes (`_light` before `_dark` in semantic tokens).
 - **Light theme for the app (after 1.0):** the app is dark only (`class="dark"` in
   `index.html`), though the semantic tokens have their light values (`/ui` shows both).
