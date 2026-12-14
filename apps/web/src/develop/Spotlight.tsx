@@ -161,7 +161,7 @@ const pickOf = (e: SpotlightEntry | undefined): SpotlightPick | null =>
 const describe = (e: SpotlightEntry) =>
   [
     e.module?.title,
-    ...e.views.filter((v) => !v.isDefault || !e.control).map((v) => v.labels[0]),
+    ...(e.named ?? e.views.filter((v) => !v.isDefault || !e.control)).map((v) => v.labels[0]),
     e.group,
     e.control?.label,
     e.apply?.name,

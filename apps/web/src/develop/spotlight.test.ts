@@ -154,6 +154,24 @@ test('in the real catalogue, every slider typed out in full comes first', () => 
   assert.ok(sliders.length > 150, `${sliders.length} sliders`);
   const wrong = sliders.filter((e) => rankEntries(e.words.join(''), all)[0]?.entry !== e).map((e) => e.words.join(' '));
   assert.deepEqual(wrong, []);
+  // No two sliders read the same: one on several views of a field (colour balance's
+  // ranges) names its view, the default one too.
+  const read = Object.groupBy(sliders, (e) => e.words.join(' '));
+  assert.deepEqual(
+    Object.entries(read)
+      .filter(([, es]) => es!.length > 1)
+      .map(([words]) => words),
+    [],
+  );
+  const shadows = rankEntries('color balance shadows temperature', all)[0]?.entry;
+  assert.deepEqual(
+    shadows?.views.map((v) => v.value),
+    ['mixer', 'shadows'],
+  );
+  assert.deepEqual(
+    shadows?.named?.map((v) => v.labels[0]),
+    ['Mixer', 'Shadows'],
+  );
   // And every built-in preset typed out in full, after its module's title.
   const named = all.filter((e) => e.apply?.type === 'preset');
   assert.equal(named.length, BUILTIN_PRESETS.length);

@@ -79,6 +79,12 @@ export interface SpotlightEntry {
   control: SpotlightControl | null;
   /** The control's group, when its label repeats in the module. */
   group?: string;
+  /**
+   * The views its name says (a slider's): those of `views` that aren't shown anyway, and
+   * a default one when the same slider is on another of its field's views too (Shadows,
+   * among the colour balance mixer's ranges). Absent: `views` without the defaults.
+   */
+  named?: readonly SpotlightView[];
   /** A preset of the module, or a style. */
   apply?: SpotlightApply;
   words: readonly string[];
@@ -174,11 +180,28 @@ export function buildEntries(
       own.filter((v) => on[v.field] === v.value && (!v.under || on[v.under.field] === v.under.value));
     const named = (path: readonly SpotlightView[]) =>
       path.filter((v) => !v.isDefault).flatMap((v) => wordsOf(v.labels[0]!));
-    for (const slider of sliders[module.kind] ?? []) {
+    const kindSliders = sliders[module.kind] ?? [];
+    /** Whether the same slider is also on another view of `view`'s field: then its default must be named too. */
+    const elsewhere = (slider: SpotlightSlider, view: SpotlightView) =>
+      kindSliders.some(
+        (o) =>
+          o !== slider &&
+          o.label === slider.label &&
+          o.group === slider.group &&
+          o.views?.[view.field] !== undefined &&
+          o.views[view.field] !== view.value,
+      );
+    for (const slider of kindSliders) {
       const path = pathOf(slider.views ?? {});
+      const shown = path.filter((v) => !v.isDefault || elsewhere(slider, v));
       const control = { kind: 'slider' as const, label: slider.label, nth: slider.nth ?? 0 };
-      const words = [...title, ...named(path), ...wordsOf(slider.group ?? ''), ...wordsOf(slider.label)];
-      out.push({ module, views: path, control, group: slider.group, words });
+      const words = [
+        ...title,
+        ...shown.flatMap((v) => wordsOf(v.labels[0]!)),
+        ...wordsOf(slider.group ?? ''),
+        ...wordsOf(slider.label),
+      ];
+      out.push({ module, views: path, named: shown, control, group: slider.group, words });
     }
     for (const shown of index.get(module.id)?.values() ?? []) {
       const path = pathOf(shown.views);
