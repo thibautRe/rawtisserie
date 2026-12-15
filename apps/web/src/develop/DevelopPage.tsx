@@ -11,7 +11,7 @@ import {
 import { FolderOpen, LibraryBig } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, fetchBytes } from '../api/client.ts';
 import {
   fastByHash,
@@ -26,6 +26,7 @@ import { type FastState, HighResDownload, chooseOpening, fastModePreference } fr
 import { scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
 import { useLibraryAccess } from '../lib/libraryAccess.tsx';
 import { useFollowVersion, useMe, usePhoto, useSaveHistory, type UploadResult } from '../api/hooks.ts';
+import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { EntryLayout } from '../components/EntryLayout.tsx';
 import { toaster } from '../components/toaster.tsx';
 import { type LibraryReturnState, libraryPath } from '../library/libraryView.ts';
@@ -356,9 +357,33 @@ function madeHere(history: HistorySnapshot, photo: PhotoDetail): boolean {
   return history.entries.some((e) => !stored.has(e.createdAt) && e.label !== DEMO_LABEL);
 }
 
+/**
+ * Edits kept nowhere but this tab (the public developer's, or a share's audience's): closing
+ * or reloading the tab asks first (the browser's dialog), and so does leaving the page in
+ * the app (Back, another photo of the film roll, a link), where no `beforeunload` comes.
+ * Changing only the address's search (the film roll's state, `?demo=`) isn't leaving.
+ */
 function LeaveWarning({ active }: { active: boolean }) {
   useLeaveWarning(active);
-  return null;
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) => active && currentLocation.pathname !== nextLocation.pathname,
+  );
+  const asking = blocker.state === 'blocked';
+  return (
+    <ConfirmDialog
+      text={
+        asking
+          ? {
+              title: 'Leave without your edits?',
+              body: 'They’re kept only on this page: leaving it loses them.',
+            }
+          : null
+      }
+      confirm="Leave"
+      onConfirm={() => blocker.proceed?.()}
+      onClose={() => blocker.reset?.()}
+    />
+  );
 }
 
 /**

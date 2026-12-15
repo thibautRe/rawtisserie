@@ -1506,6 +1506,20 @@ test(
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
     await page.waitForTimeout(1500);
     assert.equal(await leavingAsks(), true);
+    // So does leaving in the app, where no beforeunload comes: Cancel stays, Leave goes.
+    // (Escape goes back to the library, on a wide screen.)
+    const back = async () => {
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.keyboard.press('Escape');
+    };
+    const asking = page.getByRole('alertdialog', { name: 'Leave without your edits?' });
+    await back();
+    await asking.getByRole('button', { name: 'Cancel' }).click();
+    await asking.waitFor({ state: 'hidden' });
+    assert.match(page.url(), /\/versions\/v1\/develop/);
+    await back();
+    await asking.getByRole('button', { name: 'Leave' }).click();
+    await page.waitForURL((u) => !u.pathname.endsWith('/develop'));
   },
 );
 
