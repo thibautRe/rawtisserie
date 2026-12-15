@@ -22,7 +22,7 @@ import {
   originalByHash,
   originalByHashAt,
 } from '../api/originals.ts';
-import { type FastState, HighResDownload, chooseOpening, fastModePreference } from './fastMode.ts';
+import { type FastState, HighResDownload, chooseOpening, fastModePreference, isLocalInstance } from './fastMode.ts';
 import { scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
 import { useLibraryAccess } from '../lib/libraryAccess.tsx';
 import { useFollowVersion, useMe, usePhoto, useSaveHistory, type UploadResult } from '../api/hooks.ts';
@@ -579,6 +579,7 @@ function LibraryDeveloper({ id }: { id: string }) {
           fastUrl,
           cached: !!fastUrl && (await hasOriginal(originalUrl)),
           fileSize,
+          local: isLocalInstance(),
         });
         live();
         // A copy that can't be had (being made, or failed) leaves the original to download.

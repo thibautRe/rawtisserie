@@ -6,8 +6,11 @@
  *
  * - An original already in the browser (`hasOriginal`) opens as is: nothing to wait for.
  * - Phones open the copy and fetch the original only when asked (a phone plan pays it).
- * - Elsewhere, the copy when the original would take a while (`slowFor`, from the speed
- *   of the last downloads), then the original behind it, swapped in when it's there.
+ * - Elsewhere, the copy first, then the original behind it, swapped in when it's there;
+ *   the original at once only when it's known to come quickly (`quickFor`, from the
+ *   speed of the last downloads, which the original behind the copy measures).
+ * - An instance on this machine (`localhost`, `isLocalInstance`) opens originals: there's
+ *   no network to spare, and making the copy would only add a wait.
  * - `Always` opens the copy everywhere, and the original only when asked, as phones do.
  * - The preference (`Automatic`, `Always`, `Never`) is the device's (localStorage), set
  *   from the status bar's save indicator, where what's shown is said.
@@ -18,7 +21,7 @@ import { knownSpeed } from '../api/originals.ts';
 export type FastModePreference = 'auto' | 'always' | 'never';
 
 export const FAST_MODE_PREFERENCES: { value: FastModePreference; label: string; description: string }[] = [
-  { value: 'auto', label: 'Automatic', description: 'On phones, and on slow connections' },
+  { value: 'auto', label: 'Automatic', description: 'Until the high-res file is in; on phones, until asked' },
   { value: 'always', label: 'Always', description: 'High-res only when you ask for it' },
   { value: 'never', label: 'Never', description: 'Always wait for the high-res file' },
 ];
@@ -41,13 +44,22 @@ export function useFastModePreference(): FastModePreference {
   return useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), readPreference);
 }
 
-/** Longer than this to download the original: slow, the copy first. */
-export const SLOW_SECONDS = 4;
+/** Up to this to download the original: quick, no copy first. */
+export const QUICK_SECONDS = 4;
 
-/** Whether a file of `bytes` would take long to download, as far as is known (not at first). */
-export function slowFor(bytes: number): boolean {
+/** Whether a file of `bytes` is known to download quickly (not before any download). */
+export function quickFor(bytes: number): boolean {
   const speed = knownSpeed();
-  return speed !== null && bytes / speed > SLOW_SECONDS;
+  return speed !== null && bytes / speed <= QUICK_SECONDS;
+}
+
+/**
+ * The app is served from this machine (a local instance): originals come at disk speed.
+ * `debug.remote` in localStorage says otherwise (the browser checks, served locally).
+ */
+export function isLocalInstance(hostname = location.hostname): boolean {
+  if (localStorage.getItem('debug.remote')) return false;
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
 }
 
 /** How a photo opens: from its fast copy or not, and whether the original follows unasked. */
@@ -64,12 +76,16 @@ export function chooseOpening(o: {
   fastUrl: string | null;
   /** The original is in the browser already. */
   cached: boolean;
+  /** Served from this machine (`isLocalInstance`): Automatic opens originals. */
+  local: boolean;
   fileSize: number;
 }): Opening {
   const never = { fast: false, highResBehind: false };
   if (!o.fastUrl || o.cached || o.preference === 'never') return never;
-  if (o.phone || o.preference === 'always') return { fast: true, highResBehind: false };
-  return slowFor(o.fileSize) ? { fast: true, highResBehind: true } : never;
+  if (o.preference === 'always') return { fast: true, highResBehind: false };
+  if (o.local) return never;
+  if (o.phone) return { fast: true, highResBehind: false };
+  return quickFor(o.fileSize) ? never : { fast: true, highResBehind: true };
 }
 
 /** What the developer shows of Fast mode (`DeveloperView`'s `fast`): a photo that has a copy. */

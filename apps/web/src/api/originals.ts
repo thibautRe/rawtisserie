@@ -64,7 +64,7 @@ const MIN_MS = 300;
 /** How much a new measure counts against what was known. */
 const WEIGHT = 0.5;
 
-/** Note how fast a download went (for Fast mode, roadmap 10.4: `slowFor`). */
+/** Note how fast a download went (for Fast mode, roadmap 10.4: `quickFor`). */
 function recordDownload(bytes: number, ms: number) {
   if (bytes < MIN_BYTES || ms < MIN_MS) return;
   const speed = bytes / (ms / 1000);

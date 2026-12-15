@@ -114,12 +114,14 @@ each time.
   Its menu compresses it to one entry per module, or resets it to the photo as imported.
 - Compare the edit with an earlier entry of its history (the original included) or with
   another version of the photo, side by side or split.
-- Fast mode, on phones and slow connections: the photo opens from a lighter copy of its
+- Fast mode: the photo opens from a lighter copy of its
   RAW file (a few MB) that edits the same way (a multiple exposure blends in its photo's
-  copy too), and the high-res file comes when you ask
+  copy too). On a phone, the high-res file comes when you ask
   (the status bar's cloud), to export or to denoise (focus areas show either way: they're
-  measured from the original when it's uploaded). On a desktop,
-  Automatic downloads it behind the copy when your downloads have been slow. Choose when
+  measured from the original when it's uploaded). On a computer,
+  Automatic opens the copy first and downloads the high-res file behind it, unless your
+  downloads have been quick enough to open it directly; an instance running on your own
+  computer (`localhost`) opens high-res files directly. Choose when
   it's used from the same menu: Automatic, Always or Never.
 - A spotlight (Ctrl/⌘+P or Ctrl/⌘+K, experimental) to jump to any slider, or apply a preset or a style, by typing a few letters.
 

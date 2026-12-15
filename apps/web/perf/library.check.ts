@@ -1763,8 +1763,12 @@ test(
     originals = { p1: RAW };
     fastCopies = { p1: await fastCopyOfRaw() };
     patched.set('v1', { fastUrl: '/api/photos/p1/fast?format=1', fileSize: 25_000_000 } as never);
-    // The last downloads went at 1 MB/s: 25 s for the original.
-    await page.evaluate(() => localStorage.setItem('downloads.speed', '1000000'));
+    // The last downloads went at 1 MB/s: 25 s for the original. (Served locally: as a
+    // remote instance, or Automatic opens originals.)
+    await page.evaluate(() => {
+      localStorage.setItem('downloads.speed', '1000000');
+      localStorage.setItem('debug.remote', '1');
+    });
     // The original holds back until the copy is shown.
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
