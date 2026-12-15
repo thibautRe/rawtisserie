@@ -199,7 +199,7 @@ export function LandingPage() {
             title="Every control, one keystroke away"
             text="On a computer, press ⌘K in the developer and type: any slider, preset or style comes up, and the panel opens right at it. No hunting through modules."
             src={spotlightScreen}
-            alt="The spotlight in the developer: “sat” typed, the saturation sliders of every module listed under it"
+            alt="The spotlight in the developer: “sat” typed, Color balance’s global saturation first, its slider shown in place in the panel"
             width={1024}
             height={1040}
             narrow
