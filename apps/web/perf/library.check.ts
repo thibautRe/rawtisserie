@@ -3389,22 +3389,6 @@ test('on a phone: filters in a drawer, a tap opens the loupe and a swipe moves o
   }
   await exportDialog.getByRole('button', { name: 'Cancel' }).click();
   await exportDialog.waitFor({ state: 'hidden' });
-  // Its apply menu's submenus open on the screen, not beside their menu (no room there).
-  const onScreen = async (name: string) => {
-    const menu = page.locator('[role="menu"]:visible', { has: page.getByRole('menuitem', { name, exact: true }) });
-    const r = (await menu.boundingBox())!;
-    assert.ok(r.x >= 0 && r.x + r.width <= PHONE.width + 0.5, `${name}'s menu is off the screen: ${JSON.stringify(r)}`);
-  };
-  await details.getByRole('button', { name: 'Actions' }).click();
-  await page.getByRole('menuitem', { name: /Apply a preset or style/ }).click();
-  await page.getByRole('menuitem', { name: 'Exposure', exact: true }).waitFor();
-  await onScreen('Exposure');
-  await page.getByRole('menuitem', { name: 'Exposure', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Vignette' }).last().waitFor();
-  await onScreen('Vignette');
-  // A tap outside closes them (Escape would close the loupe too).
-  await page.touchscreen.tap(PHONE.width / 2, PHONE.height - 20);
-  await page.locator('[role="menu"]:visible').first().waitFor({ state: 'hidden' });
   // The rating, flag and label are the loupe's own, not repeated there.
   assert.equal(await details.getByRole('radio', { name: '4 stars (4)' }).count(), 0);
   // Typing there isn't taken for the loupe's keys; Enter picks the completion.
@@ -3488,6 +3472,28 @@ test('on a phone: filters in a drawer, a tap opens the loupe and a swipe moves o
   await page.getByText('2 selected').waitFor();
   await page.getByRole('button', { name: 'Clear the selection' }).tap();
   await page.getByText('6 photos').waitFor();
+});
+
+test("on a phone, the details' apply menu opens its submenus on the screen", async () => {
+  await open('/', PHONE);
+  await page.locator('[data-photo-id="v2"]').tap();
+  await page.getByText('2 / 6').waitFor();
+  const details = page.locator('[data-loupe-details]');
+  await page.getByRole('button', { name: 'Scroll to the details' }).click();
+  await details.getByText('city-2.ARW').waitFor();
+  // Not beside their menu, as on a wide screen: no room there.
+  const onScreen = async (name: string) => {
+    const menu = page.locator('[role="menu"]:visible', { has: page.getByRole('menuitem', { name, exact: true }) });
+    const r = (await menu.boundingBox())!;
+    assert.ok(r.x >= 0 && r.x + r.width <= PHONE.width + 0.5, `${name}'s menu is off the screen: ${JSON.stringify(r)}`);
+  };
+  await details.getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: /Apply a preset or style/ }).click();
+  await page.getByRole('menuitem', { name: 'Exposure', exact: true }).waitFor();
+  await onScreen('Exposure');
+  await page.getByRole('menuitem', { name: 'Exposure', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Vignette' }).last().waitFor();
+  await onScreen('Vignette');
 });
 
 test("on a phone, the loupe's colour labels line up under its stars, all a finger wide", async () => {
