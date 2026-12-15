@@ -23,6 +23,7 @@ import {
   originalByHashAt,
 } from '../api/originals.ts';
 import { type FastState, HighResDownload, chooseOpening, fastModePreference, isLocalInstance } from './fastMode.ts';
+import { useGreyLook } from '../lib/greyLook.ts';
 import { scopedKey, useLibraryScope } from '../lib/libraryScope.tsx';
 import { useLibraryAccess } from '../lib/libraryAccess.tsx';
 import { useFollowVersion, useMe, usePhoto, useSaveHistory, type UploadResult } from '../api/hooks.ts';
@@ -437,6 +438,8 @@ function useStartingHistory(
 
 export function LibraryDevelopPage() {
   const id = useParams().id!;
+  // Grey (`DeveloperView` asks too) for the film roll, and while the photo can't open.
+  useGreyLook();
   // Not on phones (roadmap 10.2): the image and the controls take the height.
   const phone = usePhoneLayout();
   return (

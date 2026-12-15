@@ -32,6 +32,7 @@ import { Fragment, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { CompactTab, CompactTabs } from '../components/CompactTabs.tsx';
 import { useDocumentLook } from '../lib/documentLook.ts';
+import { useGreyLook } from '../lib/greyLook.ts';
 import { InfoTip } from '../components/InfoTip.tsx';
 import { TagSearch } from '../components/TagSearch.tsx';
 import { WaitSpinner } from '../components/WaitSpinner.tsx';
@@ -280,7 +281,9 @@ const COLOURS = [
 
 export function UiPage() {
   const [params, setParams] = useSearchParams();
-  const mode = params.get('mode') === 'light' ? 'light' : 'dark';
+  const given = params.get('mode');
+  // Grey is the developer's look: dark mode with the greys over it (`lib/greyLook.ts`).
+  const mode = given === 'light' || given === 'grey' ? given : 'dark';
   const setParam = (key: string, value: string | null) =>
     setParams(
       (p) => {
@@ -290,7 +293,8 @@ export function UiPage() {
       },
       { replace: true },
     );
-  useDocumentLook(mode);
+  useDocumentLook(mode === 'light' ? 'light' : 'dark');
+  useGreyLook(mode === 'grey');
 
   const [exposure, setExposure] = useState(0.7);
   const [hue, setHue] = useState(-12);
@@ -326,13 +330,14 @@ export function UiPage() {
             <SegmentGroup.Root
               size="xs"
               value={mode}
-              onValueChange={(e) => setParam('mode', e.value === 'light' ? 'light' : null)}
+              onValueChange={(e) => setParam('mode', e.value === 'dark' ? null : e.value)}
             >
               <SegmentGroup.Indicator />
               <SegmentGroup.Items
                 items={[
                   { value: 'dark', label: 'Dark' },
                   { value: 'light', label: 'Light' },
+                  { value: 'grey', label: 'Grey (developer)' },
                 ]}
               />
             </SegmentGroup.Root>
@@ -468,7 +473,7 @@ export function UiPage() {
 
         <Block
           title="Colours"
-          guide="A neutral, slightly warm darkroom grey: photos should be the only colourful thing on screen. Orange is the one accent."
+          guide="A neutral, slightly warm darkroom grey: photos should be the only colourful thing on screen. Orange is the one accent. The developer is grey instead (Grey above): panels around middle grey, neutral, so the eye judges exposure and saturation against the same level as the image's surround; it fades from and to the dark look."
         >
           <Grid templateColumns="repeat(auto-fill, minmax(11rem, 1fr))" gap="3">
             {COLOURS.map(([token, use]) => (

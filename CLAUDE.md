@@ -317,6 +317,13 @@ documentation site) are in docs/guide/.
   (curation, render state, `history_end`/`revision`) → `history_entries` (full recipe
   snapshots). The library lists versions; a web `Photo` is a version (`id` = version id,
   `photoId` = the file). Renders are keyed by version id.
+- The developer is grey (`lib/greyLook.ts`, `useGreyLook` in `DeveloperView`): dark mode
+  with `GREY_COLORS` over it (the `grey` class, `_grey` in tokens), panels around middle
+  grey so the eye judges exposure and saturation as against the image's surround. Switching
+  fades (the colours are registered `@property`s, transitioned on the document). In the
+  developer, use semantic tokens rather than fixed dark colours (`whiteAlpha`, `#1b1a19`),
+  and check contrast there: near-white text on middle grey is ~4.5:1 at best. A token
+  that should change in grey goes into `GREY_COLORS`. `/ui?mode=grey` shows it.
 - Chakra UI v3: in semantic tokens, declare `_light` before `_dark`. Chakra emits the
   condition blocks in first-seen order, and the `.dark` block must come last to win.
 - The pipeline is scene-referred linear Rec.2020 until tone mapping; spatial parameters

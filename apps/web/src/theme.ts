@@ -1,7 +1,8 @@
-import { createSystem, defaultConfig, defineConfig } from '@chakra-ui/react';
+import { type SystemConfig, createSystem, defaultConfig, defineConfig } from '@chakra-ui/react';
 import { collapsibleAnatomy, menuAnatomy, nativeSelectAnatomy } from '@chakra-ui/react/anatomy';
 import { PHOTO_CARD_CSS } from './library/photoCardCss.ts';
 import { ZEN_CSS } from './develop/zen.tsx';
+import { GREY_COLORS, GREY_CSS } from './lib/greyLook.ts';
 
 const config = defineConfig({
   globalCss: {
@@ -9,7 +10,11 @@ const config = defineConfig({
     body: { bg: 'bg', color: 'fg' },
     ...PHOTO_CARD_CSS,
     ...ZEN_CSS,
+    ...GREY_CSS,
   },
+  // The developer's grey look (`lib/greyLook.ts`): dark mode, with `GREY_COLORS` over it.
+  // (Declared after `dark`, so its blocks come after dark's and win.)
+  conditions: { grey: '.grey &' },
   theme: {
     tokens: {
       fonts: {
@@ -90,4 +95,21 @@ const config = defineConfig({
   },
 });
 
-export const system = createSystem(defaultConfig, config);
+type SemanticColors = NonNullable<NonNullable<SystemConfig['theme']>['semanticTokens']>['colors'];
+type Tree = { [key: string]: Tree | { _grey: string } };
+
+/** `GREY_COLORS` as semantic tokens, merged into the ones above and Chakra's (`_grey` after `_dark`). */
+const grey = defineConfig({
+  theme: {
+    semanticTokens: {
+      colors: Object.entries(GREY_COLORS).reduce<Tree>((tokens, [path, value]) => {
+        let at = tokens;
+        for (const key of path.split('.')) at = (at[key] ??= {}) as Tree;
+        at.value = { _grey: value };
+        return tokens;
+      }, {}) as SemanticColors,
+    },
+  },
+});
+
+export const system = createSystem(defaultConfig, config, grey);

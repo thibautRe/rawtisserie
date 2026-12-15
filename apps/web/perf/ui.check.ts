@@ -1,5 +1,5 @@
 /**
- * The `/ui` page renders in both colour modes, with the app's fonts,, without errors. With
+ * The `/ui` page renders in every colour mode (grey: the developer's), with the app's fonts,, without errors. With
  * `UI_SHOTS=dir`, saves a screenshot of the whole page in each.
  *
  *   npm run test:ui -w @rawtisserie/web
@@ -28,7 +28,7 @@ after(async () => {
   await server?.close();
 });
 
-for (const mode of ['dark', 'light'])
+for (const mode of ['dark', 'light', 'grey'])
   test(`/ui, ${mode}`, async () => {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     const errors: string[] = [];
@@ -40,13 +40,16 @@ for (const mode of ['dark', 'light'])
     await page.evaluate(() => document.fonts.ready);
     const look = await page.evaluate(() => ({
       dark: document.documentElement.classList.contains('dark'),
+      grey: document.documentElement.classList.contains('grey'),
       body: getComputedStyle(document.body).fontFamily,
       heading: getComputedStyle(document.querySelector('h2')!).fontFamily,
       label: getComputedStyle([...document.querySelectorAll('h2')].find((h) => h.textContent === 'Colour label')!)
         .fontFamily,
       numeric: getComputedStyle(document.querySelector('[aria-label^="Exposure:"]')!).fontFamily,
     }));
-    assert.equal(look.dark, mode === 'dark');
+    // Grey is dark mode with greys over it.
+    assert.equal(look.dark, mode !== 'light');
+    assert.equal(look.grey, mode === 'grey');
     assert.match(look.body, /Geologica/);
     assert.match(look.heading, /Geologica/);
     assert.match(look.label, /Geologica/);

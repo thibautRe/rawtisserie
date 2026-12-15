@@ -9,6 +9,7 @@ import { setOriginalsUser } from './api/originals.ts';
 import type { User } from '@rawtisserie/api';
 import { Toaster } from './components/toaster.tsx';
 import { APP_TITLE } from './landing/copy.ts';
+import { registerGreyColors } from './lib/greyLook.ts';
 import { router } from './router.tsx';
 import { system } from './theme.ts';
 
@@ -25,6 +26,8 @@ queryClient.getQueryCache().subscribe(({ query }) => {
 
 // `index.html` has the landing page's title, for link previews; the landing page sets it again.
 document.title = APP_TITLE;
+
+registerGreyColors();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
