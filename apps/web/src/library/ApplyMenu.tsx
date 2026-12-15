@@ -9,6 +9,7 @@ import { pasteEdit, readClipboard, useClipboard } from '../develop/editClipboard
 import { ChevronRight, ClipboardPaste, Copy } from 'lucide-react';
 import { type BatchEdit, canAppendPreset, presetEdit, styleEdit } from './batchEdit.ts';
 import { commandLabel } from '../lib/keys.ts';
+import { useNarrow } from '../lib/useNarrow.ts';
 
 /**
  * Apply a style or a module preset to the selected versions (roadmap 8.1). A style
@@ -35,6 +36,18 @@ export function ApplyMenu({
   children: React.ReactNode;
 }) {
   const { styles, modulePresets } = usePresetLibrary();
+  // Submenus open beside their menu, which a phone has no room for: there, below their
+  // item, over the menu. (zag places submenus right-start, flipped, whatever their
+  // placement: their anchor is what moves them, its corner under the item's left.)
+  const narrow = useNarrow();
+  const side = narrow
+    ? {
+        getAnchorRect: (item: { getBoundingClientRect(): { left: number; bottom: number } } | null) => {
+          const r = item?.getBoundingClientRect();
+          return r ? { x: r.left, y: r.bottom, width: 0, height: 0 } : null;
+        },
+      }
+    : { placement: 'left-start' as const, gutter: 2 };
   const kinds = PANEL_ORDER.filter((k) => modulePresets[k]?.length);
   const [open, setOpen] = useState(false);
   const clipboard = useClipboard();
@@ -77,7 +90,7 @@ export function ApplyMenu({
     return (
       <Menu.Root
         key={kind}
-        positioning={{ placement: 'left-start', gutter: 2 }}
+        positioning={side}
         onSelect={({ value }) => {
           const preset = presets.find((p) => p.id === value);
           if (preset) onApply(presetEdit(preset, shift.ref.current));
@@ -126,7 +139,7 @@ export function ApplyMenu({
     <Menu.Root
       lazyMount
       unmountOnExit
-      positioning={submenu ? { placement: 'left-start', gutter: 2 } : undefined}
+      positioning={submenu ? side : undefined}
       onOpenChange={({ open }) => {
         setOpen(open);
         if (!open) {
