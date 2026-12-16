@@ -4,9 +4,9 @@
 //! in the same order and with the same fast maths, and must give the same bytes (the
 //! web app's `gpu.check.ts`).
 //!
-//! Covered so far: exposure, colour calibration (without log mix, gamut compression
-//! other than 0 or 1, or grey), colour balance's saturation and brilliance, and filmic
-//! through its 3D table, for any output space; no masks, tone planes or LUTs. Anything
+//! Covered so far: exposure, colour calibration, colour balance, and filmic through its
+//! 3D table, for any output space; no masks, tone planes, primaries, tone curve or
+//! LUTs. Anything
 //! else is refused, with why, and renders on the CPU. Pixels past filmic's table are
 //! left for the CPU too ([`GpuPass::patch`]).
 
@@ -78,17 +78,26 @@ impl GpuPass {
         }
         let mut steps = vec![serde_json::json!({ "kind": "affine", "offset": offset, "gain": gain })];
         if let Some(c) = calibration {
-            let mut step = c.gpu_json()?;
+            let mut step = c.gpu_json();
+            if let Some((shift, min, min_key, table)) = c.gpu_gamut() {
+                let key = hash_floats(table.iter().copied());
+                step["gamutTable"] = serde_json::json!({
+                    "shift": shift, "min": min, "minKey": min_key, "len": table.len(),
+                    "table": table_ref("calibration.gamut", key),
+                });
+            }
             step["kind"] = "calibration".into();
             steps.push(step);
         }
         if let Some(c) = color_balance {
-            let mut step = c.gpu_json()?;
+            let mut step = c.gpu_json();
             let (_, _, _, table) = c.gpu_weights();
             let key = hash_floats(table.iter().flatten().copied());
             step["weights"]["table"] = table_ref("colorBalance.weights", key);
             step["weights"]["len"] = table.len().into();
-            step["gamut"] = table_ref("colorBalance.gamut", 1);
+            if c.gpu_gamut().is_some() {
+                step["gamut"] = table_ref("colorBalance.gamut", 1);
+            }
             step["kind"] = "colorBalance".into();
             steps.push(step);
         }
@@ -113,9 +122,10 @@ impl GpuPass {
     }
 
     /// A table the description names, as little-endian bytes: `filmic` is RGB u16
-    /// (`size³`, red slowest), `colorBalance.weights` RGB f32, `colorBalance.gamut` f32.
+    /// (`size³`, red slowest), `colorBalance.weights` RGB f32, `colorBalance.gamut` and
+    /// `calibration.gamut` f32.
     pub fn table(&self, name: &str) -> Option<Vec<u8>> {
-        let Chain::Fixed { color_balance, .. } = &self.ops.chain else { return None };
+        let Chain::Fixed { calibration, color_balance, .. } = &self.ops.chain else { return None };
         match name {
             "filmic" => {
                 let (_, _, _, data) = self.ops.filmic.as_ref()?.lut.as_ref()?.gpu_parts();
@@ -124,6 +134,10 @@ impl GpuPass {
             "colorBalance.weights" => {
                 let (_, _, _, table) = color_balance.as_ref()?.gpu_weights();
                 Some(table.iter().flatten().flat_map(|v| v.to_le_bytes()).collect())
+            }
+            "calibration.gamut" => {
+                let (_, _, _, table) = calibration.as_ref()?.gpu_gamut()?;
+                Some(table.iter().flat_map(|v| v.to_le_bytes()).collect())
             }
             "colorBalance.gamut" => {
                 let gamut = color_balance.as_ref()?.gpu_gamut()?;
@@ -171,6 +185,33 @@ mod tests {
         assert_eq!(pass.table("filmic").unwrap().len(), FILMIC_LUT_SIZE.pow(3) * 6);
         assert_eq!(pass.table("colorBalance.gamut").unwrap().len(), 361 * 4);
         assert!(pass.table("nothing").is_none());
+    }
+
+    #[test]
+    fn calibration_and_colour_balance_run_on_the_gpu_whatever_their_settings() {
+        let mut p = EditParams::default();
+        for m in &mut p.modules {
+            match &mut m.module {
+                Module::ColorCalibration(c) => {
+                    (c.red, c.log_mix, c.gamut, c.grey) = ([1.3, -0.3, 0.0], 1.0, 3.0, [0.3, 0.6, 0.1]);
+                }
+                Module::ColorBalance(b) => {
+                    (b.hue_shift, b.strength) = (30.0, 0.5);
+                    (b.midtones.red, b.midtones.log_mix) = ([1.2, -0.2, 0.0], 1.0);
+                }
+                _ => {}
+            }
+        }
+        let pass = GpuPass::new(ops(&p)).expect("covered");
+        let steps = &pass.description()["steps"];
+        let (calibration, balance) = (&steps[1], &steps[2]);
+        assert!(calibration["logMix"].is_object() && calibration["grey"].is_array());
+        assert_eq!(calibration["compression"], 2);
+        let len = calibration["gamutTable"]["len"].as_u64().unwrap() as usize;
+        assert_eq!(pass.table("calibration.gamut").unwrap().len(), len * 4);
+        assert!(balance["mixers"].is_array() && balance["logMix"].is_object());
+        assert_eq!(balance["grading"]["linear"], true);
+        assert_eq!(balance["strength"], 0.5);
     }
 
     #[test]

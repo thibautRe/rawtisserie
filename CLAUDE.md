@@ -386,7 +386,10 @@ documentation site) are in docs/guide/.
   everything precomputed from `GpuPass`'s description and tables, never the recipe, and
   mirrors only the per-pixel arithmetic in Rust's order and fast maths (`log2_fast`…):
   a change to a covered stage's per-pixel code changes it there too, and a stage newly
-  covered gets parity cases in `perf/gpu/parity.ts`. `npm run test:gpu -w @rawtisserie/web`
+  covered gets parity cases in `perf/gpu/parity.ts`, one per part. Compilers fold
+  constants Rust doesn't (`x / 3.0`, `x * (1.0 / y)`): such constants come in as
+  uniforms (`docs/PERFORMANCE.md` has how to find which). Every sampler a program
+  declares is set on every bind (`UNUSED_UNIT` when unused). `npm run test:gpu -w @rawtisserie/web`
   requires the CPU's bytes on SwiftShader (CI) and one level at most on a GPU
   (`ANGLE=metal`). Pixels it can't do (past filmic's table) come back with alpha 0 and
   the CPU fills them (`GpuPass::patch`). The developer re-renders at up to 60 frames a

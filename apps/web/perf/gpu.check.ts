@@ -64,6 +64,8 @@ after(async () => {
 
 test('the GPU renders what the CPU does', (t) => {
   t.diagnostic(renderer);
+  // Every case reported, then every failure.
+  const failures: string[] = [];
   for (const o of outcomes) {
     if (o.refusal) {
       t.diagnostic(`${o.name}: on the CPU (${o.refusal})`);
@@ -73,12 +75,16 @@ test('the GPU renders what the CPU does', (t) => {
       `${o.name}: ${o.differing} of ${o.pixels} pixels differ (by ${o.max} at most), ${o.patched} from the CPU;` +
         ` GPU ${o.gpuMs.toFixed(1)} ms, CPU ${o.cpuMs.toFixed(1)} ms`,
     );
-    if (exact) assert.equal(o.differing, 0, `${o.name}: ${o.differing} pixels differ, by up to ${o.max}`);
-    else {
-      assert.ok(o.max <= 1, `${o.name}: off by ${o.max}`);
-      assert.ok(o.differing <= o.pixels * 0.001, `${o.name}: ${o.differing} pixels differ`);
-    }
+    if (exact ? o.differing > 0 : o.max > 1 || o.differing > o.pixels * 0.001)
+      failures.push(`${o.name}: ${o.differing} pixels differ, by up to ${o.max}`);
   }
+  assert.deepEqual(failures, [], exact ? 'SwiftShader must give the CPU’s bytes' : 'at most one level off');
+});
+
+test('colour calibration and colour balance run on the GPU, whatever their settings', () => {
+  const mixers = outcomes.filter((o) => /^(calibration|colour balance)/.test(o.name));
+  assert.equal(mixers.length, 15);
+  for (const o of mixers) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 
 test('the starting recipe runs on the GPU', () => {

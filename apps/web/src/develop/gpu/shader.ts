@@ -10,6 +10,7 @@
  * tables textures: a drag changes them, never the program.
  */
 import type {
+  BitsTable,
   CalibrationStep,
   ColorBalanceStep,
   Description,
@@ -18,7 +19,11 @@ import type {
   TableRef,
 } from './description.ts';
 
-/** What binding a step needs from the renderer. */
+/**
+ * What binding a step needs from the renderer. Every sampler a program declares must be
+ * set on every bind, those unused too (to `UNUSED_UNIT`): a unit kept from an earlier
+ * frame may hold a table of another type by now, and the draw then fails.
+ */
 export interface BindContext {
   gl: WebGL2RenderingContext;
   /** A uniform of the program, by full name. */
@@ -29,6 +34,10 @@ export interface BindContext {
 
 /** How a table's bytes become a texture. */
 export type TableKind = 'rgb16ui3d' | 'rgb32fRows' | 'r32f';
+// r32f tables are in rows of ROW_WIDTH too, a short one in a single row.
+
+/** A sampler2D that reads nothing: the spatial image's unit, a 2D float texture too. */
+const UNUSED_UNIT = 0;
 
 /** Width of the 2D textures holding 1D tables of RGB f32 (`rgb32fRows`). */
 export const ROW_WIDTH = 1024;
@@ -83,6 +92,28 @@ int bitsIndex(float x, float minValue, uint shift, uint minKey, int len) {
   uint key = (floatBitsToUint(max(x, minValue)) >> shift) - minKey;
   return min(int(key), len - 1);
 }
+
+// A table of rows (rgb32fRows, r32f) at index i.
+ivec2 rowAt(int i) { return ivec2(i % ${ROW_WIDTH}, i / ${ROW_WIDTH}); }
+
+// log_mix.rs: mix.
+vec3 logMix(vec3 m[3], vec3 c, float amount, vec3 y) {
+  vec3 lin = mulv(m, c);
+  float fl = max(max3(c) * (1.0 / 1024.0), 1e-20);
+  vec3 w = vec3(log2_fast(max(c.x, fl)), log2_fast(max(c.y, fl)), log2_fast(max(c.z, fl)));
+  vec3 lg;
+  for (int i = 0; i < 3; i++) {
+    float r = m[i].x + m[i].y + m[i].z;
+    bool ok = r > 1e-3;
+    float inv = 1.0 / (ok ? r : 1.0);
+    float e = (m[i].x * w.x + m[i].y * w.y + m[i].z * w.z) * inv - w[i];
+    lg[i] = ok ? r * c[i] * exp2_fast(e) : lin[i];
+  }
+  float yLin = y.x * lin.x + y.y * lin.y + y.z * lin.z;
+  float yLog = y.x * lg.x + y.y * lg.y + y.z * lg.z;
+  float scale = yLog > 1e-20 ? max(yLin / yLog, 0.0) : 1.0;
+  return lin + amount * (lg * scale - lin);
+}
 `;
 
 // --- Steps ---
@@ -93,6 +124,16 @@ interface StepKind<S extends Step> {
 }
 
 const f32 = (v: unknown) => new Float32Array((v as number[]).flat(Infinity) as number[]);
+
+type Mat3 = CalibrationStep['toXyz'];
+
+/** A `BitsLut`'s indexing, as uniforms `<p>Shift`, `<p>MinKey`, `<p>Min`, `<p>Len`. */
+function bindBits(gl: WebGL2RenderingContext, uniform: BindContext['uniform'], p: string, b: BitsTable) {
+  gl.uniform1ui(uniform(`${p}Shift`), b.shift);
+  gl.uniform1ui(uniform(`${p}MinKey`), b.minKey);
+  gl.uniform1f(uniform(`${p}Min`), b.min);
+  gl.uniform1i(uniform(`${p}Len`), b.len);
+}
 
 const affine: StepKind<Extract<Step, { kind: 'affine' }>> = {
   glsl: `
@@ -106,24 +147,52 @@ vec3 $apply(vec3 c) { return (c - $offset) * $gain; }
   },
 };
 
-// calibration.rs: CalibrationStage::apply_all without log mix, gamut table or grey.
+// calibration.rs: CalibrationStage::apply_all.
 const calibration: StepKind<CalibrationStep> = {
   glsl: `
 uniform bool $clip;
-uniform bool $linear;
+uniform int $compression;
 uniform bool $lc;
+uniform bool $log;
+uniform bool $grey;
 uniform vec3 $toXyz[3];
+uniform vec3 $before[3];
+uniform vec3 $mix[3];
+uniform vec3 $after[3];
+uniform float $amount;
+uniform vec3 $y;
 uniform vec3 $toSpace[3];
 uniform vec3 $fromSpace[3];
 uniform vec3 $rgbFromXyz[3];
 uniform vec2 $whiteUv;
 uniform vec3 $saturation;
 uniform vec3 $lightness;
+uniform vec3 $greyWeights;
+// 1 and 3, as uniforms: compilers turn a division by the constant 3 into a
+// multiplication by its inverse, and x * (1.0 / y) into x / y, which round
+// differently from Rust's.
+uniform float $one;
+uniform float $three;
+uniform sampler2D $gamut;
+uniform uint $gShift;
+uniform uint $gMinKey;
+uniform float $gMin;
+uniform int $gLen;
 
 const float $NORM_MIN = 1.5258789e-5;
 
 vec3 $clip3(vec3 v) { return $clip ? max(v, 0.0) : v; }
 float $floor(float v) { return $clip ? max(v, 0.0) : v; }
+
+vec3 $toXyzOf(vec3 c) {
+  return $log ? mulv($after, logMix($mix, mulv($before, c), $amount, $y)) : mulv($toXyz, c);
+}
+
+float $correction(float delta) {
+  if ($compression == 0) return 0.0;
+  if ($compression == 1) return delta;
+  return texelFetch($gamut, rowAt(bitsIndex(delta, $gMin, $gShift, $gMinKey, $gLen)), 0).r;
+}
 
 vec3 $gamutMapping(vec3 xyz) {
   float bigY = xyz.y;
@@ -132,7 +201,7 @@ vec3 $gamutMapping(vec3 xyz) {
   float v = 9.0 * xyz.y * inv;
   vec2 delta = vec2($whiteUv.x - u, $whiteUv.y - v);
   float bigDelta = bigY * (delta.x * delta.x + delta.y * delta.y);
-  float t = min($linear ? bigDelta : 0.0, 1.0);
+  float t = min($correction(bigDelta), 1.0);
   u = u + t * delta.x;
   v = v + t * delta.y;
   float inv2 = 1.0 / (6.0 * u - 16.0 * v + 12.0);
@@ -150,12 +219,12 @@ float $norm(vec3 v) { return max(sqrt(v.x * v.x + v.y * v.y + v.z * v.z), $NORM_
 
 vec3 $lumaChroma(vec3 i) {
   float norm = $norm(i);
-  float avg = max((i.x + i.y + i.z) / 3.0, $NORM_MIN);
+  float avg = max((i.x + i.y + i.z) / $three, $NORM_MIN);
   float mixed = i.x * $lightness.x + i.y * $lightness.y + i.z * $lightness.z;
   norm *= 0.57735026;
-  float inv = 1.0 / norm;
+  float inv = $one / norm;
   vec3 o = i * inv;
-  float coeff = (o.x * $saturation.x + o.y * $saturation.y + o.z * $saturation.z) / 3.0;
+  float coeff = (o.x * $saturation.x + o.y * $saturation.y + o.z * $saturation.z) / $three;
   vec3 minRatio = min(o, 0.0);
   o = max((1.0 - o) * coeff + o, minRatio);
   norm /= $norm(o) * 0.57735026;
@@ -164,37 +233,77 @@ vec3 $lumaChroma(vec3 i) {
 }
 
 vec3 $apply(vec3 px) {
-  vec3 xyz = $gamutMapping(mulv($toXyz, $clip3(px)));
+  vec3 xyz = $gamutMapping($toXyzOf($clip3(px)));
   vec3 v = $clip3(mulv($toSpace, xyz));
   if ($lc) v = $clip3($lumaChroma(v));
+  if ($grey) return vec3(max(v.x * $greyWeights.x + v.y * $greyWeights.y + v.z * $greyWeights.z, 0.0));
   return $clip3(mulv($rgbFromXyz, $clip3(mulv($fromSpace, v))));
 }
 `,
-  bind({ gl, uniform }, p, s) {
+  bind({ gl, uniform, table }, p, s) {
+    const identity: Mat3 = [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ];
     gl.uniform1i(uniform(`${p}clip`), s.clip ? 1 : 0);
-    gl.uniform1i(uniform(`${p}linear`), s.compression === 1 ? 1 : 0);
+    gl.uniform1i(uniform(`${p}compression`), s.compression);
     gl.uniform1i(uniform(`${p}lc`), s.lumaChroma ? 1 : 0);
+    gl.uniform1i(uniform(`${p}log`), s.logMix ? 1 : 0);
+    gl.uniform1i(uniform(`${p}grey`), s.grey ? 1 : 0);
     gl.uniform3fv(uniform(`${p}toXyz`), f32(s.toXyz));
+    gl.uniform3fv(uniform(`${p}before`), f32(s.logMix?.before ?? identity));
+    gl.uniform3fv(uniform(`${p}mix`), f32(s.logMix?.mix ?? identity));
+    gl.uniform3fv(uniform(`${p}after`), f32(s.logMix?.after ?? identity));
+    gl.uniform1f(uniform(`${p}amount`), s.logMix?.amount ?? 0);
+    gl.uniform3fv(uniform(`${p}y`), f32(s.logMix?.y ?? [0, 0, 0]));
     gl.uniform3fv(uniform(`${p}toSpace`), f32(s.toSpace));
     gl.uniform3fv(uniform(`${p}fromSpace`), f32(s.fromSpace));
     gl.uniform3fv(uniform(`${p}rgbFromXyz`), f32(s.rgbFromXyz));
     gl.uniform2fv(uniform(`${p}whiteUv`), f32(s.whiteUv));
     gl.uniform3fv(uniform(`${p}saturation`), f32(s.lumaChroma?.[0] ?? [0, 0, 0]));
     gl.uniform3fv(uniform(`${p}lightness`), f32(s.lumaChroma?.[1] ?? [0, 0, 0]));
+    gl.uniform3fv(uniform(`${p}greyWeights`), f32(s.grey ?? [0, 0, 0]));
+    gl.uniform1f(uniform(`${p}one`), 1);
+    gl.uniform1f(uniform(`${p}three`), 3);
+    const g = s.gamutTable;
+    gl.uniform1i(uniform(`${p}gamut`), g ? table(g.table, 'r32f') : UNUSED_UNIT);
+    if (g) bindBits(gl, uniform, `${p}g`, g);
   },
 };
 
-// color_balance.rs: ColorBalanceStage::apply_all with a grading that isn't linear
-// (Grading::apply_all::<false>), without mixers or strength.
+// color_balance.rs: ColorBalanceStage::apply_all: the mixers (LogParts::apply, or
+// linear), the grading (Grading::apply_all, chroma_step when linear), the strength
+// (scaled).
 const colorBalance: StepKind<ColorBalanceStep> = {
   glsl: `
 uniform sampler2D $weights;
 uniform sampler2D $gamut;
-uniform uint $shift;
-uniform uint $minKey;
-uniform float $min;
-uniform int $len;
+uniform uint $wShift;
+uniform uint $wMinKey;
+uniform float $wMin;
+uniform int $wLen;
 uniform vec3 $luma;
+uniform bool $hasMixers;
+uniform vec3 $mixers[9];
+uniform bool $hasLog;
+uniform vec3 $mixes[9];
+uniform vec3 $adapts[9];
+uniform vec3 $amounts;
+uniform vec3 $logLuma;
+uniform bool $hasGrading;
+uniform bool $linear;
+uniform vec2 $hue;
+uniform vec3 $chroma;
+uniform float $vibrance;
+uniform vec3 $lmsFromRgb[3];
+uniform vec2 $white;
+uniform vec3 $gradingFromLms[3];
+uniform vec3 $lmsFromGrading[3];
+uniform vec2 $yFromLms;
+uniform vec3 $xyzFromLms[3];
+uniform bool $hasStrength;
+uniform float $strength;
 uniform vec3 $saturation;
 uniform vec3 $brilliance;
 uniform vec3 $xyzFromRgb[3];
@@ -208,8 +317,78 @@ const float $C_M = 0.6007557;
 const float $B_EXP = 1.3365422;
 
 vec3 $rangeWeights(float y) {
-  int i = bitsIndex(y, $min, $shift, $minKey, $len);
-  return texelFetch($weights, ivec2(i % ${ROW_WIDTH}, i / ${ROW_WIDTH}), 0).rgb;
+  return texelFetch($weights, rowAt(bitsIndex(y, $wMin, $wShift, $wMinKey, $wLen)), 0).rgb;
+}
+
+// blend: w0·m0 + w1·m1 + w2·m2, of three matrices one after the other.
+void $blend(vec3 m[9], vec3 w, out vec3 o[3]) {
+  for (int i = 0; i < 3; i++) o[i] = w.x * m[i] + w.y * m[3 + i] + w.z * m[6 + i];
+}
+
+// LogParts::apply, or the blended mixer alone.
+vec3 $mixed(vec3 c, vec3 w) {
+  vec3 lin[3];
+  $blend($mixers, w, lin);
+  if (!$hasLog) return mulv(lin, c);
+  vec3 adapt[3];
+  vec3 mix[3];
+  $blend($adapts, w, adapt);
+  $blend($mixes, w, mix);
+  vec3 l = mulv(lin, c);
+  vec3 lg = logMix(mix, mulv(adapt, c), 1.0, $logLuma);
+  float a = dot3($amounts, w);
+  return l + a * (lg - l);
+}
+
+float $pow(float x, float e) {
+  float v = exp2_fast(e * log2_fast(max(x, TINY)));
+  return x > TINY ? v : 0.0;
+}
+
+// Grading::chroma_step: hue shift, chroma and vibrance in Yrg; returns XYZ.
+vec3 $chromaStep(vec3 rgb, vec3 w) {
+  vec3 lms = mulv($lmsFromRgb, rgb);
+  float y = $yFromLms.x * lms.x + $yFromLms.y * lms.y;
+  float sum = lms.x + lms.y + lms.z;
+  float invSum = sum == 0.0 ? 0.0 : 1.0 / sum;
+  vec3 n = lms * invSum;
+  float r = dot3($gradingFromLms[0], n);
+  float g = dot3($gradingFromLms[1], n);
+  float wr = $white.x;
+  float wg = $white.y;
+  float r0 = r - wr;
+  float g0 = g - wg;
+  float rc = $hue.x * r0 - $hue.y * g0;
+  float gc = $hue.y * r0 + $hue.x * g0;
+  float chromaIn = sqrt(rc * rc + gc * gc);
+  float inv = 1.0 / max(chromaIn, TINY);
+  float cosH = rc * inv;
+  float sinH = gc * inv;
+  float vib = $vibrance * (1.0 - $pow(chromaIn, abs($vibrance)));
+  float factor = max(1.0 + dot3($chroma, w) + vib, 0.0);
+  float chroma = chromaIn * factor;
+  if (chroma * cosH + wr < 0.0) chroma = min(chroma, -wr / cosH);
+  if (chroma * sinH + wg < 0.0) chroma = min(chroma, -wg / sinH);
+  if (chroma * (cosH + sinH) + wr + wg > 1.0) chroma = min(chroma, (1.0 - wr - wg) / (cosH + sinH));
+  r = chroma * cosH + wr;
+  g = chroma * sinH + wg;
+  lms = mulv($lmsFromGrading, vec3(r, g, 1.0 - r - g));
+  float denom = $yFromLms.x * lms.x + $yFromLms.y * lms.y;
+  float k = denom == 0.0 ? 0.0 : y / denom;
+  return mulv($xyzFromLms, lms * k);
+}
+
+// scaled: the change in ratios, by the strength.
+vec3 $scaled(vec3 i, vec3 o) {
+  float fi = max(max3(i) * (1.0 / 1024.0), 1e-20);
+  float fo = max(max3(o) * (1.0 / 1024.0), 1e-20);
+  vec3 r;
+  for (int k = 0; k < 3; k++) {
+    float a = max(i[k], fi);
+    float b = max(o[k], fo);
+    r[k] = a * exp2_fast($strength * (log2_fast(b) - log2_fast(a)));
+  }
+  return r;
 }
 
 float $softClip(float x, float soft, float hard) {
@@ -259,10 +438,9 @@ vec3 $xydOfUvStarPrime(float u0, float v0) {
 
 float $expIf(bool ok, float e, float l) { return ok ? exp2_fast(e * l) : 0.0; }
 
-vec3 $apply(vec3 px) {
-  vec3 w = $rangeWeights(dot3(px, $luma));
+vec3 $grade(vec3 px, vec3 w) {
   vec3 rgb = max(px, 0.0);
-  vec3 xyz = mulv($xyzFromRgb, rgb);
+  vec3 xyz = $linear ? $chromaStep(rgb, w) : mulv($xyzFromRgb, rgb);
   float sum = xyz.x + xyz.y + xyz.z;
   float inv = 1.0 / max(sum, TINY);
   float xs = xyz.x * inv;
@@ -320,23 +498,55 @@ vec3 $apply(vec3 px) {
   vec3 back = ok ? vec3(k * xyd.x, bigY, k * (xyd.z - xyd.x - xyd.y)) : vec3(0.0);
   return max(mulv($rgbFromXyz, back), 0.0);
 }
+
+vec3 $apply(vec3 px) {
+  vec3 w = $rangeWeights(dot3(px, $luma));
+  vec3 c = $hasMixers ? $mixed(px, w) : px;
+  if ($hasGrading) c = $grade(c, w);
+  return $hasStrength ? $scaled(px, c) : c;
+}
 `,
   bind({ gl, uniform, table }, p, s) {
+    const zero: Mat3 = [
+      [0, 0, 0],
+      [0, 0, 0],
+      [0, 0, 0],
+    ];
     gl.uniform1i(uniform(`${p}weights`), table(s.weights.table, 'rgb32fRows'));
-    gl.uniform1i(uniform(`${p}gamut`), table(s.gamut, 'r32f'));
-    gl.uniform1ui(uniform(`${p}shift`), s.weights.shift);
-    gl.uniform1ui(uniform(`${p}minKey`), s.weights.minKey);
-    gl.uniform1f(uniform(`${p}min`), s.weights.min);
-    gl.uniform1i(uniform(`${p}len`), s.weights.len);
+    bindBits(gl, uniform, `${p}w`, s.weights);
     gl.uniform3fv(uniform(`${p}luma`), f32(s.luma));
-    gl.uniform3fv(uniform(`${p}saturation`), f32(s.saturation));
-    gl.uniform3fv(uniform(`${p}brilliance`), f32(s.brilliance));
-    gl.uniform3fv(uniform(`${p}xyzFromRgb`), f32(s.xyzFromRgb));
-    gl.uniform3fv(uniform(`${p}rgbFromXyz`), f32(s.rgbFromXyz));
-    gl.uniform1f(uniform(`${p}lWhite`), s.lWhite);
+    gl.uniform1i(uniform(`${p}hasMixers`), s.mixers ? 1 : 0);
+    gl.uniform3fv(uniform(`${p}mixers`), f32(s.mixers ?? [zero, zero, zero]));
+    const log = s.logMix;
+    gl.uniform1i(uniform(`${p}hasLog`), log ? 1 : 0);
+    gl.uniform3fv(uniform(`${p}mixes`), f32(log?.mixes ?? [zero, zero, zero]));
+    gl.uniform3fv(uniform(`${p}adapts`), f32(log?.adapts ?? [zero, zero, zero]));
+    gl.uniform3fv(uniform(`${p}amounts`), f32(log?.amounts ?? [0, 0, 0]));
+    gl.uniform3fv(uniform(`${p}logLuma`), f32(log?.luma ?? [0, 0, 0]));
+    gl.uniform1i(uniform(`${p}hasStrength`), s.strength === null ? 0 : 1);
+    gl.uniform1f(uniform(`${p}strength`), s.strength ?? 1);
+    gl.uniform1i(uniform(`${p}gamut`), s.gamut ? table(s.gamut, 'r32f') : UNUSED_UNIT);
+    const g = s.grading;
+    gl.uniform1i(uniform(`${p}hasGrading`), g ? 1 : 0);
+    if (!g) return;
+    gl.uniform1i(uniform(`${p}linear`), g.linear ? 1 : 0);
+    gl.uniform2fv(uniform(`${p}hue`), f32(g.hue));
+    gl.uniform3fv(uniform(`${p}chroma`), f32(g.chroma));
+    gl.uniform1f(uniform(`${p}vibrance`), g.vibrance);
+    gl.uniform3fv(uniform(`${p}lmsFromRgb`), f32(g.lmsFromRgb));
+    gl.uniform2fv(uniform(`${p}white`), f32(g.white));
+    gl.uniform3fv(uniform(`${p}gradingFromLms`), f32(g.gradingFromLms));
+    gl.uniform3fv(uniform(`${p}lmsFromGrading`), f32(g.lmsFromGrading));
+    gl.uniform2fv(uniform(`${p}yFromLms`), f32(g.yFromLms));
+    gl.uniform3fv(uniform(`${p}xyzFromLms`), f32(g.xyzFromLms));
+    gl.uniform3fv(uniform(`${p}saturation`), f32(g.saturation));
+    gl.uniform3fv(uniform(`${p}brilliance`), f32(g.brilliance));
+    gl.uniform3fv(uniform(`${p}xyzFromRgb`), f32(g.xyzFromRgb));
+    gl.uniform3fv(uniform(`${p}rgbFromXyz`), f32(g.rgbFromXyz));
+    gl.uniform1f(uniform(`${p}lWhite`), g.lWhite);
     // Rust's `1.0 / self.l_white`, in f32.
-    gl.uniform1f(uniform(`${p}invLWhite`), Math.fround(1 / Math.fround(s.lWhite)));
-    gl.uniform1f(uniform(`${p}logK`), s.logK);
+    gl.uniform1f(uniform(`${p}invLWhite`), Math.fround(1 / Math.fround(g.lWhite)));
+    gl.uniform1f(uniform(`${p}logK`), g.logK);
   },
 };
 

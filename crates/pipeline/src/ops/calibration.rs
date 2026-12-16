@@ -304,29 +304,38 @@ impl CalibrationStage {
         })
     }
 
-    /// What the GPU's shader needs (`point::gpu`), when it supports these settings.
-    pub(crate) fn gpu_json(&self) -> Result<serde_json::Value, String> {
-        if self.log_mix.is_some() {
-            return Err("calibration: log mix".into());
-        }
-        if self.grey.is_some() {
-            return Err("calibration: grey".into());
-        }
+    /// What the GPU's shader needs (`point::gpu`), but the gamut table's
+    /// ([`gpu_gamut`](Self::gpu_gamut)).
+    pub(crate) fn gpu_json(&self) -> serde_json::Value {
         let compression = match self.compression {
             Compression::Off => 0,
             Compression::Linear => 1,
-            Compression::Lut(_) => return Err("calibration: gamut compression".into()),
+            Compression::Lut(_) => 2,
         };
-        Ok(serde_json::json!({
+        let log_mix = self.log_mix.as_ref().map(
+            |l| serde_json::json!({ "before": l.before, "mix": l.mix, "after": l.after, "amount": l.amount, "y": l.y }),
+        );
+        serde_json::json!({
             "clip": self.floor == 0.0,
             "toXyz": self.to_xyz,
+            "logMix": log_mix,
             "compression": compression,
             "whiteUv": self.white_uv,
             "toSpace": self.to_space,
             "fromSpace": self.from_space,
             "rgbFromXyz": self.rgb_from_xyz,
             "lumaChroma": self.luma_chroma,
-        }))
+            "grey": self.grey,
+        })
+    }
+
+    /// The gamut compression's table, when it has one: shift, minimum, minimum key,
+    /// table (`point::gpu`).
+    pub(crate) fn gpu_gamut(&self) -> Option<(u32, f32, u32, &[f32])> {
+        match &self.compression {
+            Compression::Lut(lut) => Some(lut.gpu_parts()),
+            _ => None,
+        }
     }
 
     #[inline]

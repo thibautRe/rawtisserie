@@ -149,6 +149,10 @@ export class GpuPointPass {
     const data = new Uint8Array(width * height * 4);
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
     if (this.lost || gl.isContextLost()) return null;
+    // A draw that failed (two samplers of different types on one unit, say) leaves
+    // whatever was there: never show it.
+    const error = gl.getError();
+    if (error !== gl.NO_ERROR) throw new Error(`GPU point pass: WebGL error ${error}`);
 
     // Pixels past filmic's table: filmic exactly, on the CPU.
     let patched = 0;
@@ -232,9 +236,14 @@ export class GpuPointPass {
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, ROW_WIDTH, rows, 0, gl.RGB, gl.FLOAT, data);
     } else {
-      const data = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      // In rows of ROW_WIDTH (`rowAt`), one shorter row for a short table.
+      const values = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      const width = Math.min(values.length, ROW_WIDTH);
+      const rows = Math.ceil(values.length / width);
+      const data = new Float32Array(width * rows);
+      data.set(values);
       gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, data.length, 1, 0, gl.RED, gl.FLOAT, data);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, width, rows, 0, gl.RED, gl.FLOAT, data);
     }
     this.tables.set(ref.name, { key: ref.key, texture, unit });
     return unit;

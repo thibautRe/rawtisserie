@@ -531,23 +531,40 @@ impl ColorBalanceStage {
         self.grading.as_ref().map(|g| g.gamut)
     }
 
-    /// What the GPU's shader needs (`point::gpu`), when it supports these settings.
-    pub(crate) fn gpu_json(&self) -> Result<serde_json::Value, String> {
-        if self.mixers.is_some() || self.log_mix.is_some() || self.strength.is_some() || self.linear {
-            return Err("colour balance: mixers, strength, hue, chroma or vibrance".into());
-        }
-        let Some(g) = &self.grading else { return Err("colour balance: no grading".into()) };
+    /// What the GPU's shader needs (`point::gpu`), but the tables' references.
+    pub(crate) fn gpu_json(&self) -> serde_json::Value {
         let (shift, min, min_key, _) = self.weights.gpu_parts();
-        Ok(serde_json::json!({
+        let log_mix = self.log_mix.as_ref().map(|l| {
+            serde_json::json!({ "mixes": l.mixes, "adapts": l.adapts, "amounts": l.amounts, "luma": color::LUMA_REC2020 })
+        });
+        let grading = self.grading.as_ref().map(|g| {
+            serde_json::json!({
+                "linear": self.linear,
+                "hue": g.hue,
+                "chroma": g.chroma,
+                "vibrance": g.vibrance,
+                "saturation": g.saturation,
+                "brilliance": g.brilliance,
+                "lmsFromRgb": g.lms_from_rgb,
+                "xyzFromRgb": g.xyz_from_rgb,
+                "rgbFromXyz": g.rgb_from_xyz,
+                "white": g.white,
+                "lWhite": g.l_white,
+                "logK": g.log_k,
+                "gradingFromLms": GRADING_FROM_LMS,
+                "lmsFromGrading": LMS_FROM_GRADING,
+                "yFromLms": Y_FROM_LMS,
+                "xyzFromLms": XYZ_FROM_LMS,
+            })
+        });
+        serde_json::json!({
             "weights": { "shift": shift, "min": min, "minKey": min_key },
             "luma": color::LUMA_REC2020,
-            "saturation": g.saturation,
-            "brilliance": g.brilliance,
-            "xyzFromRgb": g.xyz_from_rgb,
-            "rgbFromXyz": g.rgb_from_xyz,
-            "lWhite": g.l_white,
-            "logK": g.log_k,
-        }))
+            "mixers": self.mixers,
+            "logMix": log_mix,
+            "grading": grading,
+            "strength": self.strength,
+        })
     }
 
     #[inline]

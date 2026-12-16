@@ -18,33 +18,71 @@ export interface AffineStep {
   gain: Vec3;
 }
 
+/** A `BitsLut`'s indexing, and its table. */
+export interface BitsTable {
+  shift: number;
+  min: number;
+  minKey: number;
+  len: number;
+  table: TableRef;
+}
+
 export interface CalibrationStep {
   kind: 'calibration';
   clip: boolean;
   toXyz: Mat3;
-  /** 0: off, 1: linear (gamut 1). */
-  compression: 0 | 1;
+  /** The mix read in log (`ops::log_mix`): `toXyz` split around the mix. */
+  logMix: { before: Mat3; mix: Mat3; after: Mat3; amount: number; y: Vec3 } | null;
+  /** 0: off, 1: linear (gamut 1), 2: through `gamutTable`. */
+  compression: 0 | 1 | 2;
+  /** The compression's table (f32), with compression 2. */
+  gamutTable?: BitsTable;
   whiteUv: [number, number];
   toSpace: Mat3;
   fromSpace: Mat3;
   rgbFromXyz: Mat3;
   /** Colourfulness and brightness coefficients, if any is non-zero. */
   lumaChroma: [Vec3, Vec3] | null;
+  /** Grey's weights, when the output is grey. */
+  grey: Vec3 | null;
+}
+
+/** Colour balance's grading (`Grading`). */
+export interface Grading {
+  /** Whether hue, chroma or vibrance do anything (the `LINEAR` part). */
+  linear: boolean;
+  /** cos, sin of the hue shift. */
+  hue: [number, number];
+  chroma: Vec3;
+  vibrance: number;
+  saturation: Vec3;
+  brilliance: Vec3;
+  lmsFromRgb: Mat3;
+  xyzFromRgb: Mat3;
+  rgbFromXyz: Mat3;
+  white: [number, number];
+  lWhite: number;
+  logK: number;
+  gradingFromLms: Mat3;
+  lmsFromGrading: Mat3;
+  yFromLms: [number, number];
+  xyzFromLms: Mat3;
 }
 
 export interface ColorBalanceStep {
   kind: 'colorBalance';
   /** The range weights: a `BitsLut` of RGB f32. */
-  weights: { shift: number; min: number; minKey: number; len: number; table: TableRef };
+  weights: BitsTable;
   luma: Vec3;
-  saturation: Vec3;
-  brilliance: Vec3;
-  xyzFromRgb: Mat3;
-  rgbFromXyz: Mat3;
-  lWhite: number;
-  logK: number;
-  /** 361 f32. */
-  gamut: TableRef;
+  /** Each range's matrix, if any range mixes. */
+  mixers: [Mat3, Mat3, Mat3] | null;
+  /** The mixes read in log, if any is. */
+  logMix: { mixes: [Mat3, Mat3, Mat3]; adapts: [Mat3, Mat3, Mat3]; amounts: Vec3; luma: Vec3 } | null;
+  grading: Grading | null;
+  /** The strength, unless 1. */
+  strength: number | null;
+  /** 361 f32, with a grading. */
+  gamut?: TableRef;
 }
 
 export type Step = AffineStep | CalibrationStep | ColorBalanceStep;

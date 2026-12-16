@@ -225,8 +225,9 @@ The plan:
    shaders don't cover yet, no WebGL 2, or a lost context renders on the pool as today
    (`describe` returning why is that gate). One program per chain shape (kinds, masks,
    LUTs), compiled ahead of its first frame (9–180 ms) and keyed; values in uniforms.
-2. Port what's left, each with its parity case: calibration's log mix, gamut table and
-   grey (S); colour balance's mixers, log mix, chroma, hue, vibrance and strength (S–M);
+2. Port what's left, each with its parity case: ~~calibration's log mix, gamut table and
+   grey (S); colour balance's mixers, log mix, chroma, hue, vibrance and strength (S–M)~~
+   (done 2026-12-16, identical on SwiftShader and Metal);
    primaries (its 64³ grid as a 3D texture, re-uploaded on a hue drag) (S–M); the tone
    curve and its planes (M); masks (ranges, the hue table, drawn planes as textures,
    blend modes) (M–L); filmic exactly, for its drags and pixels past its table (M); creative

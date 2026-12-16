@@ -246,10 +246,21 @@ straight to its canvas (`present`) without a commit; the last frame of a drag is
 committed as before. `PERF_TRACE=regex` and `PERF_PROFILE=regex` (an unminified build)
 print where the main thread's time goes during a scenario's drag.
 
-Not covered yet (the pool renders them): masks and tone planes (`Chain::Steps`), colour
-primaries, the tone curve, creative LUTs, filmic's exact path (its drags and the first
-two renders of new settings), recipes without filmic. Colour calibration and colour
-balance are covered for the default recipe's settings only.
+Colour calibration and colour balance are covered with every setting (2.8 step 2, first
+part: log mixes, the gamut table, grey, the mixers, hue, chroma, vibrance, strength),
+identical to the CPU on SwiftShader and on Metal. Not covered yet (the pool renders
+them): masks and tone planes (`Chain::Steps`), colour primaries, the tone curve, creative
+LUTs, filmic's exact path (its drags and the first two renders of new settings), recipes
+without filmic.
+
+Shader compilers rewrite float arithmetic that Rust doesn't: ANGLE on SwiftShader turned
+`x / 3.0` into a multiplication by a third, and `i * (1.0 / norm)` into `i / norm`, each
+a rounding away from Rust (calibration's colourfulness was off by one level in 75 pixels
+of 1.2 M). A constant that takes part in such a rewrite comes in as a uniform (`$one`,
+`$three`), which the compiler can't fold. To find such a difference, render the suspect
+function's intermediate values to an `RGBA32F` target and compare them with the Rust
+arithmetic emulated in JavaScript (`Math.fround` after each operation is exact for
+`+ - * /` and `sqrt`): it points at the operation in one run.
 
 ## How to measure
 
