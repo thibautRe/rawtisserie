@@ -100,6 +100,7 @@ function AppearanceSection() {
     <Section title="Appearance">
       <SegmentGroup.Root
         size="sm"
+        alignSelf="flex-start"
         value={appearance}
         onValueChange={(e) => setAppearance(e.value as Appearance)}
         aria-label="Appearance"
