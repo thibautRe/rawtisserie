@@ -125,6 +125,17 @@ test('masks run on the GPU: each range, every blend mode, on each kind', () => {
   for (const o of masks) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 
+test('many instances run on the GPU (tables share textures)', () => {
+  const many = outcomes.find((o) => o.name === 'many instances');
+  assert.equal(many?.refusal, null, many?.refusal ?? 'missing');
+});
+
+test('the tone curve preserving detail runs on the GPU', () => {
+  const tones = outcomes.filter((o) => o.name.startsWith('tone planes: ') && !o.name.endsWith('(synthetic)'));
+  assert.equal(tones.length, 5);
+  for (const o of tones) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
+});
+
 test('filmic runs on the GPU exactly too, and the output without it', () => {
   const filmic = outcomes.filter(
     (o) => /^(filmic exactly|without filmic)/.test(o.name) && !o.name.endsWith('(synthetic)'),

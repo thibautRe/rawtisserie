@@ -514,10 +514,7 @@ impl ToneCurveStage {
     /// ([`gpu_gains`](Self::gpu_gains)): `mode` 0 linked, 1 per channel, 2 at a norm
     /// (`norm`: 0 luminance, 1 max, 2 average, 3 Euclidean, 4 power), and the table's
     /// indexing. `None` when it preserves detail (its planes aren't covered yet).
-    pub(crate) fn gpu_json(&self) -> Option<serde_json::Value> {
-        if self.planes.is_some() {
-            return None;
-        }
+    pub(crate) fn gpu_json(&self) -> serde_json::Value {
         let (mode, norm, lut) = match &self.mode {
             Mode::Linked(lut) => (0, 0, lut),
             Mode::Channels(luts) => (1, 0, &luts[0]),
@@ -533,12 +530,17 @@ impl ToneCurveStage {
             }
         };
         let (shift, min, min_key, table) = lut.gpu_parts();
-        Some(serde_json::json!({
+        serde_json::json!({
             "mode": mode,
             "norm": norm,
             "luma": LUMA_REC2020,
             "gains": { "shift": shift, "min": min, "minKey": min_key, "len": table.len() },
-        }))
+            // Preserving detail: its mask's statistics (mean, variance), planes that come
+            // with the spatial image, and `Local::blend`'s constants.
+            "planes": self.planes,
+            "feathering": self.feathering,
+            "maskFloor": MASK_FLOOR,
+        })
     }
 
     /// The gains, as RGB rows: one curve per channel, or the one curve three times

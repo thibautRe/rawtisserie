@@ -236,6 +236,63 @@ function maskCases(start: EditParams): Case[] {
   return cases;
 }
 
+/** The tone curve preserving detail (its mask's statistics as planes), each norm. */
+function tonePlaneCases(start: EditParams): Case[] {
+  const size = { width: 1344, height: 896 };
+  const curve = (change: Partial<Params<'toneCurve'>>) =>
+    withModule(start, 'toneCurve', () => ({
+      rgb: [0.4, 0.3, 0.1, -0.1, 0, 0, -0.2, -0.3, -0.4],
+      preserveDetail: true,
+      ...change,
+    }));
+  return [
+    { name: 'tone planes: luminance', params: curve({ preserveColors: 'luminance' }), ...size },
+    { name: 'tone planes: max', params: curve({ preserveColors: 'max' }), ...size },
+    {
+      name: 'tone planes: power, sharp edges',
+      params: curve({ preserveColors: 'power', edgeRefinement: 0.9 }),
+      ...size,
+    },
+    { name: 'tone planes: smooth, half strength', params: curve({ smoothing: 0.08, strength: 0.5 }), ...size },
+    {
+      name: 'tone planes: masked, a region',
+      params: masked(curve({}), { luminance: [-6, -2, 1, 4] }, 'gpu-toneCurve'),
+      width: 2688,
+      height: 1792,
+      region: [700, 500, 640, 480],
+    },
+  ];
+}
+
+/**
+ * Many instances: three colour balances, two colour primaries and two tone curves, masks
+ * on some. One table texture each would need more samplers than Metal allows (16).
+ */
+function manyInstancesCase(start: EditParams, everything: EditParams): Case {
+  const copy = (m: ModuleInstance, n: number, change: (p: never) => object, mask?: Partial<Mask>) =>
+    ({
+      ...m,
+      id: `${m.id}-copy-${n}`,
+      params: { ...m.params, ...change(m.params as never) },
+      ...(mask ? { mask: { ...structuredClone(defaultMask), ...mask } } : {}),
+    }) as ModuleInstance;
+  const of = (kind: ModuleInstance['kind']) => everything.modules.find((m) => m.kind === kind)!;
+  const extra = [
+    copy(of('colorBalance'), 1, () => ({ hueShift: -20, vibrance: 0.2 }), { hue: [200, 220, 260, 300] }),
+    copy(of('colorBalance'), 2, () => ({ chroma: [0.2, 0.1, -0.3] }), { luminance: [-6, -3, 0, 2], blend: 'overlay' }),
+    copy(of('colorPrimaries'), 1, (p: { colors: { hue: number }[] }) => ({
+      colors: p.colors.map((c, i) => (i === 3 ? { ...c, hue: -25 } : c)),
+    })),
+    copy(of('toneCurve'), 1, () => ({ rgb: [0, 0.1, 0.2, 0.1, 0, -0.1, -0.2, -0.1, 0], preserveDetail: true })),
+  ];
+  return {
+    name: 'many instances',
+    params: masked({ ...everything, modules: [...everything.modules, ...extra] }, { saturation: [0, 0.1, 0.5, 1] }),
+    width: 1344,
+    height: 896,
+  };
+}
+
 /** `params` with filmic's contrast a little different (another filmic stage). */
 function nudged(params: EditParams): EditParams {
   const modules = params.modules.map((m) =>
@@ -382,6 +439,13 @@ window.parity = async (rawUrl, golden) => {
     ...mixerCases(start),
     ...curveCases(start, mixerCases(start).find((c) => c.name.endsWith('everything'))!.params),
     ...maskCases(start),
+    ...tonePlaneCases(start),
+    manyInstancesCase(
+      start,
+      curveCases(start, mixerCases(start).find((c) => c.name.endsWith('everything'))!.params).find((c) =>
+        c.name.endsWith('everything'),
+      )!.params,
+    ),
     ...filmicCases(
       start,
       curveCases(start, mixerCases(start).find((c) => c.name.endsWith('everything'))!.params).find((c) =>

@@ -25,25 +25,29 @@ import type {
 
 /**
  * What binding a step needs from the renderer. Every sampler a program declares must be
- * set on every bind, those unused too (to `UNUSED_UNIT`): a unit kept from an earlier
+ * set on every bind, those unused too (`UNUSED_UINT3D_UNIT`): a unit kept from an earlier
  * frame may hold a table of another type by now, and the draw then fails.
  */
 export interface BindContext {
   gl: WebGL2RenderingContext;
   /** A uniform of the program, by full name. */
   uniform: (name: string) => WebGLUniformLocation | null;
-  /** The texture unit holding a table, uploaded first if its key changed. */
+  /** The texture unit holding a 3D table, uploaded first if its key changed. */
   table: (ref: TableRef, kind: TableKind, size?: number) => number;
+  /**
+   * Where a 1D table starts in the shared texture of its kind (`u_f32`, f32; `u_rgb`, RGB
+   * f32): every table of a frame goes into one, so that a program declares few samplers
+   * (Metal allows 16), whatever its steps.
+   */
+  rows: (ref: TableRef, kind: RowsKind) => number;
   /** The layer of `PLANES_UNIT` holding instance `id`'s plane, -1 if it isn't there. */
   plane: (id: string) => number;
 }
 
 /** How a table's bytes become a texture. */
-export type TableKind = 'rgb16ui3d' | 'rgb32f3d' | 'rgb32fRows' | 'r32f';
-// r32f tables are in rows of ROW_WIDTH too, a short one in a single row.
-
-/** A sampler2D that reads nothing: the spatial image's unit, a 2D float texture too. */
-const UNUSED_UNIT = 0;
+export type TableKind = 'rgb16ui3d' | 'rgb32f3d';
+/** How a 1D table's bytes are read: f32, or RGB f32. */
+export type RowsKind = 'r32f' | 'rgb32fRows';
 
 /** A usampler3D that reads nothing: a unit holding an empty integer 3D texture. */
 export const UNUSED_UINT3D_UNIT = 14;
@@ -51,7 +55,7 @@ export const UNUSED_UINT3D_UNIT = 14;
 /** The masks' planes (`u_planes`), a 2D array texture, empty without any. */
 export const PLANES_UNIT = 13;
 
-/** Width of the 2D textures holding 1D tables of RGB f32 (`rgb32fRows`). */
+/** Width of the 2D textures holding the 1D tables (`u_f32`, `u_rgb`), in texels. */
 export const ROW_WIDTH = 1024;
 
 export const VERTEX = `#version 300 es
@@ -68,6 +72,9 @@ precision highp sampler3D;
 precision highp sampler2DArray;
 
 uniform sampler2D u_spatial;
+// Every 1D table, f32 and RGB f32 (BindContext.rows), at its offset.
+uniform sampler2D u_f32;
+uniform sampler2D u_rgb;
 out vec4 outColor;
 
 const float TINY = 1e-30;
@@ -107,7 +114,7 @@ int bitsIndex(float x, float minValue, uint shift, uint minKey, int len) {
   return min(int(key), len - 1);
 }
 
-// A table of rows (rgb32fRows, r32f) at index i.
+// A 1D table's entry i, from its offset in u_f32 or u_rgb.
 ivec2 rowAt(int i) { return ivec2(i % ${ROW_WIDTH}, i / ${ROW_WIDTH}); }
 
 // log_mix.rs: mix.
@@ -187,7 +194,7 @@ uniform vec3 $greyWeights;
 // differently from Rust's.
 uniform float $one;
 uniform float $three;
-uniform sampler2D $gamut;
+uniform int $gamut;
 uniform uint $gShift;
 uniform uint $gMinKey;
 uniform float $gMin;
@@ -205,7 +212,7 @@ vec3 $toXyzOf(vec3 c) {
 float $correction(float delta) {
   if ($compression == 0) return 0.0;
   if ($compression == 1) return delta;
-  return texelFetch($gamut, rowAt(bitsIndex(delta, $gMin, $gShift, $gMinKey, $gLen)), 0).r;
+  return texelFetch(u_f32, rowAt($gamut + bitsIndex(delta, $gMin, $gShift, $gMinKey, $gLen)), 0).r;
 }
 
 vec3 $gamutMapping(vec3 xyz) {
@@ -254,7 +261,7 @@ vec3 $apply(vec3 px) {
   return $clip3(mulv($rgbFromXyz, $clip3(mulv($fromSpace, v))));
 }
 `,
-  bind({ gl, uniform, table }, p, s) {
+  bind({ gl, uniform, rows }, p, s) {
     const identity: Mat3 = [
       [1, 0, 0],
       [0, 1, 0],
@@ -281,7 +288,7 @@ vec3 $apply(vec3 px) {
     gl.uniform1f(uniform(`${p}one`), 1);
     gl.uniform1f(uniform(`${p}three`), 3);
     const g = s.gamutTable;
-    gl.uniform1i(uniform(`${p}gamut`), g ? table(g.table, 'r32f') : UNUSED_UNIT);
+    gl.uniform1i(uniform(`${p}gamut`), g ? rows(g.table, 'r32f') : 0);
     if (g) bindBits(gl, uniform, `${p}g`, g);
   },
 };
@@ -291,8 +298,8 @@ vec3 $apply(vec3 px) {
 // (scaled).
 const colorBalance: StepKind<ColorBalanceStep> = {
   glsl: `
-uniform sampler2D $weights;
-uniform sampler2D $gamut;
+uniform int $weights;
+uniform int $gamut;
 uniform uint $wShift;
 uniform uint $wMinKey;
 uniform float $wMin;
@@ -333,7 +340,7 @@ const float $C_M = 0.6007557;
 const float $B_EXP = 1.3365422;
 
 vec3 $rangeWeights(float y) {
-  return texelFetch($weights, rowAt(bitsIndex(y, $wMin, $wShift, $wMinKey, $wLen)), 0).rgb;
+  return texelFetch(u_rgb, rowAt($weights + bitsIndex(y, $wMin, $wShift, $wMinKey, $wLen)), 0).rgb;
 }
 
 // blend: w0·m0 + w1·m1 + w2·m2, of three matrices one after the other.
@@ -429,8 +436,8 @@ float $gamutAt(float h) {
   float x = clamp(h * $degrees + 180.0, 0.0, 359.999);
   int i = min(int(x), 359);
   float f = x - float(i);
-  float a = texelFetch($gamut, ivec2(i, 0), 0).r;
-  float b = texelFetch($gamut, ivec2(i + 1, 0), 0).r;
+  float a = texelFetch(u_f32, rowAt($gamut + i), 0).r;
+  float b = texelFetch(u_f32, rowAt($gamut + i + 1), 0).r;
   return a + f * (b - a);
 }
 
@@ -522,13 +529,13 @@ vec3 $apply(vec3 px) {
   return $hasStrength ? $scaled(px, c) : c;
 }
 `,
-  bind({ gl, uniform, table }, p, s) {
+  bind({ gl, uniform, rows }, p, s) {
     const zero: Mat3 = [
       [0, 0, 0],
       [0, 0, 0],
       [0, 0, 0],
     ];
-    gl.uniform1i(uniform(`${p}weights`), table(s.weights.table, 'rgb32fRows'));
+    gl.uniform1i(uniform(`${p}weights`), rows(s.weights.table, 'rgb32fRows'));
     bindBits(gl, uniform, `${p}w`, s.weights);
     gl.uniform3fv(uniform(`${p}luma`), f32(s.luma));
     gl.uniform1i(uniform(`${p}hasMixers`), s.mixers ? 1 : 0);
@@ -541,7 +548,7 @@ vec3 $apply(vec3 px) {
     gl.uniform3fv(uniform(`${p}logLuma`), f32(log?.luma ?? [0, 0, 0]));
     gl.uniform1i(uniform(`${p}hasStrength`), s.strength === null ? 0 : 1);
     gl.uniform1f(uniform(`${p}strength`), s.strength ?? 1);
-    gl.uniform1i(uniform(`${p}gamut`), s.gamut ? table(s.gamut, 'r32f') : UNUSED_UNIT);
+    gl.uniform1i(uniform(`${p}gamut`), s.gamut ? rows(s.gamut, 'r32f') : 0);
     const g = s.grading;
     gl.uniform1i(uniform(`${p}hasGrading`), g ? 1 : 0);
     if (!g) return;
@@ -570,8 +577,8 @@ vec3 $apply(vec3 px) {
 // primaries.rs: ColorPrimariesStage::apply (lookup, hlg_encode, hlg_decode).
 const colorPrimaries: StepKind<ColorPrimariesStep> = {
   glsl: `
-uniform sampler3D $clut;
-uniform sampler3D $delta;
+// The full table, then the delta table, along red.
+uniform sampler3D $tables;
 uniform int $level;
 uniform float $last;
 uniform float $white;
@@ -603,12 +610,12 @@ float $decode(float e) {
   return $copysign(v, e);
 }
 
-vec3 $node(sampler3D t, ivec3 base, int dr, int dg, int db) {
-  return texelFetch(t, ivec3(base.z + db, base.y + dg, base.x + dr), 0).rgb;
+vec3 $node(int t, ivec3 base, int dr, int dg, int db) {
+  return texelFetch($tables, ivec3(base.z + db, base.y + dg, t + base.x + dr), 0).rgb;
 }
 
 // Tetrahedral interpolation, inside the unit cube.
-vec3 $lookup(sampler3D t, vec3 rgb) {
+vec3 $lookup(int t, vec3 rgb) {
   vec3 coord = rgb * $last;
   ivec3 base = min(ivec3(coord), ivec3($level - 2));
   float fr = coord.x - float(base.x);
@@ -630,16 +637,15 @@ vec3 $lookup(sampler3D t, vec3 rgb) {
 vec3 $apply(vec3 px) {
   vec3 e = vec3($encode(px.x * $invWhite), $encode(px.y * $invWhite), $encode(px.z * $invWhite));
   if (e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0 && e.z >= 0.0 && e.z <= 1.0) {
-    return px + $lookup($delta, e) * $white;
+    return px + $lookup($level, e) * $white;
   }
   vec3 unit = clamp(e, 0.0, 1.0);
-  vec3 o = $lookup($clut, unit);
+  vec3 o = $lookup(0, unit);
   return vec3($decode(o.x + e.x - unit.x), $decode(o.y + e.y - unit.y), $decode(o.z + e.z - unit.z)) * $white;
 }
 `,
   bind({ gl, uniform, table }, p, s) {
-    gl.uniform1i(uniform(`${p}clut`), table(s.clut, 'rgb32f3d', s.level));
-    gl.uniform1i(uniform(`${p}delta`), table(s.delta, 'rgb32f3d', s.level));
+    gl.uniform1i(uniform(`${p}tables`), table(s.tables, 'rgb32f3d', s.level));
     gl.uniform1i(uniform(`${p}level`), s.level);
     gl.uniform1f(uniform(`${p}last`), s.level - 1);
     gl.uniform1f(uniform(`${p}white`), s.white);
@@ -655,10 +661,11 @@ vec3 $apply(vec3 px) {
   },
 };
 
-// tone_curve.rs: ToneCurveStage::apply (rgb_norm, BitsLut::eval).
+// tone_curve.rs: ToneCurveStage::apply_all (rgb_norm, BitsLut::eval), and with its
+// mask's statistics when it preserves detail (Local::blend; compiled in with $PLANES).
 const toneCurve: StepKind<ToneCurveStep> = {
   glsl: `
-uniform sampler2D $gains;
+uniform int $gains;
 uniform uint $gShift;
 uniform uint $gMinKey;
 uniform float $gMin;
@@ -668,9 +675,23 @@ uniform int $norm;
 uniform vec3 $luma;
 // Rust's 1.0 / 3.0, as a uniform: a compiler might divide by 3 instead.
 uniform float $third;
+// The statistics' layers in u_planes, -1 when they didn't come (the norm alone then).
+uniform int $pMean;
+uniform int $pVar;
+uniform float $feathering;
+uniform float $maskFloor;
+
+#ifdef $PLANES
+float $blend(float n, float mean, float v) {
+  n = max(n, $maskFloor);
+  float relative = v / max(mean * n, 1e-6);
+  float a = relative / (relative + $feathering);
+  return max(n * a + mean * (1.0 - a), $maskFloor);
+}
+#endif
 
 vec3 $gainAt(float v) {
-  return texelFetch($gains, rowAt(bitsIndex(v, $gMin, $gShift, $gMinKey, $gLen)), 0).rgb;
+  return texelFetch(u_rgb, rowAt($gains + bitsIndex(v, $gMin, $gShift, $gMinKey, $gLen)), 0).rgb;
 }
 
 float $rgbNorm(vec3 c) {
@@ -688,17 +709,29 @@ float $rgbNorm(vec3 c) {
 vec3 $apply(vec3 c) {
   if ($mode != 2) return vec3(c.x * $gainAt(c.x).r, c.y * $gainAt(c.y).g, c.z * $gainAt(c.z).b);
   float n = $rgbNorm(c);
+#ifdef $PLANES
+  if ($pMean >= 0 && $pVar >= 0) {
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    float mean = texelFetch(u_planes, ivec3(at, $pMean), 0).r;
+    float v = texelFetch(u_planes, ivec3(at, $pVar), 0).r;
+    return c * $gainAt($blend(n, mean, v)).r;
+  }
+#endif
   float gain = n > 0.0 ? $gainAt(n).r : 1.0;
   return c * gain;
 }
 `,
-  bind({ gl, uniform, table }, p, s) {
-    gl.uniform1i(uniform(`${p}gains`), table(s.gains.table, 'rgb32fRows'));
+  bind({ gl, uniform, rows, plane }, p, s) {
+    gl.uniform1i(uniform(`${p}gains`), rows(s.gains.table, 'rgb32fRows'));
     bindBits(gl, uniform, `${p}g`, s.gains);
     gl.uniform1i(uniform(`${p}mode`), s.mode);
     gl.uniform1i(uniform(`${p}norm`), s.norm);
     gl.uniform3fv(uniform(`${p}luma`), f32(s.luma));
     gl.uniform1f(uniform(`${p}third`), Math.fround(1 / 3));
+    gl.uniform1i(uniform(`${p}pMean`), s.planes ? plane(s.planes[0]) : -1);
+    gl.uniform1i(uniform(`${p}pVar`), s.planes ? plane(s.planes[1]) : -1);
+    gl.uniform1f(uniform(`${p}feathering`), s.feathering);
+    gl.uniform1f(uniform(`${p}maskFloor`), s.maskFloor);
   },
 };
 
@@ -707,11 +740,17 @@ vec3 $apply(vec3 c) {
 // mask.rs: MaskStage::eval (Range::eval, diamond_angle), and blend.rs: Blend::mix (the
 // mode's result, then a + (r − a)·m), for a step applied through its mask
 // (point.rs: PointOps::adjust_all's masked steps). $apply is the step's own.
-// Every mask's tables (\`Description.masks\`) and the planes, once per program.
+// Every mask's tables (\`Description.masks\`), and the planes, once per program that
+// reads them.
 const MASKS = `
-uniform sampler2D u_masks;
+uniform int u_masks;
+`;
+const PLANES = `
 uniform sampler2DArray u_planes;
 `;
+
+/** Whether a step reads planes: a mask, or a tone curve's statistics. */
+const readsPlanes = (s: Step) => !!s.mask || (s.kind === 'toneCurve' && !!s.planes);
 
 const MASK = `
 // The plane's layer in u_planes; -1: it reads one that isn't there (the step does
@@ -749,7 +788,7 @@ float $mRange(float x, vec4 r) {
 }
 
 float $mAt(int offset, float x) {
-  return texelFetch(u_masks, rowAt(offset + bitsIndex(x, $mMin, $mShift, $mMinKey, $mLen)), 0).r;
+  return texelFetch(u_f32, rowAt(u_masks + offset + bitsIndex(x, $mMin, $mShift, $mMinKey, $mLen)), 0).r;
 }
 
 float $mDiamond(float y, float x) {
@@ -779,7 +818,7 @@ float $mEval(vec3 c, float drawn) {
     if ($mHue >= 0) {
       float at = s > 0.0 ? $mDiamond(dv, du) * $mHueScale : 0.0;
       int k = clamp(int(at + 0.5), 0, $mHueLast);
-      m *= texelFetch(u_masks, rowAt($mHue + k), 0).r * min(s / $mNeutral, 1.0);
+      m *= texelFetch(u_f32, rowAt(u_masks + $mHue + k), 0).r * min(s / $mNeutral, 1.0);
     }
   }
   if ($mInvert) m = 1.0 - m;
@@ -966,12 +1005,12 @@ uniform float f_rgLimit;
 uniform float f_oneMinusEps;
 // 1, as a uniform: compilers turn x * (1.0 / y) into x / y.
 uniform float f_one;
-uniform sampler2D f_curve;
+uniform int f_curve;
 uniform uint f_cShift;
 uniform uint f_cMinKey;
 uniform float f_cMin;
 uniform int f_cLen;
-uniform sampler2D e_table;
+uniform int e_table;
 uniform uint e_shift;
 uniform uint e_minKey;
 uniform float e_min;
@@ -980,7 +1019,7 @@ uniform int e_len;
 const float F_MAX = 3.40282347e38;
 
 float f_curveAt(float v) {
-  return texelFetch(f_curve, rowAt(bitsIndex(v, f_cMin, f_cShift, f_cMinKey, f_cLen)), 0).r;
+  return texelFetch(u_f32, rowAt(f_curve + bitsIndex(v, f_cMin, f_cShift, f_cMinKey, f_cLen)), 0).r;
 }
 
 // filmic.rs: lms_to_yrg, yrg_to_lms.
@@ -1102,7 +1141,7 @@ vec3 f_apply(vec3 compressed) {
 }
 
 float e_encode(float v) {
-  return texelFetch(e_table, rowAt(bitsIndex(v, e_min, e_shift, e_minKey, e_len)), 0).r;
+  return texelFetch(u_f32, rowAt(e_table + bitsIndex(v, e_min, e_shift, e_minKey, e_len)), 0).r;
 }
 
 vec4 o_output(vec3 c) {
@@ -1116,14 +1155,14 @@ vec4 o_output(vec3 c) {
 // point.rs: PointOps::encode without filmic.
 const LINEAR = `
 uniform vec3 l_toOutput[3];
-uniform sampler2D e_table;
+uniform int e_table;
 uniform uint e_shift;
 uniform uint e_minKey;
 uniform float e_min;
 uniform int e_len;
 
 float e_encode(float v) {
-  return texelFetch(e_table, rowAt(bitsIndex(v, e_min, e_shift, e_minKey, e_len)), 0).r;
+  return texelFetch(u_f32, rowAt(e_table + bitsIndex(v, e_min, e_shift, e_minKey, e_len)), 0).r;
 }
 
 vec4 o_output(vec3 c) {
@@ -1133,7 +1172,7 @@ vec4 o_output(vec3 c) {
 `;
 
 function bindEncode(ctx: BindContext, e: BitsTable) {
-  ctx.gl.uniform1i(ctx.uniform('e_table'), ctx.table(e.table, 'r32f'));
+  ctx.gl.uniform1i(ctx.uniform('e_table'), ctx.rows(e.table, 'r32f'));
   ctx.gl.uniform1ui(ctx.uniform('e_shift'), e.shift);
   ctx.gl.uniform1ui(ctx.uniform('e_minKey'), e.minKey);
   ctx.gl.uniform1f(ctx.uniform('e_min'), e.min);
@@ -1173,7 +1212,7 @@ function bindOutput(ctx: BindContext, o: Output) {
   gl.uniform1f(uniform('f_rgLimit'), f.rgLimit);
   gl.uniform1f(uniform('f_oneMinusEps'), f.oneMinusEps);
   gl.uniform1f(uniform('f_one'), 1);
-  gl.uniform1i(uniform('f_curve'), table(o.curve.table, 'r32f'));
+  gl.uniform1i(uniform('f_curve'), ctx.rows(o.curve.table, 'r32f'));
   gl.uniform1ui(uniform('f_cShift'), o.curve.shift);
   gl.uniform1ui(uniform('f_cMinKey'), o.curve.minKey);
   gl.uniform1f(uniform('f_cMin'), o.curve.min);
@@ -1186,13 +1225,17 @@ const prefix = (i: number) => `s${i}_`;
 
 /** What decides a description's program: its steps' kinds and its output's. */
 export function programKey(d: Description): string {
-  return [...d.steps.map((s) => (s.mask ? `${s.kind}*` : s.kind)), d.output.kind].join(' ');
+  const shape = (s: Step) => `${s.kind}${s.kind === 'toneCurve' && s.planes ? '~' : ''}${s.mask ? '*' : ''}`;
+  return [...d.steps.map(shape), d.output.kind].join(' ');
 }
 
 /** The fragment shader for a description's shape. */
 export function fragmentSource(d: Description): string {
-  const masks = d.steps.some((s) => s.mask) ? MASKS : '';
-  const steps = d.steps.map((s, i) => (STEPS[s.kind].glsl + (s.mask ? MASK : '')).replaceAll('$', prefix(i))).join('');
+  const masks = (d.steps.some((s) => s.mask) ? MASKS : '') + (d.steps.some(readsPlanes) ? PLANES : '');
+  const define = (s: Step) => (s.kind === 'toneCurve' && s.planes ? '#define $PLANES\n' : '');
+  const steps = d.steps
+    .map((s, i) => (define(s) + STEPS[s.kind].glsl + (s.mask ? MASK : '')).replaceAll('$', prefix(i)))
+    .join('');
   const calls = d.steps.map((s, i) => `  c = ${prefix(i)}${s.mask ? 'masked' : 'apply'}(c);\n`).join('');
   return `${HEADER}${masks}${steps}${d.output.kind === 'filmic' ? FILMIC : LINEAR}
 void main() {
@@ -1209,6 +1252,6 @@ export function bind(ctx: BindContext, d: Description) {
     if (s.mask && s.blend) bindMask(ctx, prefix(i), s.mask, s.blend);
   });
   ctx.gl.uniform1i(ctx.uniform('u_planes'), PLANES_UNIT);
-  ctx.gl.uniform1i(ctx.uniform('u_masks'), d.masks ? ctx.table(d.masks, 'r32f') : UNUSED_UNIT);
+  ctx.gl.uniform1i(ctx.uniform('u_masks'), d.masks ? ctx.rows(d.masks, 'r32f') : 0);
   bindOutput(ctx, d.output);
 }

@@ -16,6 +16,7 @@ import {
   type BindContext,
   PLANES_UNIT,
   ROW_WIDTH,
+  type RowsKind,
   type TableKind,
   UNUSED_UINT3D_UNIT,
   VERTEX,
@@ -36,8 +37,10 @@ export interface GpuFrame {
   data: Uint8Array;
 }
 
-/** The first texture unit for tables: 0 is the spatial image. */
-const FIRST_TABLE_UNIT = 1;
+/** The shared textures of 1D tables (`BindContext.rows`): 0 is the spatial image. */
+const ROWS_UNITS: Record<RowsKind, number> = { r32f: 1, rgb32fRows: 2 };
+/** The first texture unit for 3D tables. */
+const FIRST_TABLE_UNIT = 3;
 /** Where the render target's texture is bound (never sampled). */
 const TARGET_UNIT = 15;
 
@@ -50,6 +53,13 @@ export class GpuPointPass {
   private failed = false;
   private programs = new Map<string, Program>();
   private tables = new Map<string, { key: string; texture: WebGLTexture; unit: number }>();
+  /** 1D tables' values by name, while their key stays. */
+  private rowValues = new Map<string, { key: string; values: Float32Array }>();
+  /** The shared textures of 1D tables, and what's in them (names and keys, in order). */
+  private rowTextures: Record<RowsKind, { texture: WebGLTexture; content: string } | null> = {
+    r32f: null,
+    rgb32fRows: null,
+  };
   private spatial: { id: number; texture: WebGLTexture; width: number; height: number } | null = null;
   /** The masks' planes that came with the spatial image (`PLANES_UNIT`): their layers by id. */
   private planes: { texture: WebGLTexture; layers: Map<string, number> } | null = null;
@@ -84,6 +94,7 @@ export class GpuPointPass {
       // Everything on the GPU went with the context.
       this.programs.clear();
       this.tables.clear();
+      this.rowTextures = { r32f: null, rgb32fRows: null };
       this.spatial = null;
       this.planes = null;
       this.target = null;
@@ -180,6 +191,10 @@ export class GpuPointPass {
     const program = this.program(description);
     gl.useProgram(program.program);
     let nextUnit = FIRST_TABLE_UNIT;
+    const rows: Record<RowsKind, { refs: TableRef[]; values: Float32Array[]; length: number }> = {
+      r32f: { refs: [], values: [], length: 0 },
+      rgb32fRows: { refs: [], values: [], length: 0 },
+    };
     const ctx: BindContext = {
       gl,
       uniform: (name) => {
@@ -190,10 +205,23 @@ export class GpuPointPass {
         if (nextUnit >= PLANES_UNIT) throw new TooManyTables('more tables than texture units');
         return this.table(pass, ref, kind, size, nextUnit++);
       },
+      rows: (ref, kind) => {
+        const values = this.rowsOf(pass, ref);
+        const shared = rows[kind];
+        const at = shared.length;
+        shared.refs.push(ref);
+        shared.values.push(values);
+        shared.length += kind === 'r32f' ? values.length : values.length / 3;
+        return at;
+      },
       plane: (id) => this.planes?.layers.get(id) ?? -1,
     };
     gl.uniform1i(ctx.uniform('u_spatial'), 0);
     bind(ctx, description);
+    for (const kind of ['r32f', 'rgb32fRows'] as const) {
+      this.uploadRows(kind, rows[kind].refs, rows[kind].values);
+      gl.uniform1i(ctx.uniform(kind === 'r32f' ? 'u_f32' : 'u_rgb'), ROWS_UNITS[kind]);
+    }
     if (this.lost) return null;
 
     const target = this.renderTarget(width, height);
@@ -285,6 +313,40 @@ export class GpuPointPass {
     this.planes = { texture, layers: new Map(ids.map((id, i) => [id, i])) };
   }
 
+  /** A 1D table's values, from the pass when its key changed. */
+  private rowsOf(pass: GpuPass, ref: TableRef): Float32Array {
+    const known = this.rowValues.get(ref.name);
+    if (known?.key === ref.key) return known.values;
+    const bytes = pass.table(ref.name);
+    if (!bytes) throw new Error(`GPU point pass: no table ${ref.name}`);
+    const values = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4).slice();
+    this.rowValues.set(ref.name, { key: ref.key, values });
+    return values;
+  }
+
+  /** The 1D tables of `kind`, one after the other in rows of `ROW_WIDTH`, on their unit. */
+  private uploadRows(kind: RowsKind, refs: TableRef[], values: Float32Array[]) {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + ROWS_UNITS[kind]);
+    const content = refs.map((r) => `${r.name}:${r.key}`).join(' ');
+    const known = this.rowTextures[kind];
+    const texture = known?.texture ?? newTexture(gl);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    if (known?.content === content) return;
+    const channels = kind === 'r32f' ? 1 : 3;
+    const texels = Math.max(1, values.reduce((n, v) => n + v.length, 0) / channels);
+    const height = Math.ceil(texels / ROW_WIDTH);
+    const data = new Float32Array(ROW_WIDTH * height * channels);
+    let at = 0;
+    for (const v of values) {
+      data.set(v, at);
+      at += v.length;
+    }
+    if (kind === 'r32f') gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, ROW_WIDTH, height, 0, gl.RED, gl.FLOAT, data);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, ROW_WIDTH, height, 0, gl.RGB, gl.FLOAT, data);
+    this.rowTextures[kind] = { texture, content };
+  }
+
   private table(pass: GpuPass, ref: TableRef, kind: TableKind, size: number | undefined, unit: number): number {
     const gl = this.gl;
     const known = this.tables.get(ref.name);
@@ -301,27 +363,12 @@ export class GpuPointPass {
       gl.bindTexture(gl.TEXTURE_3D, texture);
       const data = new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
       gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16UI, n, n, n, 0, gl.RGB_INTEGER, gl.UNSIGNED_SHORT, data);
-    } else if (kind === 'rgb32f3d') {
+    } else {
+      // n × n, as deep as the tables are (colour primaries' are two, along red).
       const n = size!;
       gl.bindTexture(gl.TEXTURE_3D, texture);
       const data = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
-      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, n, n, n, 0, gl.RGB, gl.FLOAT, data);
-    } else if (kind === 'rgb32fRows') {
-      const values = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
-      const rows = Math.ceil(values.length / 3 / ROW_WIDTH);
-      const data = new Float32Array(ROW_WIDTH * rows * 3);
-      data.set(values);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, ROW_WIDTH, rows, 0, gl.RGB, gl.FLOAT, data);
-    } else {
-      // In rows of ROW_WIDTH (`rowAt`), one shorter row for a short table.
-      const values = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
-      const width = Math.min(values.length, ROW_WIDTH);
-      const rows = Math.ceil(values.length / width);
-      const data = new Float32Array(width * rows);
-      data.set(values);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, width, rows, 0, gl.RED, gl.FLOAT, data);
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, n, n, data.length / 3 / (n * n), 0, gl.RGB, gl.FLOAT, data);
     }
     this.tables.set(ref.name, { key: ref.key, texture, unit });
     return unit;

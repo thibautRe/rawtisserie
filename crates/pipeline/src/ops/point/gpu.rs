@@ -7,8 +7,8 @@
 //! Covered so far: exposure, colour calibration, colour balance, colour primaries, the
 //! tone curve (without preserving detail), filmic (through its 3D table where it covers
 //! the pixel, exactly elsewhere, as the CPU does) or the output without it, for any
-//! output space; masks on any of them (ranges, drawn planes, blend modes). Not yet: tone
-//! planes and LUTs. Anything else is refused, with why, and renders on the CPU.
+//! output space; masks on any of them (ranges, drawn planes, blend modes), and the tone
+//! curve's planes when it preserves detail. Not yet: LUTs. Anything else is refused, with why, and renders on the CPU.
 
 use std::hash::{Hash, Hasher};
 
@@ -24,14 +24,7 @@ use crate::params::{EditParams, Module};
 /// before compiling them (colour primaries' table is costly), so that a recipe the CPU
 /// renders anyway costs nothing more. [`GpuPass::new`] has the last word.
 pub fn refusal(p: &EditParams) -> Option<&'static str> {
-    for m in p.modules.iter().filter(|m| m.enabled) {
-        match &m.module {
-            Module::ToneCurve(tc) if tc.preserve_detail && !tc.is_identity() => return Some("tone planes"),
-            Module::Lut(_) => return Some("creative LUTs"),
-            _ => {}
-        }
-    }
-    None
+    p.modules.iter().any(|m| m.enabled && matches!(m.module, Module::Lut(_))).then_some("creative LUTs")
 }
 
 /// A render's point operations, ready for the GPU.
@@ -146,13 +139,12 @@ impl GpuPass {
                 Stage::ColorPrimaries(c) => {
                     let mut json = c.gpu_json();
                     let id = json["id"].as_str().unwrap_or_default().to_owned();
-                    json["clut"] = serde_json::json!({ "name": format!("{i}/primaries.clut"), "key": id });
-                    json["delta"] = serde_json::json!({ "name": format!("{i}/primaries.delta"), "key": id });
+                    json["tables"] = serde_json::json!({ "name": format!("{i}/primaries"), "key": id });
                     json["kind"] = "colorPrimaries".into();
                     json
                 }
                 Stage::ToneCurve(c) => {
-                    let mut json = c.gpu_json().ok_or("tone planes")?;
+                    let mut json = c.gpu_json();
                     let key = hash_floats(c.gpu_gains().iter().flatten().copied());
                     json["gains"]["table"] = step_table(i, "toneCurve.gains", key);
                     json["kind"] = "toneCurve".into();
@@ -229,11 +221,11 @@ impl GpuPass {
     /// A table the description names, as little-endian bytes: `filmic` is RGB u16
     /// (`size³`, red slowest), `filmic.curve` f32, `encode` the 8-bit levels as f32. Step
     /// `i`'s are `i/…`: `colorBalance.weights` RGB f32, `colorBalance.gamut` and
-    /// `calibration.gamut` f32, `primaries.clut` and `primaries.delta` RGB f32 (`level³`,
-    /// red slowest), `toneCurve.gains` RGB f32; `masks` f32, every mask's tables
+    /// `calibration.gamut` f32, `primaries` RGB f32 (the full table, then the delta
+    /// one, each `level³`, red slowest), `toneCurve.gains` RGB f32; `masks` f32, every mask's tables
     /// (`MaskStage::gpu_json`) one after the other.
     pub fn table(&self, name: &str) -> Option<Vec<u8>> {
-        let rgb = |t: &[[f32; 3]]| t.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+        let rgb = |t: &[[f32; 3]]| -> Vec<u8> { t.iter().flatten().flat_map(|v| v.to_le_bytes()).collect() };
         let f32s = |t: &[f32]| t.iter().flat_map(|v| v.to_le_bytes()).collect();
         match name {
             "filmic" => {
@@ -259,8 +251,10 @@ impl GpuPass {
             ("colorBalance.weights", Stage::ColorBalance(c)) => Some(rgb(c.gpu_weights().3)),
             ("colorBalance.gamut", Stage::ColorBalance(c)) => Some(f32s(&c.gpu_gamut()?[..])),
             ("calibration.gamut", Stage::Calibration(c)) => Some(f32s(c.gpu_gamut()?.3)),
-            ("primaries.clut", Stage::ColorPrimaries(c)) => Some(rgb(c.gpu_tables().0)),
-            ("primaries.delta", Stage::ColorPrimaries(c)) => Some(rgb(c.gpu_tables().1)),
+            ("primaries", Stage::ColorPrimaries(c)) => {
+                let (clut, delta) = c.gpu_tables();
+                Some([rgb(clut), rgb(delta)].concat())
+            }
             ("toneCurve.gains", Stage::ToneCurve(c)) => Some(rgb(&c.gpu_gains())),
             _ => None,
         }
@@ -323,10 +317,26 @@ mod tests {
     #[test]
     fn what_isnt_covered_is_refused() {
         let mut p = EditParams::default();
-        p.add(params::ToneCurve { rgb: [0.1; params::TONE_CURVE_NODES], preserve_detail: true, ..Default::default() });
-        assert!(GpuPass::new(ops(&p)).is_err());
-        assert_eq!(refusal(&p), Some("tone planes"));
-        assert_eq!(refusal(&EditParams::default()), None);
+        assert_eq!(refusal(&p), None);
+        p.add(params::Lut::default());
+        assert_eq!(refusal(&p), Some("creative LUTs"));
+    }
+
+    #[test]
+    fn a_tone_curve_preserving_detail_reads_its_planes() {
+        let mut p = EditParams::default();
+        let at = p.add(params::ToneCurve {
+            rgb: [0.1; params::TONE_CURVE_NODES],
+            preserve_detail: true,
+            ..Default::default()
+        });
+        assert_eq!(refusal(&p), None);
+        let pass = GpuPass::new(ops(&p)).expect("covered");
+        let steps = pass.description()["steps"].as_array().unwrap().clone();
+        let curve = steps.iter().find(|s| s["kind"] == "toneCurve").unwrap();
+        let ids = crate::ops::tone_curve::plane_ids(&p.modules[at].id);
+        assert_eq!(curve["planes"], serde_json::json!(ids));
+        assert_eq!(curve["mode"], 2);
     }
 
     #[test]

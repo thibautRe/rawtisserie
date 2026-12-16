@@ -94,10 +94,11 @@ export interface ColorPrimariesStep {
   invWhite: number;
   /** Nodes per channel. */
   level: number;
-  /** The edited colours (HLG), RGB f32, `level³`, red slowest. */
-  clut: TableRef;
-  /** The same as linear changes. */
-  delta: TableRef;
+  /**
+   * RGB f32, red slowest: the edited colours (HLG), `level³`, then the same as linear
+   * changes, `level³` too (a 3D texture `2·level` deep).
+   */
+  tables: TableRef;
   /** HLG's constants, and those the shader must not fold itself. */
   hlg: { a: number; b: number; c: number; aLn2: number; log2e: number; twelfth: number };
 }
@@ -112,6 +113,10 @@ export interface ToneCurveStep {
   luma: Vec3;
   /** The gains, RGB f32: each channel's curve (the same one three times when linked). */
   gains: BitsTable;
+  /** Preserving detail: the ids of its mask's statistics planes (mean, variance). */
+  planes: [string, string] | null;
+  feathering: number;
+  maskFloor: number;
 }
 
 /** mask.rs: `MaskStage::gpu_json`, a masked step's mask. */
