@@ -11,7 +11,7 @@ list of module instances with a history**. So the plan started with that foundat
 then built on it in milestones that each ship something usable.
 
 ```
-M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-driven editing (1.0)
+M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-driven editing (1.0), 2.8 GPU display
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
                  ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules
                  ├─▶ M5 Compare ............ developer done; the library later
@@ -164,6 +164,30 @@ preset. It builds on 2.5 (every slider usable from the keyboard) and fits the hi
 (2.2): one entry per step. It must fit the panels as they are now (modules as blocks,
 the mask as a fold at the end of each: 4.13). Each module's controls are a component
 since 2026-12-06 (`develop/modulePanel/modules/`).
+
+### 2.8 The developer's image on the GPU, and P3 in Firefox (M)
+
+> **Display P3** done 2026-12-16: on a wide-gamut screen the developer renders for P3
+> and tags its bitmaps `display-p3` (`develop/displaySpace.ts`), in Chrome, Edge and
+> Safari. Not in Firefox: its 2D canvas can't hold P3 (`ImageData`'s `colorSpace` is
+> behind `gfx.canvas.colorspace.enabled`, off by default as of Firefox 160, and without
+> conversions), so it gets sRGB. `displaySpace.ts` tests for support, not for the
+> browser: Firefox switches to P3 by itself once it ships.
+
+Draw the image with WebGL (or WebGPU) instead of a `bitmaprenderer` canvas. Two reasons:
+
+- **Performance.** The point pass (exposure … filmic, LUTs) as a shader over the cached
+  spatial image, rather than wasm on the pool, would make colour edits cheaper still.
+  `PointRenderer` must keep giving exactly what `Developer::render` does, so a shader
+  path needs a check of its own against it (or stays for drafts only).
+- **P3 in Firefox.** WebGL's `drawingBufferColorSpace = 'display-p3'` ships in Firefox
+  since 132; a WebGL display would show P3 there today. WebGPU's P3 canvas isn't in
+  Firefox yet.
+
+Open: WebGL 2 or WebGPU (support, and how much of the point pass ports); whether the
+scopes and the picker read the same pixels; what a tagged `<img>` of still frames
+(PNG with a P3 profile) would give Firefox meanwhile (decided against for now: encoding
+is slow).
 
 ---
 
