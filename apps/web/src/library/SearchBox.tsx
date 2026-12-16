@@ -3,16 +3,17 @@ import { Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { HEADER_SIZE } from '../lib/headerSize.tsx';
 import { EDIT_SHARE_PARAM, type LibrarySearch } from './useLibrarySearch.ts';
-import { isSortParam } from './sortParams.ts';
 
 /** How long typing pauses before the search applies. */
 export const SEARCH_DEBOUNCE_MS = 300;
 
 /**
  * The library's search (`q`), as typed: it applies once typing pauses for
- * `SEARCH_DEBOUNCE_MS`, rather than a request per keystroke. It shows the query
- * the filters have, so one cleared elsewhere (Clear all, a link to a tag, Back) leaves it
- * too. Enter searches for what's typed alone: the other filters go, the sort stays.
+ * `SEARCH_DEBOUNCE_MS` (or on Enter), rather than a request per keystroke. A search is
+ * for what's typed alone: the other filters go, and the sort goes back to the best
+ * match (the grid goes back to the top: `PhotoGrid`'s `topKey`). Emptying the box
+ * removes the search only. It shows the query the filters have, so one cleared
+ * elsewhere (Clear all, a link to a tag, Back) leaves it too.
  */
 export function SearchBox({ search }: { search: LibrarySearch }) {
   const q = search.params.get('q') ?? '';
@@ -34,6 +35,19 @@ export function SearchBox({ search }: { search: LibrarySearch }) {
     }
   }, [q]);
   useEffect(() => cancel, []);
+  /** Search for `typed` (as typed, so the box keeps its spaces), unless it already is (`force`: Enter, anyway). */
+  const searchFor = (typed: string, force = false) => {
+    if (typed === q && !force) return;
+    if (typed !== q) sent.current.push(typed);
+    search.edit((next) => {
+      if (!typed.trim()) {
+        next.delete('q');
+        return;
+      }
+      for (const k of [...new Set(next.keys())]) if (k !== EDIT_SHARE_PARAM) next.delete(k);
+      next.set('q', typed);
+    });
+  };
 
   return (
     <InputGroup startElement={<Search size={14} />} maxW={{ md: 'xs' }} flex={{ base: '1', md: 'initial' }}>
@@ -50,21 +64,13 @@ export function SearchBox({ search }: { search: LibrarySearch }) {
           const value = e.target.value;
           setText(value);
           cancel();
-          pending.current = setTimeout(() => {
-            sent.current.push(value);
-            search.set('q', value);
-          }, SEARCH_DEBOUNCE_MS);
+          pending.current = setTimeout(() => searchFor(value), SEARCH_DEBOUNCE_MS);
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
           e.preventDefault();
           cancel();
-          const value = text.trim();
-          sent.current.push(value);
-          search.edit((next) => {
-            for (const k of [...new Set(next.keys())]) if (!isSortParam(k) && k !== EDIT_SHARE_PARAM) next.delete(k);
-            if (value) next.set('q', value);
-          });
+          searchFor(text, true);
         }}
       />
     </InputGroup>

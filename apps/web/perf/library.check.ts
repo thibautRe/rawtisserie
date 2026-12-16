@@ -3137,7 +3137,7 @@ test('Clear all leaves the trees unfolded where they showed a picked collection 
   assert.equal(await page.getByText('Alice', { exact: true }).count(), 1);
 });
 
-test('the search box shows the filters’ query, and Enter searches for it alone', async () => {
+test('the search box shows the filters’ query, and a search is for it alone, by best match', async () => {
   await open('/?q=beach&tag=People%7CAlice&sort=filename');
   const box = () => page.getByPlaceholder('Search names, tags… or describe a photo');
   await box().waitFor();
@@ -3148,15 +3148,42 @@ test('the search box shows the filters’ query, and Enter searches for it alone
   await page.waitForFunction(
     () => (document.querySelector('input[placeholder^="Search names"]') as HTMLInputElement).value === '',
   );
-  // Typed with filters on, Enter leaves the query alone (and the sort).
+  // Typed with filters on: the search goes alone, sorted by best match (no `sort`).
   await open('/?q=bea&tag=People%7CAlice&sort=filename');
   await box().waitFor();
   await box().press('End');
   await box().pressSequentially('ch');
-  await page.waitForURL((u) => u.searchParams.get('q') === 'beach');
-  await box().press('Enter');
-  await page.waitForURL((u) => u.search === '?sort=filename&q=beach');
+  await page.waitForURL((u) => u.search === '?q=beach');
   assert.equal(await box().inputValue(), 'beach');
+  await page.waitForFunction(
+    () => (document.querySelector('select[aria-label="Sort"]') as HTMLSelectElement).value === 'relevance',
+  );
+  assert.equal(new URL(page.url()).search, '?q=beach');
+  // Enter too, filters added since included.
+  await open('/?q=beach&tag=People%7CAlice&sort=filename');
+  await box().waitFor();
+  await box().press('Enter');
+  await page.waitForURL((u) => u.search === '?q=beach');
+  // Emptied, the box removes the search alone.
+  await open('/?q=beach&tag=People%7CAlice');
+  await box().fill('');
+  await page.waitForURL((u) => u.search === '?tag=People%7CAlice');
+});
+
+test('a new search starts at the top of the grid', async () => {
+  await open('/?q=many');
+  await cards().first().waitFor();
+  await page.evaluate(() => {
+    let el = document.querySelector('[data-photo-id]')?.parentElement ?? null;
+    while (el && getComputedStyle(el).overflowY !== 'auto') el = el.parentElement;
+    el!.scrollTop = 4000;
+  });
+  await page.waitForTimeout(300);
+  assert.ok((await gridScroll())!.top > 1000);
+  await page.getByPlaceholder('Search names').fill('many-1');
+  await page.waitForURL((u) => u.searchParams.get('q') === 'many-1');
+  await page.waitForTimeout(300);
+  assert.equal((await gridScroll())!.top, 0);
 });
 
 test('the search box searches once typing pauses, not on every key', async () => {

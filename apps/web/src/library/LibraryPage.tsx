@@ -935,6 +935,7 @@ export function LibraryPage() {
             columns={columns}
             onRange={library.want}
             initialScrollTop={restored.scrollTop}
+            topKey={search.params.get('q') ?? ''}
             onScroll={(top) => (scrollTop.current = top)}
             onClick={narrow ? tap : grid.onClick}
             onOpen={narrow ? undefined : canDevelop ? openDevelop : (photo) => openLoupe(photo.id)}

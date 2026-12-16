@@ -23,6 +23,8 @@ interface Props {
   onRange: (start: number, end: number) => void;
   /** Where to scroll to once the list's size is known (coming back to the library). */
   initialScrollTop?: number;
+  /** Back to the top whenever it changes (a new search). */
+  topKey?: string;
   onScroll?: (top: number) => void;
   onClick: (e: React.MouseEvent, photo: Photo) => void;
   /** Double-click (none: nothing happens). */
@@ -44,6 +46,7 @@ export function PhotoGrid({
   columns,
   onRange,
   initialScrollTop = 0,
+  topKey,
   onScroll,
   onClick,
   onOpen,
@@ -69,6 +72,16 @@ export function PhotoGrid({
   const rowHeight = cell + CARD_FOOTER + GRID_GAP;
   const rows = Math.ceil(items.length / columns);
   const height = rows ? rows * rowHeight - GRID_GAP : 0;
+
+  // A new search starts at the top (not when the grid first shows: it restores instead).
+  const shownKey = useRef(topKey);
+  useLayoutEffect(() => {
+    if (shownKey.current === topKey) return;
+    shownKey.current = topKey;
+    pendingScroll.current = null;
+    const el = scroller.current;
+    if (el) el.scrollTop = 0;
+  }, [topKey]);
 
   // Restore the scroll position once the list's size is known (as far as it goes, if
   // it's shorter now). And whenever the list's height changes: the browser may have

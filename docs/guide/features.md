@@ -47,6 +47,8 @@ each time.
   then those the description fits best. `tag:`, `file:`, `camera:`, `lens:` or
   `collection:` search one field only (`tag:"New York"`, quoted when it has spaces).
   New photos can be searched by description a few seconds after their preview is made.
+  A search starts afresh: the other filters go, the order is back to best match and the
+  grid to the top (add filters afterwards to narrow it).
 - Filter by camera, lens, ISO, focal length, aperture, file format (all RAW files, all
   images, or some formats), date, collection, rating range, flags, labels and tags. Tags can be combined: all of them, any of them, or excluded (from a tag's menu).
 - Save filters to come back to them.
