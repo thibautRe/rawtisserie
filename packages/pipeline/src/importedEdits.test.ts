@@ -14,6 +14,7 @@ import {
 } from './importedEdits.ts';
 import {
   AUTO_RECIPE_LABEL,
+  DEFAULT_PUSH,
   defaultEditParams,
   defaultModuleParams,
   findModule,
@@ -191,7 +192,9 @@ test('imports exposure, keeps what nothing imported decides, and reports every m
   assert.equal(imported.label, 'Imported from darktable');
   const exposures = imported.recipe.modules.filter((m) => m.kind === 'exposure');
   assert.equal(exposures.length, 2);
-  assert.ok(Math.abs((exposures[0]!.params as { ev: number }).ev - 1.7) < 1e-6);
+  // Theirs is absolute (+1, the camera's −0.7 taken back): ours comes after the push.
+  assert.ok(Math.abs((exposures[0]!.params as { ev: number }).ev - (1.7 - DEFAULT_PUSH)) < 1e-6);
+  assert.equal(imported.recipe.exposurePush, DEFAULT_PUSH);
   assert.equal(exposures[1]!.enabled, false);
   assert.equal(exposures[1]!.label, 'shadows');
   // Nothing of theirs decides it: the starting recipe's stays.
@@ -212,9 +215,20 @@ test("darktable's black level correction becomes ours", async () => {
   const text = sidecar([{ operation: 'exposure', modversion: 7, params: await exposure({ exposure: 1, black: 0.1 }) }]);
   const { recipe } = (await importEdits(text, { base: defaultEditParams, metadata }))!;
   const p = findModule(recipe, 'exposure')!.params;
-  // Theirs: (x − b) / (2^-ev − b); ours: (x − b) · 2^ev.
-  assert.ok(Math.abs(2 ** p.ev - 1 / (0.5 - 0.1)) < 1e-5);
-  assert.ok(Math.abs(p.black - 0.1) < 1e-6);
+  // Theirs: (x − b) / (2^-ev − b); ours: (x · 2^push − b′) · 2^ev, the same.
+  const push = 2 ** recipe.exposurePush!;
+  assert.ok(Math.abs(2 ** p.ev * push - 1 / (0.5 - 0.1)) < 1e-5);
+  assert.ok(Math.abs(p.black - 0.1 * push) < 1e-6);
+});
+
+test('without an exposure on there, the recipe has no push', async () => {
+  const text = sidecar([
+    { operation: 'exposure', modversion: 7, params: await exposure({ exposure: 1 }), enabled: false },
+  ]);
+  const { recipe } = (await importEdits(text, { base: defaultEditParams, metadata }))!;
+  // Theirs is kept, off, as set: on again, it renders as it would there.
+  assert.equal(recipe.exposurePush, undefined);
+  assert.deepEqual(recipe.modules.find((m) => m.kind === 'exposure')!.params, { ev: 1, black: 0 });
 });
 
 test('a module darktable never applied is left out', async () => {

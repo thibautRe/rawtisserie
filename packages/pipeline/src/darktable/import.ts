@@ -12,6 +12,7 @@ import {
   type ModuleInstance,
   type ModuleKind,
   freshId,
+  maskApplies,
   normalizeEditParams,
 } from '../params.ts';
 import type { ImportContext, ImportReportItem } from '../importedEdits.ts';
@@ -143,10 +144,12 @@ export async function importDarktable(
     } as ModuleInstance);
   }
 
+  const exposurePush = handPush(imported, base.exposurePush ?? 0);
   const recipe = normalizeEditParams({
     version: EDIT_PARAMS_VERSION,
     modules: [...kept, ...imported],
     shapes: { ...base.shapes, ...shapes },
+    exposurePush,
   });
   // Our pipeline's order isn't theirs: a raster mask reads modules before it only.
   const at = (id: string) => recipe.modules.findIndex((m) => m.id === id);
@@ -157,4 +160,22 @@ export async function importDarktable(
     r.report.status = r.report.status === 'mapped' ? 'approximated' : r.report.status;
   }
   return { recipe, items };
+}
+
+/**
+ * Their exposures are absolute (their own +0.7 EV default included), ours follow the
+ * recipe's push: the first imported exposure, on and unmasked, hands it over as a v8
+ * recipe does (`migratePush`: `ev` minus the push, `black` scaled by it). Otherwise the
+ * recipe has no push, so that theirs render as set. Returns the push.
+ */
+function handPush(imported: ModuleInstance[], push: number): number {
+  const at = imported.findIndex((m) => m.kind === 'exposure');
+  const first = imported[at];
+  // Without one on (exposure is always theirs), their image had no push either.
+  if (first?.kind !== 'exposure' || !first.enabled || maskApplies(first)) return 0;
+  imported[at] = {
+    ...first,
+    params: { ...first.params, ev: first.params.ev - push, black: first.params.black * 2 ** push },
+  };
+  return push;
 }

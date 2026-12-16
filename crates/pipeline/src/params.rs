@@ -32,7 +32,18 @@ pub use crate::shapes::Shape;
 /// v7: colour balance replaces colour (saturation/vibrance) and shadows/highlights.
 /// v8: colour balance's global chroma, saturation and brilliance are added to each
 ///     range's (the ranges' weights add up to 1, so it looks the same).
-pub const CURRENT_VERSION: u32 = 8;
+/// v9: a RAW file's +0.7 EV push is the recipe's hidden `exposure_push`, no longer in the
+///     first exposure instance's `ev` (which now starts at the camera's compensation).
+pub const CURRENT_VERSION: u32 = 9;
+
+/// The push a RAW file's recipe starts with (Ansel's default exposure for RAW files: cameras
+/// keep highlight headroom that their JPEG engines brighten back). Not shown: the exposure
+/// slider starts at 0, the camera's own exposure.
+pub const DEFAULT_PUSH: f32 = 0.7;
+
+/// Before v9, a new RAW recipe's first exposure carried the push (and an exposure without
+/// `ev` meant it).
+pub(crate) const V8_EXPOSURE_EV: f64 = 0.7;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "Value")]
@@ -44,6 +55,16 @@ pub struct EditParams {
     /// ones are kept; left out of the JSON when there are none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub shapes: BTreeMap<String, Shape>,
+    /// EV applied at the exposure stage, before every exposure instance (a gain of its
+    /// own, applied whether or not there are any): [`DEFAULT_PUSH`] for a RAW file, 0
+    /// for other images and for older recipes whose first exposure didn't carry it (see
+    /// [`migrate_push`]). Hidden from the user. Left out of the JSON when 0.
+    #[serde(rename = "exposurePush", default, skip_serializing_if = "is_zero")]
+    pub exposure_push: f32,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -247,12 +268,17 @@ impl ModuleKind {
 }
 
 /// The recipe a new image starts with: Ansel's defaults for RAW files, a +0.7 EV
-/// exposure push, white balance as shot (colour calibration), colour balance's
+/// push (hidden: [`DEFAULT_PUSH`]) and exposure at 0, white balance as shot (colour calibration), colour balance's
 /// "Colorfulness: standard" preset and filmic, marked for its auto-tune (whoever has
 /// the image runs it; renderers ignore the mark). Must match `defaultEditParams` in TS.
 impl Default for EditParams {
     fn default() -> Self {
-        let mut params = Self { version: CURRENT_VERSION, modules: Vec::new(), shapes: BTreeMap::new() };
+        let mut params = Self {
+            version: CURRENT_VERSION,
+            modules: Vec::new(),
+            shapes: BTreeMap::new(),
+            exposure_push: DEFAULT_PUSH,
+        };
         params.add(Exposure::default());
         params.add(ColorCalibration::default());
         params.add(ColorBalance { saturation: [0.45, 0.2, 0.2], ..ColorBalance::default() });
@@ -269,7 +295,7 @@ impl EditParams {
     /// `defaultRecipe` in TS without lensfun's database (which only TS reads).
     pub fn default_for(metadata: &PhotoMetadata) -> Self {
         if metadata.image_format.is_some() {
-            return Self { modules: Vec::new(), ..Self::default() };
+            return Self { modules: Vec::new(), exposure_push: 0.0, ..Self::default() };
         }
         let mut params = Self::default();
         if metadata.lens_correction.is_some() {
@@ -341,6 +367,9 @@ impl EditParams {
     /// `normalizeEditParams` in TS.
     pub fn normalize(&mut self) {
         self.version = CURRENT_VERSION;
+        if !self.exposure_push.is_finite() {
+            self.exposure_push = 0.0;
+        }
         let mut seen = std::collections::HashSet::new();
         self.modules.retain(|m| !m.module.kind().single_instance() || seen.insert(m.module.kind()));
         for m in &mut self.modules {
@@ -473,6 +502,9 @@ impl TryFrom<Value> for EditParams {
         migrate_filmic(&mut json);
         migrate_multiple_exposure(&mut json);
         let version = json.get("version").and_then(Value::as_u64).unwrap_or(0);
+        if version < 9 {
+            legacy_exposure_ev(&mut json);
+        }
         let white_balance = if version < 6 { take_white_balance(&mut json) } else { Vec::new() };
         if version < 7 {
             migrate_color_balance(&mut json);
@@ -499,7 +531,8 @@ impl TryFrom<Value> for EditParams {
                 Some(Value::Null) | None => BTreeMap::new(),
                 Some(shapes) => BTreeMap::<String, Shape>::deserialize(shapes)?,
             };
-            EditParams { version: CURRENT_VERSION, modules, shapes }
+            let exposure_push = json.get("exposurePush").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+            EditParams { version: CURRENT_VERSION, modules, shapes, exposure_push }
         } else {
             serde_json::from_value::<v2::EditParams>(json)?.into()
         };
@@ -514,6 +547,9 @@ impl TryFrom<Value> for EditParams {
                 mask: None,
                 auto_tune: false,
             });
+        }
+        if version < 9 {
+            migrate_push(&mut params);
         }
         params.normalize();
         Ok(params)
@@ -656,7 +692,7 @@ fn migrate_multiple_exposure(json: &mut Value) {
             if !params.is_object() {
                 *params = Value::Object(Default::default());
             }
-            let ev = params.get("ev").and_then(Value::as_f64).unwrap_or(f64::from(Exposure::default().ev));
+            let ev = params.get("ev").and_then(Value::as_f64).unwrap_or(V8_EXPOSURE_EV);
             params["ev"] = round(ev + gain).into();
         }
         at => {
@@ -667,6 +703,45 @@ fn migrate_multiple_exposure(json: &mut Value) {
             modules.insert(at.unwrap_or(modules.len()), added);
         }
     }
+}
+
+/// Before v9, an exposure without `ev` had the default push: written out, since the default
+/// is now 0. Must match `legacyExposureEv` in TS.
+fn legacy_exposure_ev(json: &mut Value) {
+    let Some(modules) = json.get_mut("modules").and_then(Value::as_array_mut) else { return };
+    for m in modules {
+        if m.get("kind").and_then(Value::as_str) != Some("exposure") {
+            continue;
+        }
+        match m.get_mut("params") {
+            Some(Value::Object(p)) => {
+                p.entry("ev").or_insert(V8_EXPOSURE_EV.into());
+            }
+            _ => m["params"] = serde_json::json!({ "ev": V8_EXPOSURE_EV }),
+        }
+    }
+}
+
+/// v9: a RAW recipe (one with filmic, which other images never have) whose first exposure
+/// instance is on and unmasked hands its push to `exposure_push` (+0.7 EV, applied before
+/// it): its `ev` loses 0.7, and its black offset, now subtracted after the push, is scaled
+/// by it. The same image. Others keep their instances as they are, without a push. Rounded
+/// (`ev` to 1e-4, `black` to 1e-6) so that TS (`migratePush`) gives the same numbers.
+pub(crate) fn migrate_push(params: &mut EditParams) {
+    params.exposure_push = 0.0;
+    if !params.modules.iter().any(|m| m.module.kind() == ModuleKind::Filmic) {
+        return;
+    }
+    let Some(first) = params.modules.iter_mut().find(|m| m.module.kind() == ModuleKind::Exposure) else { return };
+    if !first.enabled || crate::ops::mask::active(first).is_some() {
+        return;
+    }
+    let Module::Exposure(e) = &mut first.module else { unreachable!("an exposure instance") };
+    let gain = 2f64.powf(V8_EXPOSURE_EV);
+    // `+ 0.0`: never −0.
+    e.ev = (((f64::from(e.ev) - V8_EXPOSURE_EV) * 1e4).round() / 1e4 + 0.0) as f32;
+    e.black = ((f64::from(e.black) * gain * 1e6).round() / 1e6 + 0.0) as f32;
+    params.exposure_push = DEFAULT_PUSH;
 }
 
 /// Where a module instance applies (roadmap 4.5), 0 … 1 per pixel: its output is
@@ -1002,22 +1077,22 @@ pub enum TcaModel {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Exposure {
-    /// Exposure compensation in EV. RAW files are usually exposed to protect
-    /// highlights, so like Ansel we default to a small push.
+    /// Exposure compensation in EV, from the camera's own exposure (a RAW file's push,
+    /// [`EditParams::exposure_push`], comes before it).
     pub ev: f32,
-    /// Scene-linear black level offset, subtracted before the exposure gain.
+    /// Scene-linear black level offset, subtracted before the exposure gain (after the push).
     pub black: f32,
 }
 
 impl Default for Exposure {
     fn default() -> Self {
-        Self { ev: 0.7, black: 0.0 }
+        Self { ev: 0.0, black: 0.0 }
     }
 }
 
-/// A new photo's exposure: the default push, plus the exposure compensation the camera
-/// was set to taken back (Ansel's "compensate camera exposure", in the slider itself): a
-/// photo shot at −0.3 EV starts at +1.0 EV. Mirrored by TS `defaultExposure`.
+/// A new photo's exposure: the exposure compensation the camera was set to, taken back
+/// (Ansel's "compensate camera exposure", in the slider itself): a photo shot at −0.3 EV
+/// starts at +0.3 EV, on top of the hidden push. Mirrored by TS `defaultExposure`.
 pub fn default_exposure(exposure_bias: Option<f64>) -> f32 {
     let bias = exposure_bias.filter(|b| b.is_finite()).unwrap_or(0.0).clamp(-5.0, 5.0);
     (((Exposure::default().ev as f64 - bias) * 100.0).round() / 100.0) as f32
@@ -2297,7 +2372,8 @@ mod tests {
         );
         assert_eq!(p.modules[1].id, "colorCalibration");
         assert_eq!(p.modules[0].id, "exposure");
-        assert_eq!(p.get::<Exposure>().unwrap().ev, 0.7);
+        assert_eq!(p.get::<Exposure>().unwrap().ev, 0.0);
+        assert_eq!(p.exposure_push, 0.7);
         assert_eq!(p.get::<ColorBalance>().unwrap().saturation, [0.45, 0.2, 0.2]);
         assert_eq!(p.get::<Filmic>(), Some(&Filmic::default()));
     }
@@ -2324,9 +2400,10 @@ mod tests {
     #[test]
     fn default_for_compensates_the_cameras_exposure() {
         let under = PhotoMetadata { exposure_bias: Some(-0.3), ..Default::default() };
-        assert_eq!(EditParams::default_for(&under).get::<Exposure>().unwrap().ev, 1.0);
+        assert_eq!(EditParams::default_for(&under).get::<Exposure>().unwrap().ev, 0.3);
+        assert_eq!(EditParams::default_for(&under).exposure_push, 0.7);
         let over = PhotoMetadata { exposure_bias: Some(1.0 / 3.0), ..Default::default() };
-        assert_eq!(EditParams::default_for(&over).get::<Exposure>().unwrap().ev, 0.37);
+        assert_eq!(EditParams::default_for(&over).get::<Exposure>().unwrap().ev, -0.33);
         let none = PhotoMetadata { exposure_bias: Some(0.0), ..Default::default() };
         assert_eq!(EditParams::default_for(&none), EditParams::default());
     }
@@ -2356,7 +2433,7 @@ mod tests {
         let json = serde_json::to_string(&p).unwrap();
         assert!(
             json.starts_with(
-                r#"{"version":8,"modules":[{"id":"glow","label":null,"enabled":true,"kind":"glow","params":"#
+                r#"{"version":9,"modules":[{"id":"glow","label":null,"enabled":true,"kind":"glow","params":"#
             ),
             "{json}"
         );
@@ -2373,7 +2450,9 @@ mod tests {
             kinds(&p),
             [ModuleKind::Glow, ModuleKind::Exposure, ModuleKind::ColorCalibration, ModuleKind::Filmic]
         );
-        assert_eq!(p.get::<Exposure>(), Some(&Exposure { ev: 0.7, black: 0.01 }));
+        // The push moved out of the first exposure: its black, now after it, scaled by it.
+        assert_eq!(p.get::<Exposure>(), Some(&Exposure { ev: 0.0, black: 0.016245 }));
+        assert_eq!(p.exposure_push, 0.7);
         assert_eq!(p.get::<Filmic>().unwrap().bleach, Bleach::Extra);
         assert!(p.modules.iter().all(|m| m.enabled && m.label.is_none()));
     }
@@ -2501,7 +2580,8 @@ mod tests {
             [ModuleKind::Geometry, ModuleKind::Exposure, ModuleKind::ColorCalibration, ModuleKind::Filmic]
         );
         assert_eq!(p.get::<Geometry>().unwrap().rotation, 1);
-        assert_eq!(p.get::<Exposure>(), Some(&Exposure { ev: 1.5, black: 0.0 }));
+        assert_eq!(p.get::<Exposure>(), Some(&Exposure { ev: 0.8, black: 0.0 }));
+        assert_eq!(p.exposure_push, 0.7);
         assert_eq!(p.get::<Filmic>(), None);
         let filmic = &p.modules[3];
         assert!(!filmic.enabled);
@@ -2701,9 +2781,55 @@ mod tests {
     }
 
     #[test]
+    fn v8_recipes_hand_their_push_to_the_recipe() {
+        let read =
+            |modules: Value| EditParams::try_from(serde_json::json!({ "version": 8, "modules": modules })).unwrap();
+        let filmic = serde_json::json!({ "kind": "filmic" });
+        let exposures = |p: &EditParams| {
+            p.modules.iter().filter_map(|m| Exposure::get(&m.module).map(|e| (e.ev, e.black))).collect::<Vec<_>>()
+        };
+        // The first exposure, on and unmasked, of a RAW recipe (one with filmic, even off).
+        let p = read(serde_json::json!([
+            { "kind": "exposure", "params": { "ev": 1.23 } },
+            { "kind": "exposure", "params": { "ev": 0.5 } },
+            { "kind": "filmic", "enabled": false },
+        ]));
+        assert_eq!((p.exposure_push, exposures(&p)), (0.7, vec![(0.53, 0.0), (0.5, 0.0)]));
+        // Without `ev`, it had the push.
+        let p = read(serde_json::json!([{ "kind": "exposure", "params": {} }, filmic]));
+        assert_eq!((p.exposure_push, exposures(&p)), (0.7, vec![(0.0, 0.0)]));
+        // Off, masked, or not a RAW recipe: as it was, without a push.
+        let mask = serde_json::json!({ "luminance": [0.0, 0.1, 0.5, 0.6] });
+        for modules in [
+            serde_json::json!([{ "kind": "exposure", "enabled": false, "params": { "ev": 1.0 } }, filmic]),
+            serde_json::json!([{ "kind": "exposure", "params": { "ev": 1.0 }, "mask": mask }, filmic]),
+            serde_json::json!([{ "kind": "exposure", "params": { "ev": 1.0 } }]),
+        ] {
+            let p = read(modules);
+            assert_eq!((p.exposure_push, exposures(&p)[0]), (0.0, (1.0, 0.0)));
+        }
+        // v9 recipes are read as they are.
+        let p = EditParams::try_from(serde_json::json!({
+            "version": 9, "exposurePush": 0.7, "modules": [{ "kind": "exposure", "params": { "ev": 0.2 } }, filmic],
+        }))
+        .unwrap();
+        assert_eq!((p.exposure_push, exposures(&p)), (0.7, vec![(0.2, 0.0)]));
+        assert!(serde_json::to_string(&p).unwrap().contains(r#""exposurePush":0.7"#));
+        assert!(
+            !serde_json::to_string(&EditParams::default_for(&PhotoMetadata {
+                image_format: Some("jpeg".into()),
+                ..Default::default()
+            }))
+            .unwrap()
+            .contains("exposurePush")
+        );
+    }
+
+    #[test]
     fn migrates_v1() {
         let p = EditParams::from_json(r#"{"version":1,"exposure":{"ev":1.0},"toneMap":{"contrast":2}}"#).unwrap();
-        assert_eq!(p.get::<Exposure>().unwrap().ev, 1.0);
+        assert_eq!(p.get::<Exposure>().unwrap().ev, 0.3);
+        assert_eq!(p.exposure_push, 0.7);
         assert_eq!(p.get::<Filmic>(), Some(&Filmic::default()));
     }
 }

@@ -86,6 +86,7 @@ impl Developer {
                 version: params.version,
                 modules: params.modules[..at].to_vec(),
                 shapes: params.shapes.clone(),
+                exposure_push: params.exposure_push,
             };
             let input = self.point_ops.input_ops(&before, as_shot).adjust_image(&pixel, &planes)[0];
             let read = match (tone, balance) {
@@ -147,6 +148,7 @@ impl Developer {
                 version: params.version,
                 modules: params.modules[..at].to_vec(),
                 shapes: params.shapes.clone(),
+                exposure_push: params.exposure_push,
             };
             self.point_ops.input_ops(&before, as_shot)
         });

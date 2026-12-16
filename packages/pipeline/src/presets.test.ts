@@ -542,3 +542,29 @@ test('colour primaries presets saved with the six named apply as the six colours
   );
   assert.equal(p.whiteLevel, 3);
 });
+
+test('v8 exposures in presets and styles lose the push where it was theirs', () => {
+  // A style's first exposure replacing one replaced the recipe's first, push included;
+  // appended ones started at 0.
+  const style = normalizeStyle({
+    version: 8,
+    modules: [
+      { kind: 'exposure', params: { ev: 1.2, black: 0.01 }, mode: 'replace' },
+      { kind: 'exposure', params: { ev: 0.5 }, mode: 'append' },
+    ],
+  });
+  assert.deepEqual(
+    style.modules.map((m) => m.params),
+    [
+      { ev: 0.5, black: 0.016245 },
+      { ev: 0.5, black: 0 },
+    ],
+  );
+  // Applied, the recipe's push stays.
+  assert.equal(applyStyle(defaultEditParams, style).exposurePush, defaultEditParams.exposurePush);
+  // A module preset: unmasked, a first instance's; masked, another's.
+  assert.equal(normalizeModulePreset('exposure', { version: 8, params: { ev: 1 } }).params.ev, 0.3);
+  const masked = { version: 8, params: { ev: 1 }, mask: { luminance: [0, 0.1, 0.4, 0.5] } };
+  assert.equal(normalizeModulePreset('exposure', masked).params.ev, 1);
+  assert.equal(normalizeModulePreset('exposure', { version: 9, params: { ev: 1 } }).params.ev, 1);
+});

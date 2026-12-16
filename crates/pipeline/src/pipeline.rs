@@ -364,6 +364,8 @@ struct PointMasksKey {
     /// In pipeline order: each one's instance id, the enabled point modules before it,
     /// and what it is.
     masks: Vec<(String, Vec<ModuleInstance>, PointMask)>,
+    /// The push before those modules ([`EditParams::exposure_push`]).
+    push: f32,
 }
 
 /// A plane computed on a point module's input.
@@ -1176,8 +1178,12 @@ impl Developer {
             slot.detail.as_ref().map(|d| d.sources.clone()).unwrap_or_default();
         for (id, before, m) in &key.masks {
             let mut input_ops = || {
-                let before =
-                    EditParams { version: params.version, modules: before.clone(), shapes: params.shapes.clone() };
+                let before = EditParams {
+                    version: params.version,
+                    modules: before.clone(),
+                    shapes: params.shapes.clone(),
+                    exposure_push: key.push,
+                };
                 self.point_ops.input_ops(&before, self.photo.as_shot_illuminant)
             };
             let m = match m {
@@ -1343,6 +1349,7 @@ impl Developer {
             version: params.version,
             modules: params.modules[..at].to_vec(),
             shapes: params.shapes.clone(),
+            exposure_push: params.exposure_push,
         };
         let ops = self.point_ops.input_ops(&before, as_shot);
         let (img, masks) = self.output();
@@ -1378,6 +1385,7 @@ impl Developer {
             version: params.version,
             modules: params.modules[..at].to_vec(),
             shapes: params.shapes.clone(),
+            exposure_push: params.exposure_push,
         };
         let ops = (!spatial).then(|| self.point_ops.input_ops(&before, as_shot));
         let (img, masks) = self.output();
@@ -1572,6 +1580,7 @@ impl Developer {
             version: params.version,
             modules: params.modules[..at].to_vec(),
             shapes: params.shapes.clone(),
+            exposure_push: params.exposure_push,
         };
         let ops = self.point_ops.ops(&before, self.photo.as_shot_illuminant, None);
         // The spatial modules all come before calibration: same image, from cache.
@@ -1718,7 +1727,13 @@ fn point_masks_key(params: &EditParams, plan: &Plan, geometry: GeometryKey) -> O
             })
         })
         .collect();
-    (!masks.is_empty()).then(|| PointMasksKey { geometry, steps: plan.steps.clone(), drawn: plan.drawn.clone(), masks })
+    (!masks.is_empty()).then(|| PointMasksKey {
+        geometry,
+        steps: plan.steps.clone(),
+        drawn: plan.drawn.clone(),
+        masks,
+        push: params.exposure_push,
+    })
 }
 
 impl DetailOp {

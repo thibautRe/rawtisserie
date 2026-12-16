@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
+  DEFAULT_PUSH,
   EDIT_PARAMS_VERSION,
   MODULE_KINDS,
   defaultEditParams,
@@ -73,11 +74,13 @@ test('defaultRecipe matches Rust', () => {
 test("a new photo's exposure takes back the camera's compensation", () => {
   const ev = (exposureBias: number | null) =>
     defaultRecipe({ exposureBias }).modules.find((m) => m.kind === 'exposure')!.params;
-  assert.deepEqual(ev(-0.3), { ev: 1, black: 0 });
-  assert.equal(ev(1).ev, -0.3);
-  assert.equal(ev(null).ev, 0.7);
+  assert.deepEqual(ev(-0.3), { ev: 0.3, black: 0 });
+  assert.equal(ev(1).ev, -1);
+  assert.equal(ev(null).ev, 0);
+  // On top of the push, hidden.
+  assert.equal(defaultRecipe({ exposureBias: -0.3 }).exposurePush, DEFAULT_PUSH);
   // The default recipe itself is left alone.
-  assert.equal(defaultEditParams.modules.find((m) => m.kind === 'exposure')!.params.ev, 0.7);
+  assert.equal(defaultEditParams.modules.find((m) => m.kind === 'exposure')!.params.ev, 0);
 });
 
 test('an image that is not a RAW file starts empty and has no filmic or lens correction', () => {
@@ -110,6 +113,28 @@ test('an image that is not a RAW file starts empty and has no filmic or lens cor
 
 /** Recipes on which TypeScript and Rust must agree. */
 const samples: unknown[] = [
+  // v8 exposures: the push goes to the recipe, or stays (off, masked, no filmic); v9 as is.
+  {
+    version: 8,
+    modules: [
+      { kind: 'exposure', params: { ev: 1.23, black: 0.01 } },
+      { kind: 'exposure', params: { ev: 0.5 } },
+      { kind: 'filmic', enabled: false },
+    ],
+  },
+  { version: 8, modules: [{ kind: 'exposure', params: {} }, { kind: 'filmic' }] },
+  { version: 8, modules: [{ kind: 'exposure', enabled: false, params: { ev: 1 } }, { kind: 'filmic' }] },
+  {
+    version: 8,
+    modules: [
+      { kind: 'exposure', params: { ev: 1 }, mask: { luminance: [0, 0.1, 0.5, 0.6] } },
+      { kind: 'exposure', params: { ev: 0.3 } },
+      { kind: 'filmic' },
+    ],
+  },
+  { version: 8, modules: [{ kind: 'exposure', params: { ev: 0.7 } }] },
+  { version: 2, exposure: { black: 0.02 } },
+  { version: 9, exposurePush: 0.7, modules: [{ kind: 'exposure', params: { ev: -0.3 } }, { kind: 'filmic' }] },
   // Raster shapes: in masks, not in retouch spots (roadmap 4.15).
   {
     version: 8,
@@ -583,7 +608,9 @@ test('normalizeEditParams fills gaps and ignores junk', () => {
     p.modules.map((m) => m.kind),
     ['exposure', 'colorCalibration', 'colorBalance', 'filmic'],
   );
-  assert.deepEqual(findModule(p, 'exposure')!.params, { ev: 2, black: 0 });
+  // v8 and before: the push goes to the recipe.
+  assert.deepEqual(findModule(p, 'exposure')!.params, { ev: 1.3, black: 0 });
+  assert.equal(p.exposurePush, DEFAULT_PUSH);
   // A v3–v6 colour instance with junk becomes a neutral colour balance, with the ranges of v7.
   assert.deepEqual(findModule(p, 'colorBalance')!.params, legacyBalance);
   assert.equal(findModule(p, 'filmic')!.params.bleach, 'medium');
@@ -661,14 +688,14 @@ test('updateModule adds missing instances in pipeline order', () => {
   );
   assert.deepEqual(findModule(p, 'glow')!.params, { ...defaultModuleParams.glow, strength: 0.5 });
   assert.equal(findModule(p, 'exposure')!.params.ev, 1);
-  assert.equal(findModule(defaultEditParams, 'exposure')!.params.ev, 0.7, 'the input is not modified');
+  assert.equal(findModule(defaultEditParams, 'exposure')!.params.ev, 0, 'the input is not modified');
   assert.deepEqual(normalizeEditParams(p), p);
 });
 
 test('resetModule and isModuleModified compare with the original', () => {
   let p = updateModule(defaultEditParams, 'glow', { params: { strength: 0.5 } });
   p = updateModule(p, 'filmic', { enabled: false });
-  p = updateModule(p, 'exposure', { params: { ev: 0.7 } });
+  p = updateModule(p, 'exposure', { params: { ev: 0 } });
   assert.deepEqual(
     ['glow', 'exposure', 'filmic', 'diffuse'].map((k) => isModuleModified(p, k as 'glow')),
     [true, false, true, false],

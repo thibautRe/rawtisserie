@@ -183,6 +183,7 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 - [3.7 Diffuse and sharpen](ROADMAP-ARCHIVE.md#37-diffuse-and-sharpen-l--done)
 - [3.8 Perspective correction and vertical alignment](ROADMAP-ARCHIVE.md#38-perspective-correction-and-vertical-alignment-l--done)
 - [3.9 Better demosaicing at full resolution](ROADMAP-ARCHIVE.md#39-better-demosaicing-at-full-resolution-ml--done)
+- [3.11 Exposure from the camera's, the push hidden](ROADMAP-ARCHIVE.md#311-exposure-from-the-cameras-the-push-hidden-l--done)
 
 ### 3.10 More embedded lens data (M)
 
@@ -318,8 +319,8 @@ every colour movable and removable. Open:
 > Applying a preset switches the instance on; a preset or style is always its own history
 > entry ("Filmic: preset High contrast", "Style: B&W"). Styles store full instances
 > without ids. "Append" adds them as new instances, but single-instance kinds still
-> replace theirs. Appending a style that has a first exposure or colour calibration adds
-> its +0.7 EV push or white balance a second time. Saving under an existing
+> replace theirs. Appending a style that has a first colour calibration adds its white
+> balance a second time (exposure no longer: 3.11). Saving under an existing
 > name replaces that preset (unique per user, kind and module kind). No `position`
 > column: lists are sorted by name. Payloads carry `version` and are normalised on read,
 > so a future recipe migration must cover them too. Without an account, only built-in

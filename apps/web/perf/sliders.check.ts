@@ -156,7 +156,7 @@ test('a double click resets, but not when its second press drags', async () => {
   // A double click in place still resets.
   await page.mouse.dblclick(at(0.75), y);
   await settle();
-  assert.equal(await value(exposure), 0.7);
+  assert.equal(await value(exposure), 0);
 });
 
 test('a click on a detent commits', async () => {

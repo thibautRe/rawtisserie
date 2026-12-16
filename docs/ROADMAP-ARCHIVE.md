@@ -645,6 +645,21 @@ weakest on X-Trans. Only the full-resolution path changes; binning stays.
 - **Feedback (2026-11-17, NOTES.md):** the pattern bilinear leaves is too visible at
   100 %: this is the next image-quality item after 3.5.
 
+### 3.11 Exposure from the camera's, the push hidden (L) — done
+
+> **Done** 2026-12-16 (edit params v9). A RAW file's +0.7 EV push (Ansel's default, which
+> filmic's defaults go with) is the recipe's `exposurePush`, applied at the exposure
+> stage before every exposure instance, and never shown: the exposure slider is relative
+> to the camera's exposure, 0 by default, the camera's compensation taken back for a new
+> photo (−0.3 EV shot: +0.3). Other images have no push. Recipes before v9 are migrated
+> when read, to the same image, nothing rewritten or rendered again: a RAW recipe (one
+> with filmic) whose first exposure is on and unmasked hands its push over (`ev` − 0.7,
+> `black` × 2^0.7, now subtracted after the push); others keep theirs without a push, so a
+> history may have entries of both. Styles drop the push from their first `replace`
+> exposure, module presets from an unmasked exposure (a masked one most likely came from
+> another instance, which started at 0), darktable imports from their first exposure.
+> Transfers are `PROTOCOL` 2: an older server would drop the push.
+
 ## M4 — Creative control
 
 ### 4.1 Multiple instances of a module (S–M) — done

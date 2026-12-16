@@ -2159,7 +2159,7 @@ test(
     await page.getByRole('menuitem', { name: 'Vignette' }).click({ modifiers: ['Shift'] });
     await page.waitForFunction(() => document.querySelectorAll('[data-instance^="exposure"]').length === 2);
     // The photo's own exposure is left alone.
-    assert.match((await exposures().first().textContent()) ?? '', /0\.70/);
+    assert.match((await exposures().first().textContent()) ?? '', /0\.00 EV/);
     await page.getByRole('button', { name: /Styles/ }).click();
     await page.getByRole('menuitem', { name: 'Vignette' }).click();
     await page.waitForFunction(() => document.querySelectorAll('[data-instance^="exposure"]').length === 3);

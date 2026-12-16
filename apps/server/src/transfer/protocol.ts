@@ -8,7 +8,8 @@ import { MAX_IMPORTED_EDITS_LENGTH } from '@rawtisserie/pipeline';
 import { CollectionPath } from '../photos/collections.ts';
 import { HistoryEntryInput, Sha256, VersionPatch } from '../photos/routes.ts';
 
-export const PROTOCOL = 1;
+/** 2: recipes of edit params v9 (`exposurePush`, which an older receiver would drop). */
+export const PROTOCOL = 2;
 
 /** `GET /api/transfer/hello`: who's there. */
 export const Hello = z.object({

@@ -425,8 +425,8 @@ export function Demo() {
                   min={-3}
                   max={4}
                   step={0.05}
-                  value={exposure?.ev ?? 0.7}
-                  defaultValue={startOf('exposure')?.ev ?? 0.7}
+                  value={exposure?.ev ?? 0}
+                  defaultValue={startOf('exposure')?.ev ?? 0}
                   format={signed(2, ' EV')}
                   track={tracks.grey}
                   disabled={disabled}

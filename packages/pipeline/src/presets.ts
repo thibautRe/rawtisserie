@@ -42,6 +42,7 @@ import {
   defaultModuleParams,
   freshId,
   mapMaskShapeRefs,
+  maskApplies,
   maskParams,
   maskShapeRefs,
   moduleParams,
@@ -52,6 +53,7 @@ import {
   sortedShapes,
   updateInstance,
   withUsedShapes,
+  withoutPush,
 } from './params.ts';
 import { type Shape, freshShapeId, isRasterShape, normalizeShape } from './shapes.ts';
 import { type MixerPrimaries, RGB_WHITE, mixerRows, primariesToMatrix } from './mixer.ts';
@@ -272,6 +274,17 @@ export function normalizeModulePreset<K extends ModuleKind>(kind: K, input: unkn
     if (shape) shapes[id] = shape;
   }
   const mask = isObject(input) && isObject(input.mask) ? maskParams(input.mask) : undefined;
+  const version = isObject(input) && typeof input.version === 'number' ? input.version : EDIT_PARAMS_VERSION;
+  // v8: an unmasked exposure's was a first instance's, push included (`withoutPush`); a
+  // masked one, most likely another instance's, started at 0.
+  if (
+    kind === 'exposure' &&
+    version < 9 &&
+    !maskApplies({ kind, mask }) &&
+    isObject(params) &&
+    typeof params.ev === 'number'
+  )
+    params = withoutPush({ ev: params.ev, black: typeof params.black === 'number' ? params.black : 0 });
   return withShapes(
     kind,
     presetParams(kind, params, 'given'),
@@ -379,12 +392,16 @@ export function normalizeStyle(input: unknown): StylePayload {
   // Tagged with their index, so that their mode and groups can be found after normalising
   // (which drops invalid instances and sorts them).
   const tagged = rawModules.map((m, i) => (isObject(m) ? { ...m, id: `style-${i}` } : m));
-  const { modules, shapes } = normalizeEditParams({ version, modules: tagged, shapes: raw.shapes });
+  const { modules, shapes } = normalizeEditParams({ version, modules: tagged, shapes: raw.shapes }, true);
   const styled = modules.map((m) => {
     // Instances added by a migration have no source.
     const source = m.id.startsWith('style-') ? rawModules[Number(m.id.slice(6))] : undefined;
     return isObject(source) ? styleInstance(m, source.mode, source.groups) : styleInstance(m, 'replace', undefined);
   });
+  // v8: the first exposure replacing one replaced the recipe's first, push included
+  // (`withoutPush`); appended ones started at 0.
+  const first = version < 9 ? styled.find((m) => m.kind === 'exposure' && m.mode === 'replace') : undefined;
+  if (first?.kind === 'exposure') first.params = withoutPush(first.params);
   const payload: StylePayload = { version: EDIT_PARAMS_VERSION, modules: styled };
   // Raster shapes name instances by their place, which normalising may have changed.
   const places = new Map(modules.map((m, i) => [m.id, styleSource(i)]));
@@ -577,7 +594,12 @@ export function applyStyle(recipe: EditParams, style: StylePayload, appendAll = 
     sources,
   );
   const modules = [...kept, ...fresh];
-  return normalizeEditParams({ version: EDIT_PARAMS_VERSION, modules, shapes: { ...shapes, ...renamed } });
+  return normalizeEditParams({
+    version: EDIT_PARAMS_VERSION,
+    modules,
+    shapes: { ...shapes, ...renamed },
+    exposurePush: recipe.exposurePush,
+  });
 }
 
 const builtIn = <K extends ModuleKind>(

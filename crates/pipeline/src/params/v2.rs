@@ -26,10 +26,24 @@ struct ShadowsHighlights {
     highlights: f32,
 }
 
+/// v1–v8 exposure: a RAW file's push was in its `ev` (the default).
+#[derive(Deserialize)]
+#[serde(default)]
+struct ExposureV2 {
+    ev: f32,
+    black: f32,
+}
+
+impl Default for ExposureV2 {
+    fn default() -> Self {
+        Self { ev: super::V8_EXPOSURE_EV as f32, black: 0.0 }
+    }
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct EditParams {
-    exposure: Exposure,
+    exposure: ExposureV2,
     color: Color,
     shadows_highlights: ShadowsHighlights,
     filmic: FilmicV2,
@@ -69,7 +83,7 @@ impl From<EditParams> for super::EditParams {
         if v2.geometry != Geometry::default() {
             push(true, v2.geometry.into());
         }
-        push(true, v2.exposure.into());
+        push(true, Exposure { ev: v2.exposure.ev, black: v2.exposure.black }.into());
         // As in v3–v6 recipes (`migrate_color_balance`).
         if v2.color != Color::default() {
             push(true, ColorBalance::from_color(v2.color.saturation, v2.color.vibrance).into());
@@ -79,6 +93,6 @@ impl From<EditParams> for super::EditParams {
             push(true, ColorBalance::from_shadows_highlights(sh.shadows, sh.highlights).into());
         }
         push(v2.filmic.enabled, v2.filmic.params.into());
-        super::EditParams { version: super::CURRENT_VERSION, modules, shapes: Default::default() }
+        super::EditParams { version: super::CURRENT_VERSION, modules, shapes: Default::default(), exposure_push: 0.0 }
     }
 }

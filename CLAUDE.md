@@ -585,6 +585,13 @@ documentation site) are in docs/guide/.
   `/api/originals/:sha256/fast`), its original after the swap; `Layer::key` tells them
   apart (`fast_block`). The app
   says "Fast mode" and "High-res", never "proxy". In a browser: `test:library`'s Fast mode cases.
+- A RAW file's +0.7 EV push is the recipe's hidden `exposurePush` (roadmap 3.11), a gain
+  at the start of the point chain, before every exposure instance: exposure's `ev` is
+  relative to the camera's. Anything that makes a recipe from another keeps it (spread
+  the recipe, or pass it on: `normalize`'s `push`), images have none (`forPhoto`), and
+  the partial recipes that measure a module's input carry it for kinds from exposure on
+  (and `PointMasksKey` has it). v8 exposures are migrated by `migratePush` ↔
+  `migrate_push`; styles and presets by their own rules (`withoutPush`).
 - White balance is colour calibration's job: the base image is balanced for D65 light
   (camera reference multipliers), and every recipe has a `colorCalibration` instance
   adapting from the as-shot light. A recipe without it renders D65-balanced colours.
@@ -611,7 +618,7 @@ documentation site) are in docs/guide/.
   previews, and the server's render and zoom workers (`RenderSource.exposures`).
   The photo is chosen with `PhotoPicker` (roadmap 4.16), the library's grid and filters
   over its own state (`useStateSearch`): anything new that chooses a photo uses it.
-- Edit params are versioned (`CURRENT_VERSION` / `EDIT_PARAMS_VERSION`, currently 8).
+- Edit params are versioned (`CURRENT_VERSION` / `EDIT_PARAMS_VERSION`, currently 9).
   Breaking look changes add a migration that sets `render_status = 'pending'` so
   library previews are re-rendered, with `render_background = true`: the render queue
   takes those only when nothing else waits, most recent captures first (`Lanes`).

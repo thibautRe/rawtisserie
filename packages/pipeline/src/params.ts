@@ -192,9 +192,13 @@ export interface ModuleParams {
     colorfulness: number;
   };
   exposure: {
-    /** Exposure compensation, EV. */
+    /**
+     * Exposure compensation, EV, from the camera's own exposure: 0 renders a RAW file as
+     * exposed (the pipeline's push for RAW files comes before it, hidden), and a new
+     * photo starts at the camera's exposure compensation taken back.
+     */
     ev: number;
-    /** Scene-linear black offset. */
+    /** Scene-linear black offset, subtracted before this instance's gain. */
     black: number;
   };
   /**
@@ -885,6 +889,14 @@ export interface EditParams {
    * referenced ones are kept, sorted by id; absent when there are none (as in Rust's JSON).
    */
   shapes?: Record<string, Shape>;
+  /**
+   * EV applied at the exposure stage, before every exposure instance, whether or not
+   * there are any: `DEFAULT_PUSH` for a RAW file, absent (0) for other images and for
+   * older recipes whose first exposure didn't carry it (`migratePush`). Never shown: the
+   * exposure slider is relative to the camera's exposure. Whatever makes a recipe from
+   * another keeps it.
+   */
+  exposurePush?: number;
 }
 
 /**
@@ -912,8 +924,20 @@ export type Bleach = (typeof BLEACH_LEVELS)[number];
  * v7: colour balance replaces colour (saturation/vibrance) and shadows/highlights.
  * v8: colour balance's global chroma, saturation and brilliance are added to each
  *     range's (the ranges' weights add up to 1, so it looks the same).
+ * v9: a RAW file's +0.7 EV push is the recipe's hidden `exposurePush`, no longer in the
+ *     first exposure instance's `ev` (which now starts at the camera's compensation).
  */
-export const EDIT_PARAMS_VERSION = 8;
+export const EDIT_PARAMS_VERSION = 9;
+
+/**
+ * The push a RAW file's recipe starts with (Ansel's default exposure for RAW files:
+ * cameras keep highlight headroom that their JPEG engines brighten back). Mirrors
+ * `params::DEFAULT_PUSH`.
+ */
+export const DEFAULT_PUSH = 0.7;
+
+/** Before v9, a new RAW recipe's first exposure carried the push (and an exposure without `ev` meant it). */
+const V8_EXPOSURE_EV = 0.7;
 
 /** Parameters of a new instance of each kind. */
 export const defaultModuleParams: { readonly [K in ModuleKind]: ModuleParams[K] } = Object.freeze({
@@ -994,8 +1018,8 @@ export const defaultModuleParams: { readonly [K in ModuleKind]: ModuleParams[K] 
     correlation: 0.67,
     colorfulness: 0.67,
   },
-  // Ansel's default push for RAW files.
-  exposure: { ev: 0.7, black: 0 },
+  // From the camera's exposure: a RAW file's push is the recipe's (`exposurePush`).
+  exposure: { ev: 0, black: 0 },
   colorCalibration: {
     illuminant: 'asShot',
     // The working space's white, D65 (Ansel's 5003 K is its D50).
@@ -1194,6 +1218,7 @@ export const DEFAULT_SATURATION: readonly number[] = Object.freeze([0.45, 0.2, 0
 
 export const defaultEditParams: EditParams = Object.freeze({
   version: EDIT_PARAMS_VERSION,
+  exposurePush: DEFAULT_PUSH,
   modules: [
     instance('exposure', 'exposure'),
     instance('colorCalibration', 'colorCalibration'),
@@ -1232,9 +1257,9 @@ type RecipeMetadata = Pick<
 >;
 
 /**
- * A new photo's exposure: the default push, plus the exposure compensation the camera
- * was set to taken back (Ansel's "compensate camera exposure", in the slider itself): a
- * photo shot at −0.3 EV starts at +1.0 EV. Mirrors `params::default_exposure`.
+ * A new photo's exposure: the exposure compensation the camera was set to, taken back
+ * (Ansel's "compensate camera exposure", in the slider itself): a photo shot at −0.3 EV
+ * starts at +0.3 EV, on top of the hidden push. Mirrors `params::default_exposure`.
  */
 export function defaultExposure(exposureBias: number | null | undefined): number {
   const bias = Number.isFinite(exposureBias) ? Math.min(5, Math.max(-5, exposureBias!)) : 0;
@@ -1294,9 +1319,11 @@ export function forPhoto(
   recipe: EditParams,
   metadata: Pick<PhotoMetadata, 'imageFormat'> | null | undefined,
 ): EditParams {
-  if (recipe.modules.every((m) => hasKind(metadata, m.kind))) return recipe;
+  const push = metadata?.imageFormat ? 0 : (recipe.exposurePush ?? 0);
+  if (recipe.modules.every((m) => hasKind(metadata, m.kind)) && push === (recipe.exposurePush ?? 0)) return recipe;
   return normalize(
     recipe.modules.filter((m) => hasKind(metadata, m.kind)),
+    push,
     recipe.shapes,
   );
 }
@@ -1310,17 +1337,89 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
  * defaults, and the result is normalised like `EditParams::normalize` in Rust. Junk
  * (wrong types, unknown module kinds) is dropped, where Rust would refuse it.
  */
-export function normalizeEditParams(input: unknown): EditParams {
+export function normalizeEditParams(input: unknown, keepExposures = false): EditParams {
   const raw = isObject(input) ? structuredClone(input) : {};
   migrateFilmic(raw);
   migrateMultipleExposure(raw);
   const version = typeof raw.version === 'number' ? raw.version : 0;
+  if (version < 9) legacyExposureEv(raw);
   const whiteBalance = version < 6 ? takeWhiteBalance(raw) : [];
   if (version < 7) migrateColorBalance(raw);
   const modules = version < 3 && !('modules' in raw) ? migrateV2(raw) : v3Modules(raw);
   // The base image used to be balanced as shot; now colour calibration does it.
   if (version < 6) modules.push({ ...instance('colorCalibration'), params: fromWhiteBalance(whiteBalance) });
-  return normalize(modules, readShapes(raw.shapes));
+  // A fragment (a style: `keepExposures`) has its own rule for v8 exposures.
+  const push =
+    version < 9
+      ? keepExposures
+        ? 0
+        : migratePush(modules)
+      : typeof raw.exposurePush === 'number' && Number.isFinite(raw.exposurePush)
+        ? raw.exposurePush
+        : 0;
+  return normalize(modules, push, readShapes(raw.shapes));
+}
+
+/**
+ * Before v9, an exposure without `ev` had the default push: written out, since the
+ * default is now 0 (in v3+ instances and in v1/v2's section). Mirrors
+ * `legacy_exposure_ev` (and v2's `ExposureV2`).
+ */
+function legacyExposureEv(raw: Record<string, unknown>) {
+  const withEv = (p: unknown) => {
+    const params = isObject(p) ? p : {};
+    return typeof params.ev === 'number' ? params : { ...params, ev: V8_EXPOSURE_EV };
+  };
+  if (Array.isArray(raw.modules)) {
+    for (const m of raw.modules) if (isObject(m) && m.kind === 'exposure') m.params = withEv(m.params);
+  } else if (!('modules' in raw)) raw.exposure = withEv(raw.exposure);
+}
+
+/**
+ * Whether a mask changes where its instance applies (else it applies as if unmasked).
+ * Mirrors `Mask::is_identity` (negated) on a maskable kind: `mask::active`.
+ */
+export function maskApplies(m: Pick<ModuleInstance, 'kind' | 'mask'>): boolean {
+  const mask = m.mask;
+  if (!mask || !MASKABLE_KINDS.includes(m.kind) || !mask.enabled) return false;
+  return (
+    mask.drawn.length > 0 ||
+    RANGE_FIELDS.some((k) => mask[k] !== null) ||
+    mask.invert ||
+    mask.opacity < 1 ||
+    mask.blend !== 'normal'
+  );
+}
+
+const RANGE_FIELDS = ['luminance', 'saturation', 'hue', 'red', 'green', 'blue'] as const;
+
+/**
+ * v9: a RAW recipe (one with filmic, which other images never have) whose first
+ * exposure instance is on and unmasked hands its push to `exposurePush` (+0.7 EV,
+ * applied before it): its `ev` loses 0.7, and its black offset, now subtracted after
+ * the push, is scaled by it. The same image. Others keep their instances, without a
+ * push. Returns the push. Mirrors `migrate_push`, with its rounding.
+ */
+function migratePush(modules: ModuleInstance[]): number {
+  if (!modules.some((m) => m.kind === 'filmic')) return 0;
+  const at = modules.findIndex((m) => m.kind === 'exposure');
+  const first = modules[at];
+  if (!first || first.kind !== 'exposure' || !first.enabled || maskApplies(first)) return 0;
+  modules[at] = { ...first, params: withoutPush(first.params) };
+  return DEFAULT_PUSH;
+}
+
+/**
+ * v8 exposure settings that included the push (a first instance's), for after it: `ev`
+ * less it, `black` (subtracted after it now) scaled by it. Rounded as `migrate_push`
+ * rounds (`ev` to 1e-4, `black` to 1e-6), from the same f32 values.
+ */
+export function withoutPush(params: ModuleParams['exposure'], push = V8_EXPOSURE_EV): ModuleParams['exposure'] {
+  const f = Math.fround;
+  // `+ 0`: never −0.
+  const ev = Math.round((f(params.ev) - push) * 1e4) / 1e4 + 0;
+  const black = Math.round(f(params.black) * 2 ** push * 1e6) / 1e6 + 0;
+  return { ...params, ev, black };
 }
 
 /** Valid shapes of untrusted input (Rust refuses invalid ones; they are dropped here). */
@@ -1746,7 +1845,7 @@ export function spotParams(input: unknown): Spot {
  * on maskable kinds, no spots or drawn mask parts without their shape (nor spots of raster
  * shapes), and no shapes that nothing uses. Mirrors `EditParams::normalize`.
  */
-function normalize(input: ModuleInstance[], shapes: Record<string, Shape> = {}): EditParams {
+function normalize(input: ModuleInstance[], push = 0, shapes: Record<string, Shape> = {}): EditParams {
   const seen = new Set<ModuleKind>();
   const modules = input
     .filter((m) => !SINGLE_INSTANCE_KINDS.includes(m.kind) || (!seen.has(m.kind) && seen.add(m.kind)))
@@ -1787,6 +1886,7 @@ function normalize(input: ModuleInstance[], shapes: Record<string, Shape> = {}):
     .filter((id) => used.has(id))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)); // by code unit, as Rust's BTreeMap
   const params: EditParams = { version: EDIT_PARAMS_VERSION, modules };
+  if (push !== 0 && Number.isFinite(push)) params.exposurePush = push;
   if (kept.length) params.shapes = Object.fromEntries(kept.map((id) => [id, shapes[id]!]));
   return params;
 }
@@ -1940,7 +2040,7 @@ function migrateMultipleExposure(raw: Record<string, unknown>) {
   const params = target && isObject(target.params) ? target.params : {};
   const black = typeof params.black === 'number' ? params.black : 0;
   if (target && (target.mask === undefined || target.mask === null) && black === 0) {
-    const ev = typeof params.ev === 'number' ? params.ev : defaultModuleParams.exposure.ev;
+    const ev = typeof params.ev === 'number' ? params.ev : V8_EXPOSURE_EV;
     target.params = { ...params, ev: round(ev + gain) };
   } else {
     const added = {
@@ -2038,10 +2138,10 @@ export function setLensProfile(params: EditParams, id: string, profile: LensfunP
 
 /**
  * Default parameters of the instance at `position` among its kind. Only the first
- * exposure carries the +0.7 EV push and only the first colour calibration does the
- * white balance, and only where the photo's original (`originalRecipe`) has them: other
- * ones start neutral, so that adding them doesn't change the image. An image that
- * isn't a RAW file has neither, so its instances all start neutral.
+ * colour calibration does the white balance, and only where the photo's original
+ * (`originalRecipe`) has it: other ones start neutral, so that adding them doesn't change
+ * the image. An image that isn't a RAW file has none, so its instances all start
+ * neutral. (Exposure starts at 0 everywhere: a RAW file's push is the recipe's.)
  */
 export function instanceDefaults<K extends ModuleKind>(
   kind: K,
@@ -2050,7 +2150,6 @@ export function instanceDefaults<K extends ModuleKind>(
 ): ModuleParams[K] {
   const defaults = structuredClone(defaultModuleParams[kind]);
   if (position === 0 && original.modules.some((m) => m.kind === kind)) return defaults;
-  if (kind === 'exposure') return { ...defaults, ev: 0 };
   // Another calibration adapts nothing more unless asked: its light is the pipeline's.
   if (kind === 'colorCalibration')
     return { ...defaults, illuminant: 'pipeline', adaptation: 'none', gamut: 0, clip: false };
@@ -2098,7 +2197,7 @@ export function moveInstance(params: EditParams, id: string, delta: -1 | 1): Edi
  */
 export function resetModule(params: EditParams, kind: ModuleKind, original = originalEditParams): EditParams {
   const defaults = structuredClone(original.modules.filter((m) => m.kind === kind));
-  return normalize([...params.modules.filter((m) => m.kind !== kind), ...defaults], params.shapes);
+  return normalize([...params.modules.filter((m) => m.kind !== kind), ...defaults], params.exposurePush, params.shapes);
 }
 
 /** Whether the instances of a kind differ from the original's (ids aside). */

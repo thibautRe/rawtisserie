@@ -537,6 +537,11 @@ impl PointOps {
         luts: &ClutStore,
     ) -> Self {
         let mut steps: Vec<Step> = Vec::new();
+        // A RAW file's push, at the exposure stage before any instance (merged with a plain
+        // exposure that follows, below). The chain holds the exposure stage and after only.
+        if p.exposure_push != 0.0 {
+            steps.push(Step::Affine { offset: [0.0; 3], gain: [p.exposure_push.exp2(); 3] });
+        }
         for instance in p.modules.iter().filter(|m| m.enabled) {
             let step = match &instance.module {
                 Module::Exposure(e) => Step::exposure(e),
@@ -890,8 +895,7 @@ mod tests {
     use crate::shapes::Shape;
 
     fn ops(f: impl FnOnce(&mut EditParams)) -> PointOps {
-        let mut p = EditParams::default();
-        p.get_mut::<params::Exposure>().ev = 0.0;
+        let mut p = EditParams { exposure_push: 0.0, ..EditParams::default() };
         p.remove(params::ModuleKind::Filmic);
         p.remove(params::ModuleKind::ColorCalibration);
         p.remove(params::ModuleKind::ColorBalance);
@@ -910,6 +914,38 @@ mod tests {
             [0.2, 0.4, 0.6],
             1e-6
         ));
+    }
+
+    #[test]
+    fn a_migrated_recipe_renders_as_it_did() {
+        // v8: the push in the first exposure's gain, its black before it.
+        let v8 = serde_json::json!({ "version": 8, "modules": [
+            { "kind": "exposure", "params": { "ev": 1.2, "black": 0.01 } },
+            { "kind": "exposure", "params": { "ev": -0.5, "black": 0.0 } },
+            { "kind": "filmic", "enabled": false },
+        ]});
+        let p = EditParams::try_from(v8).unwrap();
+        assert_eq!(p.exposure_push, params::DEFAULT_PUSH);
+        let o = PointOps::new(&p);
+        for x in [0.02f32, 0.18, 1.0] {
+            let want = (x - 0.01) * 1.2f32.exp2() * (-0.5f32).exp2();
+            assert!(approx(o.adjust([x; 3]), [want; 3], 1e-5 * want.max(1.0)), "{x}");
+        }
+    }
+
+    #[test]
+    fn the_push_comes_before_every_exposure() {
+        let o = ops(|p| {
+            p.exposure_push = 1.0;
+            p.get_mut::<params::Exposure>().black = 0.02;
+        });
+        assert!(approx(o.adjust([0.1; 3]), [0.18; 3], 1e-6));
+        // Without any exposure instance on, too.
+        let o = ops(|p| {
+            p.exposure_push = 1.0;
+            p.modules.iter_mut().for_each(|m| m.enabled = false);
+        });
+        assert!(approx(o.adjust([0.1; 3]), [0.2; 3], 1e-6));
     }
 
     #[test]
@@ -984,8 +1020,7 @@ mod tests {
 
     #[test]
     fn filmic_lut_matches_exact_curve() {
-        let mut p = EditParams::default();
-        p.get_mut::<params::Exposure>().ev = 0.0;
+        let mut p = EditParams { exposure_push: 0.0, ..EditParams::default() };
         p.remove(params::ModuleKind::ColorCalibration);
         let o = PointOps::new(&p);
         let exact = Filmic::new(p.get::<params::Filmic>().unwrap());
