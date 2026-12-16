@@ -125,7 +125,6 @@ import { useElementSize } from '../lib/useElementSize.ts';
 import { useZoom } from './useZoom.ts';
 import { ImportNotice } from './ImportNotice.tsx';
 import { ZEN_HIDE, ZenButton, useZen } from './zen.tsx';
-import { useGreyLook } from '../lib/greyLook.ts';
 import { commandLabel } from '../lib/keys.ts';
 import { Toolbar } from './DeveloperToolbar.tsx';
 import {
@@ -337,8 +336,6 @@ export function DeveloperView({
   onBack,
   chooseExposure,
 }: Props) {
-  // Panels around middle grey, to judge exposure and colour (fading from and to the app's dark).
-  useGreyLook();
   // What reads the photo waits until it's in (`loading`): the worker may still have the
   // photo opened before (the film roll).
   const backend = useMemo(() => new GatedBackend(given), [given]);

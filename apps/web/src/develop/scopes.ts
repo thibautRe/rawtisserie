@@ -29,8 +29,22 @@ export const VECTORSCOPE_ZOOMS = [1, 2] as const;
 /** Pixels sampled at most: ~300 per column of a scope as wide as the sidebar. */
 export const MAX_SAMPLES = 150_000;
 
-/** Background of the scope (near black, in both colour modes). */
-const BG = 18;
+/**
+ * Background of the scope: a dark grey under the panel's (#444), off black so that the
+ * scope isn't a hole in the panel, dark enough that faint traces still read on it.
+ */
+export const SCOPE_BG = 34;
+const BG = SCOPE_BG;
+
+/**
+ * Brightness of a bin holding a single sample: whatever is in the image shows, however
+ * little of it (a small red boat on a blue sea). The vectorscope's is higher: a colour
+ * apart from the rest is what it's read for.
+ */
+const WAVEFORM_FLOOR = 0.28;
+const VECTORSCOPE_FLOOR = 0.55;
+/** How bright the vectorscope's halo around its points is, of the point's. */
+const HALO = 0.55;
 
 /** BT.709 luma weights, applied to the encoded values as video scopes do. */
 const KR = 0.2126;
@@ -66,10 +80,10 @@ function sampleStep(width: number, height: number) {
 
 /**
  * Brightness of a bin holding `count` samples, relative to the typical (mean) filled
- * bin of `counts`: a square-root curve, so sparse traces stay visible and only dense
- * areas saturate.
+ * bin of `counts`: from `floor` for one sample, on a log curve, so sparse traces stay
+ * visible and only dense areas saturate.
  */
-function brightnessLut(counts: readonly Uint32Array[]) {
+function brightnessLut(counts: readonly Uint32Array[], floor: number) {
   let maxCount = 0;
   let total = 0;
   let filled = 0;
@@ -83,7 +97,8 @@ function brightnessLut(counts: readonly Uint32Array[]) {
     }
   const ref = Math.max(1, (4 * total) / Math.max(1, filled));
   const lut = new Float32Array(maxCount + 1);
-  for (let c = 1; c <= maxCount; c++) lut[c] = Math.min(1, Math.sqrt(c / ref));
+  const top = Math.log(ref);
+  for (let c = 1; c <= maxCount; c++) lut[c] = floor + (1 - floor) * Math.min(1, Math.log(c) / Math.max(1, top));
   return lut;
 }
 
@@ -138,7 +153,7 @@ function waveform(
     }
   }
 
-  const lut = brightnessLut(counts);
+  const lut = brightnessLut(counts, WAVEFORM_FLOOR);
   const span = 255 - BG;
   // Primaries add up to white where the channels agree; blue is lifted a little to
   // stay legible on black (and red and green scaled down to keep greys neutral).
@@ -176,7 +191,7 @@ function lumaWaveform(
       counts[rowOf[luma]! + colOf[x]!]!++;
     }
   }
-  const lut = brightnessLut([counts]);
+  const lut = brightnessLut([counts], WAVEFORM_FLOOR);
   const span = 255 - BG;
   for (let p = 0; p < W * H; p++) {
     const v = lut[counts[p]!]!;
@@ -262,8 +277,10 @@ function vectorscope(
     }
   }
 
-  const lut = brightnessLut([count]);
+  const lut = brightnessLut([count], VECTORSCOPE_FLOOR);
   const span = 255 - BG;
+  // The bins' colours above the background, then put in place with a halo.
+  const lit = new Float32Array(n * 3);
   for (let p = 0; p < n; p++) {
     const c = count[p]!;
     if (c === 0) continue;
@@ -273,11 +290,75 @@ function vectorscope(
     const b = sumB[p]!;
     const peak = Math.max(r, g, b, 1);
     const scale = (span * lut[c]!) / peak;
-    const o = ((top + Math.floor(p / size)) * W + left + (p % size)) * 4;
     // Neutral greys are whitish, colours their own hue (mixed with a little white so
     // that dark blues stay visible).
-    out[o] = BG + Math.min(span, 0.8 * r * scale + 0.2 * span * lut[c]!);
-    out[o + 1] = BG + Math.min(span, 0.8 * g * scale + 0.2 * span * lut[c]!);
-    out[o + 2] = BG + Math.min(span, 0.8 * b * scale + 0.2 * span * lut[c]!);
+    lit[p * 3] = Math.min(span, 0.8 * r * scale + 0.2 * span * lut[c]!);
+    lit[p * 3 + 1] = Math.min(span, 0.8 * g * scale + 0.2 * span * lut[c]!);
+    lit[p * 3 + 2] = Math.min(span, 0.8 * b * scale + 0.2 * span * lut[c]!);
   }
+  // An empty bin near lit ones takes a dimmed copy of the brightest within `reach` (a
+  // square, found row then column): a colour that only a few pixels have is a dot a
+  // couple of CSS pixels wide, not one lost in the background.
+  const reach = Math.max(1, Math.round(size / 160));
+  const brightness = new Float32Array(n);
+  // Where the points are, as the halo's passes only need to go there.
+  let [x0, y0, x1, y1] = [size, size, -1, -1];
+  for (let p = 0; p < n; p++) {
+    const v = lit[p * 3]! + lit[p * 3 + 1]! + lit[p * 3 + 2]!;
+    if (v === 0) continue;
+    brightness[p] = v;
+    const x = p % size;
+    const y = (p - x) / size;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  if (x1 < 0) return;
+  x0 = Math.max(0, x0 - reach);
+  y0 = Math.max(0, y0 - reach);
+  x1 = Math.min(size - 1, x1 + reach);
+  y1 = Math.min(size - 1, y1 + reach);
+  // Rows, then columns of the rows' results: the brightest lit bin within `reach`, or -1.
+  const across = new Int32Array(n).fill(-1);
+  for (let y = y0; y <= y1; y++) {
+    const row = y * size;
+    for (let x = x0; x <= x1; x++) {
+      let most = 0;
+      const end = Math.min(x1, x + reach);
+      for (let j = Math.max(x0, x - reach); j <= end; j++) {
+        const v = brightness[row + j]!;
+        if (v > most) {
+          most = v;
+          across[row + x] = row + j;
+        }
+      }
+    }
+  }
+  const near = new Int32Array(n).fill(-1);
+  for (let y = y0; y <= y1; y++) {
+    const start = Math.max(y0, y - reach);
+    const end = Math.min(y1, y + reach);
+    for (let x = x0; x <= x1; x++) {
+      let most = 0;
+      for (let j = start; j <= end; j++) {
+        const q = across[j * size + x]!;
+        if (q >= 0 && brightness[q]! > most) {
+          most = brightness[q]!;
+          near[y * size + x] = q;
+        }
+      }
+    }
+  }
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const p = y * size + x;
+      const q = count[p] ? p : near[p]!;
+      if (q < 0) continue;
+      const k = q === p ? 1 : HALO;
+      const o = ((top + y) * W + left + x) * 4;
+      out[o] = BG + k * lit[q * 3]!;
+      out[o + 1] = BG + k * lit[q * 3 + 1]!;
+      out[o + 2] = BG + k * lit[q * 3 + 2]!;
+    }
 }

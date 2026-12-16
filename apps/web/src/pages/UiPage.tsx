@@ -32,7 +32,6 @@ import { Fragment, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { CompactTab, CompactTabs } from '../components/CompactTabs.tsx';
 import { useDocumentLook } from '../lib/documentLook.ts';
-import { useGreyLook } from '../lib/greyLook.ts';
 import { InfoTip } from '../components/InfoTip.tsx';
 import { TagSearch } from '../components/TagSearch.tsx';
 import { WaitSpinner } from '../components/WaitSpinner.tsx';
@@ -282,8 +281,8 @@ const COLOURS = [
 export function UiPage() {
   const [params, setParams] = useSearchParams();
   const given = params.get('mode');
-  // Grey is the developer's look: dark mode with the greys over it (`lib/greyLook.ts`).
-  const mode = given === 'light' || given === 'grey' ? given : 'dark';
+  // Deep is the entry pages' darker look (`lib/documentLook.ts`).
+  const mode = given === 'light' || given === 'deep' ? given : 'dark';
   const setParam = (key: string, value: string | null) =>
     setParams(
       (p) => {
@@ -293,8 +292,7 @@ export function UiPage() {
       },
       { replace: true },
     );
-  useDocumentLook(mode === 'light' ? 'light' : 'dark');
-  useGreyLook(mode === 'grey');
+  useDocumentLook(mode);
 
   const [exposure, setExposure] = useState(0.7);
   const [hue, setHue] = useState(-12);
@@ -337,7 +335,7 @@ export function UiPage() {
                 items={[
                   { value: 'dark', label: 'Dark' },
                   { value: 'light', label: 'Light' },
-                  { value: 'grey', label: 'Grey (developer)' },
+                  { value: 'deep', label: 'Deep (entry pages)' },
                 ]}
               />
             </SegmentGroup.Root>
@@ -473,7 +471,7 @@ export function UiPage() {
 
         <Block
           title="Colours"
-          guide="A neutral, slightly warm darkroom grey: photos should be the only colourful thing on screen. Orange is the one accent. The developer is grey instead (Grey above): panels around middle grey, neutral, so the eye judges exposure and saturation against the same level as the image's surround; it fades from and to the dark look."
+          guide="Neutral greys around #444, a few steps apart: dark enough to rest the eye, light enough that it doesn't misjudge exposure and saturation as next to black. Photos should be the only colourful thing on screen; orange is the one accent. The entry pages (landing, sign-in, sign-up) keep a deeper, slightly warm dark (Deep above), and the app fades from it."
         >
           <Grid templateColumns="repeat(auto-fill, minmax(11rem, 1fr))" gap="3">
             {COLOURS.map(([token, use]) => (

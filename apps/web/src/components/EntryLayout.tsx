@@ -14,6 +14,7 @@ import { Aperture } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuthConfig, useMe } from '../api/hooks.ts';
 import { libraryPath } from '../library/libraryView.ts';
+import { useDocumentLook } from '../lib/documentLook.ts';
 import { useHomePath } from '../lib/homePath.ts';
 import { Logo } from './Logo.tsx';
 
@@ -50,6 +51,8 @@ export function EntryLayout({
   /** Under the card (the developer's samples). */
   below?: React.ReactNode;
 } & FlexProps) {
+  // The landing page's deep dark, which the app fades from once signed in.
+  useDocumentLook('deep');
   const { data: me } = useMe();
   const { data: config } = useAuthConfig();
   const [params] = useSearchParams();

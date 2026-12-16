@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { computeScope, vectorscopePoint } from './scopes.ts';
+import { SCOPE_BG, computeScope, vectorscopePoint } from './scopes.ts';
 
 /** A `width × height` RGBA8 image, coloured by `f(x, y)`. */
 function image(width: number, height: number, f: (x: number, y: number) => [number, number, number]) {
@@ -16,7 +16,7 @@ function image(width: number, height: number, f: (x: number, y: number) => [numb
 const pixel = (out: Uint8ClampedArray, width: number, x: number, y: number) =>
   Array.from(out.subarray((y * width + x) * 4, (y * width + x) * 4 + 3));
 const lit = (out: Uint8ClampedArray, width: number, x: number, y: number) =>
-  pixel(out, width, x, y).some((v) => v > 18);
+  pixel(out, width, x, y).some((v) => v > SCOPE_BG);
 
 test('waveform: a horizontal ramp of greys is a white diagonal', () => {
   const img = image(256, 10, (x) => [x, x, x]);
@@ -54,11 +54,16 @@ test('vectorscope: greys in the centre, red up and to the left', () => {
     { mode: 'vectorscope', width: S, height: S },
   );
   assert.ok(lit(grey, S, S / 2, S / 2));
-  assert.equal(
-    grey.reduce((n, v, i) => n + (i % 4 === 0 && v > 18 ? 1 : 0), 0),
-    1,
-    'a single bin',
-  );
+  // A single bin, with its halo: dimmer, a pixel around it at this size.
+  const centre = pixel(grey, S, S / 2, S / 2)[0]!;
+  for (let y = 0; y < S; y++)
+    for (let x = 0; x < S; x++) {
+      const [v] = pixel(grey, S, x, y);
+      const near = Math.max(Math.abs(x - S / 2), Math.abs(y - S / 2));
+      if (near === 0) continue;
+      if (near === 1) assert.ok(v! > SCOPE_BG && v! < centre, 'halo');
+      else assert.equal(v, SCOPE_BG);
+    }
 
   const red = computeScope(
     image(20, 20, () => [255, 0, 0]),
@@ -71,6 +76,17 @@ test('vectorscope: greys in the centre, red up and to the left', () => {
   assert.ok(lit(red, S, Math.round(x), Math.round(y)));
   const [r, g, b] = pixel(red, S, Math.round(x), Math.round(y));
   assert.ok(r! > g! && r! > b!, 'drawn in its own colour');
+});
+
+test('vectorscope: a colour few pixels have stands out', () => {
+  // A small red boat on a blue sea: 0.1 % of the image.
+  const img = image(400, 250, (x, y) => (x >= 200 && x < 210 && y >= 120 && y < 130 ? [200, 30, 25] : [30, 90, 130]));
+  const S = 160;
+  const out = computeScope(img, 400, 250, { mode: 'vectorscope', width: S, height: S });
+  const [x, y] = vectorscopePoint(200 / 255, 30 / 255, 25 / 255, S);
+  const [r, g, b] = pixel(out, S, Math.round(x), Math.round(y));
+  assert.ok(r! - SCOPE_BG > 0.5 * (255 - SCOPE_BG), `bright enough to see: ${r}`);
+  assert.ok(r! > 2 * g! && r! > 2 * b!, 'and red');
 });
 
 test('large images are sampled', () => {
@@ -105,7 +121,7 @@ test('vectorscope zoom: twice as far from the centre, saturated colours left out
     20,
     { mode: 'vectorscope', width: S, height: S, zoom: 2 },
   );
-  assert.ok(!red.some((v, i) => i % 4 === 0 && v > 18), 'beyond the edge');
+  assert.ok(!red.some((v, i) => i % 4 === 0 && v > SCOPE_BG), 'beyond the edge');
 });
 
 test('luma waveform: grey traces at each column’s luma', () => {

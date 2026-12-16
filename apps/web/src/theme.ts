@@ -2,7 +2,7 @@ import { type SystemConfig, createSystem, defaultConfig, defineConfig } from '@c
 import { collapsibleAnatomy, menuAnatomy, nativeSelectAnatomy } from '@chakra-ui/react/anatomy';
 import { PHOTO_CARD_CSS } from './library/photoCardCss.ts';
 import { ZEN_CSS } from './develop/zen.tsx';
-import { GREY_COLORS, GREY_CSS } from './lib/greyLook.ts';
+import { DARK_COLORS, LOOK_CSS } from './lib/documentLook.ts';
 
 const config = defineConfig({
   globalCss: {
@@ -10,11 +10,11 @@ const config = defineConfig({
     body: { bg: 'bg', color: 'fg' },
     ...PHOTO_CARD_CSS,
     ...ZEN_CSS,
-    ...GREY_CSS,
+    ...LOOK_CSS,
   },
-  // The developer's grey look (`lib/greyLook.ts`): dark mode, with `GREY_COLORS` over it.
-  // (Declared after `dark`, so its blocks come after dark's and win.)
-  conditions: { grey: '.grey &' },
+  // The entry pages' deeper dark (`lib/documentLook.ts`): dark mode with `DARK_COLORS`' second
+  // values over it. (Declared after `dark`, so its blocks come after dark's and win.)
+  conditions: { deep: '.deep &' },
   theme: {
     tokens: {
       fonts: {
@@ -30,19 +30,17 @@ const config = defineConfig({
     },
     semanticTokens: {
       colors: {
-        // A neutral, slightly warm darkroom grey: photos should be the only colourful thing on screen.
+        // Light values only: dark (and deep) are `DARK_COLORS`, merged in below.
         // (Keep `_light` before `_dark`: Chakra emits condition blocks in first-seen order.)
         // (Nested under `DEFAULT`: a `value` directly on `bg` would drop Chakra's other bg.* tokens.)
         bg: {
-          DEFAULT: { value: { _light: '#f7f5f2', _dark: '#1b1a19' } },
-          panel: { value: { _light: '#ffffff', _dark: '#232120' } },
-          muted: { value: { _light: '#eeebe6', _dark: '#2c2a28' } },
-          emphasized: { value: { _light: '#e2ded8', _dark: '#3b3836' } },
-          // What's tied to a block of `panel` inside it (a mask fold's settings): a shade off it.
+          DEFAULT: { value: { _light: '#f7f5f2' } },
+          panel: { value: { _light: '#ffffff' } },
+          muted: { value: { _light: '#eeebe6' } },
+          emphasized: { value: { _light: '#e2ded8' } },
           nested: {
-            DEFAULT: { value: { _light: '#faf9f7', _dark: '#292725' } },
-            // The same, standing out a little (a mask fold while the mask is on).
-            on: { value: { _light: '#f3f1ed', _dark: '#302e2b' } },
+            DEFAULT: { value: { _light: '#faf9f7' } },
+            on: { value: { _light: '#f3f1ed' } },
           },
         },
         // Developer surround: neutral middle grey (sRGB 119 ≈ L* 50) to judge exposure and colour.
@@ -96,20 +94,20 @@ const config = defineConfig({
 });
 
 type SemanticColors = NonNullable<NonNullable<SystemConfig['theme']>['semanticTokens']>['colors'];
-type Tree = { [key: string]: Tree | { _grey: string } };
+type Tree = { [key: string]: Tree | { _dark: string; _deep: string } };
 
-/** `GREY_COLORS` as semantic tokens, merged into the ones above and Chakra's (`_grey` after `_dark`). */
-const grey = defineConfig({
+/** `DARK_COLORS` as semantic tokens, merged into the ones above and Chakra's (`_deep` after `_dark`). */
+const dark = defineConfig({
   theme: {
     semanticTokens: {
-      colors: Object.entries(GREY_COLORS).reduce<Tree>((tokens, [path, value]) => {
+      colors: Object.entries(DARK_COLORS).reduce<Tree>((tokens, [path, [dark, deep]]) => {
         let at = tokens;
         for (const key of path.split('.')) at = (at[key] ??= {}) as Tree;
-        at.value = { _grey: value };
+        at.value = { _dark: dark, _deep: deep };
         return tokens;
       }, {}) as SemanticColors,
     },
   },
 });
 
-export const system = createSystem(defaultConfig, config, grey);
+export const system = createSystem(defaultConfig, config, dark);

@@ -1,5 +1,5 @@
 /**
- * The `/ui` page renders in every colour mode (grey: the developer's), with the app's fonts,, without errors. With
+ * The `/ui` page renders in every colour mode (deep: the entry pages'), with the app's fonts,, without errors. With
  * `UI_SHOTS=dir`, saves a screenshot of the whole page in each.
  *
  *   npm run test:ui -w @rawtisserie/web
@@ -28,7 +28,7 @@ after(async () => {
   await server?.close();
 });
 
-for (const mode of ['dark', 'light', 'grey'])
+for (const mode of ['dark', 'light', 'deep'])
   test(`/ui, ${mode}`, async () => {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     const errors: string[] = [];
@@ -40,16 +40,18 @@ for (const mode of ['dark', 'light', 'grey'])
     await page.evaluate(() => document.fonts.ready);
     const look = await page.evaluate(() => ({
       dark: document.documentElement.classList.contains('dark'),
-      grey: document.documentElement.classList.contains('grey'),
+      deep: document.documentElement.classList.contains('deep'),
+      bg: getComputedStyle(document.body).backgroundColor,
       body: getComputedStyle(document.body).fontFamily,
       heading: getComputedStyle(document.querySelector('h2')!).fontFamily,
       label: getComputedStyle([...document.querySelectorAll('h2')].find((h) => h.textContent === 'Colour label')!)
         .fontFamily,
       numeric: getComputedStyle(document.querySelector('[aria-label^="Exposure:"]')!).fontFamily,
     }));
-    // Grey is dark mode with greys over it.
+    // Deep is dark mode with darker colours over it.
     assert.equal(look.dark, mode !== 'light');
-    assert.equal(look.grey, mode === 'grey');
+    assert.equal(look.deep, mode === 'deep');
+    assert.equal(look.bg, { dark: 'rgb(59, 59, 59)', deep: 'rgb(27, 26, 25)', light: 'rgb(247, 245, 242)' }[mode]);
     assert.match(look.body, /Geologica/);
     assert.match(look.heading, /Geologica/);
     assert.match(look.label, /Geologica/);
@@ -63,6 +65,23 @@ for (const mode of ['dark', 'light', 'grey'])
     assert.deepEqual(errors, []);
     await page.close();
   });
+
+test('going from the deep look to dark fades, at once on arrival', async () => {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  await page.route('**/api/**', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  await page.goto(`http://localhost:${PORT}/ui?mode=deep`);
+  await page.getByRole('heading', { name: 'Typography' }).waitFor();
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  // A page opened at its address starts in its look.
+  assert.equal(await bg(), 'rgb(27, 26, 25)');
+  await page.getByRole('radio', { name: 'Dark' }).click({ force: true });
+  await page.waitForFunction(() => {
+    const body = getComputedStyle(document.body).backgroundColor;
+    return body !== 'rgb(27, 26, 25)' && body !== 'rgb(59, 59, 59)';
+  });
+  await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(59, 59, 59)');
+  await page.close();
+});
 
 test('/ui on a phone: renders, and a panel opens as a sheet that fits', async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });

@@ -317,13 +317,15 @@ documentation site) are in docs/guide/.
   (curation, render state, `history_end`/`revision`) → `history_entries` (full recipe
   snapshots). The library lists versions; a web `Photo` is a version (`id` = version id,
   `photoId` = the file). Renders are keyed by version id.
-- The developer is grey (`lib/greyLook.ts`, `useGreyLook` in `DeveloperView`): dark mode
-  with `GREY_COLORS` over it (the `grey` class, `_grey` in tokens), panels around middle
-  grey so the eye judges exposure and saturation as against the image's surround. Switching
-  fades (the colours are registered `@property`s, transitioned on the document). In the
-  developer, use semantic tokens rather than fixed dark colours (`whiteAlpha`, `#1b1a19`),
-  and check contrast there: near-white text on middle grey is ~4.5:1 at best. A token
-  that should change in grey goes into `GREY_COLORS`. `/ui?mode=grey` shows it.
+- Dark mode is neutral grey (panels #444, `DARK_COLORS` in `lib/documentLook.ts`), light
+  enough that the eye doesn't misjudge exposure and saturation as next to black. The entry
+  pages (landing, sign-in, sign-up: `EntryLayout`; legal pages) keep the older, deeper warm
+  dark: the `deep` look (`useDocumentLook('deep')`, the `deep` class, `_deep` in tokens),
+  which the server's landing page starts in too (`landingHtml`). Between deep and dark the
+  colours fade (registered `@property`s, transitioned on the document); the page the app
+  opens on starts in its own look. Use semantic tokens rather than fixed dark colours
+  (`whiteAlpha`, `#1b1a19`); a token that differs between the two goes into `DARK_COLORS`.
+  `/ui?mode=deep` shows the deep look.
 - Chakra UI v3: in semantic tokens, declare `_light` before `_dark`. Chakra emits the
   condition blocks in first-seen order, and the `.dark` block must come last to win.
 - The pipeline is scene-referred linear Rec.2020 until tone mapping; spatial parameters

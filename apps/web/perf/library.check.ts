@@ -929,31 +929,6 @@ test('going back restores the filter, and the roll follows a new one', async () 
   assert.equal((await rollIds()).length, 6);
 });
 
-test("the developer is grey, fading from and to the library's dark", async () => {
-  const look = () =>
-    page.evaluate(() => ({
-      grey: document.documentElement.classList.contains('grey'),
-      body: getComputedStyle(document.body).backgroundColor,
-    }));
-  await open('/');
-  await cards().first().waitFor();
-  const dark = (await look()).body;
-  await cards().first().dblclick();
-  await page.waitForURL(/\/develop/);
-  // On its way: neither the library's dark nor the developer's grey yet.
-  await page.waitForFunction((from) => {
-    const body = getComputedStyle(document.body).backgroundColor;
-    return document.documentElement.classList.contains('grey') && body !== from && body !== 'rgb(100, 100, 100)';
-  }, dark);
-  await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(100, 100, 100)');
-  await page.getByRole('link', { name: 'Back to library' }).click();
-  await page.waitForURL((u) => u.pathname === '/');
-  await page.waitForFunction(() => !document.documentElement.classList.contains('grey'));
-  // On its way back.
-  assert.notEqual((await look()).body, dark);
-  await page.waitForFunction((to) => getComputedStyle(document.body).backgroundColor === to, dark);
-});
-
 test("T focuses the tag input, which completes from the library's tags", async () => {
   await open('/');
   await cards().first().click();

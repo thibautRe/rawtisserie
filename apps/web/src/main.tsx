@@ -9,7 +9,7 @@ import { setOriginalsUser } from './api/originals.ts';
 import type { User } from '@rawtisserie/api';
 import { Toaster } from './components/toaster.tsx';
 import { APP_TITLE } from './landing/copy.ts';
-import { registerGreyColors } from './lib/greyLook.ts';
+import { markLookShown, registerLookColors } from './lib/documentLook.ts';
 import { router } from './router.tsx';
 import { system } from './theme.ts';
 
@@ -27,7 +27,7 @@ queryClient.getQueryCache().subscribe(({ query }) => {
 // `index.html` has the landing page's title, for link previews; the landing page sets it again.
 document.title = APP_TITLE;
 
-registerGreyColors();
+registerLookColors();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -39,3 +39,12 @@ createRoot(document.getElementById('root')!).render(
     </ChakraProvider>
   </StrictMode>,
 );
+
+// Changes of look fade once the app has moved from the page it opened on, which starts in its
+// own look (`documentLook.ts`).
+const opened = router.state.location;
+const stopWatching = router.subscribe(({ location }) => {
+  if (location === opened) return;
+  stopWatching();
+  markLookShown();
+});

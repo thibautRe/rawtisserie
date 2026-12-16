@@ -2,7 +2,15 @@ import { Box, Button, ButtonGroup, HStack, Heading, IconButton } from '@chakra-u
 import { Activity, ChevronDown, ChevronRight, Columns3, Crosshair, type LucideIcon, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { marked, useSamples } from './picker.ts';
-import { SCOPE_MODES, SKIN_TONE_ANGLE, type ScopeMode, VECTORSCOPE_ZOOMS, lumaOf, vectorscopePoint } from './scopes.ts';
+import {
+  SCOPE_BG,
+  SCOPE_MODES,
+  SKIN_TONE_ANGLE,
+  type ScopeMode,
+  VECTORSCOPE_ZOOMS,
+  lumaOf,
+  vectorscopePoint,
+} from './scopes.ts';
 
 /** Scope settings; display options, not part of the recipe. */
 export interface ScopeSettings {
@@ -237,7 +245,7 @@ export const ScopePanel = memo(function ScopePanel({ settings, onChange, width, 
           <Box
             position="relative"
             style={{ width, height }}
-            bg="#121212"
+            bg={`rgb(${SCOPE_BG} ${SCOPE_BG} ${SCOPE_BG})`}
             borderRadius="sm"
             overflow="hidden"
             title={mode === 'vectorscope' ? 'Double or middle click to zoom' : undefined}

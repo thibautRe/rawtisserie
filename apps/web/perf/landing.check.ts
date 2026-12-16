@@ -432,7 +432,7 @@ test('the landing page on a phone: nothing overflows, and the demo develops', as
   await page.close();
 });
 
-test('the landing page follows the system to light mode, and the app stays dark', async () => {
+test('the landing page follows the system to light mode, and the sign-in page stays deep dark', async () => {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, colorScheme: 'light' });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -453,7 +453,7 @@ test('the landing page follows the system to light mode, and the app stays dark'
   await page.waitForURL(/\/login$/);
   // Once the sign-in page is in (it loads lazily, the landing page still shown meanwhile).
   await page.getByRole('button', { name: 'Log in' }).waitFor();
-  assert.equal(await look(), 'dark');
+  assert.equal(await look(), 'dark deep');
   assert.deepEqual(errors, []);
   await page.close();
 });
