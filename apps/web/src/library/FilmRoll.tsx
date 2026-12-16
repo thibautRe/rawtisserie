@@ -83,7 +83,7 @@ export const FilmRoll = memo(function FilmRoll({
       overflowX="auto"
       overflowY="hidden"
       borderTopWidth={dark ? 0 : '1px'}
-      bg="bg.panel"
+      bg={dark ? undefined : 'bg.panel'}
       scrollbarWidth="thin"
       onScroll={(e) => {
         const left = e.currentTarget.scrollLeft;

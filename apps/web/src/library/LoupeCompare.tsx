@@ -72,8 +72,8 @@ export function LoupeCompare({
               onDoubleClick={() => onOpen(p.id)}
             >
               <CompareImage photo={p} showFocus={showFocus} />
-              {/* The photos on the loupe's middle grey, their names and badges on a strip. */}
-              <Box position="relative" color="whiteAlpha.600" bg="bg.panel">
+              {/* On the loupe's middle grey, as the photos. */}
+              <Box position="relative" color="whiteAlpha.900">
                 <PhotoBadges photo={p} dark />
                 {/* The name at the side, the badges centred as in the grid. */}
                 <Text

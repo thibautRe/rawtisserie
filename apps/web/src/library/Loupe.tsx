@@ -365,7 +365,8 @@ export function Loupe({
   const loupe = (
     <Flex
       direction="column"
-      // Middle grey around the photo, as around the developer's image, to judge it by.
+      // Middle grey around the photo, as around the developer's image, to judge it by; the
+      // bars and the film roll on it too. Secondary text is nearly white: grey wouldn't read.
       bg="canvas"
       color="white"
       userSelect="none"
@@ -373,18 +374,18 @@ export function Loupe({
     >
       {tagSequence}
       {showInfo && (
-        <HStack px="3" py="2" gap="3" bg="bg.panel" flexShrink="0">
+        <HStack px="3" py="2" gap="3" flexShrink="0">
           <Text fontWeight="medium" truncate>
             {photo.filename}
             {photo.versionCount > 1 && (
-              <Text as="span" color="whiteAlpha.700">
+              <Text as="span" color="whiteAlpha.900">
                 {' '}
                 · {photo.versionName ?? `Version ${photo.versionIndex}`}
               </Text>
             )}
           </Text>
           <Text
-            color="whiteAlpha.700"
+            color="whiteAlpha.900"
             textStyle="sm"
             whiteSpace="nowrap"
             fontFamily="numeric"
@@ -397,7 +398,7 @@ export function Loupe({
             <Button
               size="sm"
               variant="ghost"
-              color="whiteAlpha.700"
+              color="whiteAlpha.900"
               minW="12"
               px="2"
               fontFamily="numeric"
@@ -621,7 +622,7 @@ export function Loupe({
           progress={`${id}/${tilesLoaded}`}
         />
         {!photo.thumbUrl && !photo.previewUrl && (
-          <Text position="absolute" inset="0" display="grid" placeItems="center" color="whiteAlpha.700">
+          <Text position="absolute" inset="0" display="grid" placeItems="center" color="whiteAlpha.900">
             {photo.renderStatus === 'failed' ? 'This photo could not be developed.' : 'Developing…'}
           </Text>
         )}
@@ -635,7 +636,6 @@ export function Loupe({
           px="3"
           py="2"
           gap={{ base: '2', md: '4' }}
-          bg="bg.panel"
           flexShrink="0"
           textStyle="sm"
           wrap={{ base: 'wrap', md: 'nowrap' }}
@@ -651,7 +651,7 @@ export function Loupe({
                       key={n}
                       size={BAR_SIZE}
                       variant="ghost"
-                      color={n <= photo.rating ? 'orange.300' : 'whiteAlpha.500'}
+                      color={n <= photo.rating ? 'orange.300' : 'whiteAlpha.800'}
                       aria-label={`${n} star${n === 1 ? '' : 's'}`}
                       onClick={() => change({ rating: photo.rating === n ? 0 : n })}
                     >
@@ -666,7 +666,7 @@ export function Loupe({
                   size={BAR_SIZE}
                   variant={photo.flag === 'picked' ? 'solid' : 'ghost'}
                   colorPalette="green"
-                  color={photo.flag === 'picked' ? undefined : 'whiteAlpha.700'}
+                  color={photo.flag === 'picked' ? undefined : 'whiteAlpha.900'}
                   aria-label="Pick (P)"
                   title="Pick (P)"
                   onClick={() => change({ flag: photo.flag === 'picked' ? null : 'picked' })}
@@ -677,7 +677,7 @@ export function Loupe({
                   size={BAR_SIZE}
                   variant={rejected ? 'solid' : 'ghost'}
                   colorPalette="red"
-                  color={rejected ? undefined : 'whiteAlpha.700'}
+                  color={rejected ? undefined : 'whiteAlpha.900'}
                   aria-label="Reject (X)"
                   title="Reject (X)"
                   onClick={() => change({ flag: rejected ? null : 'rejected' })}
@@ -688,20 +688,14 @@ export function Loupe({
               {!narrow && labels}
             </>
           )}
-          <Text
-            color="whiteAlpha.800"
-            truncate
-            flex="1"
-            flexBasis={{ base: 'full', md: 'auto' }}
-            order={{ base: -1, md: 0 }}
-          >
+          <Text color="white" truncate flex="1" flexBasis={{ base: 'full', md: 'auto' }} order={{ base: -1, md: 0 }}>
             {exifLine(photo)}
           </Text>
           {details && (
             <IconButton
               size={TOUCH_SIZE}
               variant="ghost"
-              color="whiteAlpha.700"
+              color="whiteAlpha.900"
               aria-label="Scroll to the details"
               title="Scroll to the details"
               onClick={() => below.current?.scrollIntoView({ behavior: 'smooth' })}

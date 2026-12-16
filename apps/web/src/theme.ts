@@ -45,6 +45,9 @@ const config = defineConfig({
         },
         // Developer surround: neutral middle grey (sRGB 119 ≈ L* 50) to judge exposure and colour.
         canvas: { value: { _light: '#777777', _dark: '#777777' } },
+        // Behind the library's photo cards (`bg.panel`): a step lighter, so the grid reads
+        // without the cards standing out hard.
+        gallery: { value: { _light: '#eeebe6', _dark: '#4f4f4f' } },
       },
     },
     recipes: {
