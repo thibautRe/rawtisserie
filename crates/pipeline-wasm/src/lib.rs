@@ -355,6 +355,32 @@ impl GpuPass {
     }
 }
 
+/// The overlays the GPU paints over its frame (`Developer::gpu_overlay`), or why it can't.
+#[wasm_bindgen]
+pub struct GpuOverlay {
+    inner: Result<Option<pipeline::ops::point::gpu::GpuOverlay>, String>,
+}
+
+#[wasm_bindgen]
+impl GpuOverlay {
+    /// Why the GPU can't paint them, if it can't: the CPU paints them then.
+    #[wasm_bindgen(getter)]
+    pub fn refusal(&self) -> Option<String> {
+        self.inner.as_ref().err().cloned()
+    }
+
+    /// The input's steps and the overlay, as JSON (`develop/gpu/description.ts`'s
+    /// `OverlayDescription`); none without an overlay to paint.
+    pub fn description(&self) -> Option<String> {
+        self.inner.as_ref().ok()?.as_ref().map(|o| o.description().to_string())
+    }
+
+    /// A table the description names, as little-endian bytes.
+    pub fn table(&self, name: &str) -> Option<Vec<u8>> {
+        self.inner.as_ref().ok()?.as_ref()?.table(name)
+    }
+}
+
 #[wasm_bindgen]
 pub struct RenderedImage {
     width: u32,
@@ -669,6 +695,16 @@ impl Developer {
     pub fn gpu_pass(&mut self, params_json: &str) -> Result<GpuPass, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         Ok(GpuPass { inner: self.inner.gpu_pass(&params) })
+    }
+
+    /// The overlays of `overlays_json` (`Overlays`) that the GPU paints over its frame of
+    /// these parameters (a mask, a tone curve's view, a colour balance range): the others,
+    /// clipping indicators, stay `paintOverlays`'.
+    #[wasm_bindgen(js_name = gpuOverlay)]
+    pub fn gpu_overlay(&mut self, params_json: &str, overlays_json: &str) -> Result<GpuOverlay, JsError> {
+        let params = EditParams::from_json(params_json).map_err(js_err)?;
+        let overlays: Overlays = serde_json::from_str(overlays_json).map_err(js_err)?;
+        Ok(GpuOverlay { inner: self.inner.gpu_overlay(&params, &overlays) })
     }
 
     /// Paint clipping indicators (`Overlays` JSON) on an RGBA8 render of these

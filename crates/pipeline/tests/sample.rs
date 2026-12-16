@@ -181,3 +181,37 @@ fn picked_control_colours_read_their_area_on_the_module_input() {
     }
     assert!(dev.color_positions(&p, &id, size)[6].is_none());
 }
+
+/// An instance's input is kept between frames (its overlays read it on each one): a
+/// developer that measured it before gives what a fresh one does, whatever changed since.
+#[test]
+fn an_instance_input_kept_follows_what_changes_it() {
+    let mut warm = developer();
+    let mut p = EditParams::default_for(warm.metadata());
+    p.add(ToneCurve { rgb: [0.2; rawtisserie_pipeline::params::TONE_CURVE_NODES], ..Default::default() });
+    let size = RenderSize::fit(200, 200);
+    let id = id_of(&p, ModuleKind::ColorBalance);
+    let fresh = |p: &EditParams| {
+        let mut dev = developer();
+        dev.render(p, size, Quality::Interactive);
+        dev.mask_measures(p, &id, size).unwrap()
+    };
+    warm.render(&p, size, Quality::Interactive);
+    let first = warm.mask_measures(&p, &id, size).unwrap();
+    // The instance's own settings: same input.
+    p.get_mut::<ColorBalance>().vibrance = 0.5;
+    warm.render(&p, size, Quality::Interactive);
+    let same = warm.mask_measures(&p, &id, size).unwrap();
+    let close = |a: &[[f32; 7]], b: &[[f32; 7]]| {
+        a.len() == b.len()
+            && a.iter().zip(b).all(|(a, b)| a.iter().zip(b).all(|(x, y)| x == y || (x.is_nan() && y.is_nan())))
+    };
+    assert!(close(&first, &same));
+    assert!(close(&same, &fresh(&p)));
+    // A module before it: another input.
+    p.get_mut::<Exposure>().ev += 1.0;
+    warm.render(&p, size, Quality::Interactive);
+    let brighter = warm.mask_measures(&p, &id, size).unwrap();
+    assert!(!close(&first, &brighter));
+    assert!(close(&brighter, &fresh(&p)));
+}

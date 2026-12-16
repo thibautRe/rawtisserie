@@ -669,15 +669,20 @@ async function handle(msg: WorkerRequest) {
         (pool || gpu) && (!isDraft || upgrade)
           ? await (async () => {
               await offloadDiffuse(developer!, params, full.width, full.height, full.region);
-              const onGpu = gpu?.render(developer!, params, full.width, full.height, full.region);
+              // The overlays that read an instance's input: the GPU paints them over its
+              // frame when it can (the others, clipping, stay below).
+              const o = ownOverlays;
+              const inputOverlays = o.mask || o.toneCurve || o.toneRange ? JSON.stringify(o) : undefined;
+              const onGpu = gpu?.render(developer!, params, full.width, full.height, full.region, inputOverlays);
               if (onGpu) return { ...onGpu, engine: 'gpu' as const };
               const onPool = await pool?.render(developer!, params, msg.display, full.width, full.height, full.region);
-              return onPool && { ...onPool, engine: 'pool' as const };
+              return onPool && { ...onPool, overlaid: false, engine: 'pool' as const };
             })()
           : null;
       if (frame) {
-        const { width, height, data, engine } = frame;
+        const { width, height, data, engine, overlaid } = frame;
         let overlays: Overlays = ownOverlays;
+        if (overlaid) overlays = { ...overlays, mask: undefined, toneCurve: undefined, toneRange: undefined };
         if (upgrade && overlays.stripes) {
           // Stripe widths were scaled for the draft.
           const [draftWidth] = developer.outputSize(params, msg.maxWidth, msg.maxHeight);

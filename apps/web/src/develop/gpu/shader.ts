@@ -18,6 +18,8 @@ import type {
   Description,
   MaskParts,
   BlendParts,
+  OverlayDescription,
+  OverlayParts,
   Output,
   Step,
   TableRef,
@@ -742,9 +744,6 @@ vec3 $apply(vec3 c) {
 // (point.rs: PointOps::adjust_all's masked steps). $apply is the step's own.
 // Every mask's tables (\`Description.masks\`), and the planes, once per program that
 // reads them.
-const MASKS = `
-uniform int u_masks;
-`;
 const PLANES = `
 uniform sampler2DArray u_planes;
 `;
@@ -752,7 +751,9 @@ uniform sampler2DArray u_planes;
 /** Whether a step reads planes: a mask, or a tone curve's statistics. */
 const readsPlanes = (s: Step) => !!s.mask || (s.kind === 'toneCurve' && !!s.planes);
 
-const MASK = `
+const MASK_EVAL = `
+// Where its tables start in u_f32.
+uniform int $mBase;
 // The plane's layer in u_planes; -1: it reads one that isn't there (the step does
 // nothing, as on the CPU), -2: it reads none.
 uniform int $mPlane;
@@ -773,10 +774,6 @@ uniform vec3 $mLuma;
 uniform float $mNeutral;
 uniform float $mHueScale;
 uniform int $mHueLast;
-uniform int $bMode;
-uniform float $bFulcrum;
-uniform bool $bScene;
-uniform float $bMaxLight;
 
 float $mRange(float x, vec4 r) {
   float t;
@@ -788,7 +785,7 @@ float $mRange(float x, vec4 r) {
 }
 
 float $mAt(int offset, float x) {
-  return texelFetch(u_f32, rowAt(u_masks + offset + bitsIndex(x, $mMin, $mShift, $mMinKey, $mLen)), 0).r;
+  return texelFetch(u_f32, rowAt($mBase + offset + bitsIndex(x, $mMin, $mShift, $mMinKey, $mLen)), 0).r;
 }
 
 float $mDiamond(float y, float x) {
@@ -818,12 +815,21 @@ float $mEval(vec3 c, float drawn) {
     if ($mHue >= 0) {
       float at = s > 0.0 ? $mDiamond(dv, du) * $mHueScale : 0.0;
       int k = clamp(int(at + 0.5), 0, $mHueLast);
-      m *= texelFetch(u_f32, rowAt(u_masks + $mHue + k), 0).r * min(s / $mNeutral, 1.0);
+      m *= texelFetch(u_f32, rowAt($mBase + $mHue + k), 0).r * min(s / $mNeutral, 1.0);
     }
   }
   if ($mInvert) m = 1.0 - m;
   return m * $mOpacity;
 }
+`;
+
+const MASK =
+  MASK_EVAL +
+  `
+uniform int $bMode;
+uniform float $bFulcrum;
+uniform bool $bScene;
+uniform float $bMaxLight;
 
 float $bEncode(float x) {
   if ($bScene) {
@@ -894,8 +900,10 @@ vec3 $masked(vec3 c) {
 }
 `;
 
-function bindMask(ctx: BindContext, p: string, m: MaskParts, b: BlendParts) {
+/** A mask's uniforms (`MASK_EVAL`), its tables at `base` in `u_f32`. */
+function bindMaskEval(ctx: BindContext, p: string, m: MaskParts, base: number) {
   const { gl, uniform } = ctx;
+  gl.uniform1i(uniform(`${p}mBase`), base);
   gl.uniform1i(uniform(`${p}mPlane`), m.plane === null ? -2 : ctx.plane(m.plane));
   gl.uniform1i(uniform(`${p}mComplete`), Number(m.complete));
   gl.uniform1i(uniform(`${p}mInvert`), Number(m.invert));
@@ -911,6 +919,11 @@ function bindMask(ctx: BindContext, p: string, m: MaskParts, b: BlendParts) {
   gl.uniform1f(uniform(`${p}mNeutral`), m.neutral);
   gl.uniform1f(uniform(`${p}mHueScale`), m.hueScale);
   gl.uniform1i(uniform(`${p}mHueLast`), m.hueLast);
+}
+
+function bindMask(ctx: BindContext, p: string, m: MaskParts, b: BlendParts, base: number) {
+  const { gl, uniform } = ctx;
+  bindMaskEval(ctx, p, m, base);
   gl.uniform1i(uniform(`${p}bMode`), b.mode);
   gl.uniform1f(uniform(`${p}bFulcrum`), b.fulcrum);
   gl.uniform1i(uniform(`${p}bScene`), Number(b.scene));
@@ -1231,7 +1244,7 @@ export function programKey(d: Description): string {
 
 /** The fragment shader for a description's shape. */
 export function fragmentSource(d: Description): string {
-  const masks = (d.steps.some((s) => s.mask) ? MASKS : '') + (d.steps.some(readsPlanes) ? PLANES : '');
+  const masks = d.steps.some(readsPlanes) ? PLANES : '';
   const define = (s: Step) => (s.kind === 'toneCurve' && s.planes ? '#define $PLANES\n' : '');
   const steps = d.steps
     .map((s, i) => (define(s) + STEPS[s.kind].glsl + (s.mask ? MASK : '')).replaceAll('$', prefix(i)))
@@ -1247,11 +1260,257 @@ ${calls}  outColor = o_output(c);
 
 /** Set the uniforms and tables of a description, on its program (in use). */
 export function bind(ctx: BindContext, d: Description) {
+  const masks = d.masks ? ctx.rows(d.masks, 'r32f') : 0;
   d.steps.forEach((s, i) => {
     (STEPS[s.kind] as StepKind<Step>).bind(ctx, prefix(i), s);
-    if (s.mask && s.blend) bindMask(ctx, prefix(i), s.mask, s.blend);
+    if (s.mask && s.blend) bindMask(ctx, prefix(i), s.mask, s.blend, masks);
   });
   ctx.gl.uniform1i(ctx.uniform('u_planes'), PLANES_UNIT);
-  ctx.gl.uniform1i(ctx.uniform('u_masks'), d.masks ? ctx.rows(d.masks, 'r32f') : 0);
   bindOutput(ctx, d.output);
+}
+
+// --- Overlays ---
+
+// pipeline.rs: Developer::paint_overlays' overlays that read an instance's input, over
+// the frame drawn before (u_frame): clipping.rs paint_mask (the mask, one part alone, a
+// colour balance range: color_balance.rs range_weights) and paint_colors (mask.rs
+// ValueColors; tone_curve.rs view_colors). Display-only: std's log2 and exp become the
+// GPU's, so a level may differ.
+const OVERLAY = `
+uniform sampler2D u_frame;
+// 1 mask, 2 all, 3 values, 4 tone curve, 5 tone range.
+uniform int v_kind;
+uniform vec3 v_tint;
+uniform float v_opacity;
+uniform int v_part;
+uniform vec3 v_uv[3];
+uniform vec3 v_luma;
+uniform float v_middleGrey;
+uniform float v_neutral;
+uniform float v_degrees;
+uniform vec3 v_stops;
+uniform vec3 v_stopColors[3];
+uniform int v_hues;
+uniform int v_reads;
+uniform int v_norm;
+uniform int v_channel;
+uniform int v_node;
+uniform float v_lo;
+uniform float v_span;
+uniform float v_grey;
+uniform float v_last;
+uniform float v_third;
+uniform int v_pMean;
+uniform int v_pVar;
+uniform float v_feathering;
+uniform float v_maskFloor;
+uniform int v_range;
+uniform float v_fulcrum;
+uniform float v_half;
+uniform float v_kShadows;
+uniform float v_kHighlights;
+uniform float v_floor;
+
+// paint_mask: the frame's levels tinted by m.
+vec3 v_paintMask(vec3 px, float m) {
+  float a = clamp(m, 0.0, 1.0) * v_opacity;
+  return a > 0.0 ? min(floor(px + (v_tint - px) * a + 0.5), 255.0) : px;
+}
+
+// mask.rs: ev_level.
+float v_evLevel(float v) {
+  float ev = log2(max(v, 1e-9) / v_middleGrey);
+  return floor(clamp((ev + 8.0) / 11.0, 0.0, 1.0) * 255.0 + 0.5);
+}
+
+// mask.rs: atan2_degrees.
+float v_atan2Degrees(float y, float x) {
+  float ax = abs(x);
+  float ay = abs(y);
+  float lo = min(ax, ay);
+  float hi = max(ax, ay);
+  if (hi == 0.0) return 0.0;
+  float t = lo / hi;
+  float t2 = t * t;
+  float a = t * (0.999866 + t2 * (-0.3302995 + t2 * (0.180141 + t2 * (-0.085133 + t2 * 0.0208351))));
+  if (ay > ax) a = 1.5707964 - a;
+  if (x < 0.0) a = 3.1415927 - a;
+  if (y < 0.0) a = -a;
+  float deg = a * v_degrees;
+  return deg < 0.0 ? deg + 360.0 : deg;
+}
+
+vec3 v_values(vec3 c) {
+  if (v_part == 0) return vec3(v_evLevel(dot3(c, v_luma)));
+  if (v_part >= 3) {
+    vec3 out3 = vec3(0.0);
+    out3[v_part - 3] = v_evLevel(c[v_part - 3]);
+    return out3;
+  }
+  float d = max(dot3(v_uv[2], c), 1e-12);
+  float du = dot3(v_uv[0], c) / d;
+  float dv = dot3(v_uv[1], c) / d;
+  float s = sqrt(du * du + dv * dv);
+  if (v_part == 1) {
+    s = clamp(s, 0.0, 2.0);
+    int i = s < v_stops.y ? 0 : 1;
+    float a = v_stops[i];
+    float b = v_stops[i + 1];
+    vec3 ca = v_stopColors[i];
+    vec3 cb = v_stopColors[i + 1];
+    float t = (s - a) / (b - a);
+    return floor(ca + (cb - ca) * t + 0.5);
+  }
+  float h = v_atan2Degrees(dv, du);
+  vec3 rgb = texelFetch(u_rgb, rowAt(v_hues + min(int(h), 359)), 0).rgb;
+  float t = min(s / v_neutral, 1.0);
+  return floor((128.0 + (rgb - 128.0) * t) + 0.5);
+}
+
+float v_rgbNorm(vec3 c, int norm) {
+  float r = c.x;
+  float g = c.y;
+  float b = c.z;
+  if (norm == 0) return r * v_luma.x + g * v_luma.y + b * v_luma.z;
+  if (norm == 1) return max(max(r, g), b);
+  if (norm == 2) return (r + g + b) * v_third;
+  if (norm == 3) return sqrt(r * r + g * g + b * b) * 0.57735027;
+  float sq = r * r + g * g + b * b;
+  return sq > 0.0 ? (r * r * r + g * g * g + b * b * b) / sq : 0.0;
+}
+
+float v_position(float v) {
+  return clamp((log2_fast(max(v, 1e-12)) - v_grey - v_lo) / v_span * v_last, 0.0, v_last);
+}
+float v_level(float t) { return floor(t / v_last * 255.0 + 0.5); }
+float v_weight(float t) { return v_node < 0 ? 0.0 : max(1.0 - abs(t - float(v_node)), 0.0); }
+vec3 v_tinted(vec3 rgb, float w) { return floor(rgb + (v_tint - rgb) * (w * v_opacity) + 0.5); }
+vec3 v_greyOf(float v) {
+  float t = v_position(v);
+  return v_tinted(vec3(v_level(t)), v_weight(t));
+}
+
+vec3 v_toneCurve(vec3 c) {
+  if (v_reads == 1) return v_greyOf(c[v_channel]);
+  if (v_reads == 2) {
+    vec3 t = vec3(v_position(c.x), v_position(c.y), v_position(c.z));
+    float w = max(max(max(0.0, v_weight(t.x)), v_weight(t.y)), v_weight(t.z));
+    return v_tinted(vec3(v_level(t.x), v_level(t.y), v_level(t.z)), w);
+  }
+  float n = v_rgbNorm(c, v_norm);
+  if (v_reads == 3) return v_greyOf(n);
+  // tone_curve.rs: Local::mask, the statistics' blend (Local::blend) when they came.
+  n = max(n, v_maskFloor);
+  if (v_pMean >= 0 && v_pVar >= 0) {
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    float mean = texelFetch(u_planes, ivec3(at, v_pMean), 0).r;
+    float v = texelFetch(u_planes, ivec3(at, v_pVar), 0).r;
+    float relative = v / max(mean * n, 1e-6);
+    float a = relative / (relative + v_feathering);
+    n = max(n * a + mean * (1.0 - a), v_maskFloor);
+  }
+  return v_greyOf(n);
+}
+
+float v_toneRange(vec3 c) {
+  float ev = log2(max(dot3(c, v_luma), v_floor) / v_middleGrey) - v_fulcrum;
+  float s = 1.0 / (1.0 + exp(-(ev + v_half) / v_kShadows));
+  float h = 1.0 / (1.0 + exp(-(ev - v_half) / v_kHighlights));
+  return v_range == 0 ? 1.0 - s : v_range == 1 ? s * (1.0 - h) : s * h;
+}
+
+vec3 v_paint(vec3 px, vec3 c) {
+  if (v_kind == 1) {
+    float drawn = v_mPlane >= 0 ? texelFetch(u_planes, ivec3(ivec2(gl_FragCoord.xy), v_mPlane), 0).r
+      : v_mPlane == -1 ? 0.0 : 1.0;
+    return v_paintMask(px, v_mEval(c, drawn));
+  }
+  if (v_kind == 2) return v_paintMask(px, 1.0);
+  if (v_kind == 3) return v_values(c);
+  if (v_kind == 4) return v_toneCurve(c);
+  return v_paintMask(px, v_toneRange(c));
+}
+`;
+
+const OVERLAY_KINDS = { none: 0, mask: 1, all: 2, values: 3, toneCurve: 4, toneRange: 5 } as const;
+
+/** What decides an overlay's program: its input's steps and the overlay's kind. */
+export function overlayProgramKey(d: OverlayDescription): string {
+  return `overlay ${d.overlay.kind}: ${programKey(d)}`;
+}
+
+/**
+ * The overlay's fragment shader: the instance's input from the spatial image (the steps
+ * before it), and the overlay painted over the frame drawn before (`u_frame`).
+ */
+export function overlayFragmentSource(d: OverlayDescription): string {
+  const define = (s: Step) => (s.kind === 'toneCurve' && s.planes ? '#define $PLANES\n' : '');
+  const steps = d.steps
+    .map((s, i) => (define(s) + STEPS[s.kind].glsl + (s.mask ? MASK : '')).replaceAll('$', prefix(i)))
+    .join('');
+  const calls = d.steps.map((s, i) => `  c = ${prefix(i)}${s.mask ? 'masked' : 'apply'}(c);\n`).join('');
+  // The mask's evaluation, as the steps', named v_m… (a stand-in when it paints none).
+  const mask = MASK_EVAL.replaceAll('$', 'v_');
+  return `${HEADER}${PLANES}${steps}${mask}${OVERLAY}
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  vec3 c = texelFetch(u_spatial, at, 0).rgb;
+${calls}  vec4 frame = texelFetch(u_frame, at, 0);
+  outColor = vec4(v_paint(round(frame.rgb * 255.0), c) / 255.0, frame.a);
+}
+`;
+}
+
+/** Set the uniforms and tables of an overlay's program (in use); `frame`: its unit. */
+export function bindOverlay(ctx: BindContext, d: OverlayDescription, frame: number) {
+  const { gl, uniform } = ctx;
+  const masks = d.masks ? ctx.rows(d.masks, 'r32f') : 0;
+  d.steps.forEach((s, i) => {
+    (STEPS[s.kind] as StepKind<Step>).bind(ctx, prefix(i), s);
+    if (s.mask && s.blend) bindMask(ctx, prefix(i), s.mask, s.blend, masks);
+  });
+  gl.uniform1i(uniform('u_planes'), PLANES_UNIT);
+  gl.uniform1i(uniform('u_frame'), frame);
+  const o: OverlayParts = d.overlay;
+  gl.uniform1i(uniform('v_kind'), OVERLAY_KINDS[o.kind]);
+  gl.uniform3fv(uniform('v_tint'), f32(o.tint));
+  gl.uniform1f(uniform('v_opacity'), o.opacity);
+  gl.uniform1f(uniform('v_third'), Math.fround(1 / 3));
+  if (o.kind === 'mask') bindMaskEval(ctx, 'v_', o.mask, o.tables ? ctx.rows(o.tables, 'r32f') : 0);
+  if (o.kind === 'values') {
+    gl.uniform1i(uniform('v_part'), o.part);
+    gl.uniform3fv(uniform('v_uv'), f32(o.uv));
+    gl.uniform3fv(uniform('v_luma'), f32(o.luma));
+    gl.uniform1f(uniform('v_middleGrey'), o.middleGrey);
+    gl.uniform1f(uniform('v_neutral'), o.neutral);
+    gl.uniform1f(uniform('v_degrees'), o.degrees);
+    gl.uniform3fv(uniform('v_stops'), f32(o.stops));
+    gl.uniform3fv(uniform('v_stopColors'), f32(o.stopColors));
+    gl.uniform1i(uniform('v_hues'), ctx.rows(o.hues, 'rgb32fRows'));
+  }
+  if (o.kind === 'toneCurve') {
+    gl.uniform1i(uniform('v_reads'), o.reads);
+    gl.uniform1i(uniform('v_norm'), o.norm);
+    gl.uniform3fv(uniform('v_luma'), f32(o.luma));
+    gl.uniform1i(uniform('v_channel'), o.channel);
+    gl.uniform1i(uniform('v_node'), o.node);
+    gl.uniform1f(uniform('v_lo'), o.lo);
+    gl.uniform1f(uniform('v_span'), o.span);
+    gl.uniform1f(uniform('v_grey'), o.grey);
+    gl.uniform1f(uniform('v_last'), o.last);
+    gl.uniform1i(uniform('v_pMean'), o.planes ? ctx.plane(o.planes[0]) : -1);
+    gl.uniform1i(uniform('v_pVar'), o.planes ? ctx.plane(o.planes[1]) : -1);
+    gl.uniform1f(uniform('v_feathering'), o.feathering);
+    gl.uniform1f(uniform('v_maskFloor'), o.maskFloor);
+  }
+  if (o.kind === 'toneRange') {
+    gl.uniform1i(uniform('v_range'), o.range);
+    gl.uniform1f(uniform('v_fulcrum'), o.fulcrum);
+    gl.uniform1f(uniform('v_half'), o.half);
+    gl.uniform1f(uniform('v_kShadows'), o.kShadows);
+    gl.uniform1f(uniform('v_kHighlights'), o.kHighlights);
+    gl.uniform1f(uniform('v_floor'), o.floor);
+    gl.uniform1f(uniform('v_middleGrey'), o.middleGrey);
+    gl.uniform3fv(uniform('v_luma'), f32(o.luma));
+  }
 }

@@ -79,6 +79,23 @@ pub fn range_weights(p: &ColorBalance, y: f32) -> [f32; 3] {
     [1.0 - s, s * (1.0 - h), s * h]
 }
 
+/// [`range_weights`]' constants for range `range`, for the GPU's overlay
+/// (`point::gpu::GpuOverlay`): the steps' places and widths.
+pub(crate) fn range_gpu_json(p: &ColorBalance, range: usize) -> serde_json::Value {
+    let half = p.midtones_range.max(0.0) / 2.0;
+    let k = |falloff: f32| falloff.max(0.01) / (2.0 * LN_9);
+    serde_json::json!({
+        "range": range.min(2),
+        "fulcrum": p.fulcrum,
+        "half": half,
+        "kShadows": k(p.shadows_falloff),
+        "kHighlights": k(p.highlights_falloff),
+        "floor": FLOOR,
+        "middleGrey": MIDDLE_GREY,
+        "luma": crate::color::LUMA_REC2020,
+    })
+}
+
 /// One range's mixer, in linear Rec.2020: its mix and the adaptation from its light
 /// before it. `None` when it changes nothing (or is degenerate, so does nothing).
 fn mixer_parts(m: &ToneMixer) -> Option<(Mat3, Mat3)> {

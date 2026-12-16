@@ -232,8 +232,8 @@ The plan:
    curve~~ (done 2026-12-16: a hue drag 18.5 → 58 fps) ~~and its planes (M)~~ (done 2026-12-17); ~~masks (ranges, the hue table, drawn planes as textures,
    blend modes) (M–L)~~ (done 2026-12-17, identical on SwiftShader and Metal); ~~filmic exactly, for its drags and pixels past its table (M)~~ (done
    2026-12-16: a filmic contrast drag 22.5 → 59 fps; recipes without filmic too); creative
-   LUTs and their masks (S–M); ~~output spaces, P3 (S)~~ (done with step 1); the overlays painted over the frame
-   (clipping, masks, tones) as a pass of their own (M).
+   LUTs and their masks (S–M); ~~output spaces, P3 (S)~~ (done with step 1); ~~the overlays painted over the frame
+   (masks, tones) as a pass of their own (M)~~ (done 2026-12-17; clipping stays on the CPU, over it).
 3. With frames at a few ms, colour edits render at the full device resolution (DPR
    included) every frame; drafts remain for spatial edits. Measure an integrated GPU (the
    i9 laptop's) and a phone, and Firefox, before the pool loses its point work.

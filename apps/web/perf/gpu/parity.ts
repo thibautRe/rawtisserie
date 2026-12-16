@@ -14,6 +14,7 @@ import {
   defaultRecipe,
 } from '@rawtisserie/pipeline';
 import type { DisplaySpace } from '../../src/develop/displaySpace.ts';
+import type { Overlays } from '../../src/develop/protocol.ts';
 import { GpuPointPass } from '../../src/develop/gpu/gpuPointPass.ts';
 
 export interface Case {
@@ -25,6 +26,8 @@ export interface Case {
   display?: DisplaySpace;
   /** Filmic evaluated exactly, as while its settings change (no 3D table yet). */
   exact?: boolean;
+  /** Overlays (`Overlays`) to paint over the frame: on the CPU, and by the GPU. */
+  overlays?: Overlays;
 }
 
 export interface Outcome {
@@ -293,6 +296,75 @@ function manyInstancesCase(start: EditParams, everything: EditParams): Case {
   };
 }
 
+/** Every overlay that reads an instance's input, painted by the GPU over its frame. */
+function overlayCases(start: EditParams): Case[] {
+  const size = { width: 1344, height: 896 };
+  const balance = start.modules.find((m) => m.kind === 'colorBalance')!.id;
+  const withMask = masked(
+    start,
+    { luminance: [-5, -2, 1, 4], saturation: [0.02, 0.1, 0.8, 1.5], hue: [10, 40, 90, 140], opacity: 0.8 },
+    balance,
+  );
+  const curve = (change: Partial<Params<'toneCurve'>>) =>
+    withModule(withMask, 'toneCurve', () => ({
+      rgb: [0.4, 0.3, 0.1, -0.1, 0, 0, -0.2, -0.3, -0.4],
+      red: [0, 0.2, 0, 0, 0.3, 0, 0, 0, 0],
+      ...change,
+    }));
+  const parts = ['luminance', 'saturation', 'hue', 'red', 'green', 'blue'] as const;
+  const cases: Case[] = [
+    { name: 'overlay: mask', params: withMask, overlays: { mask: balance }, ...size },
+    {
+      name: 'overlay: the mask without its ranges',
+      params: masked(start, { opacity: 1 }, balance),
+      overlays: { mask: balance },
+      ...size,
+    },
+    ...parts.map((part) => ({
+      name: `overlay: mask ${part} alone`,
+      params: withMask,
+      overlays: { mask: balance, maskView: { part, values: false } },
+      ...size,
+    })),
+    ...parts.map((part) => ({
+      name: `overlay: ${part} values`,
+      params: withMask,
+      overlays: { mask: balance, maskView: { part, values: true } },
+      ...size,
+    })),
+    ...[0, 1, 2].map((range) => ({
+      name: `overlay: colour balance range ${range}`,
+      params: withMask,
+      overlays: { toneRange: { id: balance, range } },
+      ...size,
+    })),
+  ];
+  const curves: [string, Partial<Params<'toneCurve'>>][] = [
+    ['linked', { channels: 'linked', preserveColors: 'none', preserveDetail: false }],
+    ['a norm', { channels: 'linked', preserveColors: 'power', preserveDetail: false }],
+    ['independent', { channels: 'independent', preserveDetail: false }],
+    ['preserving detail', { preserveDetail: true }],
+  ];
+  for (const [name, change] of curves) {
+    const params = curve(change);
+    cases.push({
+      name: `overlay: tone curve ${name}`,
+      params,
+      overlays: { toneCurve: { id: 'gpu-toneCurve', channel: 1, node: 4 } },
+      ...size,
+    });
+  }
+  cases.push({
+    name: 'overlay: tone curve, a region',
+    params: curve({ preserveDetail: true }),
+    overlays: { toneCurve: { id: 'gpu-toneCurve', channel: 0, node: null } },
+    width: 2688,
+    height: 1792,
+    region: [700, 500, 640, 480],
+  });
+  return cases;
+}
+
 /** `params` with filmic's contrast a little different (another filmic stage). */
 function nudged(params: EditParams): EditParams {
   const modules = params.modules.map((m) =>
@@ -440,6 +512,7 @@ window.parity = async (rawUrl, golden) => {
     ...curveCases(start, mixerCases(start).find((c) => c.name.endsWith('everything'))!.params),
     ...maskCases(start),
     ...tonePlaneCases(start),
+    ...overlayCases(start),
     manyInstancesCase(
       start,
       curveCases(start, mixerCases(start).find((c) => c.name.endsWith('everything'))!.params).find((c) =>
@@ -475,21 +548,22 @@ window.parity = async (rawUrl, golden) => {
     // filmic exact, on the CPU and then on the GPU.
     const reset = () => dev.render(JSON.stringify(nudged(c.params)), c.width, c.height, '{}', region).free();
     if (c.exact) reset();
+    const overlays = c.overlays && JSON.stringify(c.overlays);
     for (let i = 0; i < (c.exact ? 1 : 3); i++) {
       const t = performance.now();
-      const img = dev.render(json, c.width, c.height, '{}', region);
+      const img = dev.render(json, c.width, c.height, overlays ?? '{}', region);
       cpuMs = performance.now() - t;
       cpu = img.takeData();
       img.free();
     }
     if (c.exact) reset();
     const t = performance.now();
-    const frame = gpu.render(dev, json, c.width, c.height, region);
+    const frame = gpu.render(dev, json, c.width, c.height, region, overlays);
     const gpuMs = performance.now() - t;
-    if (!frame) {
+    if (!frame || (overlays && !frame.overlaid)) {
       outcomes.push({
         name: c.name,
-        refusal: gpu.lastRefusal ?? 'failed',
+        refusal: frame ? 'the overlay on the CPU' : (gpu.lastRefusal ?? 'failed'),
         pixels: 0,
         differing: 0,
         max: 0,
@@ -499,6 +573,8 @@ window.parity = async (rawUrl, golden) => {
       continue;
     }
     outcomes.push({ name: c.name, refusal: null, ...compare(frame.data, cpu!), cpuMs, gpuMs });
+    // Overlays aren't in the pass's own render.
+    if (overlays) continue;
 
     // The same pass on synthetic pixels, which reach what photos rarely do (the gamut's
     // edges, greys, zeros, negatives): a constant off in its last bit showed only there.

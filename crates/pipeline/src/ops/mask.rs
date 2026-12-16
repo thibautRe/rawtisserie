@@ -625,10 +625,25 @@ impl ValueColors {
         out
     }
 
+    /// For the GPU's overlay (`point::gpu::GpuOverlay`): the constants, and the hues'
+    /// colours (360 RGB rows).
+    pub(crate) fn gpu_json(&self) -> (serde_json::Value, &[[f32; 3]]) {
+        let json = serde_json::json!({
+            "uv": self.stage.uv,
+            "luma": color::LUMA_REC2020,
+            "middleGrey": MIDDLE_GREY,
+            "neutral": NEUTRAL_SATURATION,
+            // `f32::to_degrees`' factor.
+            "degrees": 1f32.to_degrees(),
+            "stops": SATURATION_STOPS.map(|(at, _)| at),
+            "stopColors": SATURATION_STOPS.map(|(_, c)| c),
+        });
+        (json, &self.hues)
+    }
+
     /// Grey at 0, rust at 0.9, red-orange from 2.
     pub fn saturation(&self, c: Rgb) -> [u8; 3] {
-        const STOPS: [(f32, [f32; 3]); 3] =
-            [(0.0, [138.0, 138.0, 138.0]), (0.9, [196.0, 106.0, 60.0]), (2.0, [255.0, 58.0, 0.0])];
+        const STOPS: [(f32, [f32; 3]); 3] = SATURATION_STOPS;
         let (s, _) = self.stage.saturation_hue(c);
         let s = s.clamp(0.0, 2.0);
         let i = if s < STOPS[1].0 { 0 } else { 1 };
@@ -645,6 +660,10 @@ impl ValueColors {
         rgb.map(|v| ((128.0 + (v - 128.0) * t) + 0.5) as u8)
     }
 }
+
+/// The saturation view's colours, by saturation.
+const SATURATION_STOPS: [(f32, [f32; 3]); 3] =
+    [(0.0, [138.0, 138.0, 138.0]), (0.9, [196.0, 106.0, 60.0]), (2.0, [255.0, 58.0, 0.0])];
 
 /// A linear value's level from black (-8 EV from middle grey) to white (+3 EV).
 fn ev_level(v: f32) -> u8 {

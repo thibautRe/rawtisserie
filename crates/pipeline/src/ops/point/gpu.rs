@@ -261,6 +261,58 @@ impl GpuPass {
     }
 }
 
+/// An overlay over a render, for the GPU: the point operations before the instance it
+/// shows (its input, from the spatial image), and what it paints there
+/// (`Developer::gpu_overlay`). The shader paints it over the frame it has just drawn,
+/// before reading it back.
+pub struct GpuOverlay {
+    input: GpuPass,
+    overlay: serde_json::Value,
+    /// The hue view's colours, RGB rows (`overlay.hues`).
+    hues: Vec<[f32; 3]>,
+    /// The mask's tables, when it paints one (`overlay.mask`).
+    mask: Vec<f32>,
+}
+
+impl GpuOverlay {
+    /// `input`: the operations giving the instance's input; `overlay`: what it paints.
+    pub(crate) fn new(
+        input: PointOps,
+        overlay: serde_json::Value,
+        hues: Vec<[f32; 3]>,
+        mask: Vec<f32>,
+    ) -> Result<Self, String> {
+        let mut overlay = overlay;
+        let (tint, opacity) = crate::ops::clipping::MASK_TINT;
+        overlay["tint"] = serde_json::json!(tint);
+        overlay["opacity"] = opacity.into();
+        Ok(Self { input: GpuPass::new(input)?, overlay, hues, mask })
+    }
+
+    /// The input's steps (as [`GpuPass::description`], its output unused) and the overlay.
+    pub fn description(&self) -> serde_json::Value {
+        let mut d = self.input.description().clone();
+        d["overlay"] = self.overlay.clone();
+        if !self.hues.is_empty() {
+            d["overlay"]["hues"] = table_ref("overlay.hues", hash_floats(self.hues.iter().flatten().copied()));
+        }
+        if !self.mask.is_empty() {
+            d["overlay"]["tables"] = table_ref("overlay.mask", hash_floats(self.mask.iter().copied()));
+        }
+        d
+    }
+
+    /// A table the description names: the input's, `overlay.hues` (RGB f32, 360 rows) or
+    /// `overlay.mask` (f32, `MaskStage::gpu_json`'s).
+    pub fn table(&self, name: &str) -> Option<Vec<u8>> {
+        match name {
+            "overlay.hues" => Some(self.hues.iter().flatten().flat_map(|v| v.to_le_bytes()).collect()),
+            "overlay.mask" => Some(self.mask.iter().flat_map(|v| v.to_le_bytes()).collect()),
+            _ => self.input.table(name),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;

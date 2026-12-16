@@ -469,6 +469,45 @@ pub fn view_colors(
     }
 }
 
+/// [`view_colors`]' parameters, for the GPU's overlay (`point::gpu::GpuOverlay`): what it
+/// reads (0 the mask, 1 a channel, 2 each channel, 3 a norm), on which norm, and the
+/// constants. The mask's statistics are planes `planes`, as for the stage.
+pub(crate) fn view_gpu_json(p: &ToneCurve, id: &str, channel: usize, node: Option<usize>) -> serde_json::Value {
+    let [lo, hi] = p.range();
+    let (reads, norm) = match reads(p) {
+        Reads::Mask => (0, p.local_norm()),
+        Reads::Channels => (1, RgbNorm::None),
+        Reads::Linked => (2, RgbNorm::None),
+        Reads::Norm(norm) => (3, norm),
+    };
+    let local = Local::of(p);
+    serde_json::json!({
+        "reads": reads,
+        "norm": norm_index(norm),
+        "luma": LUMA_REC2020,
+        "channel": channel.min(2),
+        "node": node.map_or(-1, |n| n as i64),
+        "lo": lo,
+        "span": hi - lo,
+        "grey": MIDDLE_GREY.log2(),
+        "last": (TONE_CURVE_NODES - 1) as f32,
+        "planes": local.is_some().then(|| plane_ids(id)),
+        "feathering": local.map_or(1.0, |l| l.feathering),
+        "maskFloor": MASK_FLOOR,
+    })
+}
+
+/// A norm's index in the shader: 0 luminance, 1 max, 2 average, 3 Euclidean, 4 power.
+fn norm_index(norm: RgbNorm) -> u32 {
+    match norm {
+        RgbNorm::Luminance => 0,
+        RgbNorm::Max => 1,
+        RgbNorm::Average | RgbNorm::None => 2,
+        RgbNorm::Norm => 3,
+        RgbNorm::Power => 4,
+    }
+}
+
 enum Mode {
     /// The same curve on each channel.
     Linked(BitsLut<f32>),
@@ -518,16 +557,7 @@ impl ToneCurveStage {
         let (mode, norm, lut) = match &self.mode {
             Mode::Linked(lut) => (0, 0, lut),
             Mode::Channels(luts) => (1, 0, &luts[0]),
-            Mode::Norm(norm, lut) => {
-                let n = match norm {
-                    RgbNorm::Luminance => 0,
-                    RgbNorm::Max => 1,
-                    RgbNorm::Average | RgbNorm::None => 2,
-                    RgbNorm::Norm => 3,
-                    RgbNorm::Power => 4,
-                };
-                (2, n, lut)
-            }
+            Mode::Norm(norm, lut) => (2, norm_index(*norm), lut),
         };
         let (shift, min, min_key, table) = lut.gpu_parts();
         serde_json::json!({

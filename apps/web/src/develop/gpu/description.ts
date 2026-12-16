@@ -214,3 +214,62 @@ export interface Description {
   masks: TableRef | null;
   output: Output;
 }
+
+/** An overlay's paint: the frame tinted (clipping.rs `MASK_TINT`), or replaced. */
+interface Tint {
+  tint: Vec3;
+  opacity: number;
+}
+
+/** What `Developer::gpu_overlay` paints over the frame, from the instance's input. */
+export type OverlayParts = Tint &
+  (
+    | { kind: 'none' }
+    | { kind: 'all' }
+    | { kind: 'mask'; mask: MaskParts; tables?: TableRef }
+    | {
+        kind: 'values';
+        /** 0 luminance, 1 saturation, 2 hue, 3 red, 4 green, 5 blue. */
+        part: number;
+        uv: Mat3;
+        luma: Vec3;
+        middleGrey: number;
+        neutral: number;
+        degrees: number;
+        stops: Vec3;
+        stopColors: Mat3;
+        hues: TableRef;
+      }
+    | {
+        kind: 'toneCurve';
+        /** 0 the mask, 1 a channel, 2 each channel, 3 a norm. */
+        reads: number;
+        norm: number;
+        luma: Vec3;
+        channel: number;
+        node: number;
+        lo: number;
+        span: number;
+        grey: number;
+        last: number;
+        planes: [string, string] | null;
+        feathering: number;
+        maskFloor: number;
+      }
+    | {
+        kind: 'toneRange';
+        range: number;
+        fulcrum: number;
+        half: number;
+        kShadows: number;
+        kHighlights: number;
+        floor: number;
+        middleGrey: number;
+        luma: Vec3;
+      }
+  );
+
+/** `GpuOverlay::description`: the input's steps (their output unused) and the overlay. */
+export interface OverlayDescription extends Description {
+  overlay: OverlayParts;
+}

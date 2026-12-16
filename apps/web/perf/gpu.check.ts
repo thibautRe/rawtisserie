@@ -77,8 +77,13 @@ test('the GPU renders what the CPU does', (t) => {
     );
     // A GPU that fuses multiply-adds (Metal) rounds a few pixels to the next level;
     // synthetic pixels sit on levels' edges more often than a photo's.
-    const share = o.name.endsWith('(synthetic)') ? 0.005 : 0.001;
-    if (exact ? o.differing > 0 : o.max > 1 || o.differing > o.pixels * share)
+    // Overlays are display-only, and use the GPU's log2 and exp where Rust uses std's: a
+    // level off here and there, on any GPU.
+    const overlay = o.name.startsWith('overlay: ');
+    const share = o.name.endsWith('(synthetic)') || overlay ? 0.005 : 0.001;
+    // A hue on a degree's edge takes the next degree's colour there.
+    const maxLevels = o.name === 'overlay: hue values' ? 4 : 1;
+    if (exact && !overlay ? o.differing > 0 : o.max > maxLevels || o.differing > o.pixels * share)
       failures.push(`${o.name}: ${o.differing} pixels differ, by up to ${o.max}`);
   }
   assert.deepEqual(failures, [], exact ? 'SwiftShader must give the CPU’s bytes' : 'at most one level off');
@@ -101,7 +106,10 @@ test('colour primaries and the tone curve run on the GPU, every way they read', 
 });
 
 test('every case runs on synthetic pixels too', () => {
-  const photos = outcomes.filter((o) => !o.refusal && !o.name.endsWith('(synthetic)'));
+  // Overlays aren't in the pass's own render (`renderOnCpu`).
+  const photos = outcomes.filter(
+    (o) => !o.refusal && !o.name.endsWith('(synthetic)') && !o.name.startsWith('overlay: '),
+  );
   for (const o of photos)
     assert.ok(
       outcomes.some((s) => s.name === `${o.name} (synthetic)`),
@@ -128,6 +136,12 @@ test('masks run on the GPU: each range, every blend mode, on each kind', () => {
 test('many instances run on the GPU (tables share textures)', () => {
   const many = outcomes.find((o) => o.name === 'many instances');
   assert.equal(many?.refusal, null, many?.refusal ?? 'missing');
+});
+
+test('overlays that read an instance\u2019s input are painted on the GPU', () => {
+  const overlays = outcomes.filter((o) => o.name.startsWith('overlay: '));
+  assert.equal(overlays.length, 22);
+  for (const o of overlays) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 
 test('the tone curve preserving detail runs on the GPU', () => {

@@ -280,6 +280,20 @@ then declares five samplers, plus one per colour primaries instance, rather than
 four per instance: three colour balances, two primaries and two tone curves with masks
 had needed more than Metal's 16.
 
+Overlays that read an instance's input (the mask, one of its parts alone or its values,
+the tone curve's view, a colour balance range) cost more than the frame they cover: each
+frame, the CPU ran the point modules before the instance again (65 ms natively at
+1344×896, about twice that in wasm), then painted. Two changes. The developer keeps the
+last instance input it made (`Developer::input`, keyed by the spatial image, the recipe
+before the instance and whether it's a point kind), so a drag of the instance's own
+settings reads it again: 9–12 ms natively. And on GPU frames the GPU paints them: a
+second draw (`Developer::gpu_overlay`, `GpuOverlay`) runs the steps before the instance
+from the spatial image and paints over the first draw's texture, read back once. The CPU
+still paints clipping over that. Overlays are display-only, so they use the GPU's `log2`
+and `exp`: SwiftShader gives the CPU's bytes for masks and tone curves and is one level
+off on a few pixels for the rest; on Metal, a hue on a degree's edge takes the next
+degree's colour.
+
 Photos rarely reach the gamut's edges, so `test:gpu` also renders every case's pass over
 512×512 synthetic pixels (22 stops, negatives, greys, pairs of equal channels, zeros)
 on both sides (`GpuPass.renderOnCpu`, `GpuPointPass.renderPixels`). They found what the

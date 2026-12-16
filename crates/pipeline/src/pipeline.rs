@@ -127,6 +127,10 @@ pub struct Developer {
     /// Last id given to a spatial image (see [`spatial_image_id`](Self::spatial_image_id)).
     last_id: u64,
     point_ops: PointOpsCache,
+    /// The last instance input computed ([`module_input`](Self::module_input)): its
+    /// overlays and measures read it on every frame while that instance is edited, and
+    /// it changes only with the spatial image or the modules before the instance.
+    input: Option<(InputKey, Rc<[Rgb]>)>,
     /// Saturated photosites at the base's resolution, built on demand.
     sensor_clip: Option<(usize, Mask)>,
     /// Outputs of diffuse steps computed elsewhere (see [`next_diffuse_job`](Self::next_diffuse_job)),
@@ -395,6 +399,16 @@ struct DetailKey {
     steps: Vec<DetailStep>,
 }
 
+/// What an instance's input depends on ([`Developer::module_input`]).
+#[derive(Clone, Debug, PartialEq)]
+struct InputKey {
+    /// The spatial image's id (its drawn planes included).
+    spatial: u64,
+    /// Whether it's a point module's, through the point modules `before` it.
+    point: bool,
+    before: EditParams,
+}
+
 /// A spatial instance, with its parameters at the output size, and its mask.
 #[derive(Clone, Debug, PartialEq)]
 struct DetailStep {
@@ -560,6 +574,7 @@ impl Developer {
             slots: Vec::new(),
             last_id: 0,
             point_ops: PointOpsCache::default(),
+            input: None,
             sensor_clip: None,
             diffused: Vec::new(),
             on_base: None,
@@ -603,6 +618,7 @@ impl Developer {
         self.patch = None;
         self.slots.clear();
         self.point_ops = self.point_ops.emptied();
+        self.input = None;
         self.sensor_clip = None;
         self.on_base = None;
     }
@@ -780,6 +796,131 @@ impl Developer {
     }
     /// [`render`](Self::render)'s interactive point operations for the GPU (roadmap 2.8),
     /// or why they can't run there. They read [`spatial_image`](Self::spatial_image).
+    /// The overlays of `overlays` that read an instance's input (a mask, a tone curve's
+    /// view, a colour balance range), for the GPU to paint over its frame of `params`
+    /// ([`paint_overlays`](Self::paint_overlays) paints them the same on the CPU): `None`
+    /// without any, an error when the GPU can't (a spatial instance's, or several).
+    pub fn gpu_overlay(
+        &mut self,
+        params: &EditParams,
+        overlays: &Overlays,
+    ) -> std::result::Result<Option<point::gpu::GpuOverlay>, String> {
+        let requested = [
+            overlays.mask.as_deref(),
+            overlays.tone_curve.as_ref().map(|v| v.id.as_str()),
+            overlays.tone_range.as_ref().map(|v| v.id.as_str()),
+        ];
+        let id = match requested.iter().flatten().collect::<Vec<_>>()[..] {
+            [] => return Ok(None),
+            [id] => *id,
+            _ => return Err("several overlays".into()),
+        };
+        if let Some(why) = point::gpu::refusal(params) {
+            return Err(why.into());
+        }
+        let Some(at) = params.modules.iter().position(|m| m.id == id) else {
+            return Ok(Some(point::gpu::GpuOverlay::new(
+                PointOps::with_filmic(params, None, None),
+                serde_json::json!({ "kind": "none" }),
+                Vec::new(),
+                Vec::new(),
+            )?));
+        };
+        let instance = &params.modules[at];
+        let kind = instance.module.kind();
+        if kind < ModuleKind::Exposure || kind == ModuleKind::Lut {
+            return Err("an overlay of a module that isn't a point module before filmic".into());
+        }
+        self.sync_source(params);
+        let (mut hues, mut tables) = (Vec::new(), Vec::new());
+        let nothing = serde_json::json!({ "kind": "none" });
+        let overlay = if overlays.mask.is_some() {
+            let view = overlays.mask_view;
+            if view.values {
+                let colors = mask::ValueColors::new();
+                let (mut json, table) = colors.gpu_json();
+                hues = table.to_vec();
+                json["kind"] = "values".into();
+                json["part"] = match view.part {
+                    MaskPart::Mask | MaskPart::Luminance => 0,
+                    MaskPart::Saturation => 1,
+                    MaskPart::Hue => 2,
+                    MaskPart::Red => 3,
+                    MaskPart::Green => 4,
+                    MaskPart::Blue => 5,
+                }
+                .into();
+                json
+            } else if view.part == MaskPart::Mask {
+                // As `mask_values`: an enabled instance's mask, all of it when it's inactive.
+                match (instance.enabled, &instance.mask, mask::active(instance)) {
+                    (true, Some(_), Some(m)) => {
+                        let stage = MaskStage::new(m, Drawn::of(params, m).is_some());
+                        let (mut json, t) = stage.gpu_json();
+                        tables = t;
+                        json["plane"] = if stage.drawn { id.into() } else { serde_json::Value::Null };
+                        serde_json::json!({ "kind": "mask", "mask": json })
+                    }
+                    (true, Some(_), None) => serde_json::json!({ "kind": "all" }),
+                    _ => nothing,
+                }
+            } else {
+                // One part alone, as `paint_mask_view`.
+                match &instance.mask {
+                    Some(mask) => {
+                        let only = |part: MaskPart, r: Option<[f32; 4]>| (view.part == part).then_some(r).flatten();
+                        let alone = params::Mask {
+                            luminance: only(MaskPart::Luminance, mask.luminance),
+                            saturation: only(MaskPart::Saturation, mask.saturation),
+                            hue: only(MaskPart::Hue, mask.hue),
+                            red: only(MaskPart::Red, mask.red),
+                            green: only(MaskPart::Green, mask.green),
+                            blue: only(MaskPart::Blue, mask.blue),
+                            ..params::Mask::default()
+                        };
+                        if alone.has_ranges() {
+                            let (mut json, t) = MaskStage::new(&alone, false).gpu_json();
+                            tables = t;
+                            json["plane"] = serde_json::Value::Null;
+                            serde_json::json!({ "kind": "mask", "mask": json })
+                        } else {
+                            nothing
+                        }
+                    }
+                    None => nothing,
+                }
+            }
+        } else if let Some(view) = &overlays.tone_curve {
+            match <params::ToneCurve as params::ModuleParams>::get(&instance.module) {
+                Some(p) => {
+                    let mut json = tone_curve::view_gpu_json(p, id, view.channel.unwrap_or(0), view.node);
+                    json["kind"] = "toneCurve".into();
+                    json
+                }
+                None => nothing,
+            }
+        } else if let Some(view) = &overlays.tone_range {
+            match <params::ColorBalance as params::ModuleParams>::get(&instance.module) {
+                Some(p) => {
+                    let mut json = color_balance::range_gpu_json(p, view.range);
+                    json["kind"] = "toneRange".into();
+                    json
+                }
+                None => nothing,
+            }
+        } else {
+            nothing
+        };
+        let before = EditParams {
+            version: params.version,
+            modules: params.modules[..at].to_vec(),
+            shapes: params.shapes.clone(),
+            exposure_push: params.exposure_push,
+        };
+        let ops = self.point_ops.input_ops(&before, self.photo.as_shot_illuminant);
+        point::gpu::GpuOverlay::new(ops, overlay, hues, tables).map(Some)
+    }
+
     pub fn gpu_pass(&mut self, params: &EditParams) -> std::result::Result<point::gpu::GpuPass, String> {
         if let Some(why) = point::gpu::refusal(params) {
             return Err(why.into());
@@ -1374,29 +1515,39 @@ impl Developer {
     /// The input of instance `id` (of a maskable kind) over a render of `params` within
     /// `size`: for a point module, the spatial image through the point modules before
     /// it; for a spatial one, the spatial image (approximately its input).
-    fn module_input(&mut self, params: &EditParams, id: &str, size: RenderSize) -> Option<Vec<Rgb>> {
+    fn module_input(&mut self, params: &EditParams, id: &str, size: RenderSize) -> Option<Rc<[Rgb]>> {
         let at = params.modules.iter().position(|m| m.id == id)?;
         let kind = params.modules[at].module.kind();
         if !kind.maskable() {
             return None;
         }
         if kind == ModuleKind::MultipleExposure {
-            return Some(self.on_base(params, size)?.input.clone());
+            return Some(self.on_base(params, size)?.input.clone().into());
         }
         let as_shot = self.photo.as_shot_illuminant;
-        self.spatial(params, size);
-        if kind < ModuleKind::Exposure {
-            return Some(self.output().0.pixels.clone());
-        }
+        let (spatial, ..) = self.spatial(params, size);
+        // A spatial module reads the spatial image: no point module before it counts.
         let before = EditParams {
             version: params.version,
-            modules: params.modules[..at].to_vec(),
+            modules: if kind < ModuleKind::Exposure { Vec::new() } else { params.modules[..at].to_vec() },
             shapes: params.shapes.clone(),
             exposure_push: params.exposure_push,
         };
-        let ops = self.point_ops.input_ops(&before, as_shot);
-        let (img, masks) = self.output();
-        Some(ops.adjust_image(img, masks))
+        let key = InputKey { spatial, point: kind >= ModuleKind::Exposure, before };
+        if let Some((known, input)) = &self.input
+            && *known == key
+        {
+            return Some(input.clone());
+        }
+        let input: Rc<[Rgb]> = if key.point {
+            let ops = self.point_ops.input_ops(&key.before, as_shot);
+            let (img, masks) = self.output();
+            ops.adjust_image(img, masks).into()
+        } else {
+            self.output().0.pixels.as_slice().into()
+        };
+        self.input = Some((key, input.clone()));
+        Some(input)
     }
 
     /// The mask of instance `id` over a render of `params` within `size`, 0 … 1 per
@@ -1420,49 +1571,27 @@ impl Developer {
         }
         let drawn = Drawn::of(params, &m).is_some();
         let stage = MaskStage::new(&m, drawn);
-        let as_shot = self.photo.as_shot_illuminant;
-        let spatial = kind < ModuleKind::Exposure;
-        self.spatial(params, size);
-        // A point module's input: the point modules before it.
-        let before = EditParams {
-            version: params.version,
-            modules: params.modules[..at].to_vec(),
-            shapes: params.shapes.clone(),
-            exposure_push: params.exposure_push,
-        };
-        let ops = (!spatial).then(|| self.point_ops.input_ops(&before, as_shot));
-        let (img, masks) = self.output();
-        if spatial {
-            // Kept by the detail stage, when the step is active.
-            let slot = &self.slots[0];
-            if let Some(values) = slot.detail.as_ref().and_then(|d| d.step_masks.iter().find(|q| q.id == id)) {
-                return Some(values.alpha.clone());
-            }
-            // The step is inactive (it would change nothing): measured on the spatial image.
-            // A mask feathered whole shows unfeathered there.
-            let stage = if m.feathers_whole() {
-                MaskStage::new(&params::Mask { feather: 0.0, ..m.clone() }, drawn)
-            } else {
-                stage
-            };
+        if kind >= ModuleKind::Exposure {
+            // A point module's input: the point modules before it.
+            let input = self.module_input(params, id, size)?;
+            let masks = self.output().1;
             let plane = masks.iter().find(|q| q.id == id);
-            return Some(
-                img.pixels
-                    .iter()
-                    .enumerate()
-                    .map(|(k, px)| stage.eval(*px, plane.map_or(1.0, |q| q.alpha[k])))
-                    .collect(),
-            );
+            let drawn = |k: usize| if stage.drawn { plane.map_or(0.0, |q| q.alpha[k]) } else { 1.0 };
+            return Some(input.iter().enumerate().map(|(k, px)| stage.eval(*px, drawn(k))).collect());
         }
-        let input = ops.expect("built for point modules").adjust_image(img, masks);
+        self.spatial(params, size);
+        let (img, masks) = self.output();
+        // Kept by the detail stage, when the step is active.
+        let slot = &self.slots[0];
+        if let Some(values) = slot.detail.as_ref().and_then(|d| d.step_masks.iter().find(|q| q.id == id)) {
+            return Some(values.alpha.clone());
+        }
+        // The step is inactive (it would change nothing): measured on the spatial image.
+        // A mask feathered whole shows unfeathered there.
+        let stage =
+            if m.feathers_whole() { MaskStage::new(&params::Mask { feather: 0.0, ..m.clone() }, drawn) } else { stage };
         let plane = masks.iter().find(|q| q.id == id);
-        Some(
-            input
-                .iter()
-                .enumerate()
-                .map(|(k, px)| stage.eval(*px, if stage.drawn { plane.map_or(0.0, |q| q.alpha[k]) } else { 1.0 }))
-                .collect(),
-        )
+        Some(img.pixels.iter().enumerate().map(|(k, px)| stage.eval(*px, plane.map_or(1.0, |q| q.alpha[k]))).collect())
     }
 
     /// What instance `id`'s mask ranges measure on its input over a render of `params`
