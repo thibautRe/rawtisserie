@@ -2174,6 +2174,10 @@ test(
     await cards().first().waitFor();
     originals = { p1: RAW };
     recipes = { v1: defaultEditParams };
+    // An exposure of its own, which the preset replaces and Shift keeps (the default
+    // recipe's is +0 EV: both would render the same).
+    const own = updateInstance(defaultEditParams, 'exposure', 'exposure', { params: { ev: 1 } });
+    for (const p of PHOTOS) patched.set(p.id, { editParams: own, historyEnd: 1, revision: 1 });
     await cards().first().click();
     await page.getByRole('button', { name: 'Actions' }).click();
     await page.getByRole('menuitem', { name: /Apply a preset or style/ }).click();
