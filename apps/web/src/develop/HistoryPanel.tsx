@@ -194,17 +194,7 @@ export const HistoryPanel = memo(function HistoryPanel({
   );
   return (
     <Stack gap="0" h={open ? 'full' : undefined}>
-      {/* The border is always there (transparent while folded): one only while open would
-          take a pixel from the header's height and move its content. */}
-      <HStack
-        justify="space-between"
-        px="3"
-        h="10"
-        gap="1"
-        flexShrink={0}
-        borderBottomWidth="1px"
-        borderColor={open ? undefined : 'transparent'}
-      >
+      <HStack justify="space-between" px="3" h="10" gap="1" flexShrink={0}>
         {onClose ? (
           // On a phone, in the controls' place: closed, not folded.
           <Heading
