@@ -521,6 +521,26 @@ impl ColorBalanceStage {
         Some(Self { weights, mixers, log_mix, grading, linear, strength })
     }
 
+    /// What the GPU spike (`point::gpu`) needs, when it supports these settings.
+    pub(crate) fn gpu_json(&self) -> Result<serde_json::Value, String> {
+        if self.mixers.is_some() || self.log_mix.is_some() || self.strength.is_some() || self.linear {
+            return Err("colour balance: mixers, strength, hue, chroma or vibrance".into());
+        }
+        let Some(g) = &self.grading else { return Err("colour balance: no grading".into()) };
+        let (shift, min, min_key, table) = self.weights.gpu_parts();
+        Ok(serde_json::json!({
+            "weights": { "shift": shift, "min": min, "minKey": min_key, "table": table },
+            "luma": color::LUMA_REC2020,
+            "saturation": g.saturation,
+            "brilliance": g.brilliance,
+            "xyzFromRgb": g.xyz_from_rgb,
+            "rgbFromXyz": g.rgb_from_xyz,
+            "lWhite": g.l_white,
+            "logK": g.log_k,
+            "gamut": g.gamut.as_slice(),
+        }))
+    }
+
     #[inline]
     pub fn apply(&self, input: Rgb) -> Rgb {
         let w = self.weights.eval(luminance(input));

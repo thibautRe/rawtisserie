@@ -166,6 +166,56 @@ replace by SSIM (ffmpeg's `ssim` against a lossless render):
   on average locally before; AVIF adds the encode time above (~1.1 s more per preview
   than JPEG on one core).
 
+## The point pass on the GPU (spike, 2026-12-16)
+
+Roadmap 2.8. Can a shader take over the point pass (exposure … filmic) from the pool,
+and match it? A spike (`spikes/gpu/`, data from `examples/gpu_spike.rs`) ports the
+default recipe's chain to a WebGL 2 fragment shader: exposure (with the push), colour
+calibration (as shot, CAT16, gamut 1), colour balance's saturation and brilliance (dt UCS),
+and filmic through its 65³ table, to 8-bit sRGB. The shader mirrors the Rust code line by
+line (same `log2_fast`/`exp2_fast` bit tricks, same evaluation order, tables read with
+`texelFetch`, never filtered), and takes its parameters and tables from the compiled
+`PointOps` (`ops::point::gpu::describe`), so the CPU keeps building everything that is
+precomputed. It's compared, on the same spatial image, with the developer's render and
+with the wasm `PointRenderer` (one pool worker's work) in the same browser.
+
+Apple M3 Max, on battery in Low Power Mode (absolute CPU numbers are ~2× slower than
+on mains), headless. A GPU frame is a new exposure uniform, the draw, and a 1-pixel
+`readPixels` that waits for it:
+
+| Sony A7 III, default recipe | 1344×896 | 2688×1792 | 6000×4000 |
+| --------------------------- | -------- | --------- | --------- |
+| native, one thread          | 132 ms   | 530 ms    | 2611 ms   |
+| wasm, one thread (Chromium) | 218 ms   | 881 ms    | 4325 ms   |
+| Chromium, ANGLE Metal       | 2.0 ms   | 1.3 ms    | 4.5 ms    |
+| WebKit, Apple GPU           | 2 ms     | 2 ms      | 10 ms     |
+| Chromium, SwiftShader (CPU) | 36 ms    | 149 ms    | 734 ms    |
+| upload of the spatial image | 2 ms     | 10 ms     | 51 ms     |
+| full `readPixels` (sync)    | 3 ms     | 16 ms     | 71 ms     |
+
+- **Pixels.** Identical to the CPU's, byte for byte, on WebKit and SwiftShader at every
+  size, and on Chromium/Metal at 1344×896; at the larger sizes Chromium/Metal is off by
+  one level in 0.02 % of pixels (Metal compiles with fast maths: contracted
+  multiply-adds). Fuji X-T30 (X-Trans), Canon R6 and Nikon Z6 at 1344×896: identical on
+  Chromium and WebKit. For scale, wasm itself is off native by one level in 0.002 % of
+  pixels, and the developer's filmic table is off exact filmic (what exports and filmic
+  drags render) by up to 11–53 levels in 1 % of pixels, depending on the photo.
+- **Cost.** 100–1000× faster than one wasm thread, and still ~25–1000× faster than the
+  pool's best case (4 workers). A frame at full device resolution, or the whole photo,
+  costs less than the main thread's own work per pointer move. Even SwiftShader (the
+  fallback of a blocklisted GPU, and CI's headless Chromium) beats one wasm thread 6×.
+- **Uploads** happen only when the spatial image changes (its id, as for the pool's
+  strips): 2–10 ms at screen sizes. Filmic's table uploads in 0.2 ms. Reading the frame
+  back synchronously costs more than drawing it: whatever reads frames (scopes) must read
+  asynchronously (pixel buffer and fence) or reduced.
+- **Compiling** the program took 9–180 ms (cold, varying): compile a recipe's program
+  once, before it's needed, and keep values in uniforms so drags never recompile.
+- Not tried: Firefox (Playwright's build doesn't start in this environment), an
+  integrated GPU (the i9 laptop's Intel UHD), phones. Measure those before deciding the
+  pool's fate.
+
+What it would take, and what's left of the point pass to port, is in the roadmap's 2.8.
+
 ## How to measure
 
 - Native: `cargo run --release --example bench -- photo.ARW 2400`. It's noisy on a

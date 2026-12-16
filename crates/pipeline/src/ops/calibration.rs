@@ -304,6 +304,31 @@ impl CalibrationStage {
         })
     }
 
+    /// What the GPU spike (`point::gpu`) needs, when it supports these settings.
+    pub(crate) fn gpu_json(&self) -> Result<serde_json::Value, String> {
+        if self.log_mix.is_some() {
+            return Err("calibration: log mix".into());
+        }
+        if self.grey.is_some() {
+            return Err("calibration: grey".into());
+        }
+        let compression = match self.compression {
+            Compression::Off => 0,
+            Compression::Linear => 1,
+            Compression::Lut(_) => return Err("calibration: gamut compression".into()),
+        };
+        Ok(serde_json::json!({
+            "clip": self.floor == 0.0,
+            "toXyz": self.to_xyz,
+            "compression": compression,
+            "whiteUv": self.white_uv,
+            "toSpace": self.to_space,
+            "fromSpace": self.from_space,
+            "rgbFromXyz": self.rgb_from_xyz,
+            "lumaChroma": self.luma_chroma,
+        }))
+    }
+
     #[inline]
     pub fn apply(&self, px: Rgb) -> Rgb {
         let mut px = [px];

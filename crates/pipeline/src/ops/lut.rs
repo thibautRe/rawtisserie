@@ -32,6 +32,11 @@ impl<T: Copy> BitsLut<T> {
         self.table[(key as usize).min(self.table.len() - 1)]
     }
 
+    /// Shift, minimum key and table (the GPU spike, `point::gpu`).
+    pub(crate) fn gpu_parts(&self) -> (u32, f32, u32, &[T]) {
+        (self.shift, self.min, self.min_key, &self.table)
+    }
+
     #[cfg(test)]
     #[allow(clippy::len_without_is_empty)] // For tests only.
     pub fn len(&self) -> usize {
@@ -91,6 +96,11 @@ impl Lut3d {
             }
         }
         Self { size, lo, scale: (size - 1) as f32 / (hi - lo), data }
+    }
+
+    /// Size, log₂ lower bound, scale and data (the GPU spike, `point::gpu`).
+    pub(crate) fn gpu_parts(&self) -> (usize, f32, f32, &[[u16; 3]]) {
+        (self.size, self.lo, self.scale, &self.data)
     }
 
     /// Upper bound (linear) of the covered range.

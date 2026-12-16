@@ -530,6 +530,11 @@ impl Filmic {
         self.apply_compressed(self.prepare(pix), curve)
     }
 
+    /// Luminance weights of the negatives' compression (the GPU spike, `point::gpu`).
+    pub(crate) fn gpu_luma(&self) -> [f32; 3] {
+        self.luma
+    }
+
     /// Sanitise and remove negative channels: the input of [`Self::apply_compressed`].
     #[inline]
     pub fn prepare(&self, pix: Rgb) -> Rgb {

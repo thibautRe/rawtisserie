@@ -38,6 +38,8 @@ use std::rc::Rc;
 /// levels (8-bit) of the exact computation; smaller grids show visible errors.
 pub const FILMIC_LUT_SIZE: usize = 65;
 
+pub mod gpu;
+
 /// A creative LUT instance: its table, how it's interpolated, and its mask.
 #[derive(Clone)]
 pub struct Look {

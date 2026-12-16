@@ -165,7 +165,7 @@ preset. It builds on 2.5 (every slider usable from the keyboard) and fits the hi
 the mask as a fold at the end of each: 4.13). Each module's controls are a component
 since 2026-12-06 (`develop/modulePanel/modules/`).
 
-### 2.8 The developer's image on the GPU, and P3 in Firefox (M)
+### 2.8 The developer's image on the GPU, and P3 in Firefox (L)
 
 > **Display P3** done 2026-12-16: on a wide-gamut screen the developer renders for P3
 > and tags its bitmaps `display-p3` (`develop/displaySpace.ts`), in Chrome, Edge and
@@ -184,10 +184,58 @@ Draw the image with WebGL (or WebGPU) instead of a `bitmaprenderer` canvas. Two 
   since 132; a WebGL display would show P3 there today. WebGPU's P3 canvas isn't in
   Firefox yet.
 
-Open: WebGL 2 or WebGPU (support, and how much of the point pass ports); whether the
-scopes and the picker read the same pixels; what a tagged `<img>` of still frames
-(PNG with a P3 profile) would give Firefox meanwhile (decided against for now: encoding
-is slow).
+> **Spike** 2026-12-16 ([PERFORMANCE.md](PERFORMANCE.md#the-point-pass-on-the-gpu-spike-2026-12-16),
+> `spikes/gpu/`): the default recipe's point pass as a WebGL 2 fragment shader renders
+> a frame in ~2 ms at 1344×896 and ~5–10 ms for the whole 24 MP photo (M3 Max), against
+> 218 ms and 4.3 s for one wasm thread, and gives the CPU's pixels byte for byte (WebKit,
+> SwiftShader; Chromium on Metal is off by one level in 0.02 % of pixels at large sizes).
+> So the shader needn't stay for drafts only: it can show every frame, checked against
+> `PointRenderer` like the pool is.
+
+Decided by the spike:
+
+- **WebGL 2**, not WebGPU, for the point pass and the display: per-pixel work needs no
+  compute, integer textures and `floatBitsToUint` carry the bit tricks, every browser
+  has it, and it gives P3 in Firefox. WebGPU is for later spatial stages (compute,
+  shared memory), once Firefox has its P3 canvas.
+- **The CPU still compiles the stages**: the shader takes its parameters and tables from
+  `PointOps` (as `ops::point::gpu::describe` does), never from the recipe, so everything
+  precomputed (filmic's table, colour balance's weights, primaries' grid) stays one
+  implementation. The shader mirrors only per-pixel arithmetic, in the Rust order with
+  its fast maths: another mirror to keep, checked like the others.
+- **Parity check**: a browser check renders the golden recipes both ways on the same
+  spatial image and requires identical bytes on SwiftShader (what CI's headless Chromium
+  gets) and at most one level on a GPU.
+- **The picker** keeps reading `Developer::sample` (same pixels). **Scopes** need the
+  frame back: read asynchronously (a pixel buffer and a fence) or a reduced copy; a
+  synchronous full read costs more than the draw (3 ms at 1344×896, 16 ms at 2688×1792).
+
+The plan:
+
+1. The pipeline worker owns the canvas (`transferControlToOffscreen`) and a WebGL 2
+   context; it uploads the spatial image when its id changes (2–10 ms at screen sizes),
+   the tables when they change, and draws: no `ImageBitmap` to transfer. A chain the
+   shaders don't cover yet, no WebGL 2, or a lost context renders on the pool as today
+   (`describe` returning why is that gate). One program per chain shape (kinds, masks,
+   LUTs), compiled ahead of its first frame (9–180 ms) and keyed; values in uniforms.
+2. Port what's left, each with its parity case: calibration's log mix, gamut table and
+   grey (S); colour balance's mixers, log mix, chroma, hue, vibrance and strength (S–M);
+   primaries (its 64³ grid as a 3D texture, re-uploaded on a hue drag) (S–M); the tone
+   curve and its planes (M); masks (ranges, the hue table, drawn planes as textures,
+   blend modes) (M–L); filmic exactly, for its drags and pixels past its table (M); creative
+   LUTs and their masks (S–M); output spaces, P3 (S); the overlays painted over the frame
+   (clipping, masks, tones) as a pass of their own (M).
+3. With frames at a few ms, colour edits render at the full device resolution (DPR
+   included) every frame; drafts remain for spatial edits. Measure an integrated GPU (the
+   i9 laptop's) and a phone, and Firefox, before the pool loses its point work.
+
+Later, its own item: the spatial stages (diffuse, equalizer, glow, demosaic, raw
+denoise) in WebGPU compute, starting with diffuse (seconds per render). Upstream has
+OpenCL kernels for them to port from; iterated float sums won't match the CPU's bytes,
+so it would be for display only, exports staying on the CPU.
+
+Still open: what a tagged `<img>` of still frames (PNG with a P3 profile) would give
+Firefox meanwhile (decided against for now: encoding is slow).
 
 ---
 
