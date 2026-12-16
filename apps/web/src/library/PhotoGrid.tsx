@@ -134,6 +134,8 @@ export function PhotoGrid({
       ref={scroller}
       flex="1"
       overflowY="auto"
+      // Middle grey behind the photos, as around the developer's image, to judge them by.
+      bg="canvas"
       p={`${PADDING}px`}
       onScroll={(e) => {
         const top = e.currentTarget.scrollTop;

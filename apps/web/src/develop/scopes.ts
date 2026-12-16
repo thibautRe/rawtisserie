@@ -44,7 +44,7 @@ const BG = SCOPE_BG;
 const WAVEFORM_FLOOR = 0.28;
 const VECTORSCOPE_FLOOR = 0.55;
 /** How bright the vectorscope's halo around its points is, of the point's. */
-const HALO = 0.55;
+const HALO = 0.35;
 
 /** BT.709 luma weights, applied to the encoded values as video scopes do. */
 const KR = 0.2126;

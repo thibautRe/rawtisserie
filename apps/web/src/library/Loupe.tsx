@@ -365,14 +365,15 @@ export function Loupe({
   const loupe = (
     <Flex
       direction="column"
-      bg="black"
+      // Middle grey around the photo, as around the developer's image, to judge it by.
+      bg="canvas"
       color="white"
       userSelect="none"
       {...(details ? { h: '100dvh', position: 'relative' } : { position: 'fixed', inset: '0', zIndex: 'modal' })}
     >
       {tagSequence}
       {showInfo && (
-        <HStack px="3" py="2" gap="3" bg="blackAlpha.800" flexShrink="0">
+        <HStack px="3" py="2" gap="3" bg="bg.panel" flexShrink="0">
           <Text fontWeight="medium" truncate>
             {photo.filename}
             {photo.versionCount > 1 && (
@@ -634,7 +635,7 @@ export function Loupe({
           px="3"
           py="2"
           gap={{ base: '2', md: '4' }}
-          bg="blackAlpha.800"
+          bg="bg.panel"
           flexShrink="0"
           textStyle="sm"
           wrap={{ base: 'wrap', md: 'nowrap' }}
@@ -716,7 +717,10 @@ export function Loupe({
           <IconButton
             size={TOUCH_SIZE}
             variant="ghost"
-            color="whiteAlpha.700"
+            color="white"
+            bg="blackAlpha.600"
+            rounded="full"
+            _hover={{ bg: 'blackAlpha.800' }}
             aria-label="Show the details (I)"
             title="Show the details (I)"
             onClick={() => setShowInfo(true)}
@@ -742,7 +746,7 @@ export function Loupe({
   );
   if (!details) return loupe;
   return (
-    <Box position="fixed" inset="0" zIndex="modal" overflowY="auto" overscrollBehavior="contain" bg="black">
+    <Box position="fixed" inset="0" zIndex="modal" overflowY="auto" overscrollBehavior="contain" bg="canvas">
       {loupe}
       {/* A screen high at least, so scrolling to them brings them to the top, however short. */}
       <Theme

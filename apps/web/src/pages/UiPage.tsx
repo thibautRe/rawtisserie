@@ -977,7 +977,7 @@ export function UiPage() {
               </Example>
             ))}
           </HStack>
-          <Example label="film roll (loupe: dark, with badges)">
+          <Example label="film roll (loupe, with badges)">
             <Box borderRadius="l2" overflow="hidden" borderWidth="1px">
               <FilmRoll
                 items={SAMPLE_PHOTOS.map(([, p]) => p)}
