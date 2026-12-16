@@ -191,7 +191,8 @@ export const ScopePanel = memo(function ScopePanel({ settings, onChange, width, 
               size="2xs"
               variant="ghost"
               px="1"
-              minW="0"
+              // As wide whichever it says, so the buttons beside it don't move.
+              minW="3em"
               fontFamily="numeric"
               aria-label="Luminance"
               aria-pressed={settings.luma}
