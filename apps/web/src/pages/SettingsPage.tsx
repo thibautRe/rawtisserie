@@ -98,20 +98,15 @@ function AppearanceSection() {
   const appearance = useAppearance();
   return (
     <Section title="Appearance">
-      <Stack gap="2" align="flex-start">
-        <SegmentGroup.Root
-          size="sm"
-          value={appearance}
-          onValueChange={(e) => setAppearance(e.value as Appearance)}
-          aria-label="Appearance"
-        >
-          <SegmentGroup.Indicator />
-          <SegmentGroup.Items items={APPEARANCES} />
-        </SegmentGroup.Root>
-        <Text textStyle="sm" color="fg.muted">
-          On this device only. System follows its light or dark mode.
-        </Text>
-      </Stack>
+      <SegmentGroup.Root
+        size="sm"
+        value={appearance}
+        onValueChange={(e) => setAppearance(e.value as Appearance)}
+        aria-label="Appearance"
+      >
+        <SegmentGroup.Indicator />
+        <SegmentGroup.Items items={APPEARANCES} />
+      </SegmentGroup.Root>
     </Section>
   );
 }

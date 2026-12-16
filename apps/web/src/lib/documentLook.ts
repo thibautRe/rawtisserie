@@ -54,8 +54,9 @@ export const LOOK_COLORS = {
   // The accent's fills: a tint of the panel.
   'orange.subtle': ['#6c4e3a', '{colors.orange.900}', '#be9c85', '{colors.orange.100}'],
   'orange.muted': ['#7e5335', '{colors.orange.800}', '#c69776', '{colors.orange.200}'],
-  // Text in the accent and status colours: their darkest shades on light mode's grey.
-  'orange.fg': ['{colors.orange.300}', '{colors.orange.300}', '{colors.orange.900}', '{colors.orange.700}'],
+  // Text in the accent and status colours: on light mode's grey, shades dark enough to read
+  // (the accent stays orange, as bright as it can: ~3.4:1, for titles and marks).
+  'orange.fg': ['{colors.orange.300}', '{colors.orange.300}', '{colors.orange.700}', '{colors.orange.700}'],
   'red.fg': ['{colors.red.300}', '{colors.red.300}', '{colors.red.900}', '{colors.red.700}'],
   'green.fg': ['{colors.green.300}', '{colors.green.300}', '{colors.green.900}', '{colors.green.700}'],
   'fg.warning': ['{colors.orange.300}', '{colors.orange.300}', '{colors.orange.900}', '{colors.orange.600}'],

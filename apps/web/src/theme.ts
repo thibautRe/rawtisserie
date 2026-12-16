@@ -1,5 +1,5 @@
 import { type SystemConfig, createSystem, defaultConfig, defineConfig } from '@chakra-ui/react';
-import { collapsibleAnatomy, menuAnatomy, nativeSelectAnatomy } from '@chakra-ui/react/anatomy';
+import { collapsibleAnatomy, menuAnatomy, nativeSelectAnatomy, switchAnatomy } from '@chakra-ui/react/anatomy';
 import { PHOTO_CARD_CSS } from './library/photoCardCss.ts';
 import { ZEN_CSS } from './develop/zen.tsx';
 import { LOOK_COLORS, LOOK_CSS } from './lib/documentLook.ts';
@@ -46,6 +46,11 @@ const config = defineConfig({
       textarea: { defaultVariants: { variant: 'subtle' } },
     },
     slotRecipes: {
+      // A white thumb when on, in every look (Chakra's is the palette's contrast: black in dark).
+      switch: {
+        slots: switchAnatomy.keys(),
+        variants: { variant: { solid: { thumb: { _checked: { bg: 'white' } } } } },
+      },
       collapsible: {
         slots: collapsibleAnatomy.keys(),
         base: { content: { _open: { animationDuration: 'fast' } } },
