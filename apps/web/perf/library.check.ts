@@ -21,6 +21,7 @@ import {
   type ModuleInstance,
   defaultEditParams,
   defaultModuleParams,
+  styleFromRecipe,
   updateInstance,
 } from '@rawtisserie/pipeline';
 import { DEMO_LABEL, demoSearch } from '../src/landing/handoff.ts';
@@ -3619,6 +3620,31 @@ test("on a phone, another version picked in the loupe's details is the one it sh
   await page.goBack();
   await page.getByText('3 / 3').waitFor({ state: 'detached' });
   await page.getByText('3 photos').waitFor();
+});
+
+test('Ctrl/⌘+V pastes edits copied on another server, from the system clipboard', async () => {
+  await open('/?q=beach');
+  await page.waitForFunction(() => document.querySelectorAll('[data-photo-id]').length === 3);
+  recipes = { v1: defaultEditParams };
+  // What a copy on another server leaves there (`clipText`): this tab has nothing copied.
+  const exposure = defaultEditParams.modules.find((m) => m.kind === 'exposure')!;
+  const there = updateInstance(defaultEditParams, 'exposure', exposure.id, { params: { ev: 1.25 } });
+  const copied = { payload: styleFromRecipe(there, [exposure.id]), source: 'ELSEWHERE1', copiedAt: 1 };
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(
+    (text) => navigator.clipboard.writeText(text),
+    JSON.stringify({ rawtisserieEdits: 1, ...copied }),
+  );
+  await page.locator('[data-photo-id="v1"]').click();
+  sent.length = 0;
+  // The platform's paste: a paste event comes only with it.
+  await page.keyboard.press('ControlOrMeta+v');
+  await waitFor(() => sent.some((x) => x.path === '/api/versions/history'));
+  const body = JSON.stringify(sent.find((x) => x.path === '/api/versions/history')!.body);
+  assert.match(body, /Paste from ELSEWHERE1/);
+  assert.match(body, /"ev":1\.25/);
+  // Now this tab's copy too.
+  assert.match((await page.evaluate(() => sessionStorage.getItem('edit.clipboard'))) ?? '', /ELSEWHERE1/);
 });
 
 test('Ctrl+A selects every photo the filters match, loaded or not; actions on it ask first and go by filter', async () => {

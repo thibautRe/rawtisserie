@@ -54,6 +54,7 @@ import { LoupeCompare } from './LoupeCompare.tsx';
 import { TileLoader } from './tileLoader.ts';
 import { useTagShortcuts } from './useTagShortcuts.tsx';
 import { toaster } from '../components/toaster.tsx';
+import { pasteByKey } from '../develop/editClipboard.ts';
 import { displayTag } from '../lib/tags.ts';
 import { developPath, useLibraryScope } from '../lib/libraryScope.tsx';
 import { Link } from 'react-router';
@@ -298,9 +299,10 @@ export function Loupe({
     const key = e.key.toLowerCase();
     if (e.metaKey || e.ctrlKey) {
       if (key !== 'v' || !onPaste) return;
-      e.preventDefault();
+      // Not the library's paste; the paste event brings a copy from another tab or server.
       e.stopPropagation();
-      onPaste(photo.id, e.shiftKey);
+      const [id, appendAll] = [photo.id, e.shiftKey];
+      pasteByKey(() => onPaste(id, appendAll));
       return;
     }
     if (!onChange && /^[0-9pxua]$/.test(key)) return;

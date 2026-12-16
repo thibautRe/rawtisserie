@@ -12,7 +12,8 @@ const storage = () => {
   };
 };
 Object.assign(globalThis, { localStorage: storage(), sessionStorage: storage() });
-const { copyEdits, lastSelection, pasteEdit, readClipboard, rememberPick } = await import('./editClipboard.ts');
+const { clipFromText, clipText, copyEdits, lastSelection, pasteEdit, readClipboard, rememberPick } =
+  await import('./editClipboard.ts');
 
 test('a copy is pasted like a style, labelled with its source', () => {
   const source = updateModule(defaultEditParams, 'exposure', { params: { ev: 1.5 } });
@@ -50,4 +51,15 @@ test('the copy picks what was picked last time, and the defaults for instances i
   // Turned off, it stays off.
   rememberPick(recipe, { ids: ['filmic'], modes: {}, groups: {}, autoTune: { filmic: false } });
   assert.equal(lastSelection(recipe).autoTune.filmic, false);
+});
+
+test("a copy goes through the system clipboard as marked text, and other text isn't one", () => {
+  const source = updateModule(defaultEditParams, 'exposure', { params: { ev: 0.5 } });
+  copyEdits(source, lastSelection(source), 'DSC05678');
+  const clip = readClipboard()!;
+  assert.deepEqual(clipFromText(clipText(clip)), clip);
+  assert.equal(clipFromText('hello'), null);
+  assert.equal(clipFromText(JSON.stringify(clip)), null);
+  assert.equal(clipFromText('{"rawtisserieEdits":1'), null);
+  assert.equal(clipFromText(JSON.stringify({ rawtisserieEdits: 1, source: 3 })), null);
 });

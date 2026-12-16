@@ -2,6 +2,10 @@
  * Copy and paste edits (roadmap 8.6): a copy is a style that isn't saved, kept in the
  * tab's session storage so that it goes between the library and the developer. Pasting
  * applies it like a style (`applyStyle`): each instance by its mode, or all appended.
+ *
+ * A copy also goes to the system clipboard, as marked text (`clipText`), so it pastes into
+ * another tab or another server's app: Ctrl/⌘+V (`pasteByKey`) takes it from the paste
+ * event, which needs no permission, before this tab's own.
  */
 import {
   AUTO_TUNE_KINDS,
@@ -32,20 +36,77 @@ export { COPY_EXCLUDED } from '@rawtisserie/pipeline';
 const listeners = new Set<() => void>();
 let cached: { raw: string | null; value: EditClipboard | null } = { raw: null, value: null };
 
-function read(): EditClipboard | null {
-  const raw = sessionStorage.getItem(KEY);
-  if (raw === cached.raw) return cached.value;
-  let value: EditClipboard | null = null;
+/** A copy read from JSON (stored, or pasted from anywhere: normalised), or null. */
+function parse(raw: string | null): EditClipboard | null {
   try {
     const parsed = JSON.parse(raw ?? 'null') as Partial<EditClipboard> | null;
     if (parsed && typeof parsed.source === 'string' && typeof parsed.copiedAt === 'number') {
-      value = { payload: normalizeStyle(parsed.payload), source: parsed.source, copiedAt: parsed.copiedAt };
+      return { payload: normalizeStyle(parsed.payload), source: parsed.source, copiedAt: parsed.copiedAt };
     }
   } catch {
     // Unreadable: nothing to paste.
   }
+  return null;
+}
+
+function read(): EditClipboard | null {
+  const raw = sessionStorage.getItem(KEY);
+  if (raw === cached.raw) return cached.value;
+  const value = parse(raw);
   cached = { raw, value };
   return value;
+}
+
+function store(clip: EditClipboard) {
+  sessionStorage.setItem(KEY, JSON.stringify(clip));
+  for (const listener of listeners) listener();
+}
+
+/** What marks a copy on the system clipboard. */
+const MARK = 'rawtisserieEdits';
+/** Past this, pasted text isn't a copy of ours (recipes are a few KB; shapes add some). */
+const MAX_TEXT = 4_000_000;
+
+/** A copy as text for the system clipboard. */
+export function clipText(clip: EditClipboard): string {
+  return JSON.stringify({ [MARK]: 1, ...clip });
+}
+
+/** The copy in text from the system clipboard, if it is one. */
+export function clipFromText(text: string): EditClipboard | null {
+  if (text.length > MAX_TEXT || !text.includes(MARK)) return null;
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown> | null;
+    return parsed?.[MARK] === 1 ? parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ctrl/⌘+V, from a keydown that must leave the paste to happen (no `preventDefault`): a
+ * copy on the system clipboard (from another tab or server) becomes this tab's, then `run`
+ * pastes. Without a paste event soon (a browser that sends none), this tab's copy.
+ */
+export function pasteByKey(run: () => void) {
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    document.removeEventListener('paste', onPaste, true);
+    clearTimeout(timer);
+    run();
+  };
+  const onPaste = (e: ClipboardEvent) => {
+    const clip = clipFromText(e.clipboardData?.getData('text/plain') ?? '');
+    if (clip) {
+      e.preventDefault();
+      store(clip);
+    }
+    finish();
+  };
+  document.addEventListener('paste', onPaste, true);
+  const timer = setTimeout(finish, 100);
 }
 
 export function readClipboard(): EditClipboard | null {
@@ -68,8 +129,9 @@ export function useClipboard(): EditClipboard | null {
 export function copyEdits(recipe: EditParams, selection: StyleSelection, source: string): number {
   const payload = styleFromRecipe(recipe, selection.ids, selection);
   const clip: EditClipboard = { payload, source, copiedAt: Date.now() };
-  sessionStorage.setItem(KEY, JSON.stringify(clip));
-  for (const listener of listeners) listener();
+  store(clip);
+  // For other tabs and servers; a browser may refuse it (no focus), this tab still has it.
+  void navigator.clipboard?.writeText(clipText(clip)).catch(() => {});
   return payload.modules.length;
 }
 

@@ -76,7 +76,8 @@ each time.
 ### Working on many photos
 
 - Apply a preset or style to a whole selection.
-- Copy a photo's edits (all of them, or the modules you pick) and paste them onto others.
+- Copy a photo's edits (all of them, or the modules you pick) and paste them onto others. A copy also goes to
+  the system clipboard, so it pastes into another tab, or another server's library.
 - Export a single photo or a selection, up to 1,000 photos at a time (above 100, the app
   asks first: exports run in the browser tab, and take a while).
 - Send photos, or your whole library with its presets, styles and LUTs, to another

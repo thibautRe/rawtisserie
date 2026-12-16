@@ -52,6 +52,7 @@ import { IMPORT_ACCEPT } from '../lib/format.ts';
 import {
   copyEdits,
   lastSelection,
+  pasteByKey,
   pasteEdit,
   readClipboard,
   rememberPick,
@@ -519,8 +520,9 @@ export function LibraryPage() {
         return;
       }
       if ((e.metaKey || e.ctrlKey) && key === 'v' && grid.count) {
-        e.preventDefault();
-        latest.current.pasteToSelection(e.shiftKey);
+        // The paste event brings a copy from another tab or server (`pasteByKey`).
+        const appendAll = e.shiftKey;
+        pasteByKey(() => latest.current.pasteToSelection(appendAll));
         return;
       }
       if ((e.metaKey || e.ctrlKey) && key === 'e') {

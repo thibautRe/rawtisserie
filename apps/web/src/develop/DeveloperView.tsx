@@ -80,6 +80,7 @@ import type { AutoTuning } from './modulePanel/panel.ts';
 import {
   copyEdits,
   lastSelection,
+  pasteByKey,
   pasteEdit,
   readClipboard,
   rememberPick,
@@ -1702,8 +1703,12 @@ export function DeveloperView({
       // Copy settings, unless there's text selected to copy.
       else if (mod && key === 'c' && e.shiftKey) setCopying(true);
       else if (mod && key === 'c' && !window.getSelection()?.toString()) copyLast();
-      else if (mod && key === 'v') onPaste(e.shiftKey);
-      else if (!mod && key === '\\') setComparing(true);
+      else if (mod && key === 'v') {
+        // The paste event brings a copy from another tab or server (`pasteByKey`).
+        const appendAll = e.shiftKey;
+        pasteByKey(() => onPaste(appendAll));
+        return;
+      } else if (!mod && key === '\\') setComparing(true);
       else if (!mod && key === 'y') setCompareOn((on) => !on);
       else if (!mod && key === 'c') startCrop();
       else if (!mod && key === 'a' && !e.shiftKey && !e.altKey) autoTuneAll();
