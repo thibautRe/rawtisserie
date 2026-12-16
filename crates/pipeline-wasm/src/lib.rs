@@ -316,6 +316,31 @@ pub fn parse_lut(bytes: &[u8]) -> Result<ParsedLut, JsError> {
     })
 }
 
+/// A render's point operations for the GPU (`Developer.gpuPass`), or why it can't run them.
+#[wasm_bindgen]
+pub struct GpuPass {
+    inner: Result<pipeline::ops::point::gpu::GpuPass, String>,
+}
+
+#[wasm_bindgen]
+impl GpuPass {
+    /// Why the GPU can't run them, if it can't.
+    #[wasm_bindgen(getter)]
+    pub fn refusal(&self) -> Option<String> {
+        self.inner.as_ref().err().cloned()
+    }
+
+    /// The steps and the output, as JSON (`develop/gpu/description.ts`).
+    pub fn description(&self) -> Option<String> {
+        self.inner.as_ref().ok().map(|p| p.description().to_string())
+    }
+
+    /// A table the description names, as little-endian bytes.
+    pub fn table(&self, name: &str) -> Option<Vec<u8>> {
+        self.inner.as_ref().ok()?.table(name)
+    }
+}
+
 #[wasm_bindgen]
 pub struct RenderedImage {
     width: u32,
@@ -622,6 +647,36 @@ impl Developer {
     #[wasm_bindgen(js_name = asShotIlluminant)]
     pub fn as_shot_illuminant(&self) -> Vec<f32> {
         self.inner.photo().as_shot_illuminant.map(Vec::from).unwrap_or_default()
+    }
+
+    /// The interactive point operations of these parameters for the GPU (roadmap 2.8,
+    /// `develop/gpu/`): what `render` would run on `spatialRows`, or why the GPU can't.
+    #[wasm_bindgen(js_name = gpuPass)]
+    pub fn gpu_pass(&mut self, params_json: &str) -> Result<GpuPass, JsError> {
+        let params = EditParams::from_json(params_json).map_err(js_err)?;
+        Ok(GpuPass { inner: self.inner.gpu_pass(&params) })
+    }
+
+    /// Fill in the pixels `pass` left to the CPU (alpha 0) of `data`, its RGBA8 render
+    /// of these parameters within these bounds (and region, as for `render`), in place.
+    /// Returns how many there were.
+    #[wasm_bindgen(js_name = patchGpu)]
+    pub fn patch_gpu(
+        &mut self,
+        pass: &GpuPass,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        data: &mut [u8],
+        region: Option<Vec<u32>>,
+    ) -> Result<u32, JsError> {
+        let Ok(pass) = &pass.inner else { return Err(JsError::new("not a pass the GPU can run")) };
+        let params = EditParams::from_json(params_json).map_err(js_err)?;
+        let img = self.inner.spatial_image(&params, render_size(max_width, max_height, region)?);
+        if data.len() != img.pixels.len() * 4 {
+            return Err(JsError::new("the render isn't of this spatial image"));
+        }
+        Ok(pass.patch(img, data) as u32)
     }
 
     /// Paint clipping indicators (`Overlays` JSON) on an RGBA8 render of these

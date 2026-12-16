@@ -1,0 +1,277 @@
+/**
+ * The point pass on the GPU (roadmap 2.8), from inside the pipeline worker: what the
+ * pool does (`pointPool.ts`), with a WebGL 2 shader over the developer's cached spatial
+ * image. The developer compiles the stages (`Developer.gpuPass`); this keeps the spatial
+ * image on the GPU (re-uploaded when its id changes, as the pool's strips are) and the
+ * tables (when their keys change), draws, and reads the frame back as RGBA8, the same
+ * bytes the CPU renders (`perf/gpu.check.ts`).
+ *
+ * A render it can't do returns null and the caller renders on the pool: a pass the
+ * shaders don't cover yet (`GpuPass.refusal`), no WebGL 2, a lost context. Anything
+ * that throws turns it off for good.
+ */
+import type { Developer, GpuPass } from '@rawtisserie/pipeline/wasm';
+import type { Description, TableRef } from './description.ts';
+import { type BindContext, ROW_WIDTH, type TableKind, VERTEX, bind, fragmentSource, programKey } from './shader.ts';
+
+interface Program {
+  program: WebGLProgram;
+  uniforms: Map<string, WebGLUniformLocation | null>;
+}
+
+/** A render's RGBA8 pixels, as `PointPool.render` gives them. */
+export interface GpuFrame {
+  width: number;
+  height: number;
+  data: Uint8Array;
+  /** Pixels the CPU filled in (past filmic's table). */
+  patched: number;
+}
+
+/** The first texture unit for tables: 0 is the spatial image. */
+const FIRST_TABLE_UNIT = 1;
+/** Where the render target's texture is bound (never sampled). */
+const TARGET_UNIT = 15;
+
+export class GpuPointPass {
+  private gl: WebGL2RenderingContext;
+  private lost = false;
+  private failed = false;
+  private programs = new Map<string, Program>();
+  private tables = new Map<string, { key: string; texture: WebGLTexture; unit: number }>();
+  private spatial: { id: number; texture: WebGLTexture; width: number; height: number } | null = null;
+  private target: { texture: WebGLTexture; framebuffer: WebGLFramebuffer; width: number; height: number } | null = null;
+  private quad: WebGLBuffer;
+  /** Why the last render didn't run on the GPU, for whoever's curious (tests, logs). */
+  lastRefusal: string | null = null;
+
+  /** A GPU pass, or null where WebGL 2 isn't available. */
+  static create(): GpuPointPass | null {
+    if (typeof OffscreenCanvas === 'undefined') return null;
+    const canvas = new OffscreenCanvas(1, 1);
+    const gl = canvas.getContext('webgl2', {
+      alpha: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      premultipliedAlpha: false,
+      powerPreference: 'high-performance',
+    });
+    if (!gl) return null;
+    return new GpuPointPass(canvas, gl);
+  }
+
+  private constructor(canvas: OffscreenCanvas, gl: WebGL2RenderingContext) {
+    this.gl = gl;
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.lost = true;
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      // Everything on the GPU went with the context.
+      this.programs.clear();
+      this.tables.clear();
+      this.spatial = null;
+      this.target = null;
+      this.quad = this.makeQuad();
+      this.lost = false;
+    });
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+    this.quad = this.makeQuad();
+  }
+
+  /** Whether it can render at all now. */
+  get usable() {
+    return !this.lost && !this.failed;
+  }
+
+  /**
+   * Interactive render of `params` (JSON) within `maxWidth × maxHeight` (only `region` of
+   * it, as `[x, y, width, height]`, if given), to RGBA8; null when the GPU can't.
+   */
+  render(dev: Developer, params: string, maxWidth: number, maxHeight: number, region?: Uint32Array): GpuFrame | null {
+    if (!this.usable) return null;
+    const pass = dev.gpuPass(params);
+    try {
+      const refusal = pass.refusal;
+      this.lastRefusal = refusal ?? null;
+      if (refusal) return null;
+      return this.draw(dev, pass, params, maxWidth, maxHeight, region);
+    } catch (err) {
+      console.warn('The GPU point pass failed: rendering on the CPU from now on', err);
+      this.failed = true;
+      return null;
+    } finally {
+      pass.free();
+    }
+  }
+
+  private draw(
+    dev: Developer,
+    pass: GpuPass,
+    params: string,
+    maxWidth: number,
+    maxHeight: number,
+    region: Uint32Array | undefined,
+  ): GpuFrame | null {
+    const gl = this.gl;
+    const description = JSON.parse(pass.description()!) as Description;
+    const program = this.program(description);
+    const [id, width, height] = dev.spatialInfo(params, maxWidth, maxHeight, region) as unknown as [
+      number,
+      number,
+      number,
+    ];
+    this.uploadSpatial(dev, params, maxWidth, maxHeight, region, id, width, height);
+    gl.useProgram(program.program);
+    let nextUnit = FIRST_TABLE_UNIT;
+    const ctx: BindContext = {
+      gl,
+      uniform: (name) => {
+        if (!program.uniforms.has(name)) program.uniforms.set(name, gl.getUniformLocation(program.program, name));
+        return program.uniforms.get(name)!;
+      },
+      table: (ref, kind, size) => this.table(pass, ref, kind, size, nextUnit++),
+    };
+    gl.uniform1i(ctx.uniform('u_spatial'), 0);
+    bind(ctx, description);
+    if (this.lost) return null;
+
+    const target = this.renderTarget(width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+    gl.viewport(0, 0, width, height);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    const pos = gl.getAttribLocation(program.program, 'a_pos');
+    gl.enableVertexAttribArray(pos);
+    gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    const data = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    if (this.lost || gl.isContextLost()) return null;
+
+    // Pixels past filmic's table: filmic exactly, on the CPU.
+    let patched = 0;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] === 0) {
+        patched = dev.patchGpu(pass, params, maxWidth, maxHeight, data, region);
+        break;
+      }
+    }
+    return { width, height, data, patched };
+  }
+
+  private program(d: Description): Program {
+    const key = programKey(d);
+    const known = this.programs.get(key);
+    if (known) return known;
+    const gl = this.gl;
+    const shader = (type: number, source: string) => {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, source);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost())
+        throw new Error(`GPU point pass (${key}): ${gl.getShaderInfoLog(s)}`);
+      return s;
+    };
+    const program = gl.createProgram();
+    gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
+    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, fragmentSource(d)));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost())
+      throw new Error(`GPU point pass (${key}): ${gl.getProgramInfoLog(program)}`);
+    const made = { program, uniforms: new Map() };
+    this.programs.set(key, made);
+    return made;
+  }
+
+  private uploadSpatial(
+    dev: Developer,
+    params: string,
+    maxWidth: number,
+    maxHeight: number,
+    region: Uint32Array | undefined,
+    id: number,
+    width: number,
+    height: number,
+  ) {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0);
+    if (this.spatial?.id === id && this.spatial.width === width && this.spatial.height === height) {
+      gl.bindTexture(gl.TEXTURE_2D, this.spatial.texture);
+      return;
+    }
+    const pixels = dev.spatialRows(params, maxWidth, maxHeight, 0, height, region);
+    const texture = this.spatial?.texture ?? newTexture(gl);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, width, height, 0, gl.RGB, gl.FLOAT, pixels);
+    this.spatial = { id, texture, width, height };
+  }
+
+  private table(pass: GpuPass, ref: TableRef, kind: TableKind, size: number | undefined, unit: number): number {
+    const gl = this.gl;
+    const known = this.tables.get(ref.name);
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    if (known?.key === ref.key) {
+      gl.bindTexture(kind === 'rgb16ui3d' ? gl.TEXTURE_3D : gl.TEXTURE_2D, known.texture);
+      return unit;
+    }
+    const bytes = pass.table(ref.name);
+    if (!bytes) throw new Error(`GPU point pass: no table ${ref.name}`);
+    const texture = known?.texture ?? newTexture(gl, kind === 'rgb16ui3d' ? gl.TEXTURE_3D : gl.TEXTURE_2D);
+    if (kind === 'rgb16ui3d') {
+      const n = size!;
+      gl.bindTexture(gl.TEXTURE_3D, texture);
+      const data = new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16UI, n, n, n, 0, gl.RGB_INTEGER, gl.UNSIGNED_SHORT, data);
+    } else if (kind === 'rgb32fRows') {
+      const values = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      const rows = Math.ceil(values.length / 3 / ROW_WIDTH);
+      const data = new Float32Array(ROW_WIDTH * rows * 3);
+      data.set(values);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, ROW_WIDTH, rows, 0, gl.RGB, gl.FLOAT, data);
+    } else {
+      const data = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, data.length, 1, 0, gl.RED, gl.FLOAT, data);
+    }
+    this.tables.set(ref.name, { key: ref.key, texture, unit });
+    return unit;
+  }
+
+  private renderTarget(width: number, height: number) {
+    const gl = this.gl;
+    if (this.target?.width === width && this.target.height === height) return this.target;
+    if (this.target) {
+      gl.deleteTexture(this.target.texture);
+      gl.deleteFramebuffer(this.target.framebuffer);
+    }
+    // On a unit of its own: creating it mustn't unbind a table.
+    gl.activeTexture(gl.TEXTURE0 + TARGET_UNIT);
+    const texture = newTexture(gl);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+    const framebuffer = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    this.target = { texture, framebuffer, width, height };
+    return this.target;
+  }
+
+  private makeQuad() {
+    const gl = this.gl;
+    const quad = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    return quad;
+  }
+}
+
+/** A texture read with `texelFetch` only: never filtered, never mipmapped. */
+function newTexture(gl: WebGL2RenderingContext, target: number = gl.TEXTURE_2D) {
+  const texture = gl.createTexture();
+  gl.bindTexture(target, texture);
+  gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  return texture;
+}

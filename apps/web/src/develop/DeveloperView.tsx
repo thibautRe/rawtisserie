@@ -208,6 +208,16 @@ const NO_VERSIONS: readonly CompareVersion[] = [];
 const COMPARE_GAP = 8;
 
 /** The other photos `params` blends in (multiple exposure) that `backend` can't have. */
+/**
+ * Hands a bitmap over to its canvas without copying: the canvas takes its size, and the
+ * main thread never touches the pixels. One already handed over has no size left
+ * (effects can run twice in development).
+ */
+function drawBitmap(c: HTMLCanvasElement | null, image: ImageBitmap) {
+  if (!c || image.width === 0) return;
+  c.getContext('bitmaprenderer')!.transferFromImageBitmap(image);
+}
+
 function useMissingExposures(backend: RenderBackend, params: EditParams): ReadonlySet<string> {
   const shas = exposurePhotos(params).join(' ');
   const [missing, setMissing] = useState(NO_MISSING);
@@ -719,7 +729,26 @@ export function DeveloperView({
     comparing,
     framing,
   ]);
-  const { frame, error, pending } = useRenderLoop(renderer, job);
+  // The canvases, and how a frame's bitmaps get to them: in a layout effect when the
+  // frame is committed (with its placement), straight away when it isn't
+  // (`useRenderLoop`'s `present`: a frame placed as the shown one, mid-drag).
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const scopeCanvas = useRef<HTMLCanvasElement>(null);
+  const regionCanvas = useRef<HTMLCanvasElement>(null);
+  const compareCanvas = useRef<HTMLCanvasElement>(null);
+  const compareRegionCanvas = useRef<HTMLCanvasElement>(null);
+  const scopeMode = useRef(scopes.mode);
+  scopeMode.current = scopes.mode;
+  const presentMain = (f: Frame) => {
+    drawBitmap(canvas.current, f.image);
+    const scope = f.scope;
+    if (!scope || scope.image.width === 0) return;
+    const c = scopeCanvas.current;
+    // A scope of another mode (asked for before switching) is dropped.
+    if (c && scope.mode === scopeMode.current) c.getContext('bitmaprenderer')!.transferFromImageBitmap(scope.image);
+    else scope.image.close();
+  };
+  const { frame, error, pending, progress: frameProgress, ms: frameMs } = useRenderLoop(renderer, job, presentMain);
   // On the image's frame: again only when the geometry changes, not with every frame.
   const focus = useFocusView(
     showFocus ? focusMap : null,
@@ -761,7 +790,9 @@ export function DeveloperView({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`: render again once denoised or high-res.
     [compareParams, job.width, job.height, clipping, dpr, denoisedRenders, fastShown, comparedOverlays],
   );
-  const { frame: compareFrame, pending: comparePending } = useRenderLoop(renderer, compareJob);
+  const { frame: compareFrame, pending: comparePending } = useRenderLoop(renderer, compareJob, (f) =>
+    drawBitmap(compareCanvas.current, f.image),
+  );
   // The pins' places in the frame, where the worker reads them.
   // Every frame brings a new mapping object: the same one while it says the same, so
   // that a drag doesn't recompute and send them each frame.
@@ -821,7 +852,12 @@ export function DeveloperView({
     };
     return { params: effective, width, height, region, scale, overlays };
   }, [zoom, JSON.stringify(layout), effective, live, dpr, clipping, maskOverlay, toneOverlay, rangeOverlay, fastShown]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { frame: regionFrame, pending: regionPending } = useRenderLoop(renderer, regionJob);
+  const {
+    frame: regionFrame,
+    pending: regionPending,
+    progress: regionProgress,
+    ms: regionMs,
+  } = useRenderLoop(renderer, regionJob, (f) => drawBitmap(regionCanvas.current, f.image));
   const compareRegionJob = useMemo(() => {
     const visible = layout && visibleRegion(layout, zoom);
     if (!compareParams || !zoom || !visible) return null;
@@ -835,7 +871,9 @@ export function DeveloperView({
     };
     return { params: compareParams, width, height, region, scale: 1, overlays, compare: true };
   }, [zoom, JSON.stringify(layout), compareParams, dpr, clipping, comparedOverlays, fastShown]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { frame: compareRegionFrame, pending: compareRegionPending } = useRenderLoop(renderer, compareRegionJob);
+  const { frame: compareRegionFrame, pending: compareRegionPending } = useRenderLoop(renderer, compareRegionJob, (f) =>
+    drawBitmap(compareRegionCanvas.current, f.image),
+  );
   // A frame of the same image (not of another crop, or of the unedited image).
   const sameImage = (f: Frame | null) =>
     !!f && !!frame && f.sourceWidth === frame.sourceWidth && f.sourceHeight === frame.sourceHeight;
@@ -857,41 +895,17 @@ export function DeveloperView({
 
   // The bitmaps go to their canvas before the browser paints, together with the
   // placement they come with: otherwise the old one shows a frame at the new place.
-  const canvas = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
-    const c = canvas.current;
-    // A bitmap already handed over has no size left (effects can run twice in development).
-    if (!c || !frame || frame.image.width === 0) return;
-    // Hands the bitmap over without copying: the canvas takes its size, and the main
-    // thread never touches the pixels.
-    c.getContext('bitmaprenderer')!.transferFromImageBitmap(frame.image);
+    if (frame) presentMain(frame);
   }, [frame]);
-  const scopeCanvas = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
-    const scope = frame?.scope;
-    if (!scope || scope.image.width === 0) return;
-    const c = scopeCanvas.current;
-    // A scope of another mode (asked for before switching) is dropped.
-    if (c && scope.mode === scopes.mode) c.getContext('bitmaprenderer')!.transferFromImageBitmap(scope.image);
-    else scope.image.close();
-  }, [frame]); // eslint-disable-line react-hooks/exhaustive-deps
-  const regionCanvas = useRef<HTMLCanvasElement>(null);
-  useLayoutEffect(() => {
-    const c = regionCanvas.current;
-    if (!c || !regionFrame || regionFrame.image.width === 0) return;
-    c.getContext('bitmaprenderer')!.transferFromImageBitmap(regionFrame.image);
+    if (regionFrame) drawBitmap(regionCanvas.current, regionFrame.image);
   }, [regionFrame]);
-  const compareCanvas = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
-    const c = compareCanvas.current;
-    if (!c || !compareFrame || compareFrame.image.width === 0) return;
-    c.getContext('bitmaprenderer')!.transferFromImageBitmap(compareFrame.image);
+    if (compareFrame) drawBitmap(compareCanvas.current, compareFrame.image);
   }, [compareFrame]);
-  const compareRegionCanvas = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
-    const c = compareRegionCanvas.current;
-    if (!c || !compareRegionFrame || compareRegionFrame.image.width === 0) return;
-    c.getContext('bitmaprenderer')!.transferFromImageBitmap(compareRegionFrame.image);
+    if (compareRegionFrame) drawBitmap(compareRegionCanvas.current, compareRegionFrame.image);
   }, [compareRegionFrame]);
 
   // ── History ──
@@ -2247,7 +2261,7 @@ export function DeveloperView({
                   right="3"
                   title="Rendering…"
                   busy={zoom ? regionPending || compareRegionPending : pending || comparePending}
-                  progress={zoom ? regionFrame : frame}
+                  progress={zoom ? regionProgress : frameProgress}
                 />
               )}
               {error && (
@@ -2270,7 +2284,7 @@ export function DeveloperView({
               fast={fast}
               // Past what a sample of the copy stands for, with some leeway: it shows less detail there.
               zoomedPast={fastShown && !!zoom && zoom.scale * (fast?.block ?? 1) > ZOOMED_PAST}
-              ms={(region ? regionFrame?.ms : frame?.ms) ?? null}
+              ms={region ? regionMs : frameMs}
               zoom={zoom ? zoom.scale : null}
               fitScale={layout?.fitScale ?? 1}
               onZoom={cropDraft ? undefined : zoomTo}

@@ -1,3 +1,4 @@
+import type { Engine } from './gpu/allowed.ts';
 import type {
   EditParams,
   ExportMetadata,
@@ -56,6 +57,8 @@ export type WorkerRequest =
       compare: boolean;
       /** The screen's space, which the image is for (`displaySpace.ts`). */
       display: DisplaySpace;
+      /** Whether the point operations may run on the GPU (`gpu/allowed.ts`). */
+      gpu: boolean;
     }
   /** A small final-quality render (`Developer.renderThumbnail`), apart from the interactive ones' caches. */
   | { type: 'thumbnail'; id: number; params: EditParams; maxWidth: number; maxHeight: number }
@@ -208,6 +211,8 @@ export type WorkerResponse =
       bitmap: ImageBitmap;
       /** The scope asked for, if any. */
       scope: { mode: ScopeMode; bitmap: ImageBitmap } | null;
+      /** What ran the point operations. */
+      engine: Engine;
       ms: number;
     }
   | { type: 'thumbnail'; id: number; bitmap: ImageBitmap; ms: number }

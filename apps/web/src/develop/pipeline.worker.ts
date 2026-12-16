@@ -36,6 +36,8 @@ import type {
 } from './protocol.ts';
 import { computeScope, srgbSamples } from './scopes.ts';
 import { type DisplaySpace, imageColorSpace } from './displaySpace.ts';
+import type { Engine } from './gpu/allowed.ts';
+import { GpuPointPass } from './gpu/gpuPointPass.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -48,6 +50,12 @@ let developer: Developer | null = null;
 const pool = self.name === 'export' ? null : PointPool.create(wasm);
 /** The pool, once its workers are up (until then, this worker renders alone). */
 const livePool = () => (pool?.ready ? pool : null);
+/**
+ * The point pass on the GPU (roadmap 2.8), tried before the pool: null without WebGL 2
+ * (and in export workers, whose renders are final).
+ */
+const gpu = self.name === 'export' ? null : GpuPointPass.create();
+const liveGpu = () => (gpu?.usable ? gpu : null);
 
 const post = (msg: WorkerResponse, transfer: Transferable[] = []) => self.postMessage(msg, transfer);
 
@@ -621,7 +629,13 @@ async function handle(msg: WorkerRequest) {
         const pixels = computeScope(srgb.data, srgb.width, srgb.height, req);
         return { mode: req.mode, image: createImageBitmap(new ImageData(pixels, req.width, req.height)) };
       };
-      const rendered = async (data: Uint8Array, width: number, height: number, scope: ReturnType<typeof drawScope>) => {
+      const rendered = async (
+        data: Uint8Array,
+        width: number,
+        height: number,
+        scope: ReturnType<typeof drawScope>,
+        engine: Engine,
+      ) => {
         const bitmap = await toBitmap(data, width, height, msg.display);
         const scopeBitmap = scope && (await scope.image);
         post(
@@ -638,25 +652,31 @@ async function handle(msg: WorkerRequest) {
             mapping: sensor,
             bitmap,
             scope: scope && { mode: scope.mode, bitmap: scopeBitmap! },
+            engine,
             ms: performance.now() - started,
           },
           scopeBitmap ? [bitmap, scopeBitmap] : [bitmap],
         );
       };
       // A draft stands in for a full-size render while dragging. If only the point
-      // operations need to run, the pool renders full size about as fast: do that.
+      // operations need to run, the GPU or the pool render full size about as fast: do
+      // that (the GPU when it can run the recipe's point operations).
       const pool = livePool();
-      const upgrade = isDraft && !!pool && developer.isSpatialCached(params, full.width, full.height, full.region);
-      if (pool && (!isDraft || upgrade)) {
-        await offloadDiffuse(developer, params, full.width, full.height, full.region);
-        const { width, height, data } = await pool.render(
-          developer,
-          params,
-          msg.display,
-          full.width,
-          full.height,
-          full.region,
-        );
+      const gpu = msg.gpu ? liveGpu() : null;
+      const upgrade =
+        isDraft && !!(pool || gpu) && developer.isSpatialCached(params, full.width, full.height, full.region);
+      const frame =
+        (pool || gpu) && (!isDraft || upgrade)
+          ? await (async () => {
+              await offloadDiffuse(developer!, params, full.width, full.height, full.region);
+              const onGpu = gpu?.render(developer!, params, full.width, full.height, full.region);
+              if (onGpu) return { ...onGpu, engine: 'gpu' as const };
+              const onPool = await pool?.render(developer!, params, msg.display, full.width, full.height, full.region);
+              return onPool && { ...onPool, engine: 'pool' as const };
+            })()
+          : null;
+      if (frame) {
+        const { width, height, data, engine } = frame;
         let overlays: Overlays = ownOverlays;
         if (upgrade && overlays.stripes) {
           // Stripe widths were scaled for the draft.
@@ -669,7 +689,7 @@ async function handle(msg: WorkerRequest) {
           const json = JSON.stringify(overlays);
           developer.paintOverlays(params, full.width, full.height, data, width, height, json, full.region);
         }
-        await rendered(data, width, height, scope);
+        await rendered(data, width, height, scope, engine);
         return;
       }
       const region = regionArg(msg.region);
@@ -690,7 +710,7 @@ async function handle(msg: WorkerRequest) {
         const json = JSON.stringify(o);
         developer.paintOverlays(params, msg.maxWidth, msg.maxHeight, data, width, height, json, region);
       }
-      await rendered(data, width, height, scope);
+      await rendered(data, width, height, scope, 'cpu');
     } else if (msg.type === 'thumbnail') {
       const img = developer.renderThumbnail(params, msg.maxWidth, msg.maxHeight);
       const { width, height } = img;

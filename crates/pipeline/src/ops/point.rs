@@ -104,6 +104,8 @@ pub struct FilmicStage {
     lut_max: f32,
     /// The creative LUTs it was built with: baked into `lut` after filmic, if it has one.
     looks: Vec<Look>,
+    /// Unique to this stage: what the GPU's copy of its table is keyed by (`gpu`).
+    id: u64,
 }
 
 impl FilmicStage {
@@ -150,7 +152,9 @@ impl FilmicStage {
             })
         });
         let lut_max = lut.as_ref().map_or(0.0, Lut3d::max_input);
-        Self { filmic, space, curve, lut, lut_max, looks: looks.to_vec() }
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Self { filmic, space, curve, lut, lut_max, looks: looks.to_vec(), id }
     }
 
     /// Whether it was built with exactly these creative LUTs.

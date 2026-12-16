@@ -304,7 +304,7 @@ impl CalibrationStage {
         })
     }
 
-    /// What the GPU spike (`point::gpu`) needs, when it supports these settings.
+    /// What the GPU's shader needs (`point::gpu`), when it supports these settings.
     pub(crate) fn gpu_json(&self) -> Result<serde_json::Value, String> {
         if self.log_mix.is_some() {
             return Err("calibration: log mix".into());

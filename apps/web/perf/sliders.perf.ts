@@ -10,7 +10,10 @@
  * leaves its edit on, so later ones render more modules. PERF_RAW picks the file
  * (default: the golden Sony ARW, see scripts/fetch-golden-raws.sh), PERF_CPU_THROTTLE
  * slows the CPU down (default 1; budgets then don't apply), PERF_JSON writes the results
- * to a file, PERF_NO_BUDGETS only reports.
+ * to a file, PERF_NO_BUDGETS only reports, PERF_GPU=off renders without the GPU
+ * (roadmap 2.8: the pool and the developer alone), PERF_TRACE=regex traces the drags of
+ * the scenarios it matches and prints the main thread's busiest events (self time),
+ * PERF_PROFILE=regex profiles their JavaScript on an unminified build (busiest functions).
  */
 import { existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -130,6 +133,86 @@ async function taskTime(cdp: CDPSession) {
   return metrics.find((m: { name: string }) => m.name === 'TaskDuration')!.value * 1000;
 }
 
+interface TraceEvent {
+  name: string;
+  ph: string;
+  ts: number;
+  dur?: number;
+  pid: number;
+  tid: number;
+  args?: { name?: string };
+}
+
+async function startTrace(cdp: CDPSession) {
+  await cdp.send('Tracing.start', {
+    categories: 'devtools.timeline,v8,blink,cc,disabled-by-default-devtools.timeline',
+    transferMode: 'ReportEvents',
+  });
+}
+
+async function endTrace(cdp: CDPSession): Promise<TraceEvent[]> {
+  const events: TraceEvent[] = [];
+  const onData = (e: { value: object[] }) => events.push(...(e.value as TraceEvent[]));
+  cdp.on('Tracing.dataCollected', onData);
+  const done = new Promise((resolve) => cdp.once('Tracing.tracingComplete', resolve));
+  await cdp.send('Tracing.end');
+  await done;
+  cdp.off('Tracing.dataCollected', onData);
+  return events;
+}
+
+/** Self time per event name on the renderer's main thread, busiest first. */
+function printTrace(name: string, events: TraceEvent[], elapsedMs: number) {
+  const main = events.find((e) => e.name === 'thread_name' && e.args?.name === 'CrRendererMain');
+  if (!main) return console.log(`${name}: no main thread in the trace`);
+  const spans = events
+    .filter((e) => e.pid === main.pid && e.tid === main.tid && e.ph === 'X' && e.dur)
+    .sort((a, b) => a.ts - b.ts || b.dur! - a.dur!);
+  const self = new Map<string, number>();
+  const stack: { end: number; name: string; children: number; dur: number }[] = [];
+  const close = (until: number) => {
+    while (stack.length && stack.at(-1)!.end <= until) {
+      const s = stack.pop()!;
+      self.set(s.name, (self.get(s.name) ?? 0) + s.dur - s.children);
+    }
+  };
+  for (const e of spans) {
+    close(e.ts);
+    if (stack.length) stack.at(-1)!.children += e.dur!;
+    stack.push({ end: e.ts + e.dur!, name: e.name, children: 0, dur: e.dur! });
+  }
+  close(Infinity);
+  const top = [...self].sort((a, b) => b[1] - a[1]).slice(0, 15);
+  console.log(`\n${name}: main thread self time, ${Math.round(elapsedMs)} ms of dragging`);
+  for (const [event, us] of top) console.log(`  ${(us / 1000).toFixed(1).padStart(8)} ms  ${event}`);
+}
+
+interface Profile {
+  nodes: { id: number; callFrame: { functionName: string; url: string; lineNumber: number } }[];
+  samples?: number[];
+  timeDeltas?: number[];
+}
+
+/** Self time per function (with its file and line), busiest first. */
+function printProfile(name: string, profile: Profile) {
+  const byId = new Map(profile.nodes.map((n) => [n.id, n.callFrame]));
+  const self = new Map<string, number>();
+  const samples = profile.samples ?? [];
+  const deltas = profile.timeDeltas ?? [];
+  samples.forEach((id, i) => {
+    const f = byId.get(id)!;
+    const file = f.url.split('/').pop() || '(native)';
+    const key = `${f.functionName || '(anonymous)'} ${file}:${f.lineNumber + 1}`;
+    self.set(key, (self.get(key) ?? 0) + (deltas[i + 1] ?? 0));
+  });
+  const top = [...self]
+    .filter(([k]) => !k.startsWith('(idle)'))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 25);
+  console.log(`\n${name}: JavaScript self time`);
+  for (const [fn, us] of top) console.log(`  ${(us / 1000).toFixed(1).padStart(8)} ms  ${fn}`);
+}
+
 async function drag(page: Page, cdp: CDPSession, scenario: Scenario) {
   if (scenario.module) {
     const header = page.locator('button[aria-expanded]').filter({ hasText: new RegExp(`^${scenario.module}`) });
@@ -157,6 +240,14 @@ async function drag(page: Page, cdp: CDPSession, scenario: Scenario) {
     p.paints = 0;
   });
 
+  const tracing = !!process.env.PERF_TRACE && new RegExp(process.env.PERF_TRACE).test(scenario.name);
+  if (tracing) await startTrace(cdp);
+  const profiling = !!process.env.PERF_PROFILE && new RegExp(process.env.PERF_PROFILE).test(scenario.name);
+  if (profiling) {
+    await cdp.send('Profiler.enable');
+    await cdp.send('Profiler.setSamplingInterval', { interval: 200 });
+    await cdp.send('Profiler.start');
+  }
   const busyBefore = await taskTime(cdp);
   // Fire on a fixed schedule without waiting for the page, as a real mouse does.
   const started = performance.now();
@@ -172,6 +263,8 @@ async function drag(page: Page, cdp: CDPSession, scenario: Scenario) {
   await Promise.all(sends);
   const busy = (await taskTime(cdp)) - busyBefore;
   const elapsed = performance.now() - started;
+  if (tracing) printTrace(scenario.name, await endTrace(cdp), elapsed);
+  if (profiling) printProfile(scenario.name, (await cdp.send('Profiler.stop')).profile);
 
   const log = (await page.evaluate(() => (window as never as { __perf: unknown }).__perf)) as {
     frames: number[];
@@ -224,7 +317,7 @@ if (!existsSync(raw)) {
   process.exit(1);
 }
 
-await build({ root, logLevel: 'warn' });
+await build({ root, logLevel: 'warn', ...(process.env.PERF_PROFILE && { build: { minify: false } }) });
 const server = await preview({ root, logLevel: 'warn', preview: { port: 4179, strictPort: true } });
 const browser = await chromium.launch({ channel: 'chromium' });
 const results: Awaited<ReturnType<typeof drag>>[] = [];
@@ -233,6 +326,7 @@ try {
   page.on('pageerror', (e) => console.error('page error:', e.message));
   await page.route('**/api/**', (route) => route.fulfill({ status: 401, json: { error: 'unauthenticated' } }));
   await page.addInitScript(instrument);
+  if (process.env.PERF_GPU === 'off') await page.addInitScript(() => localStorage.setItem('gpu', 'off'));
   await page.goto('http://localhost:4179/develop');
   await page.locator('input[type="file"]').setInputFiles(raw);
   await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });

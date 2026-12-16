@@ -1,3 +1,4 @@
+import { gpuAllowed } from './gpu/allowed.ts';
 import {
   EXPORT_FORMATS,
   type EditParams,
@@ -274,6 +275,7 @@ export class LocalRenderBackend implements RenderBackend {
       scope,
       compare,
       display: displaySpace(),
+      gpu: gpuAllowed(),
     });
     return {
       image: r.bitmap,
@@ -284,6 +286,7 @@ export class LocalRenderBackend implements RenderBackend {
       sourceHeight: r.sourceHeight,
       mapping: r.mapping,
       scope: r.scope && { mode: r.scope.mode, image: r.scope.bitmap },
+      engine: r.engine,
       ms: r.ms,
     };
   }

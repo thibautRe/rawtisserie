@@ -380,6 +380,18 @@ documentation site) are in docs/guide/.
   or a render picks up a stale one. `tests/diffuse_jobs.rs` checks it's the same render. Pool size is capped at 4: more
   workers starve the main thread on hyperthreaded laptops. Findings and dead ends are in
   `docs/PERFORMANCE.md`; read it before another performance pass.
+- The point pass also runs on the GPU (roadmap 2.8, `develop/gpu/`), ahead of the pool,
+  when `ops::point::gpu::GpuPass::new` covers the compiled `PointOps` (and
+  `gpu::refusal`, checked before compiling, lets it). The shader (`gpu/shader.ts`) takes
+  everything precomputed from `GpuPass`'s description and tables, never the recipe, and
+  mirrors only the per-pixel arithmetic in Rust's order and fast maths (`log2_fast`…):
+  a change to a covered stage's per-pixel code changes it there too, and a stage newly
+  covered gets parity cases in `perf/gpu/parity.ts`. `npm run test:gpu -w @rawtisserie/web`
+  requires the CPU's bytes on SwiftShader (CI) and one level at most on a GPU
+  (`ANGLE=metal`). Pixels it can't do (past filmic's table) come back with alpha 0 and
+  the CPU fills them (`GpuPass::patch`). The developer re-renders at up to 60 frames a
+  second then: `useRenderLoop` presents frames placed like the shown one without a
+  React commit (`present`), keep it that way.
 - Any module folds to its header by its title (`Module`'s `fold`, `InstanceView.folded`;
   null: as by default). By default, one that's off with its default settings and no
   mask, and Lens correction always, is folded (unfolded by switching it on, by Crop and Guides, by being

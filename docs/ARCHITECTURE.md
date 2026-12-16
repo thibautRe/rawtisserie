@@ -59,7 +59,10 @@ reference level (as Ansel's does after its default exposure). The contrast equal
 While a slider is being dragged, the UI asks for a draft. If the full-size spatial
 stages are already cached (any colour or tone slider), the pipeline worker renders full
 size instead and splits the per-pixel stages across a pool of workers
-(`develop/pointPool.ts`), each holding a strip of the cached image. Only spatial edits
+(`develop/pointPool.ts`), each holding a strip of the cached image. Where WebGL 2 is
+available and the recipe's point stages are covered, the pipeline worker draws them in a
+shader instead (`develop/gpu/`, roadmap 2.8), from parameters and tables the CPU
+compiled (`ops::point::gpu::GpuPass`), and the pool is the fallback. Only spatial edits
 (geometry, diffuse, equalizer curves, glow, grain) fall back to the draft. See
 [PERFORMANCE.md](PERFORMANCE.md) for measurements and what didn't work.
 

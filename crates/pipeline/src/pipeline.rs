@@ -778,6 +778,17 @@ impl Developer {
     fn plan_factor(&self, plan: &Plan) -> Option<usize> {
         if plan.patch { Some(Self::binning(plan.scale)) } else { self.base_factor_for(plan.scale) }
     }
+    /// [`render`](Self::render)'s interactive point operations for the GPU (roadmap 2.8),
+    /// or why they can't run there. They read [`spatial_image`](Self::spatial_image).
+    pub fn gpu_pass(&mut self, params: &EditParams) -> std::result::Result<point::gpu::GpuPass, String> {
+        if let Some(why) = point::gpu::refusal(params) {
+            return Err(why.into());
+        }
+        self.sync_source(params);
+        let ops = self.point_ops.render_ops(params, self.photo.as_shot_illuminant, Quality::Interactive);
+        point::gpu::GpuPass::new(ops)
+    }
+
     pub fn render(&mut self, params: &EditParams, size: RenderSize, quality: Quality) -> Rgba8 {
         self.sync_source(params);
         let ops = self.point_ops.render_ops(params, self.photo.as_shot_illuminant, quality);

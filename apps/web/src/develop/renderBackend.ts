@@ -1,3 +1,4 @@
+import type { Engine } from './gpu/allowed.ts';
 import type {
   EditParams,
   ExportMetadata,
@@ -37,6 +38,8 @@ export interface Frame {
   mapping: SensorMapping;
   /** The scope of the render, if asked for; transferred to its canvas like `image`. */
   scope: { mode: ScopeMode; image: ImageBitmap } | null;
+  /** What ran the point operations, when a worker rendered it. */
+  engine?: Engine;
   ms: number;
 }
 

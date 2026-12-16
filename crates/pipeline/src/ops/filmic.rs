@@ -530,7 +530,7 @@ impl Filmic {
         self.apply_compressed(self.prepare(pix), curve)
     }
 
-    /// Luminance weights of the negatives' compression (the GPU spike, `point::gpu`).
+    /// Luminance weights of the negatives' compression (`point::gpu`).
     pub(crate) fn gpu_luma(&self) -> [f32; 3] {
         self.luma
     }

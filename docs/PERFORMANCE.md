@@ -169,13 +169,14 @@ replace by SSIM (ffmpeg's `ssim` against a lossless render):
 ## The point pass on the GPU (spike, 2026-12-16)
 
 Roadmap 2.8. Can a shader take over the point pass (exposure … filmic) from the pool,
-and match it? A spike (`spikes/gpu/`, data from `examples/gpu_spike.rs`) ports the
+and match it? A spike (commit `a931475`: `spikes/gpu/`, data from `examples/gpu_spike.rs`,
+removed since) ports the
 default recipe's chain to a WebGL 2 fragment shader: exposure (with the push), colour
 calibration (as shot, CAT16, gamut 1), colour balance's saturation and brilliance (dt UCS),
 and filmic through its 65³ table, to 8-bit sRGB. The shader mirrors the Rust code line by
 line (same `log2_fast`/`exp2_fast` bit tricks, same evaluation order, tables read with
 `texelFetch`, never filtered), and takes its parameters and tables from the compiled
-`PointOps` (`ops::point::gpu::describe`), so the CPU keeps building everything that is
+`PointOps` (`ops::point::gpu`), so the CPU keeps building everything that is
 precomputed. It's compared, on the same spatial image, with the developer's render and
 with the wasm `PointRenderer` (one pool worker's work) in the same browser.
 
@@ -215,6 +216,40 @@ on mains), headless. A GPU frame is a new exposure uniform, the draw, and a 1-pi
   pool's fate.
 
 What it would take, and what's left of the point pass to port, is in the roadmap's 2.8.
+
+### In the developer (2.8 step 1)
+
+The pipeline worker renders the point pass with WebGL 2 (`develop/gpu/`) whenever its
+chain is covered and the spatial image is cached, ahead of the pool: an `OffscreenCanvas`
+of its own, the spatial image uploaded when its id changes, tables by key, one program
+per chain shape. It reads the frame back (synchronously) into the `ImageBitmap` the page
+gets as before, so scopes, overlays and the picker are unchanged. Pixels past filmic's
+table come back with alpha 0 and the CPU fills them (`Developer.patchGpu`). Chains not
+covered (`GpuPass::new`'s refusal, or `gpu::refusal` before compiling anything), no
+WebGL 2, a lost context or any error go to the pool as before. `localStorage.gpu = 'off'`
+turns it off; renders say which engine drew them (`Frame.engine`).
+
+`npm run test:perf`, exposure drag, M3 Max on mains (`PERF_GPU=off` for the pool):
+
+|                     | pool (4 workers) | GPU  |
+| ------------------- | ---------------- | ---- |
+| image fps           | 26               | 60   |
+| worker ms per frame | 36.5             | 7.6  |
+| main thread busy    | 30 %             | 36 % |
+
+The worker's 7.6 ms is mostly the readback and the bitmap, not the draw. Frames coming
+that fast moved the cost to the main thread: each one committed React state, and the
+developer's render (Chakra's style resolution, as ever) took 57 % of it at 74 frames a
+second. Two changes keep it in check: `useRenderLoop` starts renders at most 60 times a
+second, and a frame placed like the one shown, with a newer render already queued, goes
+straight to its canvas (`present`) without a commit; the last frame of a drag is
+committed as before. `PERF_TRACE=regex` and `PERF_PROFILE=regex` (an unminified build)
+print where the main thread's time goes during a scenario's drag.
+
+Not covered yet (the pool renders them): masks and tone planes (`Chain::Steps`), colour
+primaries, the tone curve, creative LUTs, filmic's exact path (its drags and the first
+two renders of new settings), recipes without filmic. Colour calibration and colour
+balance are covered for the default recipe's settings only.
 
 ## How to measure
 

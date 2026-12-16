@@ -185,7 +185,7 @@ Draw the image with WebGL (or WebGPU) instead of a `bitmaprenderer` canvas. Two 
   Firefox yet.
 
 > **Spike** 2026-12-16 ([PERFORMANCE.md](PERFORMANCE.md#the-point-pass-on-the-gpu-spike-2026-12-16),
-> `spikes/gpu/`): the default recipe's point pass as a WebGL 2 fragment shader renders
+> commit `a931475`): the default recipe's point pass as a WebGL 2 fragment shader renders
 > a frame in ~2 ms at 1344×896 and ~5–10 ms for the whole 24 MP photo (M3 Max), against
 > 218 ms and 4.3 s for one wasm thread, and gives the CPU's pixels byte for byte (WebKit,
 > SwiftShader; Chromium on Metal is off by one level in 0.02 % of pixels at large sizes).
@@ -199,7 +199,7 @@ Decided by the spike:
   has it, and it gives P3 in Firefox. WebGPU is for later spatial stages (compute,
   shared memory), once Firefox has its P3 canvas.
 - **The CPU still compiles the stages**: the shader takes its parameters and tables from
-  `PointOps` (as `ops::point::gpu::describe` does), never from the recipe, so everything
+  `PointOps` (`ops::point::gpu::GpuPass`), never from the recipe, so everything
   precomputed (filmic's table, colour balance's weights, primaries' grid) stays one
   implementation. The shader mirrors only per-pixel arithmetic, in the Rust order with
   its fast maths: another mirror to keep, checked like the others.
@@ -211,6 +211,13 @@ Decided by the spike:
   synchronous full read costs more than the draw (3 ms at 1344×896, 16 ms at 2688×1792).
 
 The plan:
+
+> **Step 1** done 2026-12-16 ([PERFORMANCE.md](PERFORMANCE.md#in-the-developer-28-step-1)):
+> the pipeline worker draws the point pass with WebGL 2 when the chain is covered, the
+> pool otherwise; the exposure drag went from 26 to 60 frames a second. It reads frames
+> back into the same `ImageBitmap` rather than owning the page's canvas, so scopes,
+> overlays and the picker didn't change; drawing to the page's canvas (and P3 in
+> Firefox) is left for when the readback matters. `npm run test:gpu` checks parity.
 
 1. The pipeline worker owns the canvas (`transferControlToOffscreen`) and a WebGL 2
    context; it uploads the spatial image when its id changes (2–10 ms at screen sizes),

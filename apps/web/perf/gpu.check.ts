@@ -1,0 +1,90 @@
+/**
+ * The point pass on the GPU (roadmap 2.8, `src/develop/gpu/`) gives the CPU's bytes:
+ * the photo's starting recipe (sRGB and Display P3, a zoomed-in region, highlights past
+ * filmic's table that the CPU fills in) and every golden recipe, rendered both ways on
+ * the golden Sony ARW. Recipes the shaders don't cover yet are listed, not failed.
+ *
+ *   npm run test:gpu -w @rawtisserie/web
+ *
+ * On SwiftShader (Chromium's software WebGL, what CI gets) the bytes must be identical.
+ * ANGLE=metal (or another backend) checks a real GPU instead, which may compile with fast
+ * maths: there, at most one level off in 0.1 % of the pixels. PERF_RAW picks the file.
+ */
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { type Browser, type Page, chromium } from 'playwright';
+import { type ViteDevServer, createServer } from 'vite';
+import type { Outcome } from './gpu/parity.ts';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const raw =
+  process.env.PERF_RAW ??
+  fileURLToPath(new URL('../../../crates/pipeline/tests/golden/raws/sony-ilce-7m3.arw', import.meta.url));
+const recipes = fileURLToPath(new URL('../../../crates/pipeline/tests/golden/recipes/', import.meta.url));
+const angle = process.env.ANGLE ?? 'swiftshader';
+const exact = angle === 'swiftshader';
+
+let server: ViteDevServer;
+let browser: Browser;
+let page: Page;
+let renderer = '';
+let outcomes: Outcome[] = [];
+
+before(async () => {
+  assert.ok(existsSync(raw), `No RAW file at ${raw}: run ./scripts/fetch-golden-raws.sh or set PERF_RAW.`);
+  server = await createServer({ root, logLevel: 'warn', server: { port: 0 } });
+  await server.listen();
+  const url = server.resolvedUrls!.local[0]!;
+  browser = await chromium.launch({
+    channel: 'chromium',
+    args: [`--use-angle=${angle}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  });
+  page = await browser.newPage();
+  page.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
+  await page.goto(new URL('perf/gpu/index.html', url).href);
+  await page.waitForFunction(() => typeof window.parity === 'function');
+  const golden = readdirSync(recipes)
+    .filter((f) => f.endsWith('.json'))
+    .map((f) => {
+      const { recipe, size } = JSON.parse(readFileSync(recipes + f, 'utf8')) as { recipe: unknown; size: number };
+      return { name: f.replace('.json', ''), recipe, size };
+    });
+  ({ renderer, outcomes } = await page.evaluate(([rawUrl, golden]) => window.parity(rawUrl, golden), [
+    `/@fs${raw}`,
+    golden,
+  ] as const));
+});
+
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+test('the GPU renders what the CPU does', (t) => {
+  t.diagnostic(renderer);
+  for (const o of outcomes) {
+    if (o.refusal) {
+      t.diagnostic(`${o.name}: on the CPU (${o.refusal})`);
+      continue;
+    }
+    t.diagnostic(
+      `${o.name}: ${o.differing} of ${o.pixels} pixels differ (by ${o.max} at most), ${o.patched} from the CPU;` +
+        ` GPU ${o.gpuMs.toFixed(1)} ms, CPU ${o.cpuMs.toFixed(1)} ms`,
+    );
+    if (exact) assert.equal(o.differing, 0, `${o.name}: ${o.differing} pixels differ, by up to ${o.max}`);
+    else {
+      assert.ok(o.max <= 1, `${o.name}: off by ${o.max}`);
+      assert.ok(o.differing <= o.pixels * 0.001, `${o.name}: ${o.differing} pixels differ`);
+    }
+  }
+});
+
+test('the starting recipe runs on the GPU', () => {
+  const starting = outcomes.filter((o) => o.name.startsWith('starting recipe'));
+  assert.equal(starting.length, 4);
+  for (const o of starting) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
+  const past = starting.find((o) => o.name.includes('+8 EV'))!;
+  assert.ok(past.patched > 0, 'highlights past filmic’s table are filled in by the CPU');
+});
