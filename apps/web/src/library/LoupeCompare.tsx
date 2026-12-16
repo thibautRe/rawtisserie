@@ -41,7 +41,7 @@ export function LoupeCompare({
   });
   const rows = Math.ceil(photos.length / columns);
   return (
-    <Box ref={box} position="absolute" inset="0" bg="canvas" data-loupe-compare>
+    <Box ref={box} position="absolute" inset="0" bg="bg.panel" data-loupe-compare>
       <Grid
         h="full"
         p={`${PADDING}px`}
@@ -72,7 +72,7 @@ export function LoupeCompare({
               onDoubleClick={() => onOpen(p.id)}
             >
               <CompareImage photo={p} showFocus={showFocus} />
-              {/* On the loupe's middle grey, as the photos. */}
+              {/* On the loupe's grey, as the photos. */}
               <Box position="relative" color="whiteAlpha.900">
                 <PhotoBadges photo={p} dark />
                 {/* The name at the side, the badges centred as in the grid. */}

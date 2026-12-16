@@ -365,9 +365,8 @@ export function Loupe({
   const loupe = (
     <Flex
       direction="column"
-      // Middle grey around the photo, as around the developer's image, to judge it by; the
-      // bars and the film roll on it too. Secondary text is nearly white: grey wouldn't read.
-      bg="canvas"
+      // The panels' grey around the photo, its bars and film roll on it too.
+      bg="bg.panel"
       color="white"
       userSelect="none"
       {...(details ? { h: '100dvh', position: 'relative' } : { position: 'fixed', inset: '0', zIndex: 'modal' })}
@@ -740,7 +739,7 @@ export function Loupe({
   );
   if (!details) return loupe;
   return (
-    <Box position="fixed" inset="0" zIndex="modal" overflowY="auto" overscrollBehavior="contain" bg="canvas">
+    <Box position="fixed" inset="0" zIndex="modal" overflowY="auto" overscrollBehavior="contain" bg="bg.panel">
       {loupe}
       {/* A screen high at least, so scrolling to them brings them to the top, however short. */}
       <Theme
