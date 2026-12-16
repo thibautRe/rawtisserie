@@ -340,7 +340,36 @@ test('colour primaries: a colour is picked, edited and removed; one is added in 
   assert.equal(await section.getByRole('radio', { name: /^Red/ }).count(), 0);
 });
 
-test('on a Display P3 screen the image is rendered for P3 and looks the same; the picker reads sRGB', async () => {
+/**
+ * Whether `b` shows a `display-p3` canvas as P3: the same colour as CSS's P3 colour.
+ * Chromium on Linux without a GPU (CI) doesn't: its P3 canvases show as sRGB ones.
+ */
+async function managesP3Canvases(b: Browser) {
+  const p = await b.newPage();
+  await p.setContent(
+    `<div style="width:20px;height:20px;background:color(display-p3 0.9 0.235 0.157)"></div><canvas width=20 height=20></canvas>`,
+  );
+  await p.evaluate(() => {
+    const data = new ImageData(20, 20, { colorSpace: 'display-p3' });
+    for (let i = 0; i < data.data.length; i += 4) data.data.set([230, 60, 40, 255], i);
+    document.querySelector('canvas')!.getContext('2d', { colorSpace: 'display-p3' })!.putImageData(data, 0, 0);
+  });
+  const [css, canvas] = await Promise.all(
+    ['div', 'canvas'].map(async (sel) => {
+      const png = await p.locator(sel).screenshot();
+      return p.evaluate(async (b64) => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+        const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+        ctx.drawImage(bitmap, 0, 0);
+        return Array.from(ctx.getImageData(5, 5, 1, 1).data.slice(0, 3));
+      }, png.toString('base64'));
+    }),
+  );
+  await p.close();
+  return css!.every((v, c) => Math.abs(v - canvas![c]!) <= 2);
+}
+
+test('on a Display P3 screen the image is rendered for P3 and looks the same; the picker reads sRGB', async (t) => {
   /**
    * A fresh page on the photo, on a P3 screen: the image's screenshot, readouts. With
    * `srgb`, the page is told the screen isn't wide-gamut, so it renders sRGB: the
@@ -382,22 +411,26 @@ test('on a Display P3 screen the image is rendered for P3 and looks the same; th
     const [srgb, p3] = [await open(p3Browser, true), await open(p3Browser, false)];
     assert.ok(!srgb.gamut && p3.gamut);
     // The P3 render, shown as P3, looks as the sRGB one does (inside sRGB's gamut).
-    // Shown as sRGB (its tag lost) it looks duller.
-    const mean = await page.evaluate(
-      async ([x, y]) => {
-        const decode = async (png: string) => {
-          const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-          const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
-          ctx.drawImage(bitmap, 0, 0);
-          return ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
-        };
-        const [a, b] = [await decode(x), await decode(y)];
-        let sum = 0;
-        for (let i = 0; i < a.length; i += 4) for (let c = 0; c < 3; c++) sum += Math.abs(a[i + c]! - b[i + c]!);
-        return a.length === b.length ? sum / ((a.length / 4) * 3) : Infinity;
-      },
-      [srgb.shot.toString('base64'), p3.shot.toString('base64')] as const,
-    );
+    // Shown as sRGB (its tag lost) it looks duller. Only where P3 canvases are shown as P3.
+    const managed = await managesP3Canvases(p3Browser);
+    if (!managed) t.diagnostic('P3 canvases show as sRGB here: the renders are not compared');
+    const mean = !managed
+      ? 0
+      : await page.evaluate(
+          async ([x, y]) => {
+            const decode = async (png: string) => {
+              const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+              const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+              ctx.drawImage(bitmap, 0, 0);
+              return ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+            };
+            const [a, b] = [await decode(x), await decode(y)];
+            let sum = 0;
+            for (let i = 0; i < a.length; i += 4) for (let c = 0; c < 3; c++) sum += Math.abs(a[i + c]! - b[i + c]!);
+            return a.length === b.length ? sum / ((a.length / 4) * 3) : Infinity;
+          },
+          [srgb.shot.toString('base64'), p3.shot.toString('base64')] as const,
+        );
     // 0.3 levels on the golden ARW; shown as sRGB (its tag lost), 1.1.
     assert.ok(mean < 0.6, `mean difference ${mean.toFixed(2)} levels`);
     // The readout's values are sRGB's on both.
