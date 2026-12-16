@@ -572,6 +572,20 @@ impl Developer {
         Ok(self.inner.is_spatial_cached(&params, render_size(max_width, max_height, region)?))
     }
 
+    /// Whether the spatial image is cached, if not the planes point modules' inputs make
+    /// over it (made again cheaply from it: `Developer::is_spatial_image_cached`).
+    #[wasm_bindgen(js_name = isSpatialImageCached)]
+    pub fn is_spatial_image_cached(
+        &self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+    ) -> Result<bool, JsError> {
+        let params = EditParams::from_json(params_json).map_err(js_err)?;
+        Ok(self.inner.is_spatial_image_cached(&params, render_size(max_width, max_height, region)?))
+    }
+
     /// The next diffuse step a render of these parameters (and region, as for `render`)
     /// would compute, to diffuse its channels on other workers (`diffusePlane`) and hand
     /// back with `provideDiffuse`; undefined when there's none left to compute.
@@ -611,7 +625,8 @@ impl Developer {
     }
 
     /// Build (or reuse) the spatial stages' output (of the region, as for `render`):
-    /// `[id, width, height]`. The id changes whenever the image does.
+    /// `[id, width, height, imageId]`. The id changes whenever the image or the planes
+    /// over it (`spatialMaskRows`) do, `imageId` only when the image does.
     #[wasm_bindgen(js_name = spatialInfo)]
     pub fn spatial_info(
         &mut self,
@@ -621,8 +636,8 @@ impl Developer {
         region: Option<Vec<u32>>,
     ) -> Result<Vec<f64>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
-        let (id, img) = self.inner.spatial_image_id(&params, render_size(max_width, max_height, region)?);
-        Ok(vec![id as f64, img.width as f64, img.height as f64])
+        let (id, image_id, img) = self.inner.spatial_ids(&params, render_size(max_width, max_height, region)?);
+        Ok(vec![id as f64, img.width as f64, img.height as f64, image_id as f64])
     }
 
     /// Rows `y0..y1` of the spatial stages' output, as interleaved linear RGB.

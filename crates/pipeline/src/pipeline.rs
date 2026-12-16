@@ -299,8 +299,11 @@ impl Plan {
 struct Slot {
     frame: (usize, usize),
     region: Region,
-    /// Changes whenever the image the spatial stages give for this size does.
+    /// Changes whenever the image the spatial stages give for this size, or the planes
+    /// over it, do.
     id: u64,
+    /// Changes whenever the image does (not its planes alone).
+    image_id: u64,
     geometry: Option<(GeometryKey, Image)>,
     /// The drawn masks over `geometry`'s pixels.
     masks: Option<DrawnMasks>,
@@ -1045,11 +1048,33 @@ impl Developer {
     /// Whether [`spatial_image`](Self::spatial_image) would come from cache, i.e. a
     /// render would only re-run the point operations.
     pub fn is_spatial_cached(&self, params: &EditParams, size: RenderSize) -> bool {
+        self.spatial_cache(params, size) == Some(true)
+    }
+
+    /// Whether the spatial image would come from cache, if not the planes over it that
+    /// point modules' inputs make (masks feathered whole, a tone curve's statistics:
+    /// they're made again from it when an earlier point module changes, cheaply next
+    /// to a render on the CPU). Its id ([`spatial_ids`](Self::spatial_ids)) then stays.
+    pub fn is_spatial_image_cached(&self, params: &EditParams, size: RenderSize) -> bool {
+        self.spatial_cache(params, size).is_some()
+    }
+
+    /// [`spatial_image_id`](Self::spatial_image_id), with the id of the image alone,
+    /// which changes when it does and not when only its planes do.
+    pub fn spatial_ids(&mut self, params: &EditParams, size: RenderSize) -> (u64, u64, &Image) {
+        self.sync_source(params);
+        self.spatial(params, size);
+        let (img, _) = self.output();
+        (self.slots[0].id, self.slots[0].image_id, img)
+    }
+
+    /// `None` when the spatial image isn't cached, else whether its planes are.
+    fn spatial_cache(&self, params: &EditParams, size: RenderSize) -> Option<bool> {
         if self.source_changes(params) {
-            return false;
+            return None;
         }
         let plan = self.plan(params, size);
-        let Some(base_factor) = self.plan_factor(&plan) else { return false };
+        let base_factor = self.plan_factor(&plan)?;
         let (width, height) = plan.frame;
         let retouch = retouch::key(&retouch::stamps(params));
         let layer = Layer::key_of(self.layer(params).as_ref());
@@ -1062,22 +1087,20 @@ impl Developer {
             height,
             region: plan.padded,
         };
-        let Some(slot) = self.slots.iter().find(|s| s.frame == plan.frame && s.region == plan.region) else {
-            return false;
-        };
+        let slot = self.slots.iter().find(|s| s.frame == plan.frame && s.region == plan.region)?;
         if slot.geometry.as_ref().map(|(k, _)| k) != Some(&gkey) {
-            return false;
+            return None;
         }
         let masks = slot.masks.as_ref().map(|m| &m.key);
         if masks.map_or(!plan.drawn.is_empty(), |k| k.geometry != gkey || k.drawn != plan.drawn) {
-            return false;
+            return None;
         }
         if plan.has_detail()
             && !slot.detail.as_ref().is_some_and(|d| d.key.geometry == gkey && d.key.steps == plan.steps)
         {
-            return false;
+            return None;
         }
-        slot.point_masks.as_ref().map(|(k, _)| k) == point_masks_key(params, &plan, gkey).as_ref()
+        Some(slot.point_masks.as_ref().map(|(k, _)| k) == point_masks_key(params, &plan, gkey).as_ref())
     }
 
     /// [`spatial_image`](Self::spatial_image), with an id that changes whenever the
@@ -1129,17 +1152,21 @@ impl Developer {
             }
         }
 
+        let mut planes_changed = false;
         if slot.point_masks.as_ref().map(|(k, _)| k) != pkey.as_ref() {
             slot.point_masks = None;
             if let Some(key) = pkey {
                 let planes = self.point_masks(&key, &plan, inner, params);
                 self.slots[0].point_masks = Some((key, planes));
             }
-            changed = true;
+            planes_changed = true;
         }
-        if changed {
+        if changed || planes_changed {
             self.last_id += 1;
             self.slots[0].id = self.last_id;
+        }
+        if changed {
+            self.slots[0].image_id = self.last_id;
         }
         let (img, masks) = self.output();
         (self.slots[0].id, img, masks)
@@ -1178,6 +1205,7 @@ impl Developer {
                     frame: plan.frame,
                     region: plan.region,
                     id: self.last_id,
+                    image_id: self.last_id,
                     geometry: None,
                     masks: None,
                     detail: None,
@@ -1276,6 +1304,7 @@ impl Developer {
         if changed {
             self.last_id += 1;
             self.slots[0].id = self.last_id;
+            self.slots[0].image_id = self.last_id;
         }
         (plan, gkey, inner, changed)
     }

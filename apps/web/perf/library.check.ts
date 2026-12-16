@@ -1505,7 +1505,8 @@ test(
     // An edit then replaces the demo's entry, the count unchanged: leaving asks.
     await page.getByRole('slider', { name: 'Exposure' }).first().focus();
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
-    await page.waitForTimeout(1500);
+    // Once the edit is committed: on a slow machine, rendering it may take a while.
+    for (let waited = 0; waited < 10_000 && !(await leavingAsks()); waited += 250) await page.waitForTimeout(250);
     assert.equal(await leavingAsks(), true);
     // So does leaving in the app, where no beforeunload comes: Cancel stays, Leave goes.
     // (Escape goes back to the library, on a wide screen.)

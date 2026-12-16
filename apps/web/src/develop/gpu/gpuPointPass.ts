@@ -86,7 +86,8 @@ export class GpuPointPass {
   private rowValues = new Map<string, { key: string; values: Float32Array }>();
   /** The shared textures of 1D tables, and what's in them (names and keys, in order). */
   private rowTextures = emptyRowTextures();
-  private spatial: { id: number; texture: WebGLTexture; width: number; height: number } | null = null;
+  /** `id` changes with the image or its planes, `imageId` with the image alone. */
+  private spatial: { id: number; imageId: number; texture: WebGLTexture; width: number; height: number } | null = null;
   /** The masks' planes that came with the spatial image (`PLANES_UNIT`): their layers by id. */
   private planes: { texture: WebGLTexture; layers: Map<string, number> } | null = null;
   /** Where each slot draws: the frame, and the frame with its overlay. */
@@ -170,12 +171,13 @@ export class GpuPointPass {
       const refusal = pass.refusal;
       this.lastRefusal = refusal ?? null;
       if (refusal) return null;
-      const [id, width, height] = dev.spatialInfo(params, maxWidth, maxHeight, region) as unknown as [
+      const [id, width, height, imageId] = dev.spatialInfo(params, maxWidth, maxHeight, region) as unknown as [
+        number,
         number,
         number,
         number,
       ];
-      this.uploadSpatial(dev, params, maxWidth, maxHeight, region, id, width, height);
+      this.uploadSpatial(dev, params, maxWidth, maxHeight, region, id, imageId, width, height);
       if (!this.paint('main', pass, describe(pass), width, height)) return null;
       const overlay = overlays ? this.paintOverlay(dev, params, overlays, width, height) : 'refused';
       const data = this.readBack(overlay === 'painted' ? 'overlay' : 'main', width, height);
@@ -235,7 +237,7 @@ export class GpuPointPass {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, width, height, 0, gl.RGB, gl.FLOAT, pixels);
     // No developer's image: the next render uploads its own. No planes either: steps
     // that read one leave the pixels alone, as the CPU's render does without them.
-    this.spatial = { id: Number.NaN, texture, width, height };
+    this.spatial = { id: Number.NaN, imageId: Number.NaN, texture, width, height };
     this.setPlanes(new Float32Array(0), [], width, height);
     return this.paint('main', pass, describe(pass), width, height) ? this.readBack('main', width, height) : null;
   }
@@ -358,20 +360,23 @@ export class GpuPointPass {
     maxHeight: number,
     region: Uint32Array | undefined,
     id: number,
+    imageId: number,
     width: number,
     height: number,
   ) {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0);
-    if (this.spatial?.id === id && this.spatial.width === width && this.spatial.height === height) {
-      gl.bindTexture(gl.TEXTURE_2D, this.spatial.texture);
-      return;
-    }
-    const pixels = dev.spatialRows(params, maxWidth, maxHeight, 0, height, region);
+    const known = this.spatial?.width === width && this.spatial.height === height ? this.spatial : null;
     const texture = this.spatial?.texture ?? newTexture(gl);
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, width, height, 0, gl.RGB, gl.FLOAT, pixels);
-    this.spatial = { id, texture, width, height };
+    // When only the planes changed (an earlier point module, under a tone curve
+    // preserving detail, say), the image stays.
+    if (known?.imageId !== imageId) {
+      const pixels = dev.spatialRows(params, maxWidth, maxHeight, 0, height, region);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, width, height, 0, gl.RGB, gl.FLOAT, pixels);
+    }
+    if (known?.id === id) return;
+    this.spatial = { id, imageId, texture, width, height };
     const ids = JSON.parse(dev.spatialMaskIds(params, maxWidth, maxHeight, region)) as string[];
     const planes = ids.length
       ? dev.spatialMaskRows(params, maxWidth, maxHeight, 0, height, region)

@@ -294,6 +294,16 @@ and `exp`: SwiftShader gives the CPU's bytes for masks and tone curves and is on
 off on a few pixels for the rest; on Metal, a hue on a degree's edge takes the next
 degree's colour.
 
+Planes measured on a point module's input (a tone curve preserving detail, a mask
+feathered whole) are made again whenever an earlier point module changes, and the
+spatial cache was then cold: a colour balance drag under a tone curve preserving detail
+rendered on the CPU at draft size (13.5 fps in `test:perf`, against 60 without the
+curve). The slot now keeps an id for the image alone (`Developer::spatial_ids`), and a
+draft goes to the GPU when only the planes are stale (`is_spatial_image_cached`): they're
+made again from the cached image (natively at 1196×797: 3.7 ms for the tone curve's
+statistics, 53 ms for a mask feathered whole, against 42 and 64 ms for the CPU draft),
+and uploaded without the image. That drag: 51 fps at full size.
+
 Creative LUTs run there too (`Looks`, after filmic on encoded sRGB): each LUT's nodes are
 an integer 3D texture (red fastest, scaled after interpolating, as `Clut::eval_in`), its
 mask measured on filmic's input and blended on encoded values. Filmic's table holds the

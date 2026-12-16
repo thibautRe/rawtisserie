@@ -215,3 +215,31 @@ fn an_instance_input_kept_follows_what_changes_it() {
     assert!(!close(&first, &brighter));
     assert!(close(&brighter, &fresh(&p)));
 }
+
+/// A point module before a tone curve preserving detail changes the planes over the
+/// spatial image (its statistics), not the image: the GPU takes such drags, uploading the
+/// planes alone (`Developer::spatial_ids`, `is_spatial_image_cached`).
+#[test]
+fn planes_made_again_keep_the_image_and_its_id() {
+    let mut dev = developer();
+    let mut p = EditParams::default_for(dev.metadata());
+    p.add(ToneCurve {
+        rgb: [0.1; rawtisserie_pipeline::params::TONE_CURVE_NODES],
+        preserve_detail: true,
+        ..Default::default()
+    });
+    let size = RenderSize::fit(600, 600);
+    let (id, image_id, _) = dev.spatial_ids(&p, size);
+    p.get_mut::<ColorBalance>().saturation = [0.3; 3];
+    assert!(!dev.is_spatial_cached(&p, size));
+    assert!(dev.is_spatial_image_cached(&p, size));
+    let (next, next_image, _) = dev.spatial_ids(&p, size);
+    assert_ne!(next, id, "the planes changed");
+    assert_eq!(next_image, image_id, "the image didn't");
+    assert!(dev.is_spatial_cached(&p, size));
+    // A spatial change moves both.
+    p.get_mut::<rawtisserie_pipeline::params::Glow>().strength = 0.3;
+    assert!(!dev.is_spatial_image_cached(&p, size));
+    let (_, moved, _) = dev.spatial_ids(&p, size);
+    assert_ne!(moved, image_id);
+}

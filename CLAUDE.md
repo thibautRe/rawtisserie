@@ -369,7 +369,10 @@ documentation site) are in docs/guide/.
 - Measure with `cargo run --release --example bench -- photo.ARW 2400`.
 - Interactive renders of colour/tone edits run on a worker pool (`develop/pointPool.ts`):
   the pipeline worker checks `Developer::is_spatial_cached` and sends each pool worker a
-  strip of the spatial image, re-sent when its id (`spatial_image_id`) changes. So the
+  strip of the spatial image, re-sent when its id (`spatial_image_id`) changes. The GPU
+  also takes a draft whose image alone is cached (`is_spatial_image_cached`): the planes
+  over it are made again, and it re-uploads the image only when `spatial_ids`' image id
+  changes. So the
   spatial cache keys must be complete (see above), or the pool renders a stale image.
   `PointRenderer` must give exactly what `Developer::render` does (`tests/point_strips.rs`).
   Point-op caches live in `PointOpsCache`, shared by both. Diffuse steps are split by

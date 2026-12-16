@@ -37,6 +37,20 @@ interface Scenario {
   minImageFps: number;
   /** The module to unfold first, when it's folded by default (off and unchanged). */
   module?: string;
+  /** What to do before, in the page as the scenarios before it left it. */
+  setup?: (page: Page) => Promise<void>;
+}
+
+/** Tones on, preserving detail: its statistics are planes measured on its input. */
+async function tonesPreservingDetail(page: Page) {
+  const header = page.locator('button[aria-expanded]').filter({ hasText: /^Tones/ });
+  if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
+  const enable = page.getByRole('switch', { name: 'Enable Tones' }).or(page.getByLabel('Enable Tones'));
+  if (!(await enable.first().isChecked())) await enable.first().click({ force: true });
+  const detail = page.getByText('Preserve detail', { exact: true });
+  await detail.scrollIntoViewIfNeeded();
+  await detail.click();
+  await page.waitForTimeout(1500);
 }
 
 /** The UI must stay smooth whatever the image is doing. */
@@ -44,6 +58,14 @@ const BUDGET = { minUiFps: 55, maxFrameP95: 25, maxInputP95: 40, maxMainBusy: 50
 
 const SCENARIOS: Scenario[] = [
   { name: 'exposure (point pass)', slider: /^Exposure/, minImageFps: 15 },
+  {
+    // An earlier point module changes the tone curve's input: its planes are made again.
+    name: 'saturation under tones preserving detail',
+    // Colour balance's Saturation › Global, the first Global shown.
+    slider: /^Global/,
+    minImageFps: 10,
+    setup: tonesPreservingDetail,
+  },
   { name: 'filmic contrast (LUT rebuild)', slider: /^Contrast/, minImageFps: 10 },
   { name: 'primaries hue (3D table)', slider: /^Hue[^ ]/, minImageFps: 7, module: 'Color primaries' },
   { name: 'glow softness (spatial)', slider: /^Threshold softness/, minImageFps: 8, module: 'Glow' },
@@ -214,6 +236,7 @@ function printProfile(name: string, profile: Profile) {
 }
 
 async function drag(page: Page, cdp: CDPSession, scenario: Scenario) {
+  await scenario.setup?.(page);
   if (scenario.module) {
     const header = page.locator('button[aria-expanded]').filter({ hasText: new RegExp(`^${scenario.module}`) });
     if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();

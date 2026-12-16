@@ -663,8 +663,14 @@ async function handle(msg: WorkerRequest) {
       // that (the GPU when it can run the recipe's point operations).
       const pool = livePool();
       const gpu = msg.gpu ? liveGpu() : null;
+      // The GPU also takes a drag whose spatial image is cached but not the planes over
+      // it (an earlier point module under a tone curve preserving detail, or a mask
+      // feathered whole): they're made again from it, cheaply next to a render here.
       const upgrade =
-        isDraft && !!(pool || gpu) && developer.isSpatialCached(params, full.width, full.height, full.region);
+        isDraft &&
+        !!(pool || gpu) &&
+        (developer.isSpatialCached(params, full.width, full.height, full.region) ||
+          (!!gpu && developer.isSpatialImageCached(params, full.width, full.height, full.region)));
       const frame =
         (pool || gpu) && (!isDraft || upgrade)
           ? await (async () => {
