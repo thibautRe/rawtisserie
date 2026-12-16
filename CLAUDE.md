@@ -399,7 +399,9 @@ documentation site) are in docs/guide/.
   as a literal. Filmic runs exactly when it has no table (its drags) or a pixel is past
   it. Overlays that read an instance's input (mask, tone curve view, colour balance
   range) are a second draw (`Developer::gpu_overlay`), mirroring `paint_overlays`' views:
-  a change to one there changes it in `shader.ts`' `OVERLAY` too (cases in `parity.ts`). The developer re-renders at up to 60 frames a
+  a change to one there changes it in `shader.ts`' `OVERLAY` too (cases in `parity.ts`).
+  Creative LUTs run there too (`LOOKS`, sRGB and Display P3 only), mirroring
+  `encode_chunk`: Display P3 after LUTs is the one case allowed a level off (`powf`). The developer re-renders at up to 60 frames a
   second then: `useRenderLoop` presents frames placed like the shown one without a
   React commit (`present`), keep it that way.
 - Any module folds to its header by its title (`Module`'s `fold`, `InstanceView.folded`;

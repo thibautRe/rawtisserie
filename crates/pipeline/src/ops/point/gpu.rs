@@ -7,8 +7,10 @@
 //! Covered so far: exposure, colour calibration, colour balance, colour primaries, the
 //! tone curve (without preserving detail), filmic (through its 3D table where it covers
 //! the pixel, exactly elsewhere, as the CPU does) or the output without it, for any
-//! output space; masks on any of them (ranges, drawn planes, blend modes), and the tone
-//! curve's planes when it preserves detail. Not yet: LUTs. Anything else is refused, with why, and renders on the CPU.
+//! output space; masks on any of them (ranges, drawn planes, blend modes), the tone
+//! curve's planes when it preserves detail, and creative LUTs (masked too, the first
+//! ones baked into filmic's table or not) for sRGB and Display P3 output. Anything else
+//! is refused, with why, and renders on the CPU.
 
 use std::hash::{Hash, Hasher};
 
@@ -18,19 +20,23 @@ use crate::ops::calibration::CalibrationStage;
 use crate::ops::color_balance::ColorBalanceStage;
 use crate::ops::primaries::ColorPrimariesStage;
 use crate::ops::tone_curve::ToneCurveStage;
-use crate::params::{EditParams, Module};
+use crate::output::ColorSpace;
+use crate::params::EditParams;
 
 /// Why the GPU can't run `p`'s point operations, when that shows in the recipe: checked
 /// before compiling them (colour primaries' table is costly), so that a recipe the CPU
 /// renders anyway costs nothing more. [`GpuPass::new`] has the last word.
-pub fn refusal(p: &EditParams) -> Option<&'static str> {
-    p.modules.iter().any(|m| m.enabled && matches!(m.module, Module::Lut(_))).then_some("creative LUTs")
+pub fn refusal(_p: &EditParams) -> Option<&'static str> {
+    // Nothing a recipe has is refused yet: what may be is in `GpuPass::new`.
+    None
 }
 
 /// A render's point operations, ready for the GPU.
 pub struct GpuPass {
     ops: PointOps,
     description: serde_json::Value,
+    /// Every mask's tables (the steps', then the LUTs'), one after the other.
+    masks: Vec<f32>,
 }
 
 /// A table the shader reads, by name: what it is keyed by in the description.
@@ -95,6 +101,31 @@ fn gpu_steps(chain: &Chain) -> Vec<GpuStep<'_>> {
     }
 }
 
+fn hash_str(s: &str) -> u64 {
+    let mut h = std::hash::DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
+}
+
+/// A mask for the shader, its tables appended to `masks` (its offsets shifted there),
+/// its plane (its drawn part, or the whole mask feathered whole) found among the
+/// spatial image's by the instance's id.
+fn mask_json(stage: &crate::ops::mask::MaskStage, id: &str, masks: &mut Vec<f32>) -> serde_json::Value {
+    let (mut mask, tables) = stage.gpu_json();
+    mask["plane"] = if stage.drawn { id.into() } else { serde_json::Value::Null };
+    let base = masks.len() as i64;
+    let shift = |v: &mut serde_json::Value| {
+        if let Some(at) = v.as_i64().filter(|&at| at >= 0) {
+            *v = (at + base).into();
+        }
+    };
+    shift(&mut mask["luminance"]);
+    shift(&mut mask["hue"]);
+    mask["channels"].as_array_mut().into_iter().flatten().for_each(shift);
+    masks.extend(tables);
+    mask
+}
+
 /// Step `i`'s table `name`, as the description names it.
 fn step_table(i: usize, name: &str, key: u64) -> serde_json::Value {
     table_ref(&format!("{i}/{name}"), key)
@@ -103,8 +134,8 @@ fn step_table(i: usize, name: &str, key: u64) -> serde_json::Value {
 impl GpuPass {
     /// `ops` described for the shader, or why it can't be.
     pub fn new(ops: PointOps) -> Result<Self, String> {
-        if ops.looks.is_some() {
-            return Err("creative LUTs".into());
+        if ops.looks.is_some() && !matches!(ops.space, ColorSpace::Srgb | ColorSpace::DisplayP3) {
+            return Err("creative LUTs for an export's output space".into());
         }
         let mut steps = Vec::new();
         // Every mask's tables, one after the other: one sampler for them all.
@@ -152,22 +183,7 @@ impl GpuPass {
                 }
             };
             if let Some(m) = step.masked {
-                let (mut mask, tables) = m.mask.gpu_json();
-                // Where its plane is (its drawn part, or the whole mask feathered whole),
-                // among the spatial image's: by the instance's id.
-                mask["plane"] = if m.mask.drawn { m.id.clone().into() } else { serde_json::Value::Null };
-                // Its tables' offsets in `masks`.
-                let base = masks.len() as i64;
-                let shift = |v: &mut serde_json::Value| {
-                    if let Some(at) = v.as_i64().filter(|&at| at >= 0) {
-                        *v = (at + base).into();
-                    }
-                };
-                shift(&mut mask["luminance"]);
-                shift(&mut mask["hue"]);
-                mask["channels"].as_array_mut().into_iter().flatten().for_each(shift);
-                masks.extend(tables);
-                json["mask"] = mask;
+                json["mask"] = mask_json(&m.mask, &m.id, &mut masks);
                 json["blend"] = m.blend.gpu_json();
             }
             steps.push(json);
@@ -202,9 +218,43 @@ impl GpuPass {
                 })
             }
         };
-        let masks = (!masks.is_empty()).then(|| table_ref("masks", hash_floats(masks.iter().copied())));
-        let description = serde_json::json!({ "steps": steps, "masks": masks, "output": output });
-        Ok(Self { ops, description })
+        let mut output = output;
+        if let Some(looks) = &ops.looks {
+            let (shift, min, min_key, table) = looks.srgb_oetf.gpu_parts();
+            let luts: Vec<serde_json::Value> = looks
+                .luts
+                .iter()
+                .enumerate()
+                .map(|(i, look)| {
+                    let (size, lo, scale, value_scale, _) = look.lut.gpu_parts();
+                    let mut json = serde_json::json!({
+                        "size": size, "lo": lo, "scale": scale, "valueScale": value_scale,
+                        "interpolation": look.interpolation as u32,
+                        "strength": look.strength,
+                        "table": table_ref(&format!("looks/{i}"), hash_str(look.lut.id())),
+                    });
+                    if let Some(m) = &look.mask {
+                        json["mask"] = mask_json(&m.stage, &m.id, &mut masks);
+                        json["blend"] = m.blend.gpu_json();
+                    }
+                    json
+                })
+                .collect();
+            output["looks"] = serde_json::json!({
+                "luts": luts,
+                "baked": ops.baked,
+                "srgbOutput": ops.space == ColorSpace::Srgb,
+                "toSrgb": looks.to_srgb,
+                "fromSrgb": looks.from_srgb,
+                "oetf": {
+                    "shift": shift, "min": min, "minKey": min_key, "len": table.len(),
+                    "table": table_ref("looks.oetf", hash_floats(table.iter().copied())),
+                },
+            });
+        }
+        let masks_ref = (!masks.is_empty()).then(|| table_ref("masks", hash_floats(masks.iter().copied())));
+        let description = serde_json::json!({ "steps": steps, "masks": masks_ref, "output": output });
+        Ok(Self { ops, description, masks })
     }
 
     pub fn description(&self) -> &serde_json::Value {
@@ -223,7 +273,8 @@ impl GpuPass {
     /// `i`'s are `i/…`: `colorBalance.weights` RGB f32, `colorBalance.gamut` and
     /// `calibration.gamut` f32, `primaries` RGB f32 (the full table, then the delta
     /// one, each `level³`, red slowest), `toneCurve.gains` RGB f32; `masks` f32, every mask's tables
-    /// (`MaskStage::gpu_json`) one after the other.
+    /// (`MaskStage::gpu_json`) one after the other; `looks/i`, the `i`-th creative LUT's
+    /// nodes, RGB u16 (`size³`, red fastest), and `looks.oetf` f32.
     pub fn table(&self, name: &str) -> Option<Vec<u8>> {
         let rgb = |t: &[[f32; 3]]| -> Vec<u8> { t.iter().flatten().flat_map(|v| v.to_le_bytes()).collect() };
         let f32s = |t: &[f32]| t.iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -236,15 +287,15 @@ impl GpuPass {
             "encode" => {
                 return Some(self.ops.encode.gpu_parts().3.iter().flat_map(|&v| f32::from(v).to_le_bytes()).collect());
             }
-            "masks" => {
-                let steps = gpu_steps(&self.ops.chain);
-                let tables: Vec<f32> =
-                    steps.iter().filter_map(|s| s.masked).flat_map(|m| m.mask.gpu_json().1).collect();
-                return (!tables.is_empty()).then(|| f32s(&tables));
-            }
+            "masks" => return (!self.masks.is_empty()).then(|| f32s(&self.masks)),
+            "looks.oetf" => return Some(f32s(self.ops.looks.as_ref()?.srgb_oetf.gpu_parts().3)),
             _ => {}
         }
         let (i, name) = name.split_once('/')?;
+        if i == "looks" {
+            let look = self.ops.looks.as_ref()?.luts.get(name.parse::<usize>().ok()?)?;
+            return Some(look.lut.gpu_parts().4.iter().flatten().flat_map(|v| v.to_le_bytes()).collect());
+        }
         let steps = gpu_steps(&self.ops.chain);
         let step = steps.get(i.parse::<usize>().ok()?)?;
         match (name, &step.stage) {
@@ -319,7 +370,7 @@ mod tests {
 
     use super::*;
     use crate::ops::point::{FILMIC_LUT_SIZE, FilmicStage};
-    use crate::params::{self, EditParams, Filmic, ModuleKind};
+    use crate::params::{self, EditParams, Filmic, Module, ModuleKind};
 
     /// Interactive point operations, filmic through its table, as a developer renders
     /// once filmic's settings stay.
@@ -367,11 +418,39 @@ mod tests {
     }
 
     #[test]
-    fn what_isnt_covered_is_refused() {
+    fn creative_luts_run_on_the_gpu_with_their_masks() {
+        use crate::ops::clut::{Clut, ClutStore};
+        let cube = "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n0.9 0.95 1\n";
+        let lut = Clut::from_cube(cube).unwrap();
         let mut p = EditParams::default();
+        let lut_ref = || params::LutRef { id: lut.id().into(), name: "test".into(), path: None };
+        p.add(params::Lut { lut: Some(lut_ref()), ..Default::default() });
+        let at = p.add(params::Lut { lut: Some(lut_ref()), strength: 0.5, ..Default::default() });
+        p.modules[at].mask = Some(params::Mask { luminance: Some([-6.0, -4.0, 0.0, 2.0]), ..Default::default() });
         assert_eq!(refusal(&p), None);
-        p.add(params::Lut::default());
-        assert_eq!(refusal(&p), Some("creative LUTs"));
+        let mut store = ClutStore::default();
+        store.insert(lut.clone());
+        let built = |space| {
+            let filmic = p.get::<Filmic>().map(|f| Rc::new(FilmicStage::for_space(f, None, space)));
+            let ops = PointOps::with_stages(
+                &p,
+                None,
+                filmic,
+                &mut |cp| Rc::new(crate::ops::primaries::ColorPrimariesStage::build(cp)),
+                &store,
+            );
+            GpuPass::new(ops.for_space(space))
+        };
+        let pass = built(ColorSpace::Srgb).expect("covered");
+        let looks = &pass.description()["output"]["looks"];
+        assert_eq!(looks["luts"].as_array().unwrap().len(), 2);
+        assert!(looks["luts"][0]["mask"].is_null());
+        assert_eq!(looks["luts"][1]["strength"], 0.5);
+        assert!(looks["luts"][1]["mask"]["luminance"].as_i64().unwrap() >= 0);
+        assert_eq!(pass.table("looks/1").unwrap().len(), 8 * 3 * 2);
+        assert!(pass.table("masks").is_some() && pass.table("looks.oetf").is_some());
+        assert!(built(ColorSpace::DisplayP3).is_ok());
+        assert!(built(ColorSpace::AdobeRgb).is_err());
     }
 
     #[test]

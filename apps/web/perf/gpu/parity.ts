@@ -296,6 +296,72 @@ function manyInstancesCase(start: EditParams, everything: EditParams): Case {
   };
 }
 
+/** A 17³ `.cube` (16-bit nodes once read), warming highlights and cooling shadows. */
+function cube(): string {
+  const n = 17;
+  const lines = [`LUT_3D_SIZE ${n}`];
+  for (let b = 0; b < n; b++)
+    for (let g = 0; g < n; g++)
+      for (let r = 0; r < n; r++) {
+        const [x, y, z] = [r / (n - 1), g / (n - 1), b / (n - 1)];
+        const l = (x + y + z) / 3;
+        const v = [x + 0.08 * l * (1 - x), y + 0.02 * (l - 0.5), z * (0.85 + 0.25 * (1 - l))];
+        lines.push(v.map((c) => Math.min(Math.max(c, 0), 1).toFixed(6)).join(' '));
+      }
+  return lines.join('\n') + '\n';
+}
+
+/** Creative LUTs: `luts` are ids the developer has, the first two built in, then `cube()`. */
+function lutCases(start: EditParams, luts: string[]): Case[] {
+  const size = { width: 1344, height: 896 };
+  const [vivid, sunlit, warm] = luts as [string, string, string];
+  let n = 0;
+  const lut = (id: string, change: Record<string, unknown> = {}, mask?: Partial<Mask>): ModuleInstance =>
+    ({
+      id: `gpu-lut-${n++}`,
+      label: null,
+      enabled: true,
+      kind: 'lut',
+      params: { lut: { id, name: 'test' }, interpolation: 'tetrahedral', strength: 1, ...change },
+      ...(mask && { mask: { ...structuredClone(defaultMask), ...mask } }),
+    }) as unknown as ModuleInstance;
+  const withLuts = (...instances: ModuleInstance[]): EditParams => ({
+    ...start,
+    modules: [...start.modules, ...instances],
+  });
+  const withoutFilmic = (p: EditParams): EditParams => ({
+    ...p,
+    modules: p.modules.map((m) => (m.kind === 'filmic' ? { ...m, enabled: false } : m)),
+  });
+  const one = withLuts(lut(vivid));
+  const masked = withLuts(lut(vivid, {}, { luminance: [-6, -3, 0, 3] }), lut(sunlit, { strength: 0.7 }));
+  return [
+    { name: 'LUT, baked into filmic’s table', params: one, ...size },
+    { name: 'LUT, Display P3', params: one, display: 'displayP3', ...size },
+    { name: 'LUT, filmic exactly', params: one, exact: true, ...size },
+    {
+      name: 'LUT, 16-bit, trilinear at 60 %',
+      params: withLuts(lut(warm, { interpolation: 'trilinear', strength: 0.6 })),
+      ...size,
+    },
+    { name: 'LUT, 16-bit, pyramid', params: withLuts(lut(warm, { interpolation: 'pyramid' })), ...size },
+    { name: 'LUT, masked by luminance, then another', params: masked, ...size },
+    { name: 'LUT, masked by luminance, Display P3', params: masked, display: 'displayP3', ...size },
+    {
+      name: 'LUT, at 50 % opacity in overlay mode, baked, then one masked',
+      params: withLuts(lut(sunlit, {}, { opacity: 0.5, blend: 'overlay' }), lut(warm, {}, { hue: [20, 40, 80, 120] })),
+      ...size,
+    },
+    {
+      name: 'LUT, masked feathered whole (a plane)',
+      params: withLuts(lut(vivid, {}, { luminance: [-5, -2, 1, 4], feather: 30 })),
+      ...size,
+    },
+    { name: 'LUT, without filmic', params: withoutFilmic(masked), ...size },
+    { name: 'LUT, a region', params: masked, width: 2688, height: 1792, region: [700, 500, 640, 480] },
+  ];
+}
+
 /** Every overlay that reads an instance's input, painted by the GPU over its frame. */
 function overlayCases(start: EditParams): Case[] {
   const size = { width: 1344, height: 896 };
@@ -503,6 +569,18 @@ window.parity = async (rawUrl, golden) => {
   const bytes = new Uint8Array(await (await fetch(rawUrl)).arrayBuffer());
   const dev = new Developer(bytes);
   const start = defaultRecipe(JSON.parse(dev.metadata()));
+  const luts = [
+    ...(await Promise.all(
+      [
+        '4d39476280268f3fad4722247aa9b1852d37f28a14f3d1ca173ba4968f26843a',
+        '25ebaf427c7fbc693954d910a7e28e1a7c70976f5521d26cfd7c6f325d86307d',
+      ].map(async (id) => {
+        const url = new URL(`../../../../packages/pipeline/luts/${id}.clut`, import.meta.url);
+        return dev.loadLut(new Uint8Array(await (await fetch(url)).arrayBuffer()));
+      }),
+    )),
+    dev.loadLut(new TextEncoder().encode(cube())),
+  ];
   const cases: Case[] = [
     { name: 'starting recipe', params: start, width: 1344, height: 896 },
     { name: 'starting recipe, Display P3', params: start, width: 1344, height: 896, display: 'displayP3' },
@@ -513,6 +591,7 @@ window.parity = async (rawUrl, golden) => {
     ...maskCases(start),
     ...tonePlaneCases(start),
     ...overlayCases(start),
+    ...lutCases(start, luts),
     manyInstancesCase(
       start,
       curveCases(start, mixerCases(start).find((c) => c.name.endsWith('everything'))!.params).find((c) =>

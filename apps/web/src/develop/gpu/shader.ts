@@ -20,6 +20,8 @@ import type {
   BlendParts,
   OverlayDescription,
   OverlayParts,
+  LookParts,
+  LooksParts,
   Output,
   Step,
   TableRef,
@@ -750,6 +752,7 @@ uniform sampler2DArray u_planes;
 
 /** Whether a step reads planes: a mask, or a tone curve's statistics. */
 const readsPlanes = (s: Step) => !!s.mask || (s.kind === 'toneCurve' && !!s.planes);
+const anyPlanes = (d: Description) => d.steps.some(readsPlanes) || !!d.output.looks?.luts.some((l) => l.mask);
 
 const MASK_EVAL = `
 // Where its tables start in u_f32.
@@ -1157,12 +1160,14 @@ float e_encode(float v) {
   return texelFetch(u_f32, rowAt(e_table + bitsIndex(v, e_min, e_shift, e_minKey, e_len)), 0).r;
 }
 
+#ifndef LOOKS
 vec4 o_output(vec3 c) {
   vec3 f = o_prepare(c);
   if (o_hasTable && max3(f) <= o_max) return vec4(floor(o_lut(f) * 255.0 + 0.5) / 255.0, 1.0);
   vec3 lin = f_apply(f);
   return vec4(vec3(e_encode(lin.x), e_encode(lin.y), e_encode(lin.z)) / 255.0, 1.0);
 }
+#endif
 `;
 
 // point.rs: PointOps::encode without filmic.
@@ -1178,10 +1183,12 @@ float e_encode(float v) {
   return texelFetch(u_f32, rowAt(e_table + bitsIndex(v, e_min, e_shift, e_minKey, e_len)), 0).r;
 }
 
+#ifndef LOOKS
 vec4 o_output(vec3 c) {
   vec3 o = clamp(mulv(l_toOutput, c), 0.0, 1.0);
   return vec4(vec3(e_encode(o.x), e_encode(o.y), e_encode(o.z)) / 255.0, 1.0);
 }
+#endif
 `;
 
 function bindEncode(ctx: BindContext, e: BitsTable) {
@@ -1232,6 +1239,205 @@ function bindOutput(ctx: BindContext, o: Output) {
   gl.uniform1i(uniform('f_cLen'), o.curve.len);
 }
 
+// --- Creative LUTs ---
+
+// clut.rs: Clut::eval_in, at point.rs CompiledLook::eval's strength; masked, as
+// Looks::apply_from does (the mask measured on filmic's input, `scene`).
+const LOOK = `
+uniform highp usampler3D $table;
+uniform int $size;
+uniform vec3 $lo;
+uniform vec3 $scale;
+uniform float $valueScale;
+uniform int $interp;
+uniform float $strength;
+
+vec3 $node(ivec3 b, int dr, int dg, int db) {
+  return vec3(texelFetch($table, ivec3(b.x + dr, b.y + dg, b.z + db), 0).rgb);
+}
+
+vec3 $lerp(vec3 a, vec3 b, float t) { return a + (b - a) * t; }
+
+vec3 $eval(vec3 e) {
+  float last = float($size - 1);
+  vec3 coord = min(max((e - $lo) * $scale, 0.0), last);
+  ivec3 b = min(ivec3(coord), ivec3($size - 2));
+  float r = coord.x - float(b.x);
+  float g = coord.y - float(b.y);
+  float bl = coord.z - float(b.z);
+  vec3 c000 = $node(b, 0, 0, 0);
+  vec3 c111 = $node(b, 1, 1, 1);
+  vec3 out3;
+  if ($interp == 0) {
+    vec3 p1; vec3 p2; float t1; float t2; float t3;
+    if (r >= g) {
+      if (g >= bl) { p1 = $node(b, 1, 0, 0); p2 = $node(b, 1, 1, 0); t1 = r; t2 = g; t3 = bl; }
+      else if (r >= bl) { p1 = $node(b, 1, 0, 0); p2 = $node(b, 1, 0, 1); t1 = r; t2 = bl; t3 = g; }
+      else { p1 = $node(b, 0, 0, 1); p2 = $node(b, 1, 0, 1); t1 = bl; t2 = r; t3 = g; }
+    } else if (bl >= g) { p1 = $node(b, 0, 0, 1); p2 = $node(b, 0, 1, 1); t1 = bl; t2 = g; t3 = r; }
+    else if (bl >= r) { p1 = $node(b, 0, 1, 0); p2 = $node(b, 0, 1, 1); t1 = g; t2 = bl; t3 = r; }
+    else { p1 = $node(b, 0, 1, 0); p2 = $node(b, 1, 1, 0); t1 = g; t2 = r; t3 = bl; }
+    out3 = ((c000 + (p1 - c000) * t1) + (p2 - p1) * t2) + (c111 - p2) * t3;
+  } else if ($interp == 1) {
+    vec3 c00 = $lerp(c000, $node(b, 1, 0, 0), r);
+    vec3 c10 = $lerp($node(b, 0, 1, 0), $node(b, 1, 1, 0), r);
+    vec3 c01 = $lerp($node(b, 0, 0, 1), $node(b, 1, 0, 1), r);
+    vec3 c11 = $lerp($node(b, 0, 1, 1), c111, r);
+    out3 = $lerp($lerp(c00, c10, g), $lerp(c01, c11, g), bl);
+  } else if (g > r && bl > r) {
+    vec3 c010 = $node(b, 0, 1, 0);
+    vec3 c001 = $node(b, 0, 0, 1);
+    vec3 c011 = $node(b, 0, 1, 1);
+    out3 = (((c000 + (c111 - c011) * r) + (c010 - c000) * g) + (c001 - c000) * bl)
+      + (((c011 - c001) - c010) + c000) * g * bl;
+  } else if (r > g && bl > g) {
+    vec3 c100 = $node(b, 1, 0, 0);
+    vec3 c001 = $node(b, 0, 0, 1);
+    vec3 c101 = $node(b, 1, 0, 1);
+    out3 = (((c000 + (c100 - c000) * r) + (c111 - c101) * g) + (c001 - c000) * bl)
+      + (((c101 - c001) - c100) + c000) * r * bl;
+  } else {
+    vec3 c100 = $node(b, 1, 0, 0);
+    vec3 c010 = $node(b, 0, 1, 0);
+    vec3 c110 = $node(b, 1, 1, 0);
+    out3 = (((c000 + (c100 - c000) * r) + (c010 - c000) * g) + (c111 - c110) * bl)
+      + (((c110 - c100) - c010) + c000) * r * g;
+  }
+  out3 = out3 * $valueScale;
+  return $strength >= 1.0 ? out3 : e + (out3 - e) * $strength;
+}
+
+vec3 $apply(vec3 e) { return $eval(e); }
+`;
+
+const LOOK_UNMASKED = `
+vec3 $look(vec3 e, vec3 scene) { return $eval(e); }
+`;
+
+const LOOK_MASKED = `
+vec3 $look(vec3 e, vec3 scene) {
+  if ($mPlane == -1) return e;
+  float drawn = $mPlane >= 0 ? texelFetch(u_planes, ivec3(ivec2(gl_FragCoord.xy), $mPlane), 0).r : 1.0;
+  float m = $mEval(scene, drawn);
+  if (!(m > 0.0)) return e;
+  vec3 r = $bResult(e, $eval(e));
+  return e + (r - e) * m;
+}
+`;
+
+// point.rs: PointOps::encode_chunk with LUTs: encoded sRGB from filmic's table where it
+// covers the pixel (the first LUTs baked in, or none and the output sRGB), else
+// approximately (encode_srgb); the other LUTs; then the output space (Looks::to_output).
+const LOOKS = `
+uniform int k_baked;
+uniform bool k_srgbOutput;
+uniform bool k_hasToSrgb;
+uniform vec3 k_toSrgb[3];
+uniform bool k_hasFromSrgb;
+uniform vec3 k_fromSrgb[3];
+uniform int k_oTable;
+uniform uint k_oShift;
+uniform uint k_oMinKey;
+uniform float k_oMin;
+uniform int k_oLen;
+
+float k_oetf(float v) {
+  return texelFetch(u_f32, rowAt(k_oTable + bitsIndex(v, k_oMin, k_oShift, k_oMinKey, k_oLen)), 0).r;
+}
+
+// Looks::linear_srgb, then the approximate encoding.
+vec3 k_encode(vec3 display) {
+  vec3 l = clamp(k_hasToSrgb ? mulv(k_toSrgb, display) : display, 0.0, 1.0);
+  return vec3(k_oetf(l.x), k_oetf(l.y), k_oetf(l.z));
+}
+
+float k_eotf(float v) {
+  v = clamp(v, 0.0, 1.0);
+  return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
+}
+
+float k_srgbOetf(float v) {
+  v = clamp(v, 0.0, 1.0);
+  return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+}
+
+vec3 k_baked_(vec3 e, vec3 scene);
+vec3 k_rest(vec3 e, vec3 scene);
+
+vec4 o_output(vec3 c) {
+  vec3 e;
+#ifdef FILMIC_OUT
+  vec3 f = o_prepare(c);
+  bool covered = o_hasTable && max3(f) <= o_max;
+  if (covered && (k_baked > 0 || k_srgbOutput)) e = o_lut(f);
+  else {
+    e = k_encode(f_apply(f));
+    if (k_baked > 0) e = k_baked_(e, c);
+  }
+#else
+  e = k_encode(clamp(mulv(l_toOutput, c), 0.0, 1.0));
+#endif
+  e = k_rest(e, c);
+  // Looks::to_output: the output's primaries, encoded (Display P3 shares sRGB's curve).
+  if (k_hasFromSrgb) {
+    vec3 l = mulv(k_fromSrgb, vec3(k_eotf(e.x), k_eotf(e.y), k_eotf(e.z)));
+    e = vec3(k_srgbOetf(l.x), k_srgbOetf(l.y), k_srgbOetf(l.z));
+  }
+  return vec4(floor(clamp(e, 0.0, 1.0) * 255.0 + 0.5) / 255.0, 1.0);
+}
+`;
+
+const lookPrefix = (i: number) => `k${i}_`;
+
+/** The LUTs' GLSL: each one's, then the two chains `o_output` runs. */
+function looksSource(k: LooksParts): string {
+  const each = k.luts
+    .map((l, i) => (LOOK + (l.mask ? MASK + LOOK_MASKED : LOOK_UNMASKED)).replaceAll('$', lookPrefix(i)))
+    .join('');
+  const chain = (from: number, to: number) =>
+    k.luts
+      .slice(from, to)
+      .map(
+        (_, j) => `  e = ${lookPrefix(from + j)}look(e, scene);
+`,
+      )
+      .join('');
+  return `${LOOKS}${each}
+vec3 k_baked_(vec3 e, vec3 scene) {
+${chain(0, k.baked)}  return e;
+}
+vec3 k_rest(vec3 e, vec3 scene) {
+${chain(k.baked, k.luts.length)}  return e;
+}
+`;
+}
+
+function bindLooks(ctx: BindContext, k: LooksParts, masks: number) {
+  const { gl, uniform } = ctx;
+  gl.uniform1i(uniform('k_baked'), k.baked);
+  gl.uniform1i(uniform('k_srgbOutput'), Number(k.srgbOutput));
+  gl.uniform1i(uniform('k_hasToSrgb'), Number(k.toSrgb !== null));
+  if (k.toSrgb) gl.uniform3fv(uniform('k_toSrgb'), f32(k.toSrgb));
+  gl.uniform1i(uniform('k_hasFromSrgb'), Number(k.fromSrgb !== null));
+  if (k.fromSrgb) gl.uniform3fv(uniform('k_fromSrgb'), f32(k.fromSrgb));
+  gl.uniform1i(uniform('k_oTable'), ctx.rows(k.oetf.table, 'r32f'));
+  gl.uniform1ui(uniform('k_oShift'), k.oetf.shift);
+  gl.uniform1ui(uniform('k_oMinKey'), k.oetf.minKey);
+  gl.uniform1f(uniform('k_oMin'), k.oetf.min);
+  gl.uniform1i(uniform('k_oLen'), k.oetf.len);
+  k.luts.forEach((l: LookParts, i) => {
+    const p = lookPrefix(i);
+    gl.uniform1i(uniform(`${p}table`), ctx.table(l.table, 'rgb16ui3d', l.size));
+    gl.uniform1i(uniform(`${p}size`), l.size);
+    gl.uniform3fv(uniform(`${p}lo`), f32(l.lo));
+    gl.uniform3fv(uniform(`${p}scale`), f32(l.scale));
+    gl.uniform1f(uniform(`${p}valueScale`), l.valueScale);
+    gl.uniform1i(uniform(`${p}interp`), l.interpolation);
+    gl.uniform1f(uniform(`${p}strength`), l.strength);
+    if (l.mask && l.blend) bindMask(ctx, p, l.mask, l.blend, masks);
+  });
+}
+
 // --- Programs ---
 
 const prefix = (i: number) => `s${i}_`;
@@ -1239,18 +1445,22 @@ const prefix = (i: number) => `s${i}_`;
 /** What decides a description's program: its steps' kinds and its output's. */
 export function programKey(d: Description): string {
   const shape = (s: Step) => `${s.kind}${s.kind === 'toneCurve' && s.planes ? '~' : ''}${s.mask ? '*' : ''}`;
-  return [...d.steps.map(shape), d.output.kind].join(' ');
+  const looks = d.output.looks;
+  const luts = looks ? looks.luts.map((l, i) => `${i < looks.baked ? 'baked ' : ''}lut${l.mask ? '*' : ''}`) : [];
+  return [...d.steps.map(shape), d.output.kind, ...luts].join(' ');
 }
 
 /** The fragment shader for a description's shape. */
 export function fragmentSource(d: Description): string {
-  const masks = d.steps.some(readsPlanes) ? PLANES : '';
+  const masks = anyPlanes(d) ? PLANES : '';
+  const looks = d.output.looks;
+  const defines = looks ? `#define LOOKS\n${d.output.kind === 'filmic' ? '#define FILMIC_OUT\n' : ''}` : '';
   const define = (s: Step) => (s.kind === 'toneCurve' && s.planes ? '#define $PLANES\n' : '');
   const steps = d.steps
     .map((s, i) => (define(s) + STEPS[s.kind].glsl + (s.mask ? MASK : '')).replaceAll('$', prefix(i)))
     .join('');
   const calls = d.steps.map((s, i) => `  c = ${prefix(i)}${s.mask ? 'masked' : 'apply'}(c);\n`).join('');
-  return `${HEADER}${masks}${steps}${d.output.kind === 'filmic' ? FILMIC : LINEAR}
+  return `${HEADER}${masks}${steps}${defines}${d.output.kind === 'filmic' ? FILMIC : LINEAR}${looks ? looksSource(looks) : ''}
 void main() {
   vec3 c = texelFetch(u_spatial, ivec2(gl_FragCoord.xy), 0).rgb;
 ${calls}  outColor = o_output(c);
@@ -1267,6 +1477,7 @@ export function bind(ctx: BindContext, d: Description) {
   });
   ctx.gl.uniform1i(ctx.uniform('u_planes'), PLANES_UNIT);
   bindOutput(ctx, d.output);
+  if (d.output.looks) bindLooks(ctx, d.output.looks, masks);
 }
 
 // --- Overlays ---

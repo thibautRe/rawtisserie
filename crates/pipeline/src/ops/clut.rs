@@ -451,6 +451,16 @@ impl Clut {
         Self::new(n, self.input, self.domain, data)
     }
 
+    /// Size, the inputs at the first node, grid coordinates per unit of input, the
+    /// nodes' scale to [0, 1] and the nodes (red fastest), widened to u16 (`point::gpu`).
+    pub(crate) fn gpu_parts(&self) -> (usize, Rgb, Rgb, f32, Vec<[u16; 3]>) {
+        let (scale, nodes) = match &self.data {
+            Data::U8(d) => (<u8 as Sample>::SCALE, d.iter().map(|v| v.map(u16::from)).collect()),
+            Data::U16(d) => (<u16 as Sample>::SCALE, d.clone()),
+        };
+        (self.size, self.domain[0], self.scale, scale, nodes)
+    }
+
     /// One colour, encoded as [`input_space`](Self::input_space) says.
     #[inline]
     pub fn eval(&self, rgb: Rgb, interpolation: Interpolation) -> Rgb {

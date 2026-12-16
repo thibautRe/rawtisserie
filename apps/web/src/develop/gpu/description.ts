@@ -206,7 +206,39 @@ export interface LinearOutput {
   encode: BitsTable;
 }
 
-export type Output = FilmicOutput | LinearOutput;
+/** A creative LUT (clut.rs `Clut::eval`, point.rs `CompiledLook`). */
+export interface LookParts {
+  size: number;
+  /** Inputs at the first node, and grid coordinates per unit of input. */
+  lo: Vec3;
+  scale: Vec3;
+  /** The nodes' scale to [0, 1] (1/255 or 1/65535). */
+  valueScale: number;
+  /** 0 tetrahedral, 1 trilinear, 2 pyramid. */
+  interpolation: number;
+  strength: number;
+  /** RGB u16 nodes, `size³`, red fastest. */
+  table: TableRef;
+  /** Measured on filmic's input, blended on encoded sRGB. */
+  mask?: MaskParts;
+  blend?: BlendParts;
+}
+
+/** point.rs `Looks`: the creative LUTs after filmic, on encoded sRGB. */
+export interface LooksParts {
+  luts: LookParts[];
+  /** How many of the first ones filmic's table has baked in. */
+  baked: number;
+  /** The output is sRGB: filmic's table, without LUTs baked, gives their input. */
+  srgbOutput: boolean;
+  /** Display-linear output → linear sRGB, and back, unless the output is sRGB. */
+  toSrgb: Mat3 | null;
+  fromSrgb: Mat3 | null;
+  /** Linear → encoded sRGB, approximately. */
+  oetf: BitsTable;
+}
+
+export type Output = (FilmicOutput | LinearOutput) & { looks?: LooksParts };
 
 export interface Description {
   steps: Step[];

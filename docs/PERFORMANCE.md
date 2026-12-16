@@ -294,6 +294,15 @@ and `exp`: SwiftShader gives the CPU's bytes for masks and tone curves and is on
 off on a few pixels for the rest; on Metal, a hue on a degree's edge takes the next
 degree's colour.
 
+Creative LUTs run there too (`Looks`, after filmic on encoded sRGB): each LUT's nodes are
+an integer 3D texture (red fastest, scaled after interpolating, as `Clut::eval_in`), its
+mask measured on filmic's input and blended on encoded values. Filmic's table holds the
+first uniform LUTs as on the CPU; the pixels it doesn't cover take the approximate
+encoding (`srgb_oetf`'s table) and those LUTs. In sRGB every case gives the CPU's bytes,
+on SwiftShader and Metal. In Display P3 the encoded sRGB goes back to P3 through
+`powf` (`Looks::to_output`), which no GPU's `pow` matches to the bit: a level off on
+fewer than 0.01 % of pixels, display-only (exports never take the GPU).
+
 Photos rarely reach the gamut's edges, so `test:gpu` also renders every case's pass over
 512×512 synthetic pixels (22 stops, negatives, greys, pairs of equal channels, zeros)
 on both sides (`GpuPass.renderOnCpu`, `GpuPointPass.renderPixels`). They found what the
