@@ -114,7 +114,48 @@ export interface ToneCurveStep {
   gains: BitsTable;
 }
 
-export type Step = AffineStep | CalibrationStep | ColorBalanceStep | ColorPrimariesStep | ToneCurveStep;
+/** mask.rs: `MaskStage::gpu_json`, a masked step's mask. */
+export interface MaskParts {
+  /** The instance whose plane it reads (its drawn part, or the whole mask), if it reads one. */
+  plane: string | null;
+  /** The plane is the whole mask (feathered whole): only invert and opacity apply. */
+  complete: boolean;
+  invert: boolean;
+  opacity: number;
+  /** Offsets in the description's `masks` of each range's table, -1 without it. */
+  luminance: number;
+  channels: [number, number, number];
+  hue: number;
+  /** The range tables' indexing (they share it); null without any. */
+  bits: Omit<BitsTable, 'table'> | null;
+  /** A feathered range `[a, b, c, d]` of the saturation. */
+  saturation: [number, number, number, number] | null;
+  /** Rows giving 13·(u′ − u′white)·D, 13·(v′ − v′white)·D and D from linear Rec.2020. */
+  uv: Mat3;
+  luma: Vec3;
+  /** `NEUTRAL_SATURATION`. */
+  neutral: number;
+  /** `HUE_LUT / 4`, and the hue table's last index. */
+  hueScale: number;
+  hueLast: number;
+}
+
+/** blend.rs: `Blend::gpu_json`. */
+export interface BlendParts {
+  /** The mode's index in Rust's `BlendMode`. */
+  mode: number;
+  fulcrum: number;
+  scene: boolean;
+  maxLight: number;
+}
+
+/** A step applied through a mask, when it has one. */
+interface Masking {
+  mask?: MaskParts;
+  blend?: BlendParts;
+}
+
+export type Step = (AffineStep | CalibrationStep | ColorBalanceStep | ColorPrimariesStep | ToneCurveStep) & Masking;
 
 /** Mat3 of the output, as Rust has them. */
 export interface FilmicParts {
@@ -164,5 +205,7 @@ export type Output = FilmicOutput | LinearOutput;
 
 export interface Description {
   steps: Step[];
+  /** Every mask's tables, one after the other (f32), if there's a mask with any. */
+  masks: TableRef | null;
   output: Output;
 }

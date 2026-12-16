@@ -259,7 +259,17 @@ That covers its drags, which never reach a table (the developer builds one only 
 settings rendered twice), and highlights past the table, which the CPU used to fill in.
 A filmic contrast drag went from 22.5 to 59 frames a second (worker 9 ms). Recipes
 without filmic get a linear output (matrix, clamp, encode). Not covered yet (the pool
-renders them): masks and tone planes (`Chain::Steps`), creative LUTs.
+renders them): tone planes, creative LUTs.
+
+Masks run too (2026-12-17): any chain of steps (several instances of a kind, in any
+order), each through its mask (`MaskStage::eval`: the ranges' tables, saturation and hue
+in u′v′, invert, opacity, a mask feathered whole) and blend mode (all twenty). The drawn
+planes come with the spatial image, as the pool's strips do, and go up as one
+`R32F` 2D array texture; every mask's tables are one texture, since Metal allows 16
+samplers a program and the golden masks recipe declared 17 with a table per mask. A
+program declaring more samplers than the GPU has renders on the CPU, frame by frame
+(`TooManyTables`), rather than turning the GPU off. A masked exposure at 1344×896: one
+GPU frame 13 ms (uploads included) against 180 ms on one wasm thread.
 
 Photos rarely reach the gamut's edges, so `test:gpu` also renders every case's pass over
 512×512 synthetic pixels (22 stops, negatives, greys, pairs of equal channels, zeros)

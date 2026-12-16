@@ -7,31 +7,24 @@
 //! Covered so far: exposure, colour calibration, colour balance, colour primaries, the
 //! tone curve (without preserving detail), filmic (through its 3D table where it covers
 //! the pixel, exactly elsewhere, as the CPU does) or the output without it, for any
-//! output space; no masks, tone planes or LUTs. Anything else is refused, with why, and
-//! renders on the CPU.
+//! output space; masks on any of them (ranges, drawn planes, blend modes). Not yet: tone
+//! planes and LUTs. Anything else is refused, with why, and renders on the CPU.
 
 use std::hash::{Hash, Hasher};
 
-use super::{Chain, PointOps};
-use crate::params::{EditParams, Module, ModuleKind};
+use super::{Chain, Masked, PointOps, Step};
+use crate::image::Rgb;
+use crate::ops::calibration::CalibrationStage;
+use crate::ops::color_balance::ColorBalanceStage;
+use crate::ops::primaries::ColorPrimariesStage;
+use crate::ops::tone_curve::ToneCurveStage;
+use crate::params::{EditParams, Module};
 
 /// Why the GPU can't run `p`'s point operations, when that shows in the recipe: checked
 /// before compiling them (colour primaries' table is costly), so that a recipe the CPU
 /// renders anyway costs nothing more. [`GpuPass::new`] has the last word.
 pub fn refusal(p: &EditParams) -> Option<&'static str> {
     for m in p.modules.iter().filter(|m| m.enabled) {
-        let point = matches!(
-            m.module.kind(),
-            ModuleKind::Exposure
-                | ModuleKind::ColorCalibration
-                | ModuleKind::ColorBalance
-                | ModuleKind::ColorPrimaries
-                | ModuleKind::ToneCurve
-                | ModuleKind::Lut
-        );
-        if point && m.mask.is_some() {
-            return Some("masks");
-        }
         match &m.module {
             Module::ToneCurve(tc) if tc.preserve_detail && !tc.is_identity() => return Some("tone planes"),
             Module::Lut(_) => return Some("creative LUTs"),
@@ -58,55 +51,134 @@ fn hash_floats(values: impl Iterator<Item = f32>) -> u64 {
     h.finish()
 }
 
+/// One step of the chain, as the shader runs it: a stage, and the mask it's applied
+/// through, if any.
+struct GpuStep<'a> {
+    stage: Stage<'a>,
+    masked: Option<&'a Masked>,
+}
+
+enum Stage<'a> {
+    Affine(&'a Rgb, &'a Rgb),
+    Calibration(&'a CalibrationStage),
+    ColorBalance(&'a ColorBalanceStage),
+    ColorPrimaries(&'a ColorPrimariesStage),
+    ToneCurve(&'a ToneCurveStage),
+}
+
+impl<'a> Stage<'a> {
+    fn of(step: &'a Step) -> Self {
+        match step {
+            Step::Affine { offset, gain } => Stage::Affine(offset, gain),
+            Step::Calibration(s) => Stage::Calibration(s),
+            Step::ColorBalance(s) => Stage::ColorBalance(s),
+            Step::ColorPrimaries(s) => Stage::ColorPrimaries(s),
+            Step::ToneCurve(s) => Stage::ToneCurve(s),
+            Step::Masked(_) => unreachable!("a masked step holds an unmasked one"),
+        }
+    }
+}
+
+/// The chain's steps in order: the fixed chain's (its affine step always, as an identity
+/// if need be), or each step of a generic one.
+fn gpu_steps(chain: &Chain) -> Vec<GpuStep<'_>> {
+    match chain {
+        Chain::Fixed { affine: (offset, gain), calibration, color_balance, primaries, tone_curve } => {
+            let unmasked = |stage| GpuStep { stage, masked: None };
+            let mut steps = vec![unmasked(Stage::Affine(offset, gain))];
+            steps.extend(calibration.as_deref().map(|s| unmasked(Stage::Calibration(s))));
+            steps.extend(color_balance.as_deref().map(|s| unmasked(Stage::ColorBalance(s))));
+            steps.extend(primaries.as_deref().map(|s| unmasked(Stage::ColorPrimaries(s))));
+            steps.extend(tone_curve.as_deref().map(|s| unmasked(Stage::ToneCurve(s))));
+            steps
+        }
+        Chain::Steps(steps) => steps
+            .iter()
+            .map(|step| match step {
+                Step::Masked(m) => GpuStep { stage: Stage::of(&m.step), masked: Some(m) },
+                step => GpuStep { stage: Stage::of(step), masked: None },
+            })
+            .collect(),
+    }
+}
+
+/// Step `i`'s table `name`, as the description names it.
+fn step_table(i: usize, name: &str, key: u64) -> serde_json::Value {
+    table_ref(&format!("{i}/{name}"), key)
+}
+
 impl GpuPass {
     /// `ops` described for the shader, or why it can't be.
     pub fn new(ops: PointOps) -> Result<Self, String> {
         if ops.looks.is_some() {
             return Err("creative LUTs".into());
         }
-        let Chain::Fixed { affine: (offset, gain), calibration, color_balance, primaries, tone_curve } = &ops.chain
-        else {
-            return Err("masks or tone planes".into());
-        };
-        let mut steps = vec![serde_json::json!({ "kind": "affine", "offset": offset, "gain": gain })];
-        if let Some(c) = calibration {
-            let mut step = c.gpu_json();
-            if let Some((shift, min, min_key, table)) = c.gpu_gamut() {
-                let key = hash_floats(table.iter().copied());
-                step["gamutTable"] = serde_json::json!({
-                    "shift": shift, "min": min, "minKey": min_key, "len": table.len(),
-                    "table": table_ref("calibration.gamut", key),
-                });
+        let mut steps = Vec::new();
+        // Every mask's tables, one after the other: one sampler for them all.
+        let mut masks = Vec::new();
+        for (i, step) in gpu_steps(&ops.chain).iter().enumerate() {
+            let mut json = match step.stage {
+                Stage::Affine(offset, gain) => serde_json::json!({ "kind": "affine", "offset": offset, "gain": gain }),
+                Stage::Calibration(c) => {
+                    let mut json = c.gpu_json();
+                    if let Some((shift, min, min_key, table)) = c.gpu_gamut() {
+                        let key = hash_floats(table.iter().copied());
+                        json["gamutTable"] = serde_json::json!({
+                            "shift": shift, "min": min, "minKey": min_key, "len": table.len(),
+                            "table": step_table(i, "calibration.gamut", key),
+                        });
+                    }
+                    json["kind"] = "calibration".into();
+                    json
+                }
+                Stage::ColorBalance(c) => {
+                    let mut json = c.gpu_json();
+                    let (_, _, _, table) = c.gpu_weights();
+                    let key = hash_floats(table.iter().flatten().copied());
+                    json["weights"]["table"] = step_table(i, "colorBalance.weights", key);
+                    json["weights"]["len"] = table.len().into();
+                    if c.gpu_gamut().is_some() {
+                        json["gamut"] = step_table(i, "colorBalance.gamut", 1);
+                    }
+                    json["kind"] = "colorBalance".into();
+                    json
+                }
+                Stage::ColorPrimaries(c) => {
+                    let mut json = c.gpu_json();
+                    let id = json["id"].as_str().unwrap_or_default().to_owned();
+                    json["clut"] = serde_json::json!({ "name": format!("{i}/primaries.clut"), "key": id });
+                    json["delta"] = serde_json::json!({ "name": format!("{i}/primaries.delta"), "key": id });
+                    json["kind"] = "colorPrimaries".into();
+                    json
+                }
+                Stage::ToneCurve(c) => {
+                    let mut json = c.gpu_json().ok_or("tone planes")?;
+                    let key = hash_floats(c.gpu_gains().iter().flatten().copied());
+                    json["gains"]["table"] = step_table(i, "toneCurve.gains", key);
+                    json["kind"] = "toneCurve".into();
+                    json
+                }
+            };
+            if let Some(m) = step.masked {
+                let (mut mask, tables) = m.mask.gpu_json();
+                // Where its plane is (its drawn part, or the whole mask feathered whole),
+                // among the spatial image's: by the instance's id.
+                mask["plane"] = if m.mask.drawn { m.id.clone().into() } else { serde_json::Value::Null };
+                // Its tables' offsets in `masks`.
+                let base = masks.len() as i64;
+                let shift = |v: &mut serde_json::Value| {
+                    if let Some(at) = v.as_i64().filter(|&at| at >= 0) {
+                        *v = (at + base).into();
+                    }
+                };
+                shift(&mut mask["luminance"]);
+                shift(&mut mask["hue"]);
+                mask["channels"].as_array_mut().into_iter().flatten().for_each(shift);
+                masks.extend(tables);
+                json["mask"] = mask;
+                json["blend"] = m.blend.gpu_json();
             }
-            step["kind"] = "calibration".into();
-            steps.push(step);
-        }
-        if let Some(c) = color_balance {
-            let mut step = c.gpu_json();
-            let (_, _, _, table) = c.gpu_weights();
-            let key = hash_floats(table.iter().flatten().copied());
-            step["weights"]["table"] = table_ref("colorBalance.weights", key);
-            step["weights"]["len"] = table.len().into();
-            if c.gpu_gamut().is_some() {
-                step["gamut"] = table_ref("colorBalance.gamut", 1);
-            }
-            step["kind"] = "colorBalance".into();
-            steps.push(step);
-        }
-        if let Some(c) = primaries {
-            let mut step = c.gpu_json();
-            let id = step["id"].as_str().unwrap_or_default().to_owned();
-            step["clut"] = serde_json::json!({ "name": "primaries.clut", "key": id });
-            step["delta"] = serde_json::json!({ "name": "primaries.delta", "key": id });
-            step["kind"] = "colorPrimaries".into();
-            steps.push(step);
-        }
-        if let Some(c) = tone_curve {
-            let mut step = c.gpu_json().ok_or("tone planes")?;
-            let key = hash_floats(c.gpu_gains().iter().flatten().copied());
-            step["gains"]["table"] = table_ref("toneCurve.gains", key);
-            step["kind"] = "toneCurve".into();
-            steps.push(step);
+            steps.push(json);
         }
         let (shift, min, min_key, table) = ops.encode.gpu_parts();
         let key = hash_floats(table.iter().map(|&v| f32::from(v)));
@@ -138,7 +210,8 @@ impl GpuPass {
                 })
             }
         };
-        let description = serde_json::json!({ "steps": steps, "output": output });
+        let masks = (!masks.is_empty()).then(|| table_ref("masks", hash_floats(masks.iter().copied())));
+        let description = serde_json::json!({ "steps": steps, "masks": masks, "output": output });
         Ok(Self { ops, description })
     }
 
@@ -147,43 +220,48 @@ impl GpuPass {
     }
 
     /// What the CPU renders of `img` with these operations, RGBA8: what the shader must
-    /// give for the same pixels (the web app's `gpu.check.ts`, on synthetic ones).
+    /// give for the same pixels (the web app's `gpu.check.ts`, on synthetic ones). Masks
+    /// that read a plane leave the pixels alone, as the shader does without planes.
     pub fn render_on_cpu(&self, img: &crate::image::Image) -> Vec<u8> {
         self.ops.render(img).data
     }
 
     /// A table the description names, as little-endian bytes: `filmic` is RGB u16
-    /// (`size³`, red slowest), `filmic.curve` f32, `encode` the 8-bit levels as f32, `colorBalance.weights` RGB f32, `colorBalance.gamut` and
+    /// (`size³`, red slowest), `filmic.curve` f32, `encode` the 8-bit levels as f32. Step
+    /// `i`'s are `i/…`: `colorBalance.weights` RGB f32, `colorBalance.gamut` and
     /// `calibration.gamut` f32, `primaries.clut` and `primaries.delta` RGB f32 (`level³`,
-    /// red slowest), `toneCurve.gains` RGB f32.
+    /// red slowest), `toneCurve.gains` RGB f32; `masks` f32, every mask's tables
+    /// (`MaskStage::gpu_json`) one after the other.
     pub fn table(&self, name: &str) -> Option<Vec<u8>> {
-        let Chain::Fixed { calibration, color_balance, primaries, tone_curve, .. } = &self.ops.chain else {
-            return None;
-        };
         let rgb = |t: &[[f32; 3]]| t.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
         let f32s = |t: &[f32]| t.iter().flat_map(|v| v.to_le_bytes()).collect();
         match name {
             "filmic" => {
                 let (_, _, _, data) = self.ops.filmic.as_ref()?.lut.as_ref()?.gpu_parts();
-                Some(data.iter().flatten().flat_map(|v| v.to_le_bytes()).collect())
+                return Some(data.iter().flatten().flat_map(|v| v.to_le_bytes()).collect());
             }
-            "colorBalance.weights" => {
-                let (_, _, _, table) = color_balance.as_ref()?.gpu_weights();
-                Some(table.iter().flatten().flat_map(|v| v.to_le_bytes()).collect())
+            "filmic.curve" => return Some(f32s(self.ops.filmic.as_ref()?.curve.gpu_parts().3)),
+            "encode" => {
+                return Some(self.ops.encode.gpu_parts().3.iter().flat_map(|&v| f32::from(v).to_le_bytes()).collect());
             }
-            "filmic.curve" => Some(f32s(self.ops.filmic.as_ref()?.curve.gpu_parts().3)),
-            "encode" => Some(self.ops.encode.gpu_parts().3.iter().flat_map(|&v| f32::from(v).to_le_bytes()).collect()),
-            "primaries.clut" => Some(rgb(primaries.as_ref()?.gpu_tables().0)),
-            "primaries.delta" => Some(rgb(primaries.as_ref()?.gpu_tables().1)),
-            "toneCurve.gains" => Some(rgb(&tone_curve.as_ref()?.gpu_gains())),
-            "calibration.gamut" => {
-                let (_, _, _, table) = calibration.as_ref()?.gpu_gamut()?;
-                Some(table.iter().flat_map(|v| v.to_le_bytes()).collect())
+            "masks" => {
+                let steps = gpu_steps(&self.ops.chain);
+                let tables: Vec<f32> =
+                    steps.iter().filter_map(|s| s.masked).flat_map(|m| m.mask.gpu_json().1).collect();
+                return (!tables.is_empty()).then(|| f32s(&tables));
             }
-            "colorBalance.gamut" => {
-                let gamut = color_balance.as_ref()?.gpu_gamut()?;
-                Some(gamut.iter().flat_map(|v| v.to_le_bytes()).collect())
-            }
+            _ => {}
+        }
+        let (i, name) = name.split_once('/')?;
+        let steps = gpu_steps(&self.ops.chain);
+        let step = steps.get(i.parse::<usize>().ok()?)?;
+        match (name, &step.stage) {
+            ("colorBalance.weights", Stage::ColorBalance(c)) => Some(rgb(c.gpu_weights().3)),
+            ("colorBalance.gamut", Stage::ColorBalance(c)) => Some(f32s(&c.gpu_gamut()?[..])),
+            ("calibration.gamut", Stage::Calibration(c)) => Some(f32s(c.gpu_gamut()?.3)),
+            ("primaries.clut", Stage::ColorPrimaries(c)) => Some(rgb(c.gpu_tables().0)),
+            ("primaries.delta", Stage::ColorPrimaries(c)) => Some(rgb(c.gpu_tables().1)),
+            ("toneCurve.gains", Stage::ToneCurve(c)) => Some(rgb(&c.gpu_gains())),
             _ => None,
         }
     }
@@ -195,7 +273,7 @@ mod tests {
 
     use super::*;
     use crate::ops::point::{FILMIC_LUT_SIZE, FilmicStage};
-    use crate::params::{self, EditParams, Filmic};
+    use crate::params::{self, EditParams, Filmic, ModuleKind};
 
     /// Interactive point operations, filmic through its table, as a developer renders
     /// once filmic's settings stay.
@@ -210,8 +288,9 @@ mod tests {
         let kinds: Vec<_> = pass.description()["steps"].as_array().unwrap().iter().map(|s| s["kind"].clone()).collect();
         assert_eq!(kinds, ["affine", "calibration", "colorBalance"]);
         assert_eq!(pass.table("filmic").unwrap().len(), FILMIC_LUT_SIZE.pow(3) * 6);
-        assert_eq!(pass.table("colorBalance.gamut").unwrap().len(), 361 * 4);
+        assert_eq!(pass.table("2/colorBalance.gamut").unwrap().len(), 361 * 4);
         assert!(pass.table("nothing").is_none());
+        assert!(pass.table("1/colorBalance.gamut").is_none() && pass.table("9/mask").is_none());
     }
 
     #[test]
@@ -235,7 +314,7 @@ mod tests {
         assert!(calibration["logMix"].is_object() && calibration["grey"].is_array());
         assert_eq!(calibration["compression"], 2);
         let len = calibration["gamutTable"]["len"].as_u64().unwrap() as usize;
-        assert_eq!(pass.table("calibration.gamut").unwrap().len(), len * 4);
+        assert_eq!(pass.table("1/calibration.gamut").unwrap().len(), len * 4);
         assert!(balance["mixers"].is_array() && balance["logMix"].is_object());
         assert_eq!(balance["grading"]["linear"], true);
         assert_eq!(balance["strength"], 0.5);
@@ -248,6 +327,35 @@ mod tests {
         assert!(GpuPass::new(ops(&p)).is_err());
         assert_eq!(refusal(&p), Some("tone planes"));
         assert_eq!(refusal(&EditParams::default()), None);
+    }
+
+    #[test]
+    fn masked_steps_run_on_the_gpu_each_with_its_mask() {
+        let mut p = EditParams::default();
+        let at = p.add(params::Exposure { ev: 1.0, ..Default::default() });
+        p.modules[at].mask = Some(params::Mask {
+            enabled: true,
+            luminance: Some([-4.0, -2.0, 1.0, 3.0]),
+            hue: Some([300.0, 20.0, 40.0, 90.0]),
+            blend: params::BlendMode::SoftLight,
+            invert: true,
+            ..Default::default()
+        });
+        assert_eq!(refusal(&p), None);
+        let pass = GpuPass::new(ops(&p)).expect("covered");
+        let steps = pass.description()["steps"].as_array().unwrap().clone();
+        let masked: Vec<_> = steps.iter().enumerate().filter(|(_, s)| s["mask"].is_object()).collect();
+        assert_eq!(masked.len(), 1);
+        let (i, step) = masked[0];
+        assert_eq!(step["kind"], "affine");
+        let mask = &step["mask"];
+        assert_eq!((mask["luminance"].as_i64(), mask["channels"][0].as_i64()), (Some(0), Some(-1)));
+        assert!(mask["plane"].is_null() && mask["invert"] == true);
+        assert_eq!(step["blend"]["mode"], params::BlendMode::SoftLight as u32);
+        let len = mask["bits"]["len"].as_u64().unwrap() as usize;
+        assert_eq!(mask["hue"].as_u64(), Some(len as u64));
+        assert_eq!(pass.table("masks").unwrap().len(), (len + 4097) * 4);
+        assert!(pass.table(&format!("{i}/mask")).is_none());
     }
 
     #[test]

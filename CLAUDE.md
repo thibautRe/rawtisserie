@@ -389,7 +389,9 @@ documentation site) are in docs/guide/.
   covered gets parity cases in `perf/gpu/parity.ts`, one per part. Compilers fold
   constants Rust doesn't (`x / 3.0`, `x * (1.0 / y)`): such constants come in as
   uniforms (`docs/PERFORMANCE.md` has how to find which). Every sampler a program
-  declares is set on every bind (`UNUSED_UNIT`, `UNUSED_UINT3D_UNIT` when unused). `npm run test:gpu -w @rawtisserie/web`
+  declares is set on every bind (`UNUSED_UNIT`, `UNUSED_UINT3D_UNIT` when unused), and a
+  program has at most 16 (Metal's limit: tables shared by many steps go in one texture, as
+  the masks' do; a program past the GPU's limit renders on the CPU). `npm run test:gpu -w @rawtisserie/web`
   requires the CPU's bytes on SwiftShader (CI) and one level at most on a GPU
   (`ANGLE=metal`), on the photo and on synthetic pixels (`renderOnCpu`), which reach the
   gamut's edges. A constant Rust computes (`180.0 / PI`) comes from Rust, never retyped

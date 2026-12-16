@@ -56,6 +56,16 @@ impl Blend {
     }
 
     /// The light modes' encoding, and its inverse.
+    /// For the GPU (`point::gpu`): the mode as its index in [`BlendMode`], and its constants.
+    pub(crate) fn gpu_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "mode": self.mode as u32,
+            "fulcrum": self.fulcrum,
+            "scene": self.scene,
+            "maxLight": MAX_LIGHT,
+        })
+    }
+
     #[inline(always)]
     fn encode(&self, x: f32) -> f32 {
         if self.scene {

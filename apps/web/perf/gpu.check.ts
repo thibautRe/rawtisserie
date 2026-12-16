@@ -115,6 +115,16 @@ test('the starting recipe runs on the GPU', () => {
   for (const o of starting) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 
+test('nothing falls back because the GPU failed', () => {
+  for (const o of outcomes) assert.notEqual(o.refusal, 'failed', o.name);
+});
+
+test('masks run on the GPU: each range, every blend mode, on each kind', () => {
+  const masks = outcomes.filter((o) => o.name.startsWith('mask: ') && !o.name.endsWith('(synthetic)'));
+  assert.equal(masks.length, 31);
+  for (const o of masks) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
+});
+
 test('filmic runs on the GPU exactly too, and the output without it', () => {
   const filmic = outcomes.filter(
     (o) => /^(filmic exactly|without filmic)/.test(o.name) && !o.name.endsWith('(synthetic)'),

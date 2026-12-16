@@ -14,6 +14,7 @@ import type { Developer, GpuPass } from '@rawtisserie/pipeline/wasm';
 import type { Description, TableRef } from './description.ts';
 import {
   type BindContext,
+  PLANES_UNIT,
   ROW_WIDTH,
   type TableKind,
   UNUSED_UINT3D_UNIT,
@@ -40,6 +41,9 @@ const FIRST_TABLE_UNIT = 1;
 /** Where the render target's texture is bound (never sampled). */
 const TARGET_UNIT = 15;
 
+/** More tables than units for them: this frame renders on the CPU, the next may not. */
+class TooManyTables extends Error {}
+
 export class GpuPointPass {
   private gl: WebGL2RenderingContext;
   private lost = false;
@@ -47,6 +51,8 @@ export class GpuPointPass {
   private programs = new Map<string, Program>();
   private tables = new Map<string, { key: string; texture: WebGLTexture; unit: number }>();
   private spatial: { id: number; texture: WebGLTexture; width: number; height: number } | null = null;
+  /** The masks' planes that came with the spatial image (`PLANES_UNIT`): their layers by id. */
+  private planes: { texture: WebGLTexture; layers: Map<string, number> } | null = null;
   private target: { texture: WebGLTexture; framebuffer: WebGLFramebuffer; width: number; height: number } | null = null;
   private quad: WebGLBuffer;
   /** Why the last render didn't run on the GPU, for whoever's curious (tests, logs). */
@@ -79,6 +85,7 @@ export class GpuPointPass {
       this.programs.clear();
       this.tables.clear();
       this.spatial = null;
+      this.planes = null;
       this.target = null;
       this.quad = this.makeQuad();
       this.unusedTables();
@@ -96,6 +103,8 @@ export class GpuPointPass {
     gl.activeTexture(gl.TEXTURE0 + UNUSED_UINT3D_UNIT);
     newTexture(gl, gl.TEXTURE_3D);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16UI, 1, 1, 1, 0, gl.RGB_INTEGER, gl.UNSIGNED_SHORT, new Uint16Array(3));
+    this.planes = null;
+    this.setPlanes(new Float32Array(0), [], 1, 1);
   }
 
   /** Whether it can render at all now. */
@@ -116,6 +125,10 @@ export class GpuPointPass {
       if (refusal) return null;
       return this.draw(dev, pass, params, maxWidth, maxHeight, region);
     } catch (err) {
+      if (err instanceof TooManyTables) {
+        this.lastRefusal = err.message;
+        return null;
+      }
       console.warn('The GPU point pass failed: rendering on the CPU from now on', err);
       this.failed = true;
       return null;
@@ -153,8 +166,10 @@ export class GpuPointPass {
     const texture = this.spatial?.texture ?? newTexture(gl);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, width, height, 0, gl.RGB, gl.FLOAT, pixels);
-    // No developer's image: the next render uploads its own.
+    // No developer's image: the next render uploads its own. No planes either: steps
+    // that read one leave the pixels alone, as the CPU's render does without them.
     this.spatial = { id: Number.NaN, texture, width, height };
+    this.setPlanes(new Float32Array(0), [], width, height);
     return this.paint(pass, width, height);
   }
 
@@ -172,9 +187,10 @@ export class GpuPointPass {
         return program.uniforms.get(name)!;
       },
       table: (ref, kind, size) => {
-        if (nextUnit >= UNUSED_UINT3D_UNIT) throw new Error('GPU point pass: more tables than texture units');
+        if (nextUnit >= PLANES_UNIT) throw new TooManyTables('more tables than texture units');
         return this.table(pass, ref, kind, size, nextUnit++);
       },
+      plane: (id) => this.planes?.layers.get(id) ?? -1,
     };
     gl.uniform1i(ctx.uniform('u_spatial'), 0);
     bind(ctx, description);
@@ -203,6 +219,12 @@ export class GpuPointPass {
     const known = this.programs.get(key);
     if (known) return known;
     const gl = this.gl;
+    const source = fragmentSource(d);
+    // Compilers refuse more samplers than units (Metal: 16; SwiftShader takes more):
+    // such a recipe renders on the CPU, without turning the GPU off.
+    const samplers = source.match(/^uniform \w*sampler\w+ /gm)?.length ?? 0;
+    if (samplers > (gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number))
+      throw new TooManyTables(`${samplers} samplers, more than the GPU has`);
     const shader = (type: number, source: string) => {
       const s = gl.createShader(type)!;
       gl.shaderSource(s, source);
@@ -213,7 +235,7 @@ export class GpuPointPass {
     };
     const program = gl.createProgram();
     gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
-    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, fragmentSource(d)));
+    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, source));
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost())
       throw new Error(`GPU point pass (${key}): ${gl.getProgramInfoLog(program)}`);
@@ -243,6 +265,24 @@ export class GpuPointPass {
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, width, height, 0, gl.RGB, gl.FLOAT, pixels);
     this.spatial = { id, texture, width, height };
+    const ids = JSON.parse(dev.spatialMaskIds(params, maxWidth, maxHeight, region)) as string[];
+    const planes = ids.length
+      ? dev.spatialMaskRows(params, maxWidth, maxHeight, 0, height, region)
+      : new Float32Array(0);
+    this.setPlanes(planes, ids, width, height);
+  }
+
+  /** The planes `ids` (one after the other in `values`, `width × height` each) on `PLANES_UNIT`. */
+  private setPlanes(values: Float32Array, ids: string[], width: number, height: number) {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + PLANES_UNIT);
+    const texture = this.planes?.texture ?? newTexture(gl, gl.TEXTURE_2D_ARRAY);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+    if (ids.length)
+      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R32F, width, height, ids.length, 0, gl.RED, gl.FLOAT, values);
+    // Something of the sampler's type, never read.
+    else gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R32F, 1, 1, 1, 0, gl.RED, gl.FLOAT, new Float32Array(1));
+    this.planes = { texture, layers: new Map(ids.map((id, i) => [id, i])) };
   }
 
   private table(pass: GpuPass, ref: TableRef, kind: TableKind, size: number | undefined, unit: number): number {

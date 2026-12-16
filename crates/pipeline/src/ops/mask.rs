@@ -542,6 +542,47 @@ impl MaskStage {
         }
     }
 
+    /// For the GPU (`point::gpu`): the mask's parts as JSON, and its tables one after the
+    /// other (luminance, red, green, blue, hue: the ones it has, at the offsets the JSON
+    /// gives, -1 for the others). The range tables share one indexing (`bits`).
+    pub(crate) fn gpu_json(&self) -> (serde_json::Value, Vec<f32>) {
+        let mut tables = Vec::new();
+        let mut bits = serde_json::Value::Null;
+        let mut add = |lut: &Option<BitsLut<f32>>| -> i64 {
+            let Some(lut) = lut else { return -1 };
+            let (shift, min, min_key, table) = lut.gpu_parts();
+            let parts = serde_json::json!({ "shift": shift, "min": min, "minKey": min_key, "len": table.len() });
+            assert!(bits.is_null() || bits == parts, "a mask's range tables are indexed alike");
+            bits = parts;
+            let at = tables.len() as i64;
+            tables.extend_from_slice(table);
+            at
+        };
+        let luminance = add(&self.luminance);
+        let channels = self.channels.each_ref().map(&mut add);
+        let hue = self.hue.as_ref().map_or(-1, |lut| {
+            let at = tables.len() as i64;
+            tables.extend_from_slice(&lut[..]);
+            at
+        });
+        let json = serde_json::json!({
+            "complete": self.complete,
+            "invert": self.invert,
+            "opacity": self.opacity,
+            "luminance": luminance,
+            "channels": channels,
+            "hue": hue,
+            "bits": bits,
+            "saturation": self.saturation.map(|r| r.0),
+            "uv": self.uv,
+            "luma": color::LUMA_REC2020,
+            "neutral": NEUTRAL_SATURATION,
+            "hueScale": HUE_LUT as f32 / 4.0,
+            "hueLast": HUE_LUT,
+        });
+        (json, tables)
+    }
+
     /// The saturation (`s_uv`) and hue (degrees) a pixel is measured at.
     pub fn saturation_hue(&self, c: Rgb) -> (f32, f32) {
         let dot = |row: &[f32; 3]| row[0] * c[0] + row[1] * c[1] + row[2] * c[2];

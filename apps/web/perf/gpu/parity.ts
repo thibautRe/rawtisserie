@@ -4,7 +4,15 @@
  * and counts the bytes that differ.
  */
 import init, { Developer } from '@rawtisserie/pipeline/wasm';
-import { type EditParams, type ModuleInstance, defaultModuleParams, defaultRecipe } from '@rawtisserie/pipeline';
+import {
+  BLEND_MODES,
+  type EditParams,
+  type Mask,
+  type ModuleInstance,
+  defaultMask,
+  defaultModuleParams,
+  defaultRecipe,
+} from '@rawtisserie/pipeline';
 import type { DisplaySpace } from '../../src/develop/displaySpace.ts';
 import { GpuPointPass } from '../../src/develop/gpu/gpuPointPass.ts';
 
@@ -133,6 +141,99 @@ function withModule<K extends 'colorPrimaries' | 'toneCurve'>(
   } as unknown as ModuleInstance;
   const modules = at >= 0 ? params.modules.with(at, module) : [...params.modules, module];
   return { ...params, modules };
+}
+
+/** `params` with a mask on its instance `id`, or on a new exposure of +1 EV without `id`. */
+function masked(params: EditParams, mask: Partial<Mask>, id?: string): EditParams {
+  const full: Mask = { ...structuredClone(defaultMask), ...mask };
+  if (id === undefined) {
+    const exposure = {
+      id: `gpu-masked-${params.modules.length}`,
+      label: null,
+      enabled: true,
+      kind: 'exposure',
+      params: { ...structuredClone(defaultModuleParams.exposure), ev: 1 },
+      mask: full,
+    } as unknown as ModuleInstance;
+    return { ...params, modules: [...params.modules, exposure] };
+  }
+  if (!params.modules.some((m) => m.id === id)) throw new Error(`no instance ${id}`);
+  return { ...params, modules: params.modules.map((m) => (m.id === id ? { ...m, mask: full } : m)) };
+}
+
+/** Each part of a mask the shader mirrors, every blend mode, and masks on each kind. */
+function maskCases(start: EditParams): Case[] {
+  const size = { width: 1344, height: 896 };
+  const idOf = (kind: ModuleInstance['kind'], p: EditParams) => p.modules.find((m) => m.kind === kind)!.id;
+  const primaries = withModule(start, 'colorPrimaries', (p) => ({
+    colors: p.colors.map((c, i) => (i === 0 ? { ...c, hue: 20, saturation: 30 } : c)),
+  }));
+  const curve = withModule(start, 'toneCurve', () => ({
+    rgb: [0.3, 0.1, -0.2, 0, 0.4, 0, -0.3, 0.2, -0.5],
+    preserveDetail: false,
+  }));
+  const cases: Case[] = [
+    { name: 'mask: luminance', params: masked(start, { luminance: [-5, -2, 0.5, 3] }), ...size },
+    {
+      name: 'mask: red, green and blue',
+      params: masked(start, { red: [-6, -3, 1, 4], green: [-4, -1, 2, 5], blue: [-8, -5, 0, 2] }),
+      ...size,
+    },
+    { name: 'mask: saturation', params: masked(start, { saturation: [0.05, 0.2, 0.6, 1.5] }), ...size },
+    { name: 'mask: hue', params: masked(start, { hue: [300, 20, 60, 110] }), ...size },
+    {
+      name: 'mask: every range, inverted, at 60 %',
+      params: masked(start, {
+        luminance: [-6, -3, 1, 4],
+        saturation: [0, 0.1, 0.8, 2],
+        hue: [180, 220, 280, 330],
+        green: [-5, -2, 2, 5],
+        invert: true,
+        opacity: 0.6,
+      }),
+      ...size,
+    },
+    { name: 'mask: feathered whole', params: masked(start, { luminance: [-4, -1, 1, 4], feather: 30 }), ...size },
+    {
+      name: 'mask: two exposures, one inverted',
+      params: masked(masked(start, { luminance: [-3, -1, 1, 3] }), { luminance: [-3, -1, 1, 3], invert: true }),
+      ...size,
+    },
+    {
+      name: 'mask: on colour calibration',
+      params: masked(start, { hue: [20, 40, 80, 120] }, idOf('colorCalibration', start)),
+      ...size,
+    },
+    {
+      name: 'mask: on colour balance, multiply',
+      params: masked(
+        start,
+        { luminance: [-2, 0, 2, 4], blend: 'multiply', blendFulcrum: 1 },
+        idOf('colorBalance', start),
+      ),
+      ...size,
+    },
+    {
+      name: 'mask: on colour primaries',
+      params: masked(primaries, { saturation: [0.1, 0.3, 1, 2] }, idOf('colorPrimaries', primaries)),
+      ...size,
+    },
+    {
+      name: 'mask: on the tone curve, a region',
+      params: masked(curve, { luminance: [-6, -2, 0, 3] }, idOf('toneCurve', curve)),
+      width: 2688,
+      height: 1792,
+      region: [700, 500, 640, 480],
+    },
+  ];
+  for (const blend of BLEND_MODES) {
+    cases.push({
+      name: `mask: blend ${blend}`,
+      params: masked(start, { luminance: [-7, -3, 1, 5], opacity: 0.8, blend, blendFulcrum: -0.5 }),
+      ...size,
+    });
+  }
+  return cases;
 }
 
 /** `params` with filmic's contrast a little different (another filmic stage). */
@@ -280,6 +381,7 @@ window.parity = async (rawUrl, golden) => {
     { name: 'starting recipe, +8 EV (past filmic’s table)', params: brighter(start, 8), width: 1344, height: 896 },
     ...mixerCases(start),
     ...curveCases(start, mixerCases(start).find((c) => c.name.endsWith('everything'))!.params),
+    ...maskCases(start),
     ...filmicCases(
       start,
       curveCases(start, mixerCases(start).find((c) => c.name.endsWith('everything'))!.params).find((c) =>

@@ -16,6 +16,8 @@ import type {
   ColorPrimariesStep,
   ToneCurveStep,
   Description,
+  MaskParts,
+  BlendParts,
   Output,
   Step,
   TableRef,
@@ -32,6 +34,8 @@ export interface BindContext {
   uniform: (name: string) => WebGLUniformLocation | null;
   /** The texture unit holding a table, uploaded first if its key changed. */
   table: (ref: TableRef, kind: TableKind, size?: number) => number;
+  /** The layer of `PLANES_UNIT` holding instance `id`'s plane, -1 if it isn't there. */
+  plane: (id: string) => number;
 }
 
 /** How a table's bytes become a texture. */
@@ -43,6 +47,9 @@ const UNUSED_UNIT = 0;
 
 /** A usampler3D that reads nothing: a unit holding an empty integer 3D texture. */
 export const UNUSED_UINT3D_UNIT = 14;
+
+/** The masks' planes (`u_planes`), a 2D array texture, empty without any. */
+export const PLANES_UNIT = 13;
 
 /** Width of the 2D textures holding 1D tables of RGB f32 (`rgb32fRows`). */
 export const ROW_WIDTH = 1024;
@@ -58,6 +65,7 @@ precision highp int;
 precision highp sampler2D;
 precision highp usampler3D;
 precision highp sampler3D;
+precision highp sampler2DArray;
 
 uniform sampler2D u_spatial;
 out vec4 outColor;
@@ -134,7 +142,7 @@ const f32 = (v: unknown) => new Float32Array((v as number[]).flat(Infinity) as n
 type Mat3 = CalibrationStep['toXyz'];
 
 /** A `BitsLut`'s indexing, as uniforms `<p>Shift`, `<p>MinKey`, `<p>Min`, `<p>Len`. */
-function bindBits(gl: WebGL2RenderingContext, uniform: BindContext['uniform'], p: string, b: BitsTable) {
+function bindBits(gl: WebGL2RenderingContext, uniform: BindContext['uniform'], p: string, b: Omit<BitsTable, 'table'>) {
   gl.uniform1ui(uniform(`${p}Shift`), b.shift);
   gl.uniform1ui(uniform(`${p}MinKey`), b.minKey);
   gl.uniform1f(uniform(`${p}Min`), b.min);
@@ -694,6 +702,182 @@ vec3 $apply(vec3 c) {
   },
 };
 
+// --- Masks ---
+
+// mask.rs: MaskStage::eval (Range::eval, diamond_angle), and blend.rs: Blend::mix (the
+// mode's result, then a + (r − a)·m), for a step applied through its mask
+// (point.rs: PointOps::adjust_all's masked steps). $apply is the step's own.
+// Every mask's tables (\`Description.masks\`) and the planes, once per program.
+const MASKS = `
+uniform sampler2D u_masks;
+uniform sampler2DArray u_planes;
+`;
+
+const MASK = `
+// The plane's layer in u_planes; -1: it reads one that isn't there (the step does
+// nothing, as on the CPU), -2: it reads none.
+uniform int $mPlane;
+uniform bool $mComplete;
+uniform bool $mInvert;
+uniform float $mOpacity;
+uniform int $mLum;
+uniform ivec3 $mCh;
+uniform int $mHue;
+uniform uint $mShift;
+uniform uint $mMinKey;
+uniform float $mMin;
+uniform int $mLen;
+uniform bool $mHasSat;
+uniform vec4 $mSat;
+uniform vec3 $mUv[3];
+uniform vec3 $mLuma;
+uniform float $mNeutral;
+uniform float $mHueScale;
+uniform int $mHueLast;
+uniform int $bMode;
+uniform float $bFulcrum;
+uniform bool $bScene;
+uniform float $bMaxLight;
+
+float $mRange(float x, vec4 r) {
+  float t;
+  if (x < r.x || x > r.w) return 0.0;
+  else if (x < r.y) t = (x - r.x) / (r.y - r.x);
+  else if (x <= r.z) return 1.0;
+  else t = (r.w - x) / (r.w - r.z);
+  return t * t * (3.0 - 2.0 * t);
+}
+
+float $mAt(int offset, float x) {
+  return texelFetch(u_masks, rowAt(offset + bitsIndex(x, $mMin, $mShift, $mMinKey, $mLen)), 0).r;
+}
+
+float $mDiamond(float y, float x) {
+  float t = y / (abs(x) + abs(y));
+  if (x >= 0.0 && y >= 0.0) return t;
+  if (!(x >= 0.0)) return 2.0 - t;
+  return 4.0 + t;
+}
+
+float $mEval(vec3 c, float drawn) {
+  if ($mComplete) return ($mInvert ? 1.0 - drawn : drawn) * $mOpacity;
+  float m = drawn;
+  if ($mLum >= 0) m *= $mAt($mLum, dot3($mLuma, c));
+  if ($mCh.x >= 0) m *= $mAt($mCh.x, c.x);
+  if ($mCh.y >= 0) m *= $mAt($mCh.y, c.y);
+  if ($mCh.z >= 0) m *= $mAt($mCh.z, c.z);
+  if (m > 0.0 && ($mHasSat || $mHue >= 0)) {
+    float d = dot3($mUv[2], c);
+    float du = 0.0;
+    float dv = 0.0;
+    if (d > 1e-12) {
+      du = dot3($mUv[0], c) / d;
+      dv = dot3($mUv[1], c) / d;
+    }
+    float s = sqrt(du * du + dv * dv);
+    if ($mHasSat) m *= $mRange(s, $mSat);
+    if ($mHue >= 0) {
+      float at = s > 0.0 ? $mDiamond(dv, du) * $mHueScale : 0.0;
+      int k = clamp(int(at + 0.5), 0, $mHueLast);
+      m *= texelFetch(u_masks, rowAt($mHue + k), 0).r * min(s / $mNeutral, 1.0);
+    }
+  }
+  if ($mInvert) m = 1.0 - m;
+  return m * $mOpacity;
+}
+
+float $bEncode(float x) {
+  if ($bScene) {
+    x = max(x, 0.0);
+    return x / (x + $bFulcrum);
+  }
+  return clamp(x, 0.0, 1.0);
+}
+
+float $bDecode(float t) {
+  if ($bScene) {
+    t = min(t, $bMaxLight);
+    return $bFulcrum * t / (1.0 - t);
+  }
+  return t;
+}
+
+float $bScreen(float a, float b) { return a + b - a * b; }
+float $bHard(float a, float b) { return b <= 0.5 ? 2.0 * a * b : $bScreen(a, 2.0 * b - 1.0); }
+float $bSoft(float a, float b) {
+  if (b <= 0.5) return a - (1.0 - 2.0 * b) * a * (1.0 - a);
+  float d = a <= 0.25 ? ((16.0 * a - 12.0) * a + 4.0) * a : sqrt(a);
+  return a + (2.0 * b - 1.0) * (d - a);
+}
+
+float $bOne(float a, float b) {
+  float f = $bFulcrum;
+  switch ($bMode) {
+    case 1: return max(a, b);
+    case 2: return min(a, b);
+    case 3: return a * b / f;
+    case 4: return a * f / max(b, 1e-6);
+    case 5: return a + b;
+    case 6: return max(a - b, 0.0);
+    case 7: return abs(a - b);
+    case 8: return (a + b) * 0.5;
+    case 9: return sqrt(max(a * b, 0.0));
+    case 10: return 2.0 * a * b / (max(a, 5e-7) + max(b, 5e-7));
+    case 11: return $bDecode($bScreen($bEncode(a), $bEncode(b)));
+    case 12: return $bDecode($bHard($bEncode(b), $bEncode(a)));
+    case 13: return $bDecode($bSoft($bEncode(a), $bEncode(b)));
+    case 14: return $bDecode($bHard($bEncode(a), $bEncode(b)));
+  }
+  return b;
+}
+
+float $bNorm(vec3 c) { return max(sqrt(c.x * c.x + c.y * c.y + c.z * c.z), 1e-6); }
+
+vec3 $bResult(vec3 a, vec3 b) {
+  switch ($bMode) {
+    case 0: return b;
+    case 15: return b * ($bNorm(a) / $bNorm(b));
+    case 16: return a * ($bNorm(b) / $bNorm(a));
+    case 17: return vec3(b.x, a.y, a.z);
+    case 18: return vec3(a.x, b.y, a.z);
+    case 19: return vec3(a.x, a.y, b.z);
+  }
+  return vec3($bOne(a.x, b.x), $bOne(a.y, b.y), $bOne(a.z, b.z));
+}
+
+vec3 $masked(vec3 c) {
+  if ($mPlane == -1) return c;
+  float drawn = $mPlane >= 0 ? texelFetch(u_planes, ivec3(ivec2(gl_FragCoord.xy), $mPlane), 0).r : 1.0;
+  float m = $mEval(c, drawn);
+  if (!(m > 0.0)) return c;
+  vec3 r = $bResult(c, $apply(c));
+  return c + (r - c) * m;
+}
+`;
+
+function bindMask(ctx: BindContext, p: string, m: MaskParts, b: BlendParts) {
+  const { gl, uniform } = ctx;
+  gl.uniform1i(uniform(`${p}mPlane`), m.plane === null ? -2 : ctx.plane(m.plane));
+  gl.uniform1i(uniform(`${p}mComplete`), Number(m.complete));
+  gl.uniform1i(uniform(`${p}mInvert`), Number(m.invert));
+  gl.uniform1f(uniform(`${p}mOpacity`), m.opacity);
+  gl.uniform1i(uniform(`${p}mLum`), m.luminance);
+  gl.uniform3i(uniform(`${p}mCh`), ...m.channels);
+  gl.uniform1i(uniform(`${p}mHue`), m.hue);
+  if (m.bits) bindBits(gl, uniform, `${p}m`, m.bits);
+  gl.uniform1i(uniform(`${p}mHasSat`), Number(m.saturation !== null));
+  gl.uniform4fv(uniform(`${p}mSat`), f32(m.saturation ?? [0, 0, 0, 0]));
+  gl.uniform3fv(uniform(`${p}mUv`), f32(m.uv));
+  gl.uniform3fv(uniform(`${p}mLuma`), f32(m.luma));
+  gl.uniform1f(uniform(`${p}mNeutral`), m.neutral);
+  gl.uniform1f(uniform(`${p}mHueScale`), m.hueScale);
+  gl.uniform1i(uniform(`${p}mHueLast`), m.hueLast);
+  gl.uniform1i(uniform(`${p}bMode`), b.mode);
+  gl.uniform1f(uniform(`${p}bFulcrum`), b.fulcrum);
+  gl.uniform1i(uniform(`${p}bScene`), Number(b.scene));
+  gl.uniform1f(uniform(`${p}bMaxLight`), b.maxLight);
+}
+
 const STEPS: { [K in Step['kind']]: StepKind<Extract<Step, { kind: K }>> } = {
   affine,
   calibration,
@@ -1002,14 +1186,15 @@ const prefix = (i: number) => `s${i}_`;
 
 /** What decides a description's program: its steps' kinds and its output's. */
 export function programKey(d: Description): string {
-  return [...d.steps.map((s) => s.kind), d.output.kind].join(' ');
+  return [...d.steps.map((s) => (s.mask ? `${s.kind}*` : s.kind)), d.output.kind].join(' ');
 }
 
 /** The fragment shader for a description's shape. */
 export function fragmentSource(d: Description): string {
-  const steps = d.steps.map((s, i) => STEPS[s.kind].glsl.replaceAll('$', prefix(i))).join('');
-  const calls = d.steps.map((_, i) => `  c = ${prefix(i)}apply(c);\n`).join('');
-  return `${HEADER}${steps}${d.output.kind === 'filmic' ? FILMIC : LINEAR}
+  const masks = d.steps.some((s) => s.mask) ? MASKS : '';
+  const steps = d.steps.map((s, i) => (STEPS[s.kind].glsl + (s.mask ? MASK : '')).replaceAll('$', prefix(i))).join('');
+  const calls = d.steps.map((s, i) => `  c = ${prefix(i)}${s.mask ? 'masked' : 'apply'}(c);\n`).join('');
+  return `${HEADER}${masks}${steps}${d.output.kind === 'filmic' ? FILMIC : LINEAR}
 void main() {
   vec3 c = texelFetch(u_spatial, ivec2(gl_FragCoord.xy), 0).rgb;
 ${calls}  outColor = o_output(c);
@@ -1019,6 +1204,11 @@ ${calls}  outColor = o_output(c);
 
 /** Set the uniforms and tables of a description, on its program (in use). */
 export function bind(ctx: BindContext, d: Description) {
-  d.steps.forEach((s, i) => (STEPS[s.kind] as StepKind<Step>).bind(ctx, prefix(i), s));
+  d.steps.forEach((s, i) => {
+    (STEPS[s.kind] as StepKind<Step>).bind(ctx, prefix(i), s);
+    if (s.mask && s.blend) bindMask(ctx, prefix(i), s.mask, s.blend);
+  });
+  ctx.gl.uniform1i(ctx.uniform('u_planes'), PLANES_UNIT);
+  ctx.gl.uniform1i(ctx.uniform('u_masks'), d.masks ? ctx.table(d.masks, 'r32f') : UNUSED_UNIT);
   bindOutput(ctx, d.output);
 }
