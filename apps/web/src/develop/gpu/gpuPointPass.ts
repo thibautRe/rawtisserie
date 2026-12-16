@@ -217,17 +217,22 @@ export class GpuPointPass {
     const known = this.tables.get(ref.name);
     gl.activeTexture(gl.TEXTURE0 + unit);
     if (known?.key === ref.key) {
-      gl.bindTexture(kind === 'rgb16ui3d' ? gl.TEXTURE_3D : gl.TEXTURE_2D, known.texture);
+      gl.bindTexture(kind.endsWith('3d') ? gl.TEXTURE_3D : gl.TEXTURE_2D, known.texture);
       return unit;
     }
     const bytes = pass.table(ref.name);
     if (!bytes) throw new Error(`GPU point pass: no table ${ref.name}`);
-    const texture = known?.texture ?? newTexture(gl, kind === 'rgb16ui3d' ? gl.TEXTURE_3D : gl.TEXTURE_2D);
+    const texture = known?.texture ?? newTexture(gl, kind.endsWith('3d') ? gl.TEXTURE_3D : gl.TEXTURE_2D);
     if (kind === 'rgb16ui3d') {
       const n = size!;
       gl.bindTexture(gl.TEXTURE_3D, texture);
       const data = new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
       gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16UI, n, n, n, 0, gl.RGB_INTEGER, gl.UNSIGNED_SHORT, data);
+    } else if (kind === 'rgb32f3d') {
+      const n = size!;
+      gl.bindTexture(gl.TEXTURE_3D, texture);
+      const data = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, n, n, n, 0, gl.RGB, gl.FLOAT, data);
     } else if (kind === 'rgb32fRows') {
       const values = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
       const rows = Math.ceil(values.length / 3 / ROW_WIDTH);

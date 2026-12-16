@@ -4,9 +4,9 @@
 //! in the same order and with the same fast maths, and must give the same bytes (the
 //! web app's `gpu.check.ts`).
 //!
-//! Covered so far: exposure, colour calibration, colour balance, and filmic through its
-//! 3D table, for any output space; no masks, tone planes, primaries, tone curve or
-//! LUTs. Anything
+//! Covered so far: exposure, colour calibration, colour balance, colour primaries, the
+//! tone curve (without preserving detail), and filmic through its 3D table, for any
+//! output space; no masks, tone planes or LUTs. Anything
 //! else is refused, with why, and renders on the CPU. Pixels past filmic's table are
 //! left for the CPU too ([`GpuPass::patch`]).
 
@@ -34,8 +34,7 @@ pub fn refusal(p: &EditParams) -> Option<&'static str> {
             return Some("masks");
         }
         match &m.module {
-            Module::ColorPrimaries(cp) if !cp.is_identity() => return Some("colour primaries"),
-            Module::ToneCurve(tc) if !tc.is_identity() => return Some("tone curve"),
+            Module::ToneCurve(tc) if tc.preserve_detail && !tc.is_identity() => return Some("tone planes"),
             Module::Lut(_) => return Some("creative LUTs"),
             _ => {}
         }
@@ -70,12 +69,6 @@ impl GpuPass {
         else {
             return Err("masks or tone planes".into());
         };
-        if primaries.is_some() {
-            return Err("colour primaries".into());
-        }
-        if tone_curve.is_some() {
-            return Err("tone curve".into());
-        }
         let mut steps = vec![serde_json::json!({ "kind": "affine", "offset": offset, "gain": gain })];
         if let Some(c) = calibration {
             let mut step = c.gpu_json();
@@ -101,6 +94,21 @@ impl GpuPass {
             step["kind"] = "colorBalance".into();
             steps.push(step);
         }
+        if let Some(c) = primaries {
+            let mut step = c.gpu_json();
+            let id = step["id"].as_str().unwrap_or_default().to_owned();
+            step["clut"] = serde_json::json!({ "name": "primaries.clut", "key": id });
+            step["delta"] = serde_json::json!({ "name": "primaries.delta", "key": id });
+            step["kind"] = "colorPrimaries".into();
+            steps.push(step);
+        }
+        if let Some(c) = tone_curve {
+            let mut step = c.gpu_json().ok_or("tone planes")?;
+            let key = hash_floats(c.gpu_gains().iter().flatten().copied());
+            step["gains"]["table"] = table_ref("toneCurve.gains", key);
+            step["kind"] = "toneCurve".into();
+            steps.push(step);
+        }
         let filmic = ops.filmic.as_ref().ok_or("no filmic")?;
         let lut = filmic.lut.as_ref().ok_or("filmic without its 3D table")?;
         let (size, lo, scale, _) = lut.gpu_parts();
@@ -123,9 +131,13 @@ impl GpuPass {
 
     /// A table the description names, as little-endian bytes: `filmic` is RGB u16
     /// (`size³`, red slowest), `colorBalance.weights` RGB f32, `colorBalance.gamut` and
-    /// `calibration.gamut` f32.
+    /// `calibration.gamut` f32, `primaries.clut` and `primaries.delta` RGB f32 (`level³`,
+    /// red slowest), `toneCurve.gains` RGB f32.
     pub fn table(&self, name: &str) -> Option<Vec<u8>> {
-        let Chain::Fixed { calibration, color_balance, .. } = &self.ops.chain else { return None };
+        let Chain::Fixed { calibration, color_balance, primaries, tone_curve, .. } = &self.ops.chain else {
+            return None;
+        };
+        let rgb = |t: &[[f32; 3]]| t.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
         match name {
             "filmic" => {
                 let (_, _, _, data) = self.ops.filmic.as_ref()?.lut.as_ref()?.gpu_parts();
@@ -135,6 +147,9 @@ impl GpuPass {
                 let (_, _, _, table) = color_balance.as_ref()?.gpu_weights();
                 Some(table.iter().flatten().flat_map(|v| v.to_le_bytes()).collect())
             }
+            "primaries.clut" => Some(rgb(primaries.as_ref()?.gpu_tables().0)),
+            "primaries.delta" => Some(rgb(primaries.as_ref()?.gpu_tables().1)),
+            "toneCurve.gains" => Some(rgb(&tone_curve.as_ref()?.gpu_gains())),
             "calibration.gamut" => {
                 let (_, _, _, table) = calibration.as_ref()?.gpu_gamut()?;
                 Some(table.iter().flat_map(|v| v.to_le_bytes()).collect())
@@ -217,9 +232,9 @@ mod tests {
     #[test]
     fn what_isnt_covered_is_refused() {
         let mut p = EditParams::default();
-        p.add(params::ToneCurve { rgb: [0.1; params::TONE_CURVE_NODES], ..Default::default() });
+        p.add(params::ToneCurve { rgb: [0.1; params::TONE_CURVE_NODES], preserve_detail: true, ..Default::default() });
         assert!(GpuPass::new(ops(&p)).is_err());
-        assert_eq!(refusal(&p), Some("tone curve"));
+        assert_eq!(refusal(&p), Some("tone planes"));
         assert_eq!(refusal(&EditParams::default()), None);
         // Filmic evaluated exactly (while its settings change) isn't covered yet.
         let exact = PointOps::with_filmic(&EditParams::default(), None, None);

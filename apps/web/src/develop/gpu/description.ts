@@ -85,7 +85,34 @@ export interface ColorBalanceStep {
   gamut?: TableRef;
 }
 
-export type Step = AffineStep | CalibrationStep | ColorBalanceStep;
+/** Colour primaries' table (`ColorPrimariesStage`), in HLG over the unit cube. */
+export interface ColorPrimariesStep {
+  kind: 'colorPrimaries';
+  white: number;
+  invWhite: number;
+  /** Nodes per channel. */
+  level: number;
+  /** The edited colours (HLG), RGB f32, `level³`, red slowest. */
+  clut: TableRef;
+  /** The same as linear changes. */
+  delta: TableRef;
+  /** HLG's constants, and those the shader must not fold itself. */
+  hlg: { a: number; b: number; c: number; aLn2: number; log2e: number; twelfth: number };
+}
+
+/** The tone curve without its planes (`ToneCurveStage`). */
+export interface ToneCurveStep {
+  kind: 'toneCurve';
+  /** 0: linked, each channel at its value; 1: a curve per channel; 2: at a norm. */
+  mode: 0 | 1 | 2;
+  /** 0 luminance, 1 max, 2 average, 3 Euclidean, 4 power. */
+  norm: 0 | 1 | 2 | 3 | 4;
+  luma: Vec3;
+  /** The gains, RGB f32: each channel's curve (the same one three times when linked). */
+  gains: BitsTable;
+}
+
+export type Step = AffineStep | CalibrationStep | ColorBalanceStep | ColorPrimariesStep | ToneCurveStep;
 
 /** Filmic through its 3D table (RGB u16, `size³`, red slowest), encoded for the display. */
 export interface FilmicTableOutput {

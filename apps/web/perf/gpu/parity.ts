@@ -4,7 +4,7 @@
  * and counts the bytes that differ.
  */
 import init, { Developer } from '@rawtisserie/pipeline/wasm';
-import { type EditParams, type ModuleInstance, defaultRecipe } from '@rawtisserie/pipeline';
+import { type EditParams, type ModuleInstance, defaultModuleParams, defaultRecipe } from '@rawtisserie/pipeline';
 import type { DisplaySpace } from '../../src/develop/displaySpace.ts';
 import { GpuPointPass } from '../../src/develop/gpu/gpuPointPass.ts';
 
@@ -114,6 +114,75 @@ function mixerCases(start: EditParams): Case[] {
   return cases.map(([name, params]) => ({ name, params, width: 1344, height: 896 }));
 }
 
+/** `params` with an enabled instance of `kind` set by `change`: its first, or a new one. */
+function withModule<K extends 'colorPrimaries' | 'toneCurve'>(
+  params: EditParams,
+  kind: K,
+  change: (p: Params<K>) => Partial<Params<K>>,
+): EditParams {
+  const at = params.modules.findIndex((m) => m.kind === kind);
+  const base = (at >= 0 ? params.modules[at]!.params : structuredClone(defaultModuleParams[kind])) as Params<K>;
+  const module = {
+    id: `gpu-${kind}`,
+    label: null,
+    ...params.modules[at],
+    enabled: true,
+    kind,
+    params: { ...base, ...change(base) },
+  } as unknown as ModuleInstance;
+  const modules = at >= 0 ? params.modules.with(at, module) : [...params.modules, module];
+  return { ...params, modules };
+}
+
+/** Colour primaries and the tone curve, each way they run. */
+function curveCases(start: EditParams, all: EditParams): Case[] {
+  const primaries = (change: (p: Params<'colorPrimaries'>) => Partial<Params<'colorPrimaries'>>) =>
+    withModule(start, 'colorPrimaries', change);
+  const edited = (p: Params<'colorPrimaries'>) => ({
+    colors: p.colors.map((c, i) =>
+      i === 0
+        ? { ...c, hue: 20, saturation: 30 }
+        : i === 2
+          ? { ...c, saturation: -40, brightness: 0.1 }
+          : i === 4
+            ? { ...c, contrast: 60 }
+            : c,
+    ),
+  });
+  const curve = (change: Partial<Params<'toneCurve'>>) =>
+    withModule(start, 'toneCurve', () => ({
+      rgb: [0.3, 0.1, -0.2, 0, 0.4, 0, -0.3, 0.2, -0.5],
+      red: [0, 0.2, 0, 0, 0.3, 0, 0, 0, 0],
+      green: [0, 0, 0, -0.2, 0, 0, 0.1, 0, 0],
+      blue: [0.2, 0, 0, 0, 0, -0.3, 0, 0, 0.4],
+      preserveDetail: false,
+      ...change,
+    }));
+  const everything = withModule(withModule(all, 'colorPrimaries', edited), 'toneCurve', () => ({
+    rgb: [0, 0.2, 0, -0.1, 0.3, 0, 0, -0.2, 0],
+    preserveColors: 'power' as const,
+    preserveDetail: false,
+  }));
+  const cases: [string, EditParams][] = [
+    ['colour primaries', primaries(edited)],
+    ['colour primaries, white level −2 EV (past the cube)', primaries((p) => ({ ...edited(p), whiteLevel: -2 }))],
+    [
+      'colour primaries, hue contrast and neutral protection',
+      primaries((p) => ({ colors: p.colors.map((c) => ({ ...c, contrast: -40 })), neutralProtection: 0.3 })),
+    ],
+    ['tone curve, linked at the luminance', curve({ channels: 'linked', preserveColors: 'luminance' })],
+    ['tone curve, linked at the max', curve({ channels: 'linked', preserveColors: 'max' })],
+    ['tone curve, linked at the average', curve({ channels: 'linked', preserveColors: 'average' })],
+    ['tone curve, linked at the norm', curve({ channels: 'linked', preserveColors: 'norm' })],
+    ['tone curve, linked at the power norm', curve({ channels: 'linked', preserveColors: 'power' })],
+    ['tone curve, linked on each channel', curve({ channels: 'linked', preserveColors: 'none' })],
+    ['tone curve, a curve per channel', curve({ channels: 'independent', strength: 1.5 })],
+    ['tone curve and colour primaries, everything', everything],
+    ['tone curve and colour primaries, everything, +4 EV', brighter(everything, 4)],
+  ];
+  return cases.map(([name, params]) => ({ name, params, width: 1344, height: 896 }));
+}
+
 window.parity = async (rawUrl, golden) => {
   await init();
   const bytes = new Uint8Array(await (await fetch(rawUrl)).arrayBuffer());
@@ -125,6 +194,7 @@ window.parity = async (rawUrl, golden) => {
     { name: 'starting recipe, a region', params: start, width: 2688, height: 1792, region: [700, 500, 640, 480] },
     { name: 'starting recipe, +8 EV (past filmic’s table)', params: brighter(start, 8), width: 1344, height: 896 },
     ...mixerCases(start),
+    ...curveCases(start, mixerCases(start).find((c) => c.name.endsWith('everything'))!.params),
     ...golden.map((g) => ({
       name: `golden ${g.name}`,
       params: g.recipe as EditParams,

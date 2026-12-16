@@ -699,7 +699,12 @@ pub struct ColorPrimariesStage {
     anchors: Vec<Anchor>,
     rho0: f32,
     warp: HueWarp,
+    /// Unique to this table: what the GPU's copy of it is keyed by (`point::gpu`).
+    id: u64,
 }
+
+/// The next [`ColorPrimariesStage::id`].
+static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl ColorPrimariesStage {
     /// `weights` must be built for the same [`WeightsKey`] as `p`.
@@ -763,7 +768,34 @@ impl ColorPrimariesStage {
             }
             None => (0..weights.nodes.len()).map(compute).unzip(),
         };
-        Self { white: p.white_level.exp2().max(1e-6), level, clut, delta, key: weights.key, anchors, rho0, warp }
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Self { white: p.white_level.exp2().max(1e-6), level, clut, delta, key: weights.key, anchors, rho0, warp, id }
+    }
+
+    /// What the GPU's shader needs (`point::gpu`), but the tables. The constants of
+    /// [`hlg_encode`] and [`hlg_decode`] that a shader compiler would fold differently
+    /// (divisions by constants) come as values.
+    pub(crate) fn gpu_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "white": self.white,
+            "invWhite": 1.0 / self.white,
+            "level": self.level,
+            "id": self.id.to_string(),
+            "hlg": {
+                "a": HLG_A,
+                "b": HLG_B,
+                "c": HLG_C,
+                "aLn2": HLG_A * std::f32::consts::LN_2,
+                "log2e": std::f32::consts::LOG2_E,
+                "twelfth": 1.0f32 / 12.0,
+            },
+        })
+    }
+
+    /// The edited colours (HLG) and the changes (linear), `level³` each, red slowest
+    /// (`point::gpu`).
+    pub(crate) fn gpu_tables(&self) -> (&[Rgb], &[Rgb]) {
+        (&self.clut, &self.delta)
     }
 
     /// The settings the table's weights were built for.

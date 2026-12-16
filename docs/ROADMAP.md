@@ -228,8 +228,8 @@ The plan:
 2. Port what's left, each with its parity case: ~~calibration's log mix, gamut table and
    grey (S); colour balance's mixers, log mix, chroma, hue, vibrance and strength (S–M)~~
    (done 2026-12-16, identical on SwiftShader and Metal);
-   primaries (its 64³ grid as a 3D texture, re-uploaded on a hue drag) (S–M); the tone
-   curve and its planes (M); masks (ranges, the hue table, drawn planes as textures,
+   ~~primaries (its 64³ grid as a 3D texture, re-uploaded on a hue drag) (S–M); the tone
+   curve~~ (done 2026-12-16: a hue drag 18.5 → 58 fps) and its planes (M); masks (ranges, the hue table, drawn planes as textures,
    blend modes) (M–L); filmic exactly, for its drags and pixels past its table (M); creative
    LUTs and their masks (S–M); output spaces, P3 (S); the overlays painted over the frame
    (clipping, masks, tones) as a pass of their own (M).

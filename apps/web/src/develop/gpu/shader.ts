@@ -13,6 +13,8 @@ import type {
   BitsTable,
   CalibrationStep,
   ColorBalanceStep,
+  ColorPrimariesStep,
+  ToneCurveStep,
   Description,
   FilmicTableOutput,
   Step,
@@ -33,7 +35,7 @@ export interface BindContext {
 }
 
 /** How a table's bytes become a texture. */
-export type TableKind = 'rgb16ui3d' | 'rgb32fRows' | 'r32f';
+export type TableKind = 'rgb16ui3d' | 'rgb32f3d' | 'rgb32fRows' | 'r32f';
 // r32f tables are in rows of ROW_WIDTH too, a short one in a single row.
 
 /** A sampler2D that reads nothing: the spatial image's unit, a 2D float texture too. */
@@ -52,6 +54,7 @@ precision highp float;
 precision highp int;
 precision highp sampler2D;
 precision highp usampler3D;
+precision highp sampler3D;
 
 uniform sampler2D u_spatial;
 out vec4 outColor;
@@ -550,7 +553,148 @@ vec3 $apply(vec3 px) {
   },
 };
 
-const STEPS: { [K in Step['kind']]: StepKind<Extract<Step, { kind: K }>> } = { affine, calibration, colorBalance };
+// primaries.rs: ColorPrimariesStage::apply (lookup, hlg_encode, hlg_decode).
+const colorPrimaries: StepKind<ColorPrimariesStep> = {
+  glsl: `
+uniform sampler3D $clut;
+uniform sampler3D $delta;
+uniform int $level;
+uniform float $last;
+uniform float $white;
+uniform float $invWhite;
+uniform float $hB;
+uniform float $hC;
+uniform float $hA;
+uniform float $aLn2;
+uniform float $log2e;
+uniform float $twelfth;
+// Divisors as uniforms: compilers would multiply by their inverse instead.
+uniform float $three;
+uniform float $twelve;
+
+// f32::copysign, -0.0 included.
+float $copysign(float m, float s) {
+  return uintBitsToFloat((floatBitsToUint(m) & 0x7fffffffu) | (floatBitsToUint(s) & 0x80000000u));
+}
+
+float $encode(float v) {
+  float a = abs(v);
+  float e = a <= $twelfth ? sqrt(3.0 * a) : $aLn2 * log2_fast(12.0 * a - $hB) + $hC;
+  return $copysign(e, v);
+}
+
+float $decode(float e) {
+  float a = abs(e);
+  float v = a <= 0.5 ? a * a / $three : (exp2_fast((a - $hC) / $hA * $log2e) + $hB) / $twelve;
+  return $copysign(v, e);
+}
+
+vec3 $node(sampler3D t, ivec3 base, int dr, int dg, int db) {
+  return texelFetch(t, ivec3(base.z + db, base.y + dg, base.x + dr), 0).rgb;
+}
+
+// Tetrahedral interpolation, inside the unit cube.
+vec3 $lookup(sampler3D t, vec3 rgb) {
+  vec3 coord = rgb * $last;
+  ivec3 base = min(ivec3(coord), ivec3($level - 2));
+  float fr = coord.x - float(base.x);
+  float fg = coord.y - float(base.y);
+  float fb = coord.z - float(base.z);
+  vec3 c000 = $node(t, base, 0, 0, 0);
+  vec3 c111 = $node(t, base, 1, 1, 1);
+  vec3 p1; vec3 p2; float t1; float t2; float t3;
+  if (fr >= fg) {
+    if (fg >= fb) { p1 = $node(t, base, 1, 0, 0); p2 = $node(t, base, 1, 1, 0); t1 = fr; t2 = fg; t3 = fb; }
+    else if (fr >= fb) { p1 = $node(t, base, 1, 0, 0); p2 = $node(t, base, 1, 0, 1); t1 = fr; t2 = fb; t3 = fg; }
+    else { p1 = $node(t, base, 0, 0, 1); p2 = $node(t, base, 1, 0, 1); t1 = fb; t2 = fr; t3 = fg; }
+  } else if (fb >= fg) { p1 = $node(t, base, 0, 0, 1); p2 = $node(t, base, 0, 1, 1); t1 = fb; t2 = fg; t3 = fr; }
+  else if (fb >= fr) { p1 = $node(t, base, 0, 1, 0); p2 = $node(t, base, 0, 1, 1); t1 = fg; t2 = fb; t3 = fr; }
+  else { p1 = $node(t, base, 0, 1, 0); p2 = $node(t, base, 1, 1, 0); t1 = fg; t2 = fr; t3 = fb; }
+  return ((c000 + (p1 - c000) * t1) + (p2 - p1) * t2) + (c111 - p2) * t3;
+}
+
+vec3 $apply(vec3 px) {
+  vec3 e = vec3($encode(px.x * $invWhite), $encode(px.y * $invWhite), $encode(px.z * $invWhite));
+  if (e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0 && e.z >= 0.0 && e.z <= 1.0) {
+    return px + $lookup($delta, e) * $white;
+  }
+  vec3 unit = clamp(e, 0.0, 1.0);
+  vec3 o = $lookup($clut, unit);
+  return vec3($decode(o.x + e.x - unit.x), $decode(o.y + e.y - unit.y), $decode(o.z + e.z - unit.z)) * $white;
+}
+`,
+  bind({ gl, uniform, table }, p, s) {
+    gl.uniform1i(uniform(`${p}clut`), table(s.clut, 'rgb32f3d', s.level));
+    gl.uniform1i(uniform(`${p}delta`), table(s.delta, 'rgb32f3d', s.level));
+    gl.uniform1i(uniform(`${p}level`), s.level);
+    gl.uniform1f(uniform(`${p}last`), s.level - 1);
+    gl.uniform1f(uniform(`${p}white`), s.white);
+    gl.uniform1f(uniform(`${p}invWhite`), s.invWhite);
+    gl.uniform1f(uniform(`${p}hA`), s.hlg.a);
+    gl.uniform1f(uniform(`${p}hB`), s.hlg.b);
+    gl.uniform1f(uniform(`${p}hC`), s.hlg.c);
+    gl.uniform1f(uniform(`${p}aLn2`), s.hlg.aLn2);
+    gl.uniform1f(uniform(`${p}log2e`), s.hlg.log2e);
+    gl.uniform1f(uniform(`${p}twelfth`), s.hlg.twelfth);
+    gl.uniform1f(uniform(`${p}three`), 3);
+    gl.uniform1f(uniform(`${p}twelve`), 12);
+  },
+};
+
+// tone_curve.rs: ToneCurveStage::apply (rgb_norm, BitsLut::eval).
+const toneCurve: StepKind<ToneCurveStep> = {
+  glsl: `
+uniform sampler2D $gains;
+uniform uint $gShift;
+uniform uint $gMinKey;
+uniform float $gMin;
+uniform int $gLen;
+uniform int $mode;
+uniform int $norm;
+uniform vec3 $luma;
+// Rust's 1.0 / 3.0, as a uniform: a compiler might divide by 3 instead.
+uniform float $third;
+
+vec3 $gainAt(float v) {
+  return texelFetch($gains, rowAt(bitsIndex(v, $gMin, $gShift, $gMinKey, $gLen)), 0).rgb;
+}
+
+float $rgbNorm(vec3 c) {
+  float r = c.x;
+  float g = c.y;
+  float b = c.z;
+  if ($norm == 0) return r * $luma.x + g * $luma.y + b * $luma.z;
+  if ($norm == 1) return max(max(r, g), b);
+  if ($norm == 2) return (r + g + b) * $third;
+  if ($norm == 3) return sqrt(r * r + g * g + b * b) * 0.57735027;
+  float sq = r * r + g * g + b * b;
+  return sq > 0.0 ? (r * r * r + g * g * g + b * b * b) / sq : 0.0;
+}
+
+vec3 $apply(vec3 c) {
+  if ($mode != 2) return vec3(c.x * $gainAt(c.x).r, c.y * $gainAt(c.y).g, c.z * $gainAt(c.z).b);
+  float n = $rgbNorm(c);
+  float gain = n > 0.0 ? $gainAt(n).r : 1.0;
+  return c * gain;
+}
+`,
+  bind({ gl, uniform, table }, p, s) {
+    gl.uniform1i(uniform(`${p}gains`), table(s.gains.table, 'rgb32fRows'));
+    bindBits(gl, uniform, `${p}g`, s.gains);
+    gl.uniform1i(uniform(`${p}mode`), s.mode);
+    gl.uniform1i(uniform(`${p}norm`), s.norm);
+    gl.uniform3fv(uniform(`${p}luma`), f32(s.luma));
+    gl.uniform1f(uniform(`${p}third`), Math.fround(1 / 3));
+  },
+};
+
+const STEPS: { [K in Step['kind']]: StepKind<Extract<Step, { kind: K }>> } = {
+  affine,
+  calibration,
+  colorBalance,
+  colorPrimaries,
+  toneCurve,
+};
 
 // --- Output ---
 

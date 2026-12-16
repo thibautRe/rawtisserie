@@ -87,6 +87,12 @@ test('colour calibration and colour balance run on the GPU, whatever their setti
   for (const o of mixers) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 
+test('colour primaries and the tone curve run on the GPU, every way they read', () => {
+  const curves = outcomes.filter((o) => /^(colour primaries|tone curve)/.test(o.name));
+  assert.equal(curves.length, 12);
+  for (const o of curves) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
+});
+
 test('the starting recipe runs on the GPU', () => {
   const starting = outcomes.filter((o) => o.name.startsWith('starting recipe'));
   assert.equal(starting.length, 4);

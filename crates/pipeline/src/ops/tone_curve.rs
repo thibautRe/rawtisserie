@@ -510,6 +510,48 @@ impl ToneCurveStage {
         Some(Self { mode, planes: p.preserve_detail.then(|| plane_ids(id)), feathering })
     }
 
+    /// What the GPU's shader needs (`point::gpu`), but the gains' table
+    /// ([`gpu_gains`](Self::gpu_gains)): `mode` 0 linked, 1 per channel, 2 at a norm
+    /// (`norm`: 0 luminance, 1 max, 2 average, 3 Euclidean, 4 power), and the table's
+    /// indexing. `None` when it preserves detail (its planes aren't covered yet).
+    pub(crate) fn gpu_json(&self) -> Option<serde_json::Value> {
+        if self.planes.is_some() {
+            return None;
+        }
+        let (mode, norm, lut) = match &self.mode {
+            Mode::Linked(lut) => (0, 0, lut),
+            Mode::Channels(luts) => (1, 0, &luts[0]),
+            Mode::Norm(norm, lut) => {
+                let n = match norm {
+                    RgbNorm::Luminance => 0,
+                    RgbNorm::Max => 1,
+                    RgbNorm::Average | RgbNorm::None => 2,
+                    RgbNorm::Norm => 3,
+                    RgbNorm::Power => 4,
+                };
+                (2, n, lut)
+            }
+        };
+        let (shift, min, min_key, table) = lut.gpu_parts();
+        Some(serde_json::json!({
+            "mode": mode,
+            "norm": norm,
+            "luma": LUMA_REC2020,
+            "gains": { "shift": shift, "min": min, "minKey": min_key, "len": table.len() },
+        }))
+    }
+
+    /// The gains, as RGB rows: one curve per channel, or the one curve three times
+    /// (`point::gpu`). Every table shares the same indexing.
+    pub(crate) fn gpu_gains(&self) -> Vec<[f32; 3]> {
+        let tables: [&BitsLut<f32>; 3] = match &self.mode {
+            Mode::Linked(lut) | Mode::Norm(_, lut) => [lut; 3],
+            Mode::Channels(luts) => [&luts[0], &luts[1], &luts[2]],
+        };
+        let parts = tables.map(|t| t.gpu_parts().3);
+        (0..parts[0].len()).map(|i| [parts[0][i], parts[1][i], parts[2][i]]).collect()
+    }
+
     #[inline(always)]
     pub fn apply(&self, c: Rgb) -> Rgb {
         match &self.mode {

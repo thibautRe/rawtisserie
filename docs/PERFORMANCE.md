@@ -246,12 +246,15 @@ straight to its canvas (`present`) without a commit; the last frame of a drag is
 committed as before. `PERF_TRACE=regex` and `PERF_PROFILE=regex` (an unminified build)
 print where the main thread's time goes during a scenario's drag.
 
-Colour calibration and colour balance are covered with every setting (2.8 step 2, first
-part: log mixes, the gamut table, grey, the mixers, hue, chroma, vibrance, strength),
-identical to the CPU on SwiftShader and on Metal. Not covered yet (the pool renders
-them): masks and tone planes (`Chain::Steps`), colour primaries, the tone curve, creative
-LUTs, filmic's exact path (its drags and the first two renders of new settings), recipes
-without filmic.
+Colour calibration and colour balance are covered with every setting (2.8 step 2: log
+mixes, the gamut table, grey, the mixers, hue, chroma, vibrance, strength), and so are
+colour primaries (its two 64³ tables as RGB32F 3D textures, uploaded again when the
+table changes) and the tone curve without preserving detail (every norm, linked or per
+channel), all identical to the CPU on SwiftShader and on Metal. A primaries hue drag
+went from 18.5 to 58 frames a second (worker 53 → 15 ms, building and uploading the
+table included). Not covered yet (the pool renders them): masks and tone planes
+(`Chain::Steps`), creative LUTs, filmic's exact path (its drags and the first two
+renders of new settings), recipes without filmic.
 
 Shader compilers rewrite float arithmetic that Rust doesn't: ANGLE on SwiftShader turned
 `x / 3.0` into a multiplication by a third, and `i * (1.0 / norm)` into `i / norm`, each
