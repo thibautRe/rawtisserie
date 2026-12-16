@@ -32,6 +32,11 @@ RAW ─▶ decode ─▶ demosaic/bin ─▶ D65 white balance ─▶ camera →
     ─▶ colour primaries ─▶ filmic (AgX) ─▶ creative LUTs ─▶ sRGB            one fused pass, always re-run
 ```
 
+The last step is the output space: sRGB for library renders and the loupe's tiles, the
+export's own space for exports, and the screen's for the developer: Display P3 on a
+wide-gamut screen when the browser can show P3 images (`develop/displaySpace.ts`, the
+developer's and pool's `set_display`; bitmaps tagged `display-p3`).
+
 Images that aren't RAW files (JPEG, PNG, TIFF, WebP: `bitmap.rs`) take the same path as
 a plain RGB "sensor": their samples are linearised through their ICC profile (sRGB without
 one) and converted to Rec.2020, with nothing to white balance. They have no filmic or lens

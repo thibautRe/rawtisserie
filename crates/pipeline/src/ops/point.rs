@@ -115,26 +115,35 @@ impl FilmicStage {
         Self::build(p, lut_size, space, &[])
     }
 
-    /// For sRGB output, with the creative LUTs `looks` baked into its table, if it has
-    /// one: the point operations then skip them for the pixels the table covers. They
-    /// must be uniform ([`bakeable`]).
-    pub fn with_looks(p: &crate::params::Filmic, lut_size: Option<usize>, looks: &[Look]) -> Self {
-        Self::build(p, lut_size, ColorSpace::Srgb, looks)
+    /// For output to `space`, with the creative LUTs `looks` baked into its table, if it
+    /// has one: the point operations then skip them for the pixels the table covers. They
+    /// must be uniform ([`bakeable`]). With LUTs, the table holds what they give, encoded
+    /// sRGB (as [`Looks`] works), whatever the space.
+    pub fn with_looks(p: &crate::params::Filmic, lut_size: Option<usize>, looks: &[Look], space: ColorSpace) -> Self {
+        Self::build(p, lut_size, space, looks)
     }
 
     fn build(p: &crate::params::Filmic, lut_size: Option<usize>, space: ColorSpace, looks: &[Look]) -> Self {
-        assert!(looks.is_empty() || space == ColorSpace::Srgb, "LUTs are baked on sRGB output only");
         assert!(bakeable(looks).len() == looks.len(), "only uniform LUTs can be baked");
         let compiled: Vec<CompiledLook> = looks.iter().map(CompiledLook::new).collect();
         let filmic = Filmic::for_space(p, space);
         let curve = BitsLut::new(FLOOR, CEILING, FINE, |v| filmic.spline.tone_map(v));
+        // The LUTs read encoded sRGB: another space's output is clipped to it first, as
+        // `Looks::linear_srgb` does.
+        let srgb = ColorSpace::Srgb;
+        let to_srgb = (space != srgb && !compiled.is_empty())
+            .then(|| crate::color::mul(&srgb.rgb_from_xyz(), &space.xyz_from_rgb()));
         // From 2 EV below the black point (displayed as black anyway) to 4 EV above
         // the white point; brighter pixels take the exact path.
         let grey = MIDDLE_GREY.log2();
         let lut = lut_size.map(|n| {
             // Stored encoded: interpolation error is then perceptually uniform.
             Lut3d::new(n, grey + p.black_exposure - 2.0, grey + p.white_exposure + 4.0, |c| {
-                let e = filmic.apply_compressed(c, |v| curve.eval(v)).map(|v| space.oetf(v));
+                let linear = filmic.apply_compressed(c, |v| curve.eval(v));
+                let e = match &to_srgb {
+                    Some(m) => mul_vec(m, linear).map(|v| crate::color::srgb_oetf(v.clamp(0.0, 1.0))),
+                    None => linear.map(|v| space.oetf(v)),
+                };
                 compiled.iter().fold(e, |e, look| look.apply_uniform(e))
             })
         });
@@ -154,6 +163,11 @@ impl FilmicStage {
 
     pub fn has_lut(&self) -> bool {
         self.lut.is_some()
+    }
+
+    /// The space it maps to.
+    pub fn space(&self) -> ColorSpace {
+        self.space
     }
 
     /// Display-linear output.
@@ -1120,8 +1134,12 @@ mod tests {
         store.insert(swap.clone());
         store.insert(darken.clone());
         let looks = looks_of(&with, &store);
-        let baked =
-            Rc::new(FilmicStage::with_looks(with.get::<params::Filmic>().unwrap(), Some(FILMIC_LUT_SIZE), &looks));
+        let baked = Rc::new(FilmicStage::with_looks(
+            with.get::<params::Filmic>().unwrap(),
+            Some(FILMIC_LUT_SIZE),
+            &looks,
+            ColorSpace::Srgb,
+        ));
         let baked =
             PointOps::with_stages(&with, None, Some(baked), &mut |cp| Rc::new(ColorPrimariesStage::build(cp)), &store);
         assert_eq!(baked.baked, 2);
@@ -1132,6 +1150,22 @@ mod tests {
                 let diff = (0..3).map(|i| ((e[i] * 255.0).round() - px[i] as f32).abs()).fold(0.0, f32::max);
                 assert!(diff <= 2.0, "{e:?} vs {px:?}");
             }
+        }
+
+        // For a Display P3 screen: baked into a P3 table, as the exact P3 path.
+        let p3 = ColorSpace::DisplayP3;
+        let exact = encoded_rows(&ops_with_luts(&with, &[&swap, &darken], None, p3), &img);
+        let filmic =
+            Rc::new(FilmicStage::with_looks(with.get::<params::Filmic>().unwrap(), Some(FILMIC_LUT_SIZE), &looks, p3));
+        let baked =
+            PointOps::with_stages(&with, None, Some(filmic), &mut |cp| Rc::new(ColorPrimariesStage::build(cp)), &store)
+                .for_space(p3);
+        assert_eq!(baked.baked, 2);
+        for (e, px) in exact.iter().zip(baked.render(&img).data.as_chunks::<4>().0) {
+            let diff = (0..3).map(|i| ((e[i] * 255.0).round() - px[i] as f32).abs()).fold(0.0, f32::max);
+            // A level more than in sRGB: the table interpolates across the clip to sRGB
+            // the LUTs read, for colours past sRGB's gamut.
+            assert!(diff <= 3.0, "{e:?} vs {px:?}");
         }
     }
 
@@ -1158,8 +1192,12 @@ mod tests {
         let mut store = ClutStore::default();
         store.insert(darken.clone());
         let looks = looks_of(&half, &store);
-        let baked =
-            Rc::new(FilmicStage::with_looks(half.get::<params::Filmic>().unwrap(), Some(FILMIC_LUT_SIZE), &looks));
+        let baked = Rc::new(FilmicStage::with_looks(
+            half.get::<params::Filmic>().unwrap(),
+            Some(FILMIC_LUT_SIZE),
+            &looks,
+            ColorSpace::Srgb,
+        ));
         let baked =
             PointOps::with_stages(&half, None, Some(baked), &mut |cp| Rc::new(ColorPrimariesStage::build(cp)), &store);
         for (e, px) in out.iter().zip(baked.render(&img).data.as_chunks::<4>().0) {
@@ -1168,8 +1206,13 @@ mod tests {
         }
         // A table baked at another strength isn't this one's.
         assert!(
-            !FilmicStage::with_looks(half.get::<params::Filmic>().unwrap(), Some(9), &looks_of(&with(1.0), &store))
-                .has_looks(&looks)
+            !FilmicStage::with_looks(
+                half.get::<params::Filmic>().unwrap(),
+                Some(9),
+                &looks_of(&with(1.0), &store),
+                ColorSpace::Srgb
+            )
+            .has_looks(&looks)
         );
         // None: skipped.
         assert!(looks_of(&with(0.0), &store).is_empty());
@@ -1257,6 +1300,7 @@ mod tests {
             half.get::<params::Filmic>().unwrap(),
             Some(FILMIC_LUT_SIZE),
             bakeable(&looks),
+            ColorSpace::Srgb,
         ));
         let baked =
             PointOps::with_stages(&half, None, Some(filmic), &mut |cp| Rc::new(ColorPrimariesStage::build(cp)), &store);

@@ -339,3 +339,71 @@ test('colour primaries: a colour is picked, edited and removed; one is added in 
   assert.equal(await swatches.count(), 6);
   assert.equal(await section.getByRole('radio', { name: /^Red/ }).count(), 0);
 });
+
+test('on a Display P3 screen the image is rendered for P3 and looks the same; the picker reads sRGB', async () => {
+  /** A fresh page on the photo, in `b`: the image's place, its screenshot, readouts. */
+  const open = async (b: Browser) => {
+    const p = await b.newPage({ viewport: { width: 1600, height: 1000 } });
+    p.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
+    await p.route('**/api/**', (route) => route.fulfill({ status: 401, json: { error: 'unauthenticated' } }));
+    await p.goto(`http://localhost:${PORT}/develop`);
+    await p.locator('input[type="file"]').setInputFiles(raw);
+    const canvas = p.locator('canvas[data-image="edited"]');
+    await canvas.waitFor({ timeout: 120_000 });
+    await p.waitForTimeout(2500);
+    const box = (await canvas.boundingBox())!;
+    const shot = await p.screenshot({ clip: box });
+    const readouts: string[] = [];
+    for (const [u, v] of [
+      [0.3, 0.6],
+      [0.5, 0.5],
+      [0.7, 0.2],
+    ] as const) {
+      await p.mouse.move(box.x + box.width * u, box.y + box.height * v, { steps: 2 });
+      await p.waitForTimeout(300);
+      readouts.push(await p.locator('[data-pixel-readout]').innerText());
+    }
+    const gamut = await p.evaluate(() => matchMedia('(color-gamut: p3)').matches);
+    await p.close();
+    return { shot, readouts, gamut };
+  };
+  const p3Browser = await chromium.launch({ channel: 'chromium', args: ['--force-color-profile=display-p3-d65'] });
+  try {
+    const [srgb, p3] = [await open(browser), await open(p3Browser)];
+    assert.ok(!srgb.gamut && p3.gamut);
+    // Screenshots are sRGB: the P3 render, shown as P3, looks as the sRGB one does
+    // (inside sRGB's gamut). Shown as sRGB (its tag lost) it looks duller.
+    const mean = await page.evaluate(
+      async ([x, y]) => {
+        const decode = async (png: string) => {
+          const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+          const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+          ctx.drawImage(bitmap, 0, 0);
+          return ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+        };
+        const [a, b] = [await decode(x), await decode(y)];
+        let sum = 0;
+        for (let i = 0; i < a.length; i += 4) for (let c = 0; c < 3; c++) sum += Math.abs(a[i + c]! - b[i + c]!);
+        return a.length === b.length ? sum / ((a.length / 4) * 3) : Infinity;
+      },
+      [srgb.shot.toString('base64'), p3.shot.toString('base64')] as const,
+    );
+    // 0.3 levels on the golden ARW; shown as sRGB (its tag lost), 1.1.
+    assert.ok(mean < 0.6, `mean difference ${mean.toFixed(2)} levels`);
+    // The readout's values are sRGB's on both.
+    const rgb = (s: string) =>
+      s
+        .match(/RGB\s+(\d+)\s+(\d+)\s+(\d+)/)!
+        .slice(1)
+        .map(Number);
+    srgb.readouts.forEach((s, i) => {
+      const [x, y] = [rgb(s), rgb(p3.readouts[i]!)];
+      assert.ok(
+        x.every((v, c) => Math.abs(v - y[c]!) <= 2),
+        `${s} vs ${p3.readouts[i]}`,
+      );
+    });
+  } finally {
+    await p3Browser.close();
+  }
+});

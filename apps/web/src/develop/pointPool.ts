@@ -9,6 +9,7 @@
  * neither cross-origin isolation nor a threaded build.
  */
 import { type DiffuseJob, type Developer, diffusePlane } from '@rawtisserie/pipeline/wasm';
+import type { DisplaySpace } from './displaySpace.ts';
 import type { PointRequest, PointResponse } from './protocol.ts';
 import { startWorker } from './startWorker.ts';
 
@@ -103,11 +104,18 @@ export class PointPool {
    * Interactive render of `params` (JSON) within `maxWidth × maxHeight` (only `region`
    * of it, as `[x, y, width, height]`, if given), to RGBA8.
    */
-  async render(dev: Developer, params: string, maxWidth: number, maxHeight: number, region?: Uint32Array) {
+  async render(
+    dev: Developer,
+    params: string,
+    display: DisplaySpace,
+    maxWidth: number,
+    maxHeight: number,
+    region?: Uint32Array,
+  ) {
     const info = dev.spatialInfo(params, maxWidth, maxHeight, region);
     const [id, width, height] = info as unknown as [number, number, number];
     if (id !== this.spatialId) this.upload(dev, params, maxWidth, maxHeight, region, width, height, id);
-    const parts = await Promise.all(this.strips.map((_, i) => this.call(i, params)));
+    const parts = await Promise.all(this.strips.map((_, i) => this.call(i, params, display)));
     const data = new Uint8Array(width * height * 4);
     let offset = 0;
     for (const part of parts) {
@@ -179,8 +187,8 @@ export class PointPool {
     this.spatialId = id;
   }
 
-  private call(worker: number, params: string) {
-    return this.request(worker, { type: 'render', params });
+  private call(worker: number, params: string, display: DisplaySpace) {
+    return this.request(worker, { type: 'render', params, display });
   }
 
   /** Send `msg` (with a fresh id) to a worker; resolves with its answer's data. */

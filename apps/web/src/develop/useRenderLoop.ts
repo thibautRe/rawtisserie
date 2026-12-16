@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Frame, RenderBackend } from './renderBackend.ts';
 import type { Overlays, Region } from './protocol.ts';
 import type { ScopeRequest } from './scopes.ts';
+import { useDisplaySpace } from './displaySpace.ts';
 
 export interface Job {
   params: EditParams;
@@ -30,6 +31,8 @@ export function useRenderLoop(backend: RenderBackend | null, job: Job | null) {
   const [shown, setShown] = useState<{ frame: Frame; job: Job } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const state = useRef<{ busy: boolean; next: Job | null }>({ busy: false, next: null });
+  // Renders are for the screen's space (the backend reads it): again when it changes.
+  const display = useDisplaySpace();
 
   useEffect(() => {
     if (!backend || !job || job.width < 1 || job.height < 1) return;
@@ -63,7 +66,7 @@ export function useRenderLoop(backend: RenderBackend | null, job: Job | null) {
     };
     if (s.busy) s.next = job;
     else void run(job);
-  }, [backend, job]);
+  }, [backend, job, display]);
 
   // Whether the frame doesn't show the latest job yet (rendering, or queued).
   const pending = !!job && shown?.job !== job;

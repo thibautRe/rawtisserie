@@ -137,3 +137,25 @@ test('luma waveform: grey traces at each column’s luma', () => {
   const [r, g, b] = pixel(out, W, 2, row(182));
   assert.ok(r === g && g === b, 'grey');
 });
+
+test('a P3 render reads as the sRGB one in the scopes', async () => {
+  const { srgbSamples } = await import('./scopes.ts');
+  // Grey stays grey; sRGB's red is P3's (234, 51, 35) (CSS Color 4's
+  // color(display-p3 0.9175 0.2003 0.1386)); P3's pure green is past sRGB: clipped.
+  const colors = [
+    [128, 128, 128],
+    [234, 51, 35],
+    [0, 255, 0],
+  ] as const;
+  const p3 = image(3, 1, (x) => [...colors[x]!]);
+  const { data, width, height } = srgbSamples(p3, 3, 1);
+  assert.deepEqual([width, height], [3, 1]);
+  const near = (x: number, want: number[]) =>
+    assert.ok(
+      pixel(data, 3, x, 0).every((v, c) => Math.abs(v - want[c]!) <= 1),
+      `${pixel(data, 3, x, 0)} vs ${want}`,
+    );
+  near(0, [128, 128, 128]);
+  near(1, [255, 0, 0]);
+  near(2, [0, 255, 0]);
+});

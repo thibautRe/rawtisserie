@@ -363,6 +363,14 @@ impl Developer {
         })
     }
 
+    /// Renders for a screen showing `space` (`srgb` or `displayP3`, as export's
+    /// `ColorSpace`): every render but exports, which have their own. Samples stay sRGB.
+    #[wasm_bindgen(js_name = setDisplay)]
+    pub fn set_display(&mut self, space: &str) -> Result<(), JsError> {
+        self.inner.set_display(color_space(space)?);
+        Ok(())
+    }
+
     /// Metadata of the decoded file, as JSON.
     #[wasm_bindgen(js_name = metadata)]
     pub fn metadata(&self) -> Result<String, JsError> {
@@ -1031,12 +1039,24 @@ impl PointRenderer {
         self.inner.luts_mut().remove(id)
     }
 
+    /// The screen's space, as `Developer.setDisplay`.
+    #[wasm_bindgen(js_name = setDisplay)]
+    pub fn set_display(&mut self, space: &str) -> Result<(), JsError> {
+        self.inner.set_display(color_space(space)?);
+        Ok(())
+    }
+
     /// Interactive render of the strip to RGBA8.
     pub fn render(&mut self, params_json: &str) -> Result<RenderedImage, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         let img = self.inner.render(&params, Quality::Interactive);
         Ok(RenderedImage { width: img.width as u32, height: img.height as u32, data: img.data })
     }
+}
+
+/// A `ColorSpace` by its name in JSON.
+fn color_space(name: &str) -> Result<pipeline::output::ColorSpace, JsError> {
+    serde_json::from_value(serde_json::Value::String(name.to_owned())).map_err(js_err)
 }
 
 type Strip = (pipeline::Image, Vec<pipeline::ops::mask::MaskPlane>, Option<[f32; 2]>);

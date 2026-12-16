@@ -16,13 +16,15 @@ use crate::image::{Image, Region, Rgb};
 use crate::ops::mask::{MaskPlane, MaskStage};
 use crate::ops::primaries;
 use crate::ops::tone_curve::{self, Local};
+use crate::output::ColorSpace;
 use crate::params::{self, EditParams, ModuleKind, ModuleParams};
 
 /// One pixel of a render.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PixelSample {
-    /// As the render shows it (8-bit, encoded), without the clipping indicators.
+    /// As the render shows it (8-bit, encoded sRGB, even when the screen shows Display
+    /// P3), without the clipping indicators.
     pub display: [u8; 3],
     /// Filmic's input (scene-referred, linear Rec.2020): the image before tone mapping.
     pub scene: Rgb,
@@ -70,7 +72,10 @@ impl Developer {
         let planes: Vec<MaskPlane> =
             masks.iter().map(|m| MaskPlane { id: m.id.clone(), alpha: vec![m.alpha[i]] }).collect();
 
-        let rendered = ops.render_masked(&pixel, &planes);
+        // Its values are sRGB's, whatever the screen shows: hex codes, the scopes.
+        let srgb = (self.point_ops.display() != ColorSpace::Srgb)
+            .then(|| self.point_ops.export_ops(params, as_shot, ColorSpace::Srgb));
+        let rendered = srgb.as_ref().unwrap_or(&ops).render_masked(&pixel, &planes);
         let display = [rendered.data[0], rendered.data[1], rendered.data[2]];
         let scene = ops.adjust_image(&pixel, &planes)[0];
         let ev = |v: f32| v.max(1e-12).log2() - MIDDLE_GREY.log2();

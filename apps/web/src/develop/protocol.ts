@@ -7,6 +7,7 @@ import type {
   PhotoMetadata,
   SensorMapping,
 } from '@rawtisserie/pipeline';
+import type { DisplaySpace } from './displaySpace.ts';
 import type { ScopeMode, ScopeRequest } from './scopes.ts';
 
 /** A part of a render, in its output pixels. */
@@ -53,6 +54,8 @@ export type WorkerRequest =
       scope: ScopeRequest | null;
       /** A compared recipe (roadmap M5): the colour picker and raw denoise keep following the others. */
       compare: boolean;
+      /** The screen's space, which the image is for (`displaySpace.ts`). */
+      display: DisplaySpace;
     }
   /** A small final-quality render (`Developer.renderThumbnail`), apart from the interactive ones' caches. */
   | { type: 'thumbnail'; id: number; params: EditParams; maxWidth: number; maxHeight: number }
@@ -278,8 +281,8 @@ export type PointRequest =
       maskIds: string;
       masks: ArrayBuffer;
     }
-  /** Render the strip; `params` is the recipe as JSON. */
-  | { type: 'render'; id: number; params: string }
+  /** Render the strip for the screen's space; `params` is the recipe as JSON. */
+  | { type: 'render'; id: number; params: string; display: DisplaySpace }
   /**
    * Diffuse one channel of a diffuse step (`DiffuseJob`: its parameters as JSON, scale
    * and size; `plane` f32, `mask` u8, 1 inside), answered with the plane diffused.

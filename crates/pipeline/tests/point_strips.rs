@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use rawtisserie_pipeline::output::ColorSpace;
 use rawtisserie_pipeline::params::{BlendMode, Diffuse, DrawnShape, Exposure, Mask, Shape};
 use rawtisserie_pipeline::pipeline::PointRenderer;
 use rawtisserie_pipeline::{Developer, EditParams, Image, Quality, RenderSize};
@@ -46,16 +47,21 @@ fn strips_match_the_full_render() {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let case: Case = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        // A fresh developer, like the strips: a developer that rendered a recipe with the
-        // same filmic parameters before would use filmic's 3D table on the first pass.
-        let mut dev = developer();
-        let mut parts = strips(&mut dev, &case.recipe, 5);
-        // Twice: the second render of the same recipe goes through filmic's 3D table.
-        for pass in 0..2 {
-            let want = dev.render(&case.recipe, SIZE, Quality::Interactive);
-            let got: Vec<u8> =
-                parts.iter_mut().flat_map(|p| p.render(&case.recipe, Quality::Interactive).data).collect();
-            assert!(got == want.data, "{} (pass {pass}): strips differ from the full render", path.display());
+        // On an sRGB screen and on a Display P3 one.
+        for space in [ColorSpace::Srgb, ColorSpace::DisplayP3] {
+            // A fresh developer, like the strips: a developer that rendered a recipe with the
+            // same filmic parameters before would use filmic's 3D table on the first pass.
+            let mut dev = developer();
+            dev.set_display(space);
+            let mut parts = strips(&mut dev, &case.recipe, 5);
+            parts.iter_mut().for_each(|p| p.set_display(space));
+            // Twice: the second render of the same recipe goes through filmic's 3D table.
+            for pass in 0..2 {
+                let want = dev.render(&case.recipe, SIZE, Quality::Interactive);
+                let got: Vec<u8> =
+                    parts.iter_mut().flat_map(|p| p.render(&case.recipe, Quality::Interactive).data).collect();
+                assert!(got == want.data, "{} ({space:?}, pass {pass}): strips differ", path.display());
+            }
         }
     }
 }
@@ -487,4 +493,28 @@ fn raster_shapes_are_their_sources_masks() {
         dev.render(&q, SIZE, Quality::Final)
     };
     assert!(dev.render(&p, SIZE, Quality::Final).data == without.data);
+}
+
+#[test]
+fn a_p3_screen_gets_p3_renders_and_srgb_samples() {
+    let mut dev = developer();
+    let p = EditParams::default_for(dev.metadata());
+    let srgb = dev.render(&p, SIZE, Quality::Final);
+    let (w, h) = (srgb.width, srgb.height);
+    let points = [(w / 3, h / 3), (w / 2, h / 2), (2 * w / 3, 3 * h / 4)];
+    let samples: Vec<[u8; 3]> =
+        points.iter().map(|&(x, y)| dev.sample(&p, SIZE, x, y, true).unwrap().display).collect();
+
+    dev.set_display(ColorSpace::DisplayP3);
+    let p3 = dev.render(&p, SIZE, Quality::Final);
+    assert_ne!(p3.data, srgb.data, "a P3 render is encoded for P3");
+    // As an export to Display P3 encodes it.
+    let ops = dev.export_ops(&p, ColorSpace::DisplayP3);
+    let (_, img, masks) = dev.spatial(&p, SIZE);
+    assert!(ops.render_masked(img, masks).data == p3.data);
+    // The picker's values stay sRGB's.
+    for (&(x, y), want) in points.iter().zip(&samples) {
+        let got = dev.sample(&p, SIZE, x, y, true).unwrap().display;
+        assert!(got.iter().zip(want).all(|(a, b)| a.abs_diff(*b) <= 2), "{got:?} vs {want:?}");
+    }
 }

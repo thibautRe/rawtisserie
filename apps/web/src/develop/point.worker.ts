@@ -60,6 +60,7 @@ self.onmessage = async (event: MessageEvent<PointRequest>) => {
       return;
     }
     if (!renderer) throw new Error('No strip loaded');
+    renderer.setDisplay(msg.display);
     const img = renderer.render(msg.params);
     const data = img.takeData();
     img.free();

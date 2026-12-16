@@ -26,6 +26,7 @@ import type {
   WorkerResponse,
 } from './protocol.ts';
 import type { DenoiseSource, ExposureSource, Frame, LutSource, RenderBackend } from './renderBackend.ts';
+import { displaySpace } from './displaySpace.ts';
 import { startWorker } from './startWorker.ts';
 import type { ScopeRequest } from './scopes.ts';
 
@@ -272,6 +273,7 @@ export class LocalRenderBackend implements RenderBackend {
       overlays,
       scope,
       compare,
+      display: displaySpace(),
     });
     return {
       image: r.bitmap,

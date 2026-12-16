@@ -178,6 +178,8 @@ pub struct PointOpsCache {
     primaries_weights: Option<Rc<FieldWeights>>,
     /// The creative LUTs recipes can use, by id.
     pub luts: ClutStore,
+    /// The screen's space, which interactive renders are for (`set_display`).
+    display: ColorSpace,
 }
 
 /// The point operations alone, over a fixed image: typically one strip of a
@@ -210,6 +212,11 @@ impl PointRenderer {
     /// The creative LUTs recipes can use: give it the same ones as the [`Developer`].
     pub fn luts_mut(&mut self) -> &mut ClutStore {
         &mut self.cache.luts
+    }
+
+    /// The screen's space: give it the same as the [`Developer`]'s.
+    pub fn set_display(&mut self, space: ColorSpace) {
+        self.cache.set_display(space);
     }
 
     /// Same pixels as [`Developer::render`] gives for these rows.
@@ -423,11 +430,27 @@ struct StepMask {
 }
 
 impl PointOpsCache {
-    /// The point operations for a render at this quality.
+    /// Without its compiled stages: the LUTs and the display stay.
+    fn emptied(&mut self) -> Self {
+        Self { luts: std::mem::take(&mut self.luts), display: self.display, ..Default::default() }
+    }
+
+    /// Renders for a screen showing `space` (sRGB by default; Display P3 on a wide-gamut
+    /// screen): filmic maps them into it.
+    pub fn set_display(&mut self, space: ColorSpace) {
+        self.display = space;
+    }
+
+    pub fn display(&self) -> ColorSpace {
+        self.display
+    }
+
+    /// The point operations for a render at this quality, for the screen's space.
     pub fn render_ops(&mut self, params: &EditParams, as_shot: Option<[f32; 2]>, quality: Quality) -> PointOps {
         let looks = point::looks_of(params, &self.luts);
         let filmic = params.get::<Filmic>().map(|f| self.filmic_stage(f, point::bakeable(&looks), quality));
-        self.ops(params, as_shot, filmic)
+        let space = self.display;
+        self.ops(params, as_shot, filmic).for_space(space)
     }
 
     /// Final-quality point operations with output to `space` (exports).
@@ -497,11 +520,12 @@ impl PointOpsCache {
     /// ([`point::bakeable`]); dragging a LUT's opacity rebuilds it on every frame, at
     /// the cost of a filmic drag.
     fn filmic_stage(&mut self, p: &Filmic, looks: &[point::Look], quality: Quality) -> Rc<FilmicStage> {
+        let space = self.display;
         if quality == Quality::Final {
-            return Rc::new(FilmicStage::new(p, None));
+            return Rc::new(FilmicStage::for_space(p, None, space));
         }
         let lut = match &self.filmic {
-            Some((cached, stage)) if cached == p => {
+            Some((cached, stage)) if cached == p && stage.space() == space => {
                 if stage.has_lut() && stage.has_looks(looks) {
                     return stage.clone();
                 }
@@ -509,7 +533,7 @@ impl PointOpsCache {
             }
             _ => None,
         };
-        let stage = Rc::new(FilmicStage::with_looks(p, lut, looks));
+        let stage = Rc::new(FilmicStage::with_looks(p, lut, looks, space));
         self.filmic = Some((p.clone(), stage.clone()));
         stage
     }
@@ -567,7 +591,7 @@ impl Developer {
     #[doc(hidden)]
     pub fn release_all_but_base(&mut self) {
         self.slots.clear();
-        self.point_ops = PointOpsCache { luts: std::mem::take(&mut self.point_ops.luts), ..Default::default() };
+        self.point_ops = self.point_ops.emptied();
         self.diffused.clear();
         self.on_base = None;
     }
@@ -578,7 +602,7 @@ impl Developer {
         self.base_retouch = Retouched::default();
         self.patch = None;
         self.slots.clear();
-        self.point_ops = PointOpsCache { luts: std::mem::take(&mut self.point_ops.luts), ..Default::default() };
+        self.point_ops = self.point_ops.emptied();
         self.sensor_clip = None;
         self.on_base = None;
     }
@@ -759,6 +783,14 @@ impl Developer {
         let ops = self.point_ops.render_ops(params, self.photo.as_shot_illuminant, quality);
         let (_, img, masks) = self.spatial(params, size);
         ops.render_masked(img, masks)
+    }
+
+    /// Renders for a screen showing `space` (sRGB unless set; give the pool's
+    /// [`PointRenderer::set_display`] the same). Every [`render`](Self::render) follows it,
+    /// at final quality too; exports have their own space ([`export_ops`](Self::export_ops)).
+    /// The server never sets it: library renders are sRGB.
+    pub fn set_display(&mut self, space: ColorSpace) {
+        self.point_ops.set_display(space);
     }
 
     /// Final-quality point operations with output to `space`, for [`spatial`](Self::spatial)'s

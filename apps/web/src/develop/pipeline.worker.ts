@@ -34,7 +34,8 @@ import type {
   WorkerRequest,
   WorkerResponse,
 } from './protocol.ts';
-import { computeScope } from './scopes.ts';
+import { computeScope, srgbSamples } from './scopes.ts';
+import { type DisplaySpace, imageColorSpace } from './displaySpace.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -50,10 +51,15 @@ const livePool = () => (pool?.ready ? pool : null);
 
 const post = (msg: WorkerResponse, transfer: Transferable[] = []) => self.postMessage(msg, transfer);
 
-/** RGBA8 pixels as an image the page can show without copying them on its thread. */
-const toBitmap = (data: Uint8Array, width: number, height: number) =>
+/**
+ * RGBA8 pixels as an image the page can show without copying them on its thread,
+ * tagged with the space they're encoded for (sRGB but for renders for a P3 screen).
+ */
+const toBitmap = (data: Uint8Array, width: number, height: number, space: DisplaySpace = 'srgb') =>
   createImageBitmap(
-    new ImageData(new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.length), width, height),
+    new ImageData(new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.length), width, height, {
+      colorSpace: imageColorSpace(space),
+    }),
   );
 
 /**
@@ -557,6 +563,7 @@ async function handle(msg: WorkerRequest) {
     if (msg.type !== 'fitPerspective') prepareExposures(developer, needs);
     const params = JSON.stringify(msg.params);
     if (msg.type === 'render') {
+      developer.setDisplay(msg.display);
       const isDraft = msg.fullWidth !== msg.maxWidth || msg.fullHeight !== msg.maxHeight;
       const full = { width: msg.fullWidth, height: msg.fullHeight, region: regionArg(msg.fullRegion) };
       // Where the full-size render sits, which a draft stands in for.
@@ -609,11 +616,13 @@ async function handle(msg: WorkerRequest) {
       const drawScope = (data: Uint8Array, width: number, height: number) => {
         const req = msg.scope;
         if (!req || req.width < 1 || req.height < 1) return null;
-        const pixels = computeScope(data, width, height, req);
+        // In sRGB, as the picker's values.
+        const srgb = msg.display === 'srgb' ? { data, width, height } : srgbSamples(data, width, height);
+        const pixels = computeScope(srgb.data, srgb.width, srgb.height, req);
         return { mode: req.mode, image: createImageBitmap(new ImageData(pixels, req.width, req.height)) };
       };
       const rendered = async (data: Uint8Array, width: number, height: number, scope: ReturnType<typeof drawScope>) => {
-        const bitmap = await toBitmap(data, width, height);
+        const bitmap = await toBitmap(data, width, height, msg.display);
         const scopeBitmap = scope && (await scope.image);
         post(
           {
@@ -640,7 +649,14 @@ async function handle(msg: WorkerRequest) {
       const upgrade = isDraft && !!pool && developer.isSpatialCached(params, full.width, full.height, full.region);
       if (pool && (!isDraft || upgrade)) {
         await offloadDiffuse(developer, params, full.width, full.height, full.region);
-        const { width, height, data } = await pool.render(developer, params, full.width, full.height, full.region);
+        const { width, height, data } = await pool.render(
+          developer,
+          params,
+          msg.display,
+          full.width,
+          full.height,
+          full.region,
+        );
         let overlays: Overlays = ownOverlays;
         if (upgrade && overlays.stripes) {
           // Stripe widths were scaled for the draft.

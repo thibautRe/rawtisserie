@@ -362,3 +362,58 @@ function vectorscope(
       out[o + 2] = BG + k * lit[q * 3 + 2]!;
     }
 }
+
+/** Linear Display P3 → linear sRGB (D65 both). */
+const SRGB_FROM_P3 = [
+  [1.2249401, -0.2249404, 0],
+  [-0.0420569, 1.0420571, 0],
+  [-0.0196376, -0.0786361, 1.0982735],
+] as const;
+
+let decode: Float32Array | undefined;
+let encode: Uint8Array | undefined;
+/** Levels of the encode table: linear values in 0..1 by 1/4095. */
+const ENCODE_STEPS = 4095;
+
+/**
+ * The pixels a scope samples of a render encoded for Display P3 (`displaySpace.ts`),
+ * converted to encoded sRGB (clipped), as a smaller image whose scope is the same as
+ * the sRGB render's: scopes, like the picker, read sRGB whatever the screen.
+ */
+export function srgbSamples(
+  data: ArrayLike<number>,
+  width: number,
+  height: number,
+): { data: Uint8ClampedArray; width: number; height: number } {
+  // Both transfer functions are sRGB's.
+  decode ??= Float32Array.from({ length: 256 }, (_, v) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  encode ??= Uint8Array.from({ length: ENCODE_STEPS + 1 }, (_, i) => {
+    const c = i / ENCODE_STEPS;
+    return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
+  });
+  const [dec, enc] = [decode, encode];
+  const step = sampleStep(width, height);
+  const w = Math.ceil(width / step);
+  const h = Math.ceil(height / step);
+  const out = new Uint8ClampedArray(w * h * 4);
+  const [m0, m1, m2] = SRGB_FROM_P3;
+  const to = (v: number) => enc[Math.round(Math.min(1, Math.max(0, v)) * ENCODE_STEPS)]!;
+  let o = 0;
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      const i = (y * width + x) * 4;
+      const r = dec[data[i]!]!;
+      const g = dec[data[i + 1]!]!;
+      const b = dec[data[i + 2]!]!;
+      out[o] = to(m0[0] * r + m0[1] * g + m0[2] * b);
+      out[o + 1] = to(m1[0] * r + m1[1] * g + m1[2] * b);
+      out[o + 2] = to(m2[0] * r + m2[1] * g + m2[2] * b);
+      out[o + 3] = 255;
+      o += 4;
+    }
+  }
+  return { data: out, width: w, height: h };
+}

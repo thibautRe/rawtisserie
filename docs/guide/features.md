@@ -109,8 +109,12 @@ each time.
   at the pointer, and drag to pan.
 - Distraction-free: hold `H` (or the status bar's eye button) to hide everything but the
   image, which stays where it is; a short press keeps it hidden until pressed again.
+- On a wide-gamut (Display P3) screen, in Chrome, Edge or Safari, the image is developed
+  for P3: colours past sRGB that an export to a wide colour space keeps show too.
+  Library previews stay sRGB.
 - Scopes: waveform (the channels or luminance), RGB parade and vectorscope.
-- A colour picker that follows the pointer, with pins to keep samples in place.
+- A colour picker that follows the pointer, with pins to keep samples in place. The
+  scopes and the picker's values are sRGB's, whatever the screen.
 - Every change goes into the history, saved as you work, and any entry can be gone back to.
   Its menu compresses it to one entry per module, or resets it to the photo as imported.
 - Compare the edit with an earlier entry of its history (the original included) or with
