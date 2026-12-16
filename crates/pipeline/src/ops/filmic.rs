@@ -530,9 +530,28 @@ impl Filmic {
         self.apply_compressed(self.prepare(pix), curve)
     }
 
-    /// Luminance weights of the negatives' compression (`point::gpu`).
-    pub(crate) fn gpu_luma(&self) -> [f32; 3] {
-        self.luma
+    /// What the GPU's shader needs to run [`apply_compressed`](Self::apply_compressed)
+    /// (`point::gpu`), but the curve's table. Constants that Rust folds at compile time
+    /// come as values: a shader compiler might fold them otherwise.
+    pub(crate) fn gpu_json(&self) -> serde_json::Value {
+        const EPS: f32 = 1e-3;
+        serde_json::json!({
+            "luma": self.luma,
+            "inset": self.inset,
+            "outset": self.outset,
+            "toLms": self.to_lms,
+            "lmsToDisplay": self.lms_to_display,
+            "displayToLms": self.display_to_lms,
+            "betaHue": self.beta_hue,
+            "displayBlack": self.display_black,
+            "displayWhite": self.display_white,
+            "gradingFromLms": GRADING_FROM_LMS,
+            "lmsFromGrading": LMS_FROM_GRADING,
+            "white": [WHITE_R, WHITE_G],
+            "y2006": Y_1931_TO_2006,
+            "rgLimit": 1.0 - WHITE_R - WHITE_G,
+            "oneMinusEps": 1.0 - EPS,
+        })
     }
 
     /// Sanitise and remove negative channels: the input of [`Self::apply_compressed`].

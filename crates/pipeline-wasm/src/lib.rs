@@ -339,6 +339,20 @@ impl GpuPass {
     pub fn table(&self, name: &str) -> Option<Vec<u8>> {
         self.inner.as_ref().ok()?.table(name)
     }
+
+    /// What the CPU renders, RGBA8, of `pixels` (linear Rec.2020 RGB, row-major, `width`
+    /// wide) with these operations: what the GPU must give for them (`gpu.check.ts`).
+    #[wasm_bindgen(js_name = renderOnCpu)]
+    pub fn render_on_cpu(&self, pixels: &[f32], width: u32) -> Result<Vec<u8>, JsError> {
+        let Ok(pass) = &self.inner else { return Err(JsError::new("not a pass the GPU can run")) };
+        let pixels: Vec<[f32; 3]> = pixels.as_chunks::<3>().0.to_vec();
+        let width = width as usize;
+        if width == 0 || !pixels.len().is_multiple_of(width) {
+            return Err(JsError::new("pixels don't make rows of this width"));
+        }
+        let height = pixels.len() / width;
+        Ok(pass.render_on_cpu(&pipeline::image::Image { width, height, pixels }))
+    }
 }
 
 #[wasm_bindgen]
@@ -655,28 +669,6 @@ impl Developer {
     pub fn gpu_pass(&mut self, params_json: &str) -> Result<GpuPass, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
         Ok(GpuPass { inner: self.inner.gpu_pass(&params) })
-    }
-
-    /// Fill in the pixels `pass` left to the CPU (alpha 0) of `data`, its RGBA8 render
-    /// of these parameters within these bounds (and region, as for `render`), in place.
-    /// Returns how many there were.
-    #[wasm_bindgen(js_name = patchGpu)]
-    pub fn patch_gpu(
-        &mut self,
-        pass: &GpuPass,
-        params_json: &str,
-        max_width: u32,
-        max_height: u32,
-        data: &mut [u8],
-        region: Option<Vec<u32>>,
-    ) -> Result<u32, JsError> {
-        let Ok(pass) = &pass.inner else { return Err(JsError::new("not a pass the GPU can run")) };
-        let params = EditParams::from_json(params_json).map_err(js_err)?;
-        let img = self.inner.spatial_image(&params, render_size(max_width, max_height, region)?);
-        if data.len() != img.pixels.len() * 4 {
-            return Err(JsError::new("the render isn't of this spatial image"));
-        }
-        Ok(pass.patch(img, data) as u32)
     }
 
     /// Paint clipping indicators (`Overlays` JSON) on an RGBA8 render of these

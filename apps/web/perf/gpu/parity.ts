@@ -15,6 +15,8 @@ export interface Case {
   height: number;
   region?: [number, number, number, number];
   display?: DisplaySpace;
+  /** Filmic evaluated exactly, as while its settings change (no 3D table yet). */
+  exact?: boolean;
 }
 
 export interface Outcome {
@@ -23,7 +25,6 @@ export interface Outcome {
   pixels: number;
   differing: number;
   max: number;
-  patched: number;
   cpuMs: number;
   gpuMs: number;
 }
@@ -134,6 +135,51 @@ function withModule<K extends 'colorPrimaries' | 'toneCurve'>(
   return { ...params, modules };
 }
 
+/** `params` with filmic's contrast a little different (another filmic stage). */
+function nudged(params: EditParams): EditParams {
+  const modules = params.modules.map((m) =>
+    m.kind === 'filmic' ? ({ ...m, params: { ...m.params, contrast: m.params.contrast + 0.01 } } as ModuleInstance) : m,
+  );
+  return { ...params, modules };
+}
+
+/** `params` with filmic changed by `change`. */
+function withFilmic(params: EditParams, change: Partial<Params<'filmic'>>): EditParams {
+  const modules = params.modules.map((m) =>
+    m.kind === 'filmic' ? ({ ...m, params: { ...m.params, ...change } } as ModuleInstance) : m,
+  );
+  return { ...params, modules };
+}
+
+/** Filmic exactly (its drags), and the output without it. */
+function filmicCases(start: EditParams, everything: EditParams): Case[] {
+  const size = { width: 1344, height: 896 };
+  const noFilmic = { ...start, modules: start.modules.filter((m) => m.kind !== 'filmic') };
+  return [
+    { name: 'filmic exactly', params: start, exact: true, ...size },
+    { name: 'filmic exactly, Display P3', params: start, exact: true, display: 'displayP3', ...size },
+    { name: 'filmic exactly, +5 EV', params: brighter(start, 5), exact: true, ...size },
+    { name: 'filmic exactly, −4 EV', params: brighter(start, -4), exact: true, ...size },
+    {
+      name: 'filmic exactly, contrast, toe, shoulder, bleach and hue preservation',
+      params: withFilmic(start, { contrast: 1.6, toe: 0.3, shoulder: 0.6, bleach: 'high', huePreservation: -40 }),
+      exact: true,
+      ...size,
+    },
+    { name: 'filmic exactly, after everything', params: everything, exact: true, ...size },
+    {
+      name: 'filmic exactly, a region',
+      params: start,
+      exact: true,
+      width: 2688,
+      height: 1792,
+      region: [700, 500, 640, 480],
+    },
+    { name: 'without filmic', params: noFilmic, ...size },
+    { name: 'without filmic, Display P3', params: noFilmic, display: 'displayP3', ...size },
+  ];
+}
+
 /** Colour primaries and the tone curve, each way they run. */
 function curveCases(start: EditParams, all: EditParams): Case[] {
   const primaries = (change: (p: Params<'colorPrimaries'>) => Partial<Params<'colorPrimaries'>>) =>
@@ -183,6 +229,45 @@ function curveCases(start: EditParams, all: EditParams): Case[] {
   return cases.map(([name, params]) => ({ name, params, width: 1344, height: 896 }));
 }
 
+const SYNTHETIC_SIZE = 512;
+
+/**
+ * Linear RGB over 22 stops (2⁻¹⁴ … 2⁸), a few negative channels, and greys, pairs of
+ * equal channels and zeros: what clipped highlights and black borders make.
+ */
+const SYNTHETIC = (() => {
+  let seed = 1;
+  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const pixels = new Float32Array(SYNTHETIC_SIZE * SYNTHETIC_SIZE * 3);
+  for (let i = 0; i < pixels.length; i += 3) {
+    const px = [0, 1, 2].map(() => {
+      const v = 2 ** (random() * 22 - 14);
+      return random() < 0.03 ? -0.1 * v : v;
+    });
+    const shape = Math.floor(random() * 6);
+    if (shape === 0) px[1] = px[2] = px[0]!;
+    else if (shape === 1) px[1] = px[0]!;
+    else if (shape === 2) px[2] = px[1]!;
+    else if (shape === 3) px[Math.floor(random() * 3)] = 0;
+    pixels.set(px, i);
+  }
+  return pixels;
+})();
+
+/** How many RGBA8 pixels differ, and by how much at most. */
+function compare(got: Uint8Array, want: Uint8Array) {
+  if (got.length !== want.length) throw new Error('sizes differ');
+  let differing = 0;
+  let max = 0;
+  for (let i = 0; i < got.length; i += 4) {
+    let d = 0;
+    for (let k = 0; k < 4; k++) d = Math.max(d, Math.abs(got[i + k]! - want[i + k]!));
+    if (d) differing++;
+    max = Math.max(max, d);
+  }
+  return { pixels: got.length / 4, differing, max };
+}
+
 window.parity = async (rawUrl, golden) => {
   await init();
   const bytes = new Uint8Array(await (await fetch(rawUrl)).arrayBuffer());
@@ -195,6 +280,12 @@ window.parity = async (rawUrl, golden) => {
     { name: 'starting recipe, +8 EV (past filmic’s table)', params: brighter(start, 8), width: 1344, height: 896 },
     ...mixerCases(start),
     ...curveCases(start, mixerCases(start).find((c) => c.name.endsWith('everything'))!.params),
+    ...filmicCases(
+      start,
+      curveCases(start, mixerCases(start).find((c) => c.name.endsWith('everything'))!.params).find((c) =>
+        c.name.endsWith('everything'),
+      )!.params,
+    ),
     ...golden.map((g) => ({
       name: `golden ${g.name}`,
       params: g.recipe as EditParams,
@@ -213,13 +304,19 @@ window.parity = async (rawUrl, golden) => {
     // of any other slider render with.
     let cpu: Uint8Array | null = null;
     let cpuMs = 0;
-    for (let i = 0; i < 3; i++) {
+    // The developer builds filmic's table once the same settings come a second time
+    // (they may have come with the case before): a render of other settings first keeps
+    // filmic exact, on the CPU and then on the GPU.
+    const reset = () => dev.render(JSON.stringify(nudged(c.params)), c.width, c.height, '{}', region).free();
+    if (c.exact) reset();
+    for (let i = 0; i < (c.exact ? 1 : 3); i++) {
       const t = performance.now();
       const img = dev.render(json, c.width, c.height, '{}', region);
       cpuMs = performance.now() - t;
       cpu = img.takeData();
       img.free();
     }
+    if (c.exact) reset();
     const t = performance.now();
     const frame = gpu.render(dev, json, c.width, c.height, region);
     const gpuMs = performance.now() - t;
@@ -230,27 +327,29 @@ window.parity = async (rawUrl, golden) => {
         pixels: 0,
         differing: 0,
         max: 0,
-        patched: 0,
         cpuMs,
         gpuMs,
       });
       continue;
     }
-    let differing = 0;
-    let max = 0;
-    for (let i = 0; i < frame.data.length; i += 4) {
-      const d = Math.max(
-        Math.abs(frame.data[i]! - cpu![i]!),
-        Math.abs(frame.data[i + 1]! - cpu![i + 1]!),
-        Math.abs(frame.data[i + 2]! - cpu![i + 2]!),
-        Math.abs(frame.data[i + 3]! - cpu![i + 3]!),
-      );
-      if (d) differing++;
-      max = Math.max(max, d);
+    outcomes.push({ name: c.name, refusal: null, ...compare(frame.data, cpu!), cpuMs, gpuMs });
+
+    // The same pass on synthetic pixels, which reach what photos rarely do (the gamut's
+    // edges, greys, zeros, negatives): a constant off in its last bit showed only there.
+    if (c.exact) reset();
+    const pass = dev.gpuPass(json);
+    try {
+      const t = performance.now();
+      const got = gpu.renderPixels(pass, SYNTHETIC, SYNTHETIC_SIZE, SYNTHETIC_SIZE);
+      const gpuMs = performance.now() - t;
+      const t2 = performance.now();
+      const want = pass.renderOnCpu(SYNTHETIC, SYNTHETIC_SIZE);
+      const cpuMs = performance.now() - t2;
+      if (!got) throw new Error(`${c.name}: the GPU couldn't render synthetic pixels`);
+      outcomes.push({ name: `${c.name} (synthetic)`, refusal: null, ...compare(got, want), cpuMs, gpuMs });
+    } finally {
+      pass.free();
     }
-    const pixels = frame.width * frame.height;
-    if (cpu!.length !== frame.data.length) throw new Error(`${c.name}: sizes differ`);
-    outcomes.push({ name: c.name, refusal: null, pixels, differing, max, patched: frame.patched, cpuMs, gpuMs });
   }
   const gl = new OffscreenCanvas(1, 1).getContext('webgl2')!;
   const info = gl.getExtension('WEBGL_debug_renderer_info');

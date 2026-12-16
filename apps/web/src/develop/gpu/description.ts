@@ -63,6 +63,8 @@ export interface Grading {
   white: [number, number];
   lWhite: number;
   logK: number;
+  /** 180 / π, as Rust folds it. */
+  degrees: number;
   gradingFromLms: Mat3;
   lmsFromGrading: Mat3;
   yFromLms: [number, number];
@@ -114,18 +116,53 @@ export interface ToneCurveStep {
 
 export type Step = AffineStep | CalibrationStep | ColorBalanceStep | ColorPrimariesStep | ToneCurveStep;
 
-/** Filmic through its 3D table (RGB u16, `size³`, red slowest), encoded for the display. */
-export interface FilmicTableOutput {
-  kind: 'filmicTable';
+/** Mat3 of the output, as Rust has them. */
+export interface FilmicParts {
   luma: Vec3;
-  size: number;
-  lo: number;
-  scale: number;
-  lutMax: number;
-  table: TableRef;
+  inset: Mat3;
+  outset: Mat3;
+  toLms: Mat3;
+  lmsToDisplay: Mat3;
+  displayToLms: Mat3;
+  betaHue: number;
+  displayBlack: number;
+  displayWhite: number;
+  gradingFromLms: Mat3;
+  lmsFromGrading: Mat3;
+  /** D65's r, g in Yrg. */
+  white: [number, number];
+  /** CIE Y 1931 → 2006. */
+  y2006: number;
+  /** 1 − white r − white g, as Rust folds it. */
+  rgLimit: number;
+  /** 1 − 1e-3, as Rust folds it. */
+  oneMinusEps: number;
 }
+
+/**
+ * Filmic (`FilmicStage::apply_u8`): through its 3D table (RGB u16, `size³`, red slowest,
+ * encoded for the display) where it has one that covers the pixel, else exactly, its
+ * curve a `BitsLut` of f32 and the result encoded by `encode`.
+ */
+export interface FilmicOutput {
+  kind: 'filmic';
+  filmic: FilmicParts;
+  curve: BitsTable;
+  /** Display-linear → 8-bit level (as f32). */
+  encode: BitsTable;
+  lut: { size: number; lo: number; scale: number; lutMax: number; table: TableRef } | null;
+}
+
+/** Without filmic: to the output space, clipped and encoded. */
+export interface LinearOutput {
+  kind: 'linear';
+  toOutput: Mat3;
+  encode: BitsTable;
+}
+
+export type Output = FilmicOutput | LinearOutput;
 
 export interface Description {
   steps: Step[];
-  output: FilmicTableOutput;
+  output: Output;
 }

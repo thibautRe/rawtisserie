@@ -5,15 +5,14 @@
 //! web app's `gpu.check.ts`).
 //!
 //! Covered so far: exposure, colour calibration, colour balance, colour primaries, the
-//! tone curve (without preserving detail), and filmic through its 3D table, for any
-//! output space; no masks, tone planes or LUTs. Anything
-//! else is refused, with why, and renders on the CPU. Pixels past filmic's table are
-//! left for the CPU too ([`GpuPass::patch`]).
+//! tone curve (without preserving detail), filmic (through its 3D table where it covers
+//! the pixel, exactly elsewhere, as the CPU does) or the output without it, for any
+//! output space; no masks, tone planes or LUTs. Anything else is refused, with why, and
+//! renders on the CPU.
 
 use std::hash::{Hash, Hasher};
 
 use super::{Chain, PointOps};
-use crate::image::Image;
 use crate::params::{EditParams, Module, ModuleKind};
 
 /// Why the GPU can't run `p`'s point operations, when that shows in the recipe: checked
@@ -109,18 +108,36 @@ impl GpuPass {
             step["kind"] = "toneCurve".into();
             steps.push(step);
         }
-        let filmic = ops.filmic.as_ref().ok_or("no filmic")?;
-        let lut = filmic.lut.as_ref().ok_or("filmic without its 3D table")?;
-        let (size, lo, scale, _) = lut.gpu_parts();
-        let output = serde_json::json!({
-            "kind": "filmicTable",
-            "luma": filmic.filmic.gpu_luma(),
-            "size": size,
-            "lo": lo,
-            "scale": scale,
-            "lutMax": filmic.lut_max,
-            "table": table_ref("filmic", filmic.id),
+        let (shift, min, min_key, table) = ops.encode.gpu_parts();
+        let key = hash_floats(table.iter().map(|&v| f32::from(v)));
+        let encode = serde_json::json!({
+            "shift": shift, "min": min, "minKey": min_key, "len": table.len(),
+            "table": table_ref("encode", key),
         });
+        let output = match &ops.filmic {
+            None => serde_json::json!({ "kind": "linear", "toOutput": ops.to_output, "encode": encode }),
+            Some(filmic) => {
+                let (shift, min, min_key, table) = filmic.curve.gpu_parts();
+                let curve = serde_json::json!({
+                    "shift": shift, "min": min, "minKey": min_key, "len": table.len(),
+                    "table": table_ref("filmic.curve", filmic.id),
+                });
+                let lut = filmic.lut.as_ref().map(|lut| {
+                    let (size, lo, scale, _) = lut.gpu_parts();
+                    serde_json::json!({
+                        "size": size, "lo": lo, "scale": scale, "lutMax": filmic.lut_max,
+                        "table": table_ref("filmic", filmic.id),
+                    })
+                });
+                serde_json::json!({
+                    "kind": "filmic",
+                    "filmic": filmic.filmic.gpu_json(),
+                    "curve": curve,
+                    "encode": encode,
+                    "lut": lut,
+                })
+            }
+        };
         let description = serde_json::json!({ "steps": steps, "output": output });
         Ok(Self { ops, description })
     }
@@ -129,8 +146,14 @@ impl GpuPass {
         &self.description
     }
 
+    /// What the CPU renders of `img` with these operations, RGBA8: what the shader must
+    /// give for the same pixels (the web app's `gpu.check.ts`, on synthetic ones).
+    pub fn render_on_cpu(&self, img: &crate::image::Image) -> Vec<u8> {
+        self.ops.render(img).data
+    }
+
     /// A table the description names, as little-endian bytes: `filmic` is RGB u16
-    /// (`size³`, red slowest), `colorBalance.weights` RGB f32, `colorBalance.gamut` and
+    /// (`size³`, red slowest), `filmic.curve` f32, `encode` the 8-bit levels as f32, `colorBalance.weights` RGB f32, `colorBalance.gamut` and
     /// `calibration.gamut` f32, `primaries.clut` and `primaries.delta` RGB f32 (`level³`,
     /// red slowest), `toneCurve.gains` RGB f32.
     pub fn table(&self, name: &str) -> Option<Vec<u8>> {
@@ -138,6 +161,7 @@ impl GpuPass {
             return None;
         };
         let rgb = |t: &[[f32; 3]]| t.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+        let f32s = |t: &[f32]| t.iter().flat_map(|v| v.to_le_bytes()).collect();
         match name {
             "filmic" => {
                 let (_, _, _, data) = self.ops.filmic.as_ref()?.lut.as_ref()?.gpu_parts();
@@ -147,6 +171,8 @@ impl GpuPass {
                 let (_, _, _, table) = color_balance.as_ref()?.gpu_weights();
                 Some(table.iter().flatten().flat_map(|v| v.to_le_bytes()).collect())
             }
+            "filmic.curve" => Some(f32s(self.ops.filmic.as_ref()?.curve.gpu_parts().3)),
+            "encode" => Some(self.ops.encode.gpu_parts().3.iter().flat_map(|&v| f32::from(v).to_le_bytes()).collect()),
             "primaries.clut" => Some(rgb(primaries.as_ref()?.gpu_tables().0)),
             "primaries.delta" => Some(rgb(primaries.as_ref()?.gpu_tables().1)),
             "toneCurve.gains" => Some(rgb(&tone_curve.as_ref()?.gpu_gains())),
@@ -160,20 +186,6 @@ impl GpuPass {
             }
             _ => None,
         }
-    }
-
-    /// Fills in, on the CPU, the pixels the shader left (alpha 0: past filmic's table,
-    /// which needs filmic exactly) of `data`, its RGBA8 render of `img`. Returns how many.
-    pub fn patch(&self, img: &Image, data: &mut [u8]) -> usize {
-        let mut patched = 0;
-        for (px, out) in img.pixels.iter().zip(data.as_chunks_mut::<4>().0) {
-            if out[3] == 0 {
-                let [r, g, b] = self.ops.apply(*px);
-                *out = [r, g, b, 255];
-                patched += 1;
-            }
-        }
-        patched
     }
 }
 
@@ -236,23 +248,17 @@ mod tests {
         assert!(GpuPass::new(ops(&p)).is_err());
         assert_eq!(refusal(&p), Some("tone planes"));
         assert_eq!(refusal(&EditParams::default()), None);
-        // Filmic evaluated exactly (while its settings change) isn't covered yet.
-        let exact = PointOps::with_filmic(&EditParams::default(), None, None);
-        assert!(GpuPass::new(exact).is_err());
     }
 
     #[test]
-    fn patched_pixels_are_the_cpus() {
-        let p = EditParams::default();
-        let pass = GpuPass::new(ops(&p)).unwrap();
-        let pixels: Vec<_> = (0..64).map(|i| [i as f32 * 0.7, 0.18, 1e4 * (i % 3) as f32]).collect();
-        let img = Image { width: 8, height: 8, pixels };
-        let want = ops(&p).render(&img).data;
-        let mut data = want.clone();
-        for i in (0..64).step_by(5) {
-            data[i * 4..i * 4 + 4].copy_from_slice(&[1, 2, 3, 0]);
-        }
-        assert_eq!(pass.patch(&img, &mut data), 13);
-        assert_eq!(data, want);
+    fn filmic_runs_exactly_without_its_table_and_without_filmic_the_output_is_linear() {
+        let exact = GpuPass::new(PointOps::with_filmic_lut(&EditParams::default(), None, None)).expect("covered");
+        let output = &exact.description()["output"];
+        assert_eq!(output["kind"], "filmic");
+        assert!(output["lut"].is_null());
+        assert!(exact.table("filmic.curve").is_some() && exact.table("encode").is_some());
+        let mut p = EditParams::default();
+        p.modules.retain(|m| m.module.kind() != ModuleKind::Filmic);
+        assert_eq!(GpuPass::new(ops(&p)).expect("covered").description()["output"]["kind"], "linear");
     }
 }

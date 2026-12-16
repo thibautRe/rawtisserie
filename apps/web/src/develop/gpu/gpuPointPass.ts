@@ -12,7 +12,16 @@
  */
 import type { Developer, GpuPass } from '@rawtisserie/pipeline/wasm';
 import type { Description, TableRef } from './description.ts';
-import { type BindContext, ROW_WIDTH, type TableKind, VERTEX, bind, fragmentSource, programKey } from './shader.ts';
+import {
+  type BindContext,
+  ROW_WIDTH,
+  type TableKind,
+  UNUSED_UINT3D_UNIT,
+  VERTEX,
+  bind,
+  fragmentSource,
+  programKey,
+} from './shader.ts';
 
 interface Program {
   program: WebGLProgram;
@@ -24,8 +33,6 @@ export interface GpuFrame {
   width: number;
   height: number;
   data: Uint8Array;
-  /** Pixels the CPU filled in (past filmic's table). */
-  patched: number;
 }
 
 /** The first texture unit for tables: 0 is the spatial image. */
@@ -74,11 +81,21 @@ export class GpuPointPass {
       this.spatial = null;
       this.target = null;
       this.quad = this.makeQuad();
+      this.unusedTables();
       this.lost = false;
     });
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
     this.quad = this.makeQuad();
+    this.unusedTables();
+  }
+
+  /** What samplers without a table point at, of their own types (`UNUSED_UINT3D_UNIT`). */
+  private unusedTables() {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + UNUSED_UINT3D_UNIT);
+    newTexture(gl, gl.TEXTURE_3D);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16UI, 1, 1, 1, 0, gl.RGB_INTEGER, gl.UNSIGNED_SHORT, new Uint16Array(3));
   }
 
   /** Whether it can render at all now. */
@@ -115,15 +132,37 @@ export class GpuPointPass {
     maxHeight: number,
     region: Uint32Array | undefined,
   ): GpuFrame | null {
-    const gl = this.gl;
-    const description = JSON.parse(pass.description()!) as Description;
-    const program = this.program(description);
     const [id, width, height] = dev.spatialInfo(params, maxWidth, maxHeight, region) as unknown as [
       number,
       number,
       number,
     ];
     this.uploadSpatial(dev, params, maxWidth, maxHeight, region, id, width, height);
+    const data = this.paint(pass, width, height);
+    return data && { width, height, data };
+  }
+
+  /**
+   * `pass` on `pixels` (linear RGB, `width × height`) instead of a developer's spatial
+   * image: what tests compare with `GpuPass.renderOnCpu`. Null when the GPU can't.
+   */
+  renderPixels(pass: GpuPass, pixels: Float32Array, width: number, height: number): Uint8Array | null {
+    if (!this.usable || pass.refusal) return null;
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0);
+    const texture = this.spatial?.texture ?? newTexture(gl);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, width, height, 0, gl.RGB, gl.FLOAT, pixels);
+    // No developer's image: the next render uploads its own.
+    this.spatial = { id: Number.NaN, texture, width, height };
+    return this.paint(pass, width, height);
+  }
+
+  /** Draws `pass` over the spatial image bound (`width × height`), and reads it back. */
+  private paint(pass: GpuPass, width: number, height: number): Uint8Array | null {
+    const gl = this.gl;
+    const description = JSON.parse(pass.description()!) as Description;
+    const program = this.program(description);
     gl.useProgram(program.program);
     let nextUnit = FIRST_TABLE_UNIT;
     const ctx: BindContext = {
@@ -132,7 +171,10 @@ export class GpuPointPass {
         if (!program.uniforms.has(name)) program.uniforms.set(name, gl.getUniformLocation(program.program, name));
         return program.uniforms.get(name)!;
       },
-      table: (ref, kind, size) => this.table(pass, ref, kind, size, nextUnit++),
+      table: (ref, kind, size) => {
+        if (nextUnit >= UNUSED_UINT3D_UNIT) throw new Error('GPU point pass: more tables than texture units');
+        return this.table(pass, ref, kind, size, nextUnit++);
+      },
     };
     gl.uniform1i(ctx.uniform('u_spatial'), 0);
     bind(ctx, description);
@@ -153,16 +195,7 @@ export class GpuPointPass {
     // whatever was there: never show it.
     const error = gl.getError();
     if (error !== gl.NO_ERROR) throw new Error(`GPU point pass: WebGL error ${error}`);
-
-    // Pixels past filmic's table: filmic exactly, on the CPU.
-    let patched = 0;
-    for (let i = 3; i < data.length; i += 4) {
-      if (data[i] === 0) {
-        patched = dev.patchGpu(pass, params, maxWidth, maxHeight, data, region);
-        break;
-      }
-    }
-    return { width, height, data, patched };
+    return data;
   }
 
   private program(d: Description): Program {

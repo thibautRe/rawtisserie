@@ -551,6 +551,8 @@ impl ColorBalanceStage {
                 "white": g.white,
                 "lWhite": g.l_white,
                 "logK": g.log_k,
+                // `gamut_position`'s factor, as Rust folds it (from f32 π).
+                "degrees": 180.0 / std::f32::consts::PI,
                 "gradingFromLms": GRADING_FROM_LMS,
                 "lmsFromGrading": LMS_FROM_GRADING,
                 "yFromLms": Y_FROM_LMS,

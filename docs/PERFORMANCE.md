@@ -223,8 +223,7 @@ The pipeline worker renders the point pass with WebGL 2 (`develop/gpu/`) wheneve
 chain is covered and the spatial image is cached, ahead of the pool: an `OffscreenCanvas`
 of its own, the spatial image uploaded when its id changes, tables by key, one program
 per chain shape. It reads the frame back (synchronously) into the `ImageBitmap` the page
-gets as before, so scopes, overlays and the picker are unchanged. Pixels past filmic's
-table come back with alpha 0 and the CPU fills them (`Developer.patchGpu`). Chains not
+gets as before, so scopes, overlays and the picker are unchanged. Chains not
 covered (`GpuPass::new`'s refusal, or `gpu::refusal` before compiling anything), no
 WebGL 2, a lost context or any error go to the pool as before. `localStorage.gpu = 'off'`
 turns it off; renders say which engine drew them (`Frame.engine`).
@@ -252,9 +251,22 @@ colour primaries (its two 64³ tables as RGB32F 3D textures, uploaded again when
 table changes) and the tone curve without preserving detail (every norm, linked or per
 channel), all identical to the CPU on SwiftShader and on Metal. A primaries hue drag
 went from 18.5 to 58 frames a second (worker 53 → 15 ms, building and uploading the
-table included). Not covered yet (the pool renders them): masks and tone planes
-(`Chain::Steps`), creative LUTs, filmic's exact path (its drags and the first two
-renders of new settings), recipes without filmic.
+table included).
+
+Filmic runs exactly too: its table where the developer has built one and the pixel is
+within it, `apply_compressed` otherwise (Yrg, the curve as a texture, the gamut checks).
+That covers its drags, which never reach a table (the developer builds one only for
+settings rendered twice), and highlights past the table, which the CPU used to fill in.
+A filmic contrast drag went from 22.5 to 59 frames a second (worker 9 ms). Recipes
+without filmic get a linear output (matrix, clamp, encode). Not covered yet (the pool
+renders them): masks and tone planes (`Chain::Steps`), creative LUTs.
+
+Photos rarely reach the gamut's edges, so `test:gpu` also renders every case's pass over
+512×512 synthetic pixels (22 stops, negatives, greys, pairs of equal channels, zeros)
+on both sides (`GpuPass.renderOnCpu`, `GpuPointPass.renderPixels`). They found what the
+photo didn't: colour balance's gamut lookup used `57.29578` for 180 / π, where Rust
+folds `180.0 / PI` to a float one bit away, and the bin moved for a few hues. Literals
+that are Rust expressions come in as values computed by Rust (`degrees`).
 
 Shader compilers rewrite float arithmetic that Rust doesn't: ANGLE on SwiftShader turned
 `x / 3.0` into a multiplication by a third, and `i * (1.0 / norm)` into `i / norm`, each

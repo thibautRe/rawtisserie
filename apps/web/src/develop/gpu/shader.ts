@@ -16,7 +16,7 @@ import type {
   ColorPrimariesStep,
   ToneCurveStep,
   Description,
-  FilmicTableOutput,
+  Output,
   Step,
   TableRef,
 } from './description.ts';
@@ -40,6 +40,9 @@ export type TableKind = 'rgb16ui3d' | 'rgb32f3d' | 'rgb32fRows' | 'r32f';
 
 /** A sampler2D that reads nothing: the spatial image's unit, a 2D float texture too. */
 const UNUSED_UNIT = 0;
+
+/** A usampler3D that reads nothing: a unit holding an empty integer 3D texture. */
+export const UNUSED_UINT3D_UNIT = 14;
 
 /** Width of the 2D textures holding 1D tables of RGB f32 (`rgb32fRows`). */
 export const ROW_WIDTH = 1024;
@@ -314,6 +317,8 @@ uniform vec3 $rgbFromXyz[3];
 uniform float $lWhite;
 uniform float $invLWhite;
 uniform float $logK;
+// 180 / π as Rust folds it: the literal would round to another float.
+uniform float $degrees;
 
 const float $C_L = 0.65239975;
 const float $C_M = 0.6007557;
@@ -413,7 +418,7 @@ float $atan2(float y, float x) {
 }
 
 float $gamutAt(float h) {
-  float x = clamp(h * 57.29578 + 180.0, 0.0, 359.999);
+  float x = clamp(h * $degrees + 180.0, 0.0, 359.999);
   int i = min(int(x), 359);
   float f = x - float(i);
   float a = texelFetch($gamut, ivec2(i, 0), 0).r;
@@ -550,6 +555,7 @@ vec3 $apply(vec3 px) {
     // Rust's `1.0 / self.l_white`, in f32.
     gl.uniform1f(uniform(`${p}invLWhite`), Math.fround(1 / Math.fround(g.lWhite)));
     gl.uniform1f(uniform(`${p}logK`), g.logK);
+    gl.uniform1f(uniform(`${p}degrees`), g.degrees);
   },
 };
 
@@ -698,10 +704,12 @@ const STEPS: { [K in Step['kind']]: StepKind<Extract<Step, { kind: K }>> } = {
 
 // --- Output ---
 
-// point.rs: FilmicStage::apply_u8 through the table (Lut3d::eval), with filmic.rs's
-// prepare (compress_negatives). Pixels past the table come out with alpha 0: the CPU
-// fills them in (`Developer.patchGpu`).
-const FILMIC_TABLE = `
+// point.rs: FilmicStage::apply_u8, with filmic.rs's prepare (compress_negatives):
+// through the table (Lut3d::eval) when there is one and it covers the pixel, else
+// filmic exactly (Filmic::apply_compressed, the curve a BitsLut) and the output's
+// encoding (PointOps::encode).
+const FILMIC = `
+uniform bool o_hasTable;
 uniform usampler3D o_table;
 uniform vec3 o_luma;
 uniform int o_size;
@@ -758,20 +766,234 @@ vec3 o_lut(vec3 rgb) {
   return ((c000 + (p1 - c000) * t1) + (p2 - p1) * t2) + (c111 - p2) * t3;
 }
 
+uniform vec3 f_inset[3];
+uniform vec3 f_outset[3];
+uniform vec3 f_toLms[3];
+uniform vec3 f_lmsToDisplay[3];
+uniform vec3 f_displayToLms[3];
+uniform vec3 f_gradingFromLms[3];
+uniform vec3 f_lmsFromGrading[3];
+uniform float f_betaHue;
+uniform float f_displayBlack;
+uniform float f_displayWhite;
+uniform vec2 f_white;
+uniform float f_y2006;
+uniform float f_rgLimit;
+uniform float f_oneMinusEps;
+// 1, as a uniform: compilers turn x * (1.0 / y) into x / y.
+uniform float f_one;
+uniform sampler2D f_curve;
+uniform uint f_cShift;
+uniform uint f_cMinKey;
+uniform float f_cMin;
+uniform int f_cLen;
+uniform sampler2D e_table;
+uniform uint e_shift;
+uniform uint e_minKey;
+uniform float e_min;
+uniform int e_len;
+
+const float F_MAX = 3.40282347e38;
+
+float f_curveAt(float v) {
+  return texelFetch(f_curve, rowAt(bitsIndex(v, f_cMin, f_cShift, f_cMinKey, f_cLen)), 0).r;
+}
+
+// filmic.rs: lms_to_yrg, yrg_to_lms.
+vec3 f_lmsToYrg(vec3 lms) {
+  float y = 0.68990272 * lms.x + 0.34832189 * lms.y;
+  float a = lms.x + lms.y + lms.z;
+  float inv = a == 0.0 ? 0.0 : f_one / a;
+  vec3 rgb = mulv(f_gradingFromLms, lms * inv);
+  return vec3(y, rgb.x, rgb.y);
+}
+
+vec3 f_yrgToLms(vec3 yrg) {
+  vec3 lms = mulv(f_lmsFromGrading, vec3(yrg.y, yrg.z, 1.0 - yrg.y - yrg.z));
+  float denom = 0.68990272 * lms.x + 0.34832189 * lms.y;
+  float a = denom == 0.0 ? 0.0 : yrg.x / denom;
+  return lms * a;
+}
+
+// Ych as (y, c, cos h, sin h): rgb_to_ych, ych_to_rgb.
+vec4 f_toYch(vec3 rgb, vec3 toLms[3]) {
+  vec3 yrg = f_lmsToYrg(mulv(toLms, rgb));
+  float r = yrg.y - f_white.x;
+  float g = yrg.z - f_white.y;
+  float c = sqrt(r * r + g * g);
+  return c != 0.0 ? vec4(yrg.x, c, r / c, g / c) : vec4(yrg.x, c, 1.0, 0.0);
+}
+
+vec3 f_fromYch(vec4 ych, vec3 fromLms[3]) {
+  vec3 yrg = vec3(ych.x, ych.y * ych.z + f_white.x, ych.y * ych.w + f_white.y);
+  return mulv(fromLms, f_yrgToLms(yrg));
+}
+
+float f_rowDenom(vec3 k, float cosH, float sinH) {
+  return k.x * (0.97938144 * cosH + 0.39175258 * sinH) + k.y * (0.020618557 * cosH + 0.6082474 * sinH) -
+    k.z * (cosH + sinH);
+}
+
+float f_clipWhiteRaw(vec3 k, float target, float y, float cosH, float sinH) {
+  float denomY = f_rowDenom(k, cosH, sinH);
+  float denomTarget = target * (0.6828598 * cosH + 0.48213706 * sinH);
+  if (denomY == 0.0) return F_MAX;
+  if (y <= denomTarget / denomY) return F_MAX;
+  float denominator = y * denomY - denomTarget;
+  float numerator = -0.42750688 * (y * (k.x + 0.85649235 * k.y + 0.55499596 * k.z) - 0.98823775 * target);
+  return numerator / denominator;
+}
+
+float f_clipWhite(vec3 k, float target, float y, float cosH, float sinH) {
+  float maxY = f_y2006 * target;
+  float deltaY = max(maxY - y, 0.0);
+  float maxChroma = deltaY < 1e-3
+    ? deltaY / (1e-3 * maxY) * f_clipWhiteRaw(k, target, f_oneMinusEps * maxY, cosH, sinH)
+    : f_clipWhiteRaw(k, target, y, cosH, sinH);
+  return maxChroma >= 0.0 ? maxChroma : F_MAX;
+}
+
+float f_clipBlack(vec3 k, float cosH, float sinH) {
+  float denominator = f_rowDenom(k, cosH, sinH);
+  if (denominator == 0.0) return F_MAX;
+  float numerator = -0.42750688 * (k.x + 0.85649235 * k.y + 0.55499596 * k.z);
+  float maxChroma = numerator / denominator;
+  return maxChroma >= 0.0 ? maxChroma : F_MAX;
+}
+
+vec4 f_desaturate(vec4 original, vec4 fin) {
+  float chromaOriginal = original.y * original.x;
+  float chromaFinal = fin.y * fin.x;
+  if (fin.x > original.x && chromaOriginal < chromaFinal) chromaFinal = (chromaOriginal + chromaFinal) / 2.0;
+  fin.y = fin.x > 0.0 ? max(chromaFinal / fin.x, 0.0) : 0.0;
+  return fin;
+}
+
+vec4 f_gamutCheckYrg(vec4 ych) {
+  float r = ych.y * ych.z + f_white.x;
+  float g = ych.y * ych.w + f_white.y;
+  float maxC = ych.y;
+  if (r < 0.0) maxC = min(maxC, -f_white.x / ych.z);
+  if (g < 0.0) maxC = min(maxC, -f_white.y / ych.w);
+  if (r + g > 1.0) maxC = min(maxC, f_rgLimit / (ych.z + ych.w));
+  ych.y = maxC;
+  return ych;
+}
+
+vec3 f_gamutCheckRgb(vec4 ych) {
+  vec3 rgb = f_fromYch(ych, f_lmsToDisplay);
+  float w = f_displayWhite;
+  if (rgb.x >= 0.0 && rgb.x <= w && rgb.y >= 0.0 && rgb.y <= w && rgb.z >= 0.0 && rgb.z <= w) return rgb;
+  float offset = max(-min(min(rgb.x, rgb.y), rgb.z), 0.0);
+  vec3 brightened = rgb + offset;
+  float yBrightened = f_toYch(brightened, f_displayToLms).x;
+  float y = clamp((ych.x + yBrightened) / 2.0, f_y2006 * f_displayBlack, f_y2006 * w);
+  float chroma = ych.y;
+  for (int i = 0; i < 3; i++) {
+    chroma = min(min(chroma, f_clipWhite(f_lmsToDisplay[i], w, y, ych.z, ych.w)), f_clipBlack(f_lmsToDisplay[i], ych.z, ych.w));
+  }
+  return clamp(f_fromYch(vec4(y, chroma, ych.z, ych.w), f_lmsToDisplay), 0.0, w);
+}
+
+// Filmic::apply_compressed.
+vec3 f_apply(vec3 compressed) {
+  vec4 original = f_toYch(compressed, f_toLms);
+  vec3 rendering = mulv(f_inset, compressed);
+  rendering = vec3(f_curveAt(rendering.x), f_curveAt(rendering.y), f_curveAt(rendering.z));
+  vec3 o = mulv(f_outset, rendering);
+  vec4 fin = f_toYch(o, f_toLms);
+  float chromaFinal = min(original.y, fin.y);
+  float b = f_betaHue;
+  float rMix = b * original.y * original.z + (1.0 - b) * chromaFinal * fin.z;
+  float gMix = b * original.y * original.w + (1.0 - b) * chromaFinal * fin.w;
+  float norm = sqrt(rMix * rMix + gMix * gMix);
+  float cosH = norm > 1e-9 ? rMix / norm : original.z;
+  float sinH = norm > 1e-9 ? gMix / norm : original.w;
+  fin.y = chromaFinal;
+  vec4 reference = vec4(original.x, original.y, cosH, sinH);
+  fin.z = cosH;
+  fin.w = sinH;
+  fin.x = clamp(fin.x, f_y2006 * f_displayBlack, f_y2006 * f_displayWhite);
+  return f_gamutCheckRgb(f_gamutCheckYrg(f_desaturate(reference, fin)));
+}
+
+float e_encode(float v) {
+  return texelFetch(e_table, rowAt(bitsIndex(v, e_min, e_shift, e_minKey, e_len)), 0).r;
+}
+
 vec4 o_output(vec3 c) {
   vec3 f = o_prepare(c);
-  if (max3(f) > o_max) return vec4(0.0);
-  return vec4(floor(o_lut(f) * 255.0 + 0.5) / 255.0, 1.0);
+  if (o_hasTable && max3(f) <= o_max) return vec4(floor(o_lut(f) * 255.0 + 0.5) / 255.0, 1.0);
+  vec3 lin = f_apply(f);
+  return vec4(vec3(e_encode(lin.x), e_encode(lin.y), e_encode(lin.z)) / 255.0, 1.0);
 }
 `;
 
-function bindOutput({ gl, uniform, table }: BindContext, o: FilmicTableOutput) {
-  gl.uniform1i(uniform('o_table'), table(o.table, 'rgb16ui3d', o.size));
-  gl.uniform3fv(uniform('o_luma'), f32(o.luma));
-  gl.uniform1i(uniform('o_size'), o.size);
-  gl.uniform1f(uniform('o_lo'), o.lo);
-  gl.uniform1f(uniform('o_scale'), o.scale);
-  gl.uniform1f(uniform('o_max'), o.lutMax);
+// point.rs: PointOps::encode without filmic.
+const LINEAR = `
+uniform vec3 l_toOutput[3];
+uniform sampler2D e_table;
+uniform uint e_shift;
+uniform uint e_minKey;
+uniform float e_min;
+uniform int e_len;
+
+float e_encode(float v) {
+  return texelFetch(e_table, rowAt(bitsIndex(v, e_min, e_shift, e_minKey, e_len)), 0).r;
+}
+
+vec4 o_output(vec3 c) {
+  vec3 o = clamp(mulv(l_toOutput, c), 0.0, 1.0);
+  return vec4(vec3(e_encode(o.x), e_encode(o.y), e_encode(o.z)) / 255.0, 1.0);
+}
+`;
+
+function bindEncode(ctx: BindContext, e: BitsTable) {
+  ctx.gl.uniform1i(ctx.uniform('e_table'), ctx.table(e.table, 'r32f'));
+  ctx.gl.uniform1ui(ctx.uniform('e_shift'), e.shift);
+  ctx.gl.uniform1ui(ctx.uniform('e_minKey'), e.minKey);
+  ctx.gl.uniform1f(ctx.uniform('e_min'), e.min);
+  ctx.gl.uniform1i(ctx.uniform('e_len'), e.len);
+}
+
+function bindOutput(ctx: BindContext, o: Output) {
+  const { gl, uniform, table } = ctx;
+  bindEncode(ctx, o.encode);
+  if (o.kind === 'linear') {
+    gl.uniform3fv(uniform('l_toOutput'), f32(o.toOutput));
+    return;
+  }
+  const lut = o.lut;
+  gl.uniform1i(uniform('o_hasTable'), lut ? 1 : 0);
+  // A usampler3D must point at an integer 3D texture: without a table, the unit stays
+  // one of its own, never read.
+  gl.uniform1i(uniform('o_table'), lut ? table(lut.table, 'rgb16ui3d', lut.size) : UNUSED_UINT3D_UNIT);
+  gl.uniform3fv(uniform('o_luma'), f32(o.filmic.luma));
+  gl.uniform1i(uniform('o_size'), lut?.size ?? 2);
+  gl.uniform1f(uniform('o_lo'), lut?.lo ?? 0);
+  gl.uniform1f(uniform('o_scale'), lut?.scale ?? 1);
+  gl.uniform1f(uniform('o_max'), lut?.lutMax ?? 0);
+  const f = o.filmic;
+  gl.uniform3fv(uniform('f_inset'), f32(f.inset));
+  gl.uniform3fv(uniform('f_outset'), f32(f.outset));
+  gl.uniform3fv(uniform('f_toLms'), f32(f.toLms));
+  gl.uniform3fv(uniform('f_lmsToDisplay'), f32(f.lmsToDisplay));
+  gl.uniform3fv(uniform('f_displayToLms'), f32(f.displayToLms));
+  gl.uniform3fv(uniform('f_gradingFromLms'), f32(f.gradingFromLms));
+  gl.uniform3fv(uniform('f_lmsFromGrading'), f32(f.lmsFromGrading));
+  gl.uniform1f(uniform('f_betaHue'), f.betaHue);
+  gl.uniform1f(uniform('f_displayBlack'), f.displayBlack);
+  gl.uniform1f(uniform('f_displayWhite'), f.displayWhite);
+  gl.uniform2fv(uniform('f_white'), f32(f.white));
+  gl.uniform1f(uniform('f_y2006'), f.y2006);
+  gl.uniform1f(uniform('f_rgLimit'), f.rgLimit);
+  gl.uniform1f(uniform('f_oneMinusEps'), f.oneMinusEps);
+  gl.uniform1f(uniform('f_one'), 1);
+  gl.uniform1i(uniform('f_curve'), table(o.curve.table, 'r32f'));
+  gl.uniform1ui(uniform('f_cShift'), o.curve.shift);
+  gl.uniform1ui(uniform('f_cMinKey'), o.curve.minKey);
+  gl.uniform1f(uniform('f_cMin'), o.curve.min);
+  gl.uniform1i(uniform('f_cLen'), o.curve.len);
 }
 
 // --- Programs ---
@@ -787,7 +1009,7 @@ export function programKey(d: Description): string {
 export function fragmentSource(d: Description): string {
   const steps = d.steps.map((s, i) => STEPS[s.kind].glsl.replaceAll('$', prefix(i))).join('');
   const calls = d.steps.map((_, i) => `  c = ${prefix(i)}apply(c);\n`).join('');
-  return `${HEADER}${steps}${FILMIC_TABLE}
+  return `${HEADER}${steps}${d.output.kind === 'filmic' ? FILMIC : LINEAR}
 void main() {
   vec3 c = texelFetch(u_spatial, ivec2(gl_FragCoord.xy), 0).rgb;
 ${calls}  outColor = o_output(c);

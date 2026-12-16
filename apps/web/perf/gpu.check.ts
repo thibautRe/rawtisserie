@@ -72,31 +72,53 @@ test('the GPU renders what the CPU does', (t) => {
       continue;
     }
     t.diagnostic(
-      `${o.name}: ${o.differing} of ${o.pixels} pixels differ (by ${o.max} at most), ${o.patched} from the CPU;` +
+      `${o.name}: ${o.differing} of ${o.pixels} pixels differ (by ${o.max} at most);` +
         ` GPU ${o.gpuMs.toFixed(1)} ms, CPU ${o.cpuMs.toFixed(1)} ms`,
     );
-    if (exact ? o.differing > 0 : o.max > 1 || o.differing > o.pixels * 0.001)
+    // A GPU that fuses multiply-adds (Metal) rounds a few pixels to the next level;
+    // synthetic pixels sit on levels' edges more often than a photo's.
+    const share = o.name.endsWith('(synthetic)') ? 0.005 : 0.001;
+    if (exact ? o.differing > 0 : o.max > 1 || o.differing > o.pixels * share)
       failures.push(`${o.name}: ${o.differing} pixels differ, by up to ${o.max}`);
   }
   assert.deepEqual(failures, [], exact ? 'SwiftShader must give the CPU’s bytes' : 'at most one level off');
 });
 
 test('colour calibration and colour balance run on the GPU, whatever their settings', () => {
-  const mixers = outcomes.filter((o) => /^(calibration|colour balance)/.test(o.name));
+  const mixers = outcomes.filter(
+    (o) => /^(calibration|colour balance)/.test(o.name) && !o.name.endsWith('(synthetic)'),
+  );
   assert.equal(mixers.length, 15);
   for (const o of mixers) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 
 test('colour primaries and the tone curve run on the GPU, every way they read', () => {
-  const curves = outcomes.filter((o) => /^(colour primaries|tone curve)/.test(o.name));
+  const curves = outcomes.filter(
+    (o) => /^(colour primaries|tone curve)/.test(o.name) && !o.name.endsWith('(synthetic)'),
+  );
   assert.equal(curves.length, 12);
   for (const o of curves) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 
+test('every case runs on synthetic pixels too', () => {
+  const photos = outcomes.filter((o) => !o.refusal && !o.name.endsWith('(synthetic)'));
+  for (const o of photos)
+    assert.ok(
+      outcomes.some((s) => s.name === `${o.name} (synthetic)`),
+      o.name,
+    );
+});
+
 test('the starting recipe runs on the GPU', () => {
-  const starting = outcomes.filter((o) => o.name.startsWith('starting recipe'));
+  const starting = outcomes.filter((o) => o.name.startsWith('starting recipe') && !o.name.endsWith('(synthetic)'));
   assert.equal(starting.length, 4);
   for (const o of starting) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
-  const past = starting.find((o) => o.name.includes('+8 EV'))!;
-  assert.ok(past.patched > 0, 'highlights past filmic’s table are filled in by the CPU');
+});
+
+test('filmic runs on the GPU exactly too, and the output without it', () => {
+  const filmic = outcomes.filter(
+    (o) => /^(filmic exactly|without filmic)/.test(o.name) && !o.name.endsWith('(synthetic)'),
+  );
+  assert.equal(filmic.length, 9);
+  for (const o of filmic) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });

@@ -389,10 +389,12 @@ documentation site) are in docs/guide/.
   covered gets parity cases in `perf/gpu/parity.ts`, one per part. Compilers fold
   constants Rust doesn't (`x / 3.0`, `x * (1.0 / y)`): such constants come in as
   uniforms (`docs/PERFORMANCE.md` has how to find which). Every sampler a program
-  declares is set on every bind (`UNUSED_UNIT` when unused). `npm run test:gpu -w @rawtisserie/web`
+  declares is set on every bind (`UNUSED_UNIT`, `UNUSED_UINT3D_UNIT` when unused). `npm run test:gpu -w @rawtisserie/web`
   requires the CPU's bytes on SwiftShader (CI) and one level at most on a GPU
-  (`ANGLE=metal`). Pixels it can't do (past filmic's table) come back with alpha 0 and
-  the CPU fills them (`GpuPass::patch`). The developer re-renders at up to 60 frames a
+  (`ANGLE=metal`), on the photo and on synthetic pixels (`renderOnCpu`), which reach the
+  gamut's edges. A constant Rust computes (`180.0 / PI`) comes from Rust, never retyped
+  as a literal. Filmic runs exactly when it has no table (its drags) or a pixel is past
+  it. The developer re-renders at up to 60 frames a
   second then: `useRenderLoop` presents frames placed like the shown one without a
   React commit (`present`), keep it that way.
 - Any module folds to its header by its title (`Module`'s `fold`, `InstanceView.folded`;
