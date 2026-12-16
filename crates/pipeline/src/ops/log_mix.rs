@@ -10,7 +10,8 @@
 //! linear mix's luminance, then blended with the linear mix by the amount, 0 … 1.
 //!
 //! Grey is equal channels here: a mix in a space where it isn't (colour calibration's
-//! CAT16) reads `c / g` with `M · diag(g)`, `g` the grey there, which mixes the same.
+//! CAT16) reads `c / g` with `M · diag(g)`, `g` the grey there (the white its adaptation lands on),
+//! which mixes the same.
 //!
 //! A row whose sum isn't positive (it sends grey to black or below) stays linear. A
 //! channel is read at least 2⁻¹⁰ of the brightest one, so near-black channels keep the

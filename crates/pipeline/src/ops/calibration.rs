@@ -271,9 +271,15 @@ impl CalibrationStage {
                 Adaptation::None => (color::IDENTITY, xyz_from_rgb),
                 _ => (mul(&diag(scale), &mul(&to_space, &xyz_from_rgb)), from_space),
             };
-            // Read relative to where grey lands in the mix's space, so that greys mix
-            // as in the linear mix (`log_mix::mix` takes equal channels for grey).
-            let g = mul_vec(&before, [1.0; 3]).map(|v| if v.abs() > 1e-6 { v } else { 1.0 });
+            // Read relative to grey in the mix's space, so that greys mix as in the
+            // linear mix (`log_mix::mix` takes equal channels for grey). Grey there is
+            // the white the adaptation lands on, not the input's equal channels: those
+            // are the illuminant's colour, far from grey for a light far from D65.
+            let g = match adaptation {
+                Adaptation::None => [1.0; 3],
+                _ => mul_vec(&to_space, white),
+            }
+            .map(|v| if v.abs() > 1e-6 { v } else { 1.0 });
             let before = mul(&diag(g.map(|v| 1.0 / v)), &before);
             LogMix { before, mix: mul(&mix, &diag(g)), after, amount, y: after[1] }
         });
@@ -683,9 +689,24 @@ mod tests {
         let (a, b) = (lin.apply(green), log.apply(green));
         assert!(a[0] < 0.0 && b[0] > 0.0, "{a:?} {b:?}");
         assert!((color::luminance(a) - color::luminance(b)).abs() < 1e-4, "{a:?} {b:?}");
-        // In CAT16 too: greys as the linear mix.
-        let cat = |amount: f32| stage(|p| (p.green, p.log_mix) = ([0.2, 0.8, 0.0], amount));
-        assert!(approx(cat(1.0).apply(grey), cat(0.0).apply(grey), 1e-5));
+        // In CAT16 too: greys as the linear mix. A grey of the scene is the
+        // illuminant's colour, which the adaptation makes neutral; under a warm light,
+        // equal channels are a blue, which the log mix reads as a colour.
+        for (illuminant, temperature) in
+            [(Illuminant::AsShot, 6504.0), (Illuminant::BlackBody, 2400.0), (Illuminant::Daylight, 2740.0)]
+        {
+            let cat = |amount: f32| {
+                stage(|p| {
+                    (p.illuminant, p.temperature) = (illuminant, temperature);
+                    (p.green, p.log_mix) = ([0.2, 0.8, 0.0], amount);
+                })
+            };
+            let p = ColorCalibration { illuminant, temperature, ..Default::default() };
+            let [x, y] = illuminant_xy(&p, Some(black_body_xy(3200.0).unwrap()));
+            let lit = mul_vec(&color::rec2020_from_xyz(), [0.3 * x / y, 0.3, 0.3 * (1.0 - x - y) / y]);
+            let (a, b) = (cat(1.0).apply(lit), cat(0.0).apply(lit));
+            assert!(approx(a, b, 1e-4), "{illuminant:?} {temperature}: {a:?} {b:?}");
+        }
         // Off without a mix.
         let p = ColorCalibration { log_mix: 1.0, ..Default::default() };
         assert!(CalibrationStage::new(&p, None).is_some_and(|s| s.log_mix.is_none()));

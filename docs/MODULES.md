@@ -58,7 +58,8 @@ changes nothing, and a channel near zero stays near zero instead of going negati
 result is scaled to the linear mix's luminance, then blended with it by `logMix`. Channels
 are read at least 2⁻¹⁰ of the brightest one; a row that sends grey to black or below stays
 linear. Calibration mixes in the adaptation's space, where grey isn't equal channels, so
-it reads `c / g` with `M · diag(g)`, `g` the grey there. Colour balance blends its ranges'
+it reads `c / g` with `M · diag(g)`, `g` the grey there: the white the adaptation lands
+on, not where the input's equal channels go (under another light, that's its colour). Colour balance blends its ranges'
 amounts by their weights, as it blends their matrices, and reads only its ranges' mixes
 in log: the adaptation to a range's light stays linear (a change of light, which a log
 reading wouldn't neutralise), so a temperature renders the same at any amount. Log is the
