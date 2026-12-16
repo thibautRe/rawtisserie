@@ -341,9 +341,19 @@ test('colour primaries: a colour is picked, edited and removed; one is added in 
 });
 
 test('on a Display P3 screen the image is rendered for P3 and looks the same; the picker reads sRGB', async () => {
-  /** A fresh page on the photo, in `b`: the image's place, its screenshot, readouts. */
-  const open = async (b: Browser) => {
+  /**
+   * A fresh page on the photo, on a P3 screen: the image's screenshot, readouts. With
+   * `srgb`, the page is told the screen isn't wide-gamut, so it renders sRGB: the
+   * reference, through the same display (screenshots are in the display's space on
+   * Linux, sRGB on macOS).
+   */
+  const open = async (b: Browser, srgb: boolean) => {
     const p = await b.newPage({ viewport: { width: 1600, height: 1000 } });
+    if (srgb)
+      await p.addInitScript(() => {
+        const real = window.matchMedia.bind(window);
+        window.matchMedia = (query: string) => real(query.includes('color-gamut') ? 'not all' : query);
+      });
     p.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
     await p.route('**/api/**', (route) => route.fulfill({ status: 401, json: { error: 'unauthenticated' } }));
     await p.goto(`http://localhost:${PORT}/develop`);
@@ -369,10 +379,10 @@ test('on a Display P3 screen the image is rendered for P3 and looks the same; th
   };
   const p3Browser = await chromium.launch({ channel: 'chromium', args: ['--force-color-profile=display-p3-d65'] });
   try {
-    const [srgb, p3] = [await open(browser), await open(p3Browser)];
+    const [srgb, p3] = [await open(p3Browser, true), await open(p3Browser, false)];
     assert.ok(!srgb.gamut && p3.gamut);
-    // Screenshots are sRGB: the P3 render, shown as P3, looks as the sRGB one does
-    // (inside sRGB's gamut). Shown as sRGB (its tag lost) it looks duller.
+    // The P3 render, shown as P3, looks as the sRGB one does (inside sRGB's gamut).
+    // Shown as sRGB (its tag lost) it looks duller.
     const mean = await page.evaluate(
       async ([x, y]) => {
         const decode = async (png: string) => {
