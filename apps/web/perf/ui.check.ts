@@ -1,5 +1,5 @@
 /**
- * The `/ui` page renders in every colour mode (deep: the entry pages'), with the app's fonts,, without errors. With
+ * The `/ui` page renders in every look (deep and paper: the entry pages'), with the app's fonts,, without errors. With
  * `UI_SHOTS=dir`, saves a screenshot of the whole page in each.
  *
  *   npm run test:ui -w @rawtisserie/web
@@ -28,7 +28,7 @@ after(async () => {
   await server?.close();
 });
 
-for (const mode of ['dark', 'light', 'deep'])
+for (const mode of ['dark', 'light', 'deep', 'paper'])
   test(`/ui, ${mode}`, async () => {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     const errors: string[] = [];
@@ -48,10 +48,15 @@ for (const mode of ['dark', 'light', 'deep'])
         .fontFamily,
       numeric: getComputedStyle(document.querySelector('[aria-label^="Exposure:"]')!).fontFamily,
     }));
-    // Deep is dark mode with darker colours over it.
-    assert.equal(look.dark, mode !== 'light');
+    // Deep and paper are dark and light mode with the entry pages' colours over them.
+    assert.equal(look.dark, mode === 'dark' || mode === 'deep');
     assert.equal(look.deep, mode === 'deep');
-    assert.equal(look.bg, { dark: 'rgb(59, 59, 59)', deep: 'rgb(27, 26, 25)', light: 'rgb(247, 245, 242)' }[mode]);
+    assert.equal(
+      look.bg,
+      { dark: 'rgb(59, 59, 59)', deep: 'rgb(27, 26, 25)', light: 'rgb(179, 179, 179)', paper: 'rgb(247, 245, 242)' }[
+        mode
+      ],
+    );
     assert.match(look.body, /Geologica/);
     assert.match(look.heading, /Geologica/);
     assert.match(look.label, /Geologica/);

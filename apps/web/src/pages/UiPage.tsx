@@ -281,8 +281,8 @@ const COLOURS = [
 export function UiPage() {
   const [params, setParams] = useSearchParams();
   const given = params.get('mode');
-  // Deep is the entry pages' darker look (`lib/documentLook.ts`).
-  const mode = given === 'light' || given === 'deep' ? given : 'dark';
+  // Deep and paper are the entry pages' looks (`lib/documentLook.ts`).
+  const mode = given === 'light' || given === 'deep' || given === 'paper' ? given : 'dark';
   const setParam = (key: string, value: string | null) =>
     setParams(
       (p) => {
@@ -335,7 +335,8 @@ export function UiPage() {
                 items={[
                   { value: 'dark', label: 'Dark' },
                   { value: 'light', label: 'Light' },
-                  { value: 'deep', label: 'Deep (entry pages)' },
+                  { value: 'deep', label: 'Deep' },
+                  { value: 'paper', label: 'Paper' },
                 ]}
               />
             </SegmentGroup.Root>
@@ -471,7 +472,7 @@ export function UiPage() {
 
         <Block
           title="Colours"
-          guide="Neutral greys around #444, a few steps apart: dark enough to rest the eye, light enough that it doesn't misjudge exposure and saturation as next to black. Photos should be the only colourful thing on screen; orange is the one accent. The entry pages (landing, sign-in, sign-up) keep a deeper, slightly warm dark (Deep above), and the app fades from it."
+          guide="Neutral greys around #444, a few steps apart: dark enough to rest the eye, light enough that it doesn't misjudge exposure and saturation as next to black. Photos should be the only colourful thing on screen; orange is the one accent. Light mode is the same in neutral light greys; each device follows the system or its setting. The entry pages (landing, sign-in, sign-up) keep warmer looks of their own, Deep and Paper above, which the app fades from."
         >
           <Grid templateColumns="repeat(auto-fill, minmax(11rem, 1fr))" gap="3">
             {COLOURS.map(([token, use]) => (
@@ -979,13 +980,7 @@ export function UiPage() {
           </HStack>
           <Example label="film roll (loupe, with badges)">
             <Box borderRadius="l2" overflow="hidden" borderWidth="1px">
-              <FilmRoll
-                items={SAMPLE_PHOTOS.map(([, p]) => p)}
-                current={roll}
-                onSelect={(_, i) => setRoll(i)}
-                badges
-                dark
-              />
+              <FilmRoll items={SAMPLE_PHOTOS.map(([, p]) => p)} current={roll} onSelect={(_, i) => setRoll(i)} badges />
             </Box>
           </Example>
         </Block>

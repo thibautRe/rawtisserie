@@ -9,7 +9,7 @@ import { setOriginalsUser } from './api/originals.ts';
 import type { User } from '@rawtisserie/api';
 import { Toaster } from './components/toaster.tsx';
 import { APP_TITLE } from './landing/copy.ts';
-import { markLookShown, registerLookColors } from './lib/documentLook.ts';
+import { markLookShown, registerLookColors, startLook } from './lib/documentLook.ts';
 import { router } from './router.tsx';
 import { system } from './theme.ts';
 
@@ -28,6 +28,7 @@ queryClient.getQueryCache().subscribe(({ query }) => {
 document.title = APP_TITLE;
 
 registerLookColors();
+startLook();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

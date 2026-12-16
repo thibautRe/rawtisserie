@@ -2,6 +2,22 @@
 <html lang="en" class="dark" style="color-scheme: dark">
   <head>
     <meta charset="UTF-8" />
+    <!-- The app's look on this device (lib/documentLook.ts: the system's, or the setting kept
+         in localStorage), before anything is drawn. Not on the landing page: it sets its own. -->
+    <script>
+      (function () {
+        var h = document.documentElement;
+        if (h.hasAttribute('data-landing')) return;
+        var a = null;
+        try {
+          a = localStorage.getItem('appearance');
+        } catch (e) {}
+        var m =
+          a === 'light' || a === 'dark' ? a : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        h.className = m;
+        h.style.colorScheme = m;
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"

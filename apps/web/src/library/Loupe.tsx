@@ -22,7 +22,6 @@ import {
   Stack,
   Switch,
   Text,
-  Theme,
 } from '@chakra-ui/react';
 import {
   Check,
@@ -355,7 +354,7 @@ export function Loupe({
             bg={LABEL_COLORS[label]}
             opacity={photo.colorLabel === label ? 1 : 0.3}
             borderWidth={photo.colorLabel === label ? '2px' : 0}
-            borderColor="white"
+            borderColor="fg"
           />
         </Center>
       ))}
@@ -365,9 +364,9 @@ export function Loupe({
   const loupe = (
     <Flex
       direction="column"
-      // The panels' grey around the photo, its bars and film roll on it too.
+      // The panels' grey around the photo, its bars and film roll on it too (the app's look).
       bg="bg.panel"
-      color="white"
+      color="fg"
       userSelect="none"
       {...(details ? { h: '100dvh', position: 'relative' } : { position: 'fixed', inset: '0', zIndex: 'modal' })}
     >
@@ -377,14 +376,14 @@ export function Loupe({
           <Text fontWeight="medium" truncate>
             {photo.filename}
             {photo.versionCount > 1 && (
-              <Text as="span" color="whiteAlpha.900">
+              <Text as="span" color="fg.muted">
                 {' '}
                 · {photo.versionName ?? `Version ${photo.versionIndex}`}
               </Text>
             )}
           </Text>
           <Text
-            color="whiteAlpha.900"
+            color="fg.muted"
             textStyle="sm"
             whiteSpace="nowrap"
             fontFamily="numeric"
@@ -397,7 +396,7 @@ export function Loupe({
             <Button
               size="sm"
               variant="ghost"
-              color="whiteAlpha.900"
+              color="fg.muted"
               minW="12"
               px="2"
               fontFamily="numeric"
@@ -413,7 +412,7 @@ export function Loupe({
           {narrow ? (
             <Menu.Root positioning={{ placement: 'bottom-end' }}>
               <Menu.Trigger asChild>
-                <IconButton size="sm" variant="ghost" color="white" aria-label="Loupe options" title="Loupe options">
+                <IconButton size="sm" variant="ghost" color="fg" aria-label="Loupe options" title="Loupe options">
                   <EllipsisVertical />
                 </IconButton>
               </Menu.Trigger>
@@ -472,7 +471,7 @@ export function Loupe({
               <IconButton
                 size="sm"
                 variant={compared ? 'subtle' : 'ghost'}
-                color="white"
+                color="fg"
                 aria-label="Compare side by side (C)"
                 aria-pressed={compared}
                 title={
@@ -488,7 +487,7 @@ export function Loupe({
               <IconButton
                 size="sm"
                 variant={showFocus ? 'subtle' : 'ghost'}
-                color="white"
+                color="fg"
                 aria-label="Show where the photo is in focus (F)"
                 aria-pressed={showFocus}
                 title="Show where the photo is in focus (F)"
@@ -497,14 +496,7 @@ export function Loupe({
                 <Focus />
               </IconButton>
               {onDevelop && (
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  color="white"
-                  aria-label="Develop (D)"
-                  title="Develop (D)"
-                  asChild
-                >
+                <IconButton size="sm" variant="ghost" color="fg" aria-label="Develop (D)" title="Develop (D)" asChild>
                   <Link to={developPath(scope, photo.id)}>
                     <Aperture />
                   </Link>
@@ -513,7 +505,7 @@ export function Loupe({
               <IconButton
                 size="sm"
                 variant="ghost"
-                color="white"
+                color="fg"
                 aria-label="Hide the details (I)"
                 title="Hide the details (I)"
                 onClick={() => setShowInfo(false)}
@@ -525,7 +517,7 @@ export function Loupe({
           <IconButton
             size="sm"
             variant="ghost"
-            color="white"
+            color="fg"
             aria-label="Close (Esc)"
             title="Close (Esc)"
             onClick={() => onClose(photo.id)}
@@ -621,14 +613,14 @@ export function Loupe({
           progress={`${id}/${tilesLoaded}`}
         />
         {!photo.thumbUrl && !photo.previewUrl && (
-          <Text position="absolute" inset="0" display="grid" placeItems="center" color="whiteAlpha.900">
+          <Text position="absolute" inset="0" display="grid" placeItems="center" color="fg.muted">
             {photo.renderStatus === 'failed' ? 'This photo could not be developed.' : 'Developing…'}
           </Text>
         )}
       </Box>
 
       {showInfo && (
-        <FilmRoll items={roll} current={index} onRange={onRollRange} onSelect={(p) => setId(p.id)} badges dark />
+        <FilmRoll items={roll} current={index} onRange={onRollRange} onSelect={(p) => setId(p.id)} badges bare />
       )}
       {showInfo && (
         <HStack
@@ -650,7 +642,7 @@ export function Loupe({
                       key={n}
                       size={BAR_SIZE}
                       variant="ghost"
-                      color={n <= photo.rating ? 'orange.300' : 'whiteAlpha.800'}
+                      color={n <= photo.rating ? 'orange.300' : 'fg.subtle'}
                       aria-label={`${n} star${n === 1 ? '' : 's'}`}
                       onClick={() => change({ rating: photo.rating === n ? 0 : n })}
                     >
@@ -665,7 +657,7 @@ export function Loupe({
                   size={BAR_SIZE}
                   variant={photo.flag === 'picked' ? 'solid' : 'ghost'}
                   colorPalette="green"
-                  color={photo.flag === 'picked' ? undefined : 'whiteAlpha.900'}
+                  color={photo.flag === 'picked' ? undefined : 'fg.muted'}
                   aria-label="Pick (P)"
                   title="Pick (P)"
                   onClick={() => change({ flag: photo.flag === 'picked' ? null : 'picked' })}
@@ -676,7 +668,7 @@ export function Loupe({
                   size={BAR_SIZE}
                   variant={rejected ? 'solid' : 'ghost'}
                   colorPalette="red"
-                  color={rejected ? undefined : 'whiteAlpha.900'}
+                  color={rejected ? undefined : 'fg.muted'}
                   aria-label="Reject (X)"
                   title="Reject (X)"
                   onClick={() => change({ flag: rejected ? null : 'rejected' })}
@@ -687,14 +679,14 @@ export function Loupe({
               {!narrow && labels}
             </>
           )}
-          <Text color="white" truncate flex="1" flexBasis={{ base: 'full', md: 'auto' }} order={{ base: -1, md: 0 }}>
+          <Text color="fg" truncate flex="1" flexBasis={{ base: 'full', md: 'auto' }} order={{ base: -1, md: 0 }}>
             {exifLine(photo)}
           </Text>
           {details && (
             <IconButton
               size={TOUCH_SIZE}
               variant="ghost"
-              color="whiteAlpha.900"
+              color="fg.muted"
               aria-label="Scroll to the details"
               title="Scroll to the details"
               onClick={() => below.current?.scrollIntoView({ behavior: 'smooth' })}
@@ -742,8 +734,7 @@ export function Loupe({
     <Box position="fixed" inset="0" zIndex="modal" overflowY="auto" overscrollBehavior="contain" bg="bg.panel">
       {loupe}
       {/* A screen high at least, so scrolling to them brings them to the top, however short. */}
-      <Theme
-        appearance="dark"
+      <Box
         ref={below}
         data-loupe-details
         minH="100dvh"
@@ -751,7 +742,7 @@ export function Loupe({
         css={{ '& > aside': { width: 'full', borderWidth: 0 } }}
       >
         {details(photo)}
-      </Theme>
+      </Box>
     </Box>
   );
 }

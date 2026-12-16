@@ -13,6 +13,7 @@ import {
   Input,
   Menu,
   Portal,
+  SegmentGroup,
   Separator,
   Skeleton,
   Stack,
@@ -44,6 +45,7 @@ import { TabbedPage } from '../components/PageLayout.tsx';
 import { StorageBreakdown } from '../components/StorageMeter.tsx';
 import { toaster } from '../components/toaster.tsx';
 import { TRASH_PATH } from '../components/trash.tsx';
+import { type Appearance, setAppearance, useAppearance } from '../lib/documentLook.ts';
 import { formatBytes, formatDateTime } from '../lib/format.ts';
 
 /** The user's own settings: their account and password, their storage, and the trash. */
@@ -61,10 +63,11 @@ export function SettingsLayout() {
   );
 }
 
-/** Storage, account, other instances. */
+/** Appearance, storage, account, other instances. */
 export function ProfileSettings() {
   return (
     <Stack gap="6">
+      <AppearanceSection />
       <StorageSection />
       <AccountSection />
       <InstancesSection />
@@ -81,6 +84,35 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       </Card.Header>
       <Card.Body>{children}</Card.Body>
     </Card.Root>
+  );
+}
+
+const APPEARANCES: { value: Appearance; label: string }[] = [
+  { value: 'system', label: 'System' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'light', label: 'Light' },
+];
+
+/** Dark or light, on this device only (kept in the browser, `lib/documentLook.ts`). */
+function AppearanceSection() {
+  const appearance = useAppearance();
+  return (
+    <Section title="Appearance">
+      <Stack gap="2" align="flex-start">
+        <SegmentGroup.Root
+          size="sm"
+          value={appearance}
+          onValueChange={(e) => setAppearance(e.value as Appearance)}
+          aria-label="Appearance"
+        >
+          <SegmentGroup.Indicator />
+          <SegmentGroup.Items items={APPEARANCES} />
+        </SegmentGroup.Root>
+        <Text textStyle="sm" color="fg.muted">
+          On this device only. System follows its light or dark mode.
+        </Text>
+      </Stack>
+    </Section>
   );
 }
 

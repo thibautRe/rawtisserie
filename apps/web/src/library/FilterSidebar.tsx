@@ -383,6 +383,7 @@ function RangeInputs({
         size="xs"
         type="number"
         {...NUMERIC}
+        {...NO_SPINNER}
         placeholder={placeholder[0] != null ? String(placeholder[0]) : 'min'}
         value={search.params.get(min) ?? ''}
         onChange={(e) => search.set(min, e.target.value)}
@@ -392,6 +393,7 @@ function RangeInputs({
         size="xs"
         type="number"
         {...NUMERIC}
+        {...NO_SPINNER}
         placeholder={placeholder[1] != null ? String(placeholder[1]) : 'max'}
         value={search.params.get(max) ?? ''}
         onChange={(e) => search.set(max, e.target.value)}
@@ -402,6 +404,14 @@ function RangeInputs({
 
 /** Counts, dates and measurements: the numeric font. */
 const NUMERIC = { fontFamily: 'numeric', fontVariantNumeric: 'tabular-nums' } as const;
+
+/** Numbers typed, without the browser's spin buttons: dark blocks in a field this small. */
+const NO_SPINNER = {
+  css: {
+    MozAppearance: 'textfield',
+    '&::-webkit-inner-spin-button, &::-webkit-outer-spin-button': { WebkitAppearance: 'none', margin: 0 },
+  },
+} as const;
 
 export const LABEL_COLORS: Record<string, string> = {
   red: 'red.500',

@@ -2,7 +2,7 @@ import { type SystemConfig, createSystem, defaultConfig, defineConfig } from '@c
 import { collapsibleAnatomy, menuAnatomy, nativeSelectAnatomy } from '@chakra-ui/react/anatomy';
 import { PHOTO_CARD_CSS } from './library/photoCardCss.ts';
 import { ZEN_CSS } from './develop/zen.tsx';
-import { DARK_COLORS, LOOK_CSS } from './lib/documentLook.ts';
+import { LOOK_COLORS, LOOK_CSS } from './lib/documentLook.ts';
 
 const config = defineConfig({
   globalCss: {
@@ -12,9 +12,9 @@ const config = defineConfig({
     ...ZEN_CSS,
     ...LOOK_CSS,
   },
-  // The entry pages' deeper dark (`lib/documentLook.ts`): dark mode with `DARK_COLORS`' second
-  // values over it. (Declared after `dark`, so its blocks come after dark's and win.)
-  conditions: { deep: '.deep &' },
+  // The entry pages' looks (`lib/documentLook.ts`), over dark and light mode. (Declared after
+  // `dark` and `light`, so their blocks come after those and win.)
+  conditions: { deep: '.deep &', paper: '.paper &' },
   theme: {
     tokens: {
       fonts: {
@@ -30,24 +30,12 @@ const config = defineConfig({
     },
     semanticTokens: {
       colors: {
-        // Light values only: dark (and deep) are `DARK_COLORS`, merged in below.
-        // (Keep `_light` before `_dark`: Chakra emits condition blocks in first-seen order.)
-        // (Nested under `DEFAULT`: a `value` directly on `bg` would drop Chakra's other bg.* tokens.)
-        bg: {
-          DEFAULT: { value: { _light: '#f7f5f2' } },
-          panel: { value: { _light: '#ffffff' } },
-          muted: { value: { _light: '#eeebe6' } },
-          emphasized: { value: { _light: '#e2ded8' } },
-          nested: {
-            DEFAULT: { value: { _light: '#faf9f7' } },
-            on: { value: { _light: '#f3f1ed' } },
-          },
-        },
+        // The looks' colours are `LOOK_COLORS`, merged in below.
         // Developer surround: neutral middle grey (sRGB 119 ≈ L* 50) to judge exposure and colour.
         canvas: { value: { _light: '#777777', _dark: '#777777' } },
-        // Behind the library's photo cards (`bg.panel`): a step lighter, so the grid reads
-        // without the cards standing out hard.
-        gallery: { value: { _light: '#eeebe6', _dark: '#4f4f4f' } },
+        // Behind the library's photo cards (`bg.panel`): a step off them towards middle grey,
+        // so the grid reads without the cards standing out hard.
+        gallery: { value: { _light: '#a0a0a0', _dark: '#4f4f4f' } },
       },
     },
     recipes: {
@@ -97,20 +85,37 @@ const config = defineConfig({
 });
 
 type SemanticColors = NonNullable<NonNullable<SystemConfig['theme']>['semanticTokens']>['colors'];
-type Tree = { [key: string]: Tree | { _dark: string; _deep: string } };
+type Tree = { [key: string]: Tree | Record<string, string> };
 
-/** `DARK_COLORS` as semantic tokens, merged into the ones above and Chakra's (`_deep` after `_dark`). */
-const dark = defineConfig({
+/**
+ * `LOOK_COLORS` as semantic tokens, merged into Chakra's (`_deep` and `_paper` after `_light`
+ * and `_dark`), and softer shadows in dark mode (Chakra's are black at 64 %: hard edges on grey).
+ */
+const looks = defineConfig({
   theme: {
     semanticTokens: {
-      colors: Object.entries(DARK_COLORS).reduce<Tree>((tokens, [path, [dark, deep]]) => {
+      colors: Object.entries(LOOK_COLORS).reduce<Tree>((tokens, [path, [dark, deep, light, paper]]) => {
         let at = tokens;
         for (const key of path.split('.')) at = (at[key] ??= {}) as Tree;
-        at.value = { _dark: dark, _deep: deep };
+        at.value = { _light: light, _dark: dark, _deep: deep, _paper: paper };
         return tokens;
       }, {}) as SemanticColors,
+      shadows: {
+        xs: {
+          value: {
+            _dark: '0px 1px 1px {black/24}, 0px 0px 1px inset {colors.gray.300/12}',
+            _deep: '0px 1px 1px {black/64}, 0px 0px 1px inset {colors.gray.300/20}',
+          },
+        },
+        sm: {
+          value: {
+            _dark: '0px 1px 2px {black/24}, 0px 0px 1px inset {colors.gray.300/15}',
+            _deep: '0px 2px 4px {black/64}, 0px 0px 1px inset {colors.gray.300/30}',
+          },
+        },
+      },
     },
   },
 });
 
-export const system = createSystem(defaultConfig, config, dark);
+export const system = createSystem(defaultConfig, config, looks);

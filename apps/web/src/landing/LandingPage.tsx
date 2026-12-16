@@ -36,7 +36,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { LogoMark, Tagline, Wordmark } from '../components/Logo.tsx';
 import { useMe } from '../api/hooks.ts';
-import { useDocumentLook, useSystemLook } from '../lib/documentLook.ts';
+import { useDocumentLook, useEntryLook } from '../lib/documentLook.ts';
 import { useHomePath } from '../lib/homePath.ts';
 import { APP_TITLE, HEADLINE, INVITATION_FORM, LANDING_TITLE } from './copy.ts';
 import { showcasePath } from './handoff.ts';
@@ -56,7 +56,7 @@ const REPOSITORY = 'https://github.com/thibautRe/rawtisserie';
 
 export function LandingPage() {
   // The app is dark; the landing page follows the system, as visitors' sites do.
-  useDocumentLook(useSystemLook());
+  useDocumentLook(useEntryLook());
   useEffect(() => {
     document.title = LANDING_TITLE;
     return () => void (document.title = APP_TITLE);

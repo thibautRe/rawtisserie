@@ -25,7 +25,7 @@ export const FilmRoll = memo(function FilmRoll({
   onRange,
   onSelect,
   badges = false,
-  dark = false,
+  bare = false,
 }: {
   /** One slot per photo, undefined until it's in. */
   items: (Photo | undefined)[];
@@ -36,8 +36,8 @@ export const FilmRoll = memo(function FilmRoll({
   onSelect: (photo: Photo, index: number) => void;
   /** Rating, flag and colour label on each photo, as in the library's grid. */
   badges?: boolean;
-  /** On the loupe's black. */
-  dark?: boolean;
+  /** No bar of its own (border, background): on the loupe, in its colour. */
+  bare?: boolean;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ width: 0, left: 0 });
@@ -82,8 +82,8 @@ export const FilmRoll = memo(function FilmRoll({
       flexShrink={0}
       overflowX="auto"
       overflowY="hidden"
-      borderTopWidth={dark ? 0 : '1px'}
-      bg={dark ? undefined : 'bg.panel'}
+      borderTopWidth={bare ? 0 : '1px'}
+      bg={bare ? undefined : 'bg.panel'}
       scrollbarWidth="thin"
       onScroll={(e) => {
         const left = e.currentTarget.scrollLeft;
@@ -107,7 +107,7 @@ export const FilmRoll = memo(function FilmRoll({
                 left={left}
                 w={`${WIDTH}px`}
                 h={`${itemHeight}px`}
-                bg={dark ? 'whiteAlpha.100' : 'bg.muted'}
+                bg="bg.muted"
                 borderRadius="xs"
               />
             );
@@ -119,7 +119,6 @@ export const FilmRoll = memo(function FilmRoll({
               left={left}
               current={i === current}
               badges={badges}
-              dark={dark}
               onSelect={onSelect}
             />
           );
@@ -139,7 +138,6 @@ const RollItem = memo(function RollItem({
   left,
   current,
   badges,
-  dark,
   onSelect,
 }: {
   photo: Photo;
@@ -147,7 +145,6 @@ const RollItem = memo(function RollItem({
   left: string;
   current: boolean;
   badges: boolean;
-  dark: boolean;
   onSelect: (photo: Photo, index: number) => void;
 }) {
   return (
@@ -160,7 +157,7 @@ const RollItem = memo(function RollItem({
       display="flex"
       flexDirection="column"
       w={`${WIDTH}px`}
-      bg={dark ? 'whiteAlpha.100' : 'bg.muted'}
+      bg="bg.muted"
       borderRadius="xs"
       overflow="hidden"
       // Not dimmed: neighbours are there to compare brightness with. The current one is
@@ -168,7 +165,7 @@ const RollItem = memo(function RollItem({
       outline="2px solid"
       outlineColor={current ? 'orange.solid' : 'transparent'}
       outlineOffset="-2px"
-      _hover={current ? undefined : { outlineColor: dark ? 'whiteAlpha.600' : 'fg.muted' }}
+      _hover={current ? undefined : { outlineColor: 'fg.muted' }}
       title={photo.filename}
       aria-current={current || undefined}
       onClick={() => !current && onSelect(photo, index)}
@@ -176,7 +173,7 @@ const RollItem = memo(function RollItem({
       <Box w="full" h={`${HEIGHT}px`} flexShrink={0}>
         {photo.thumbUrl && <Image src={photo.thumbUrl} alt={photo.filename} w="full" h="full" objectFit="contain" />}
       </Box>
-      {badges && <PhotoBadges photo={photo} size="sm" dark={dark} />}
+      {badges && <PhotoBadges photo={photo} size="sm" />}
     </Box>
   );
 });

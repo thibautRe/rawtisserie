@@ -317,15 +317,18 @@ documentation site) are in docs/guide/.
   (curation, render state, `history_end`/`revision`) → `history_entries` (full recipe
   snapshots). The library lists versions; a web `Photo` is a version (`id` = version id,
   `photoId` = the file). Renders are keyed by version id.
-- Dark mode is neutral grey (panels #444, `DARK_COLORS` in `lib/documentLook.ts`), light
-  enough that the eye doesn't misjudge exposure and saturation as next to black. The entry
-  pages (landing, sign-in, sign-up: `EntryLayout`; legal pages) keep the older, deeper warm
-  dark: the `deep` look (`useDocumentLook('deep')`, the `deep` class, `_deep` in tokens),
-  which the server's landing page starts in too (`landingHtml`). Between deep and dark the
-  colours fade (registered `@property`s, transitioned on the document); the page the app
-  opens on starts in its own look. Use semantic tokens rather than fixed dark colours
-  (`whiteAlpha`, `#1b1a19`); a token that differs between the two goes into `DARK_COLORS`.
-  `/ui?mode=deep` shows the deep look.
+- Looks (`lib/documentLook.ts`): the app is dark or light by the device's setting (Settings'
+  Appearance, `localStorage`, the system's by default; `index.html` applies it before
+  drawing). Both are neutral greys as far from middle grey either way (panels #444 and
+  #aaa), so the eye doesn't misjudge exposure and saturation; `LOOK_COLORS` has them. The
+  entry pages (landing, sign-in, sign-up: `EntryLayout`; legal pages) keep warmer looks of
+  their own in each mode, `deep` and `paper` (`useEntryLook()`, classes and `_deep`/`_paper`
+  in tokens), which the server's landing page starts in too (`landingHtml`). Pages ask for a
+  look with `useDocumentLook`; between a mode's two looks the colours fade (registered
+  `@property`s), and the page the app opens on starts in its own. Use semantic tokens, never
+  fixed colours that assume a mode (`white`, `whiteAlpha` text, `#1b1a19`): only what sits
+  over a photo may. A token that differs between looks goes into `LOOK_COLORS`. `/ui`
+  shows every look (`?mode=`).
 - Chakra UI v3: in semantic tokens, declare `_light` before `_dark`. Chakra emits the
   condition blocks in first-seen order, and the `.dark` block must come last to win.
 - The pipeline is scene-referred linear Rec.2020 until tone mapping; spatial parameters

@@ -7,7 +7,7 @@ import { Box, Container, Flex, HStack, Link as ChakraLink } from '@chakra-ui/rea
 import { useEffect } from 'react';
 import { Link } from 'react-router';
 import { LogoMark, Wordmark } from '../components/Logo.tsx';
-import { useDocumentLook, useSystemLook } from '../lib/documentLook.ts';
+import { useDocumentLook, useEntryLook } from '../lib/documentLook.ts';
 import { APP_TITLE } from '../landing/copy.ts';
 import { Markdown } from './markdown.tsx';
 import { withOperator } from './operator.ts';
@@ -20,7 +20,7 @@ const DOCUMENTS = {
 } as const;
 
 export function LegalPage({ doc }: { doc: keyof typeof DOCUMENTS }) {
-  useDocumentLook(useSystemLook());
+  useDocumentLook(useEntryLook());
   const { title, source } = DOCUMENTS[doc];
   useEffect(() => {
     document.title = `${title} · RAWtisserie`;

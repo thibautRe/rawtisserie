@@ -67,14 +67,14 @@ export function LoupeCompare({
               outline="2px solid"
               outlineColor={current ? 'orange.solid' : 'transparent'}
               outlineOffset="-2px"
-              _hover={current ? undefined : { outlineColor: 'whiteAlpha.600' }}
+              _hover={current ? undefined : { outlineColor: 'fg.muted' }}
               onClick={() => onSelect(p.id)}
               onDoubleClick={() => onOpen(p.id)}
             >
               <CompareImage photo={p} showFocus={showFocus} />
               {/* On the loupe's grey, as the photos. */}
-              <Box position="relative" color="whiteAlpha.900">
-                <PhotoBadges photo={p} dark />
+              <Box position="relative" color="fg.muted">
+                <PhotoBadges photo={p} />
                 {/* The name at the side, the badges centred as in the grid. */}
                 <Text
                   position="absolute"

@@ -1873,6 +1873,26 @@ test(
   },
 );
 
+test("the app is in the system's mode, or the one this device chose in the settings", async () => {
+  await open('/settings');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const classes = () => page.evaluate(() => document.documentElement.className);
+  const group = page.getByRole('radiogroup', { name: 'Appearance' });
+  await group.waitFor();
+  await page.waitForFunction(() => document.documentElement.className === 'dark');
+  await group.getByText('Light', { exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.className === 'light');
+  assert.equal(await page.evaluate(() => localStorage.getItem('appearance')), 'light');
+  // Kept on the device, and in force from the first frame (`index.html` starts dark otherwise).
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  assert.equal(await classes(), 'light');
+  await group.getByText('System', { exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.className === 'dark');
+  assert.equal(await page.evaluate(() => localStorage.getItem('appearance')), null);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForFunction(() => document.documentElement.className === 'light');
+});
+
 test('an account is deleted from the settings once its password is typed again, then signed out', async () => {
   await open('/settings');
   await page.getByRole('button', { name: 'Delete account…' }).click();

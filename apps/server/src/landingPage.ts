@@ -11,10 +11,10 @@
 export function landingHtml(index: string): string {
   const html = '<html lang="en" class="dark" style="color-scheme: dark">';
   if (!index.includes(html)) throw new Error('index.html: its <html> element changed, update landingHtml');
-  // As `useDocumentLook(useSystemLook())` will set it, before anything is drawn: light, or
-  // the entry pages' deep dark (`dark deep`).
+  // As `useDocumentLook(useEntryLook())` will set it, before anything is drawn: the entry
+  // pages' look in the device's mode (its setting, else the system's): `dark deep` or `light paper`.
   const look =
-    "<script>(function(){var l=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark',h=document.documentElement;h.classList.add(l);if(l==='dark')h.classList.add('deep');h.style.colorScheme=l})()</script>";
+    "<script>(function(){var a=null;try{a=localStorage.getItem('appearance')}catch(e){}var l=a==='light'||a==='dark'?a:matchMedia('(prefers-color-scheme: light)').matches?'light':'dark',h=document.documentElement;h.classList.add(l,l==='dark'?'deep':'paper');h.style.colorScheme=l})()</script>";
   return index.replace(html, '<html lang="en" data-landing>').replace('<head>', `<head>\n    ${look}`);
 }
 

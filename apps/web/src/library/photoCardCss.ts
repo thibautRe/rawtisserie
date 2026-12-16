@@ -73,8 +73,7 @@ export const PHOTO_CARD_CSS: Record<string, SystemStyleObject> = {
     '& > img': { maxW: 'full', maxH: 'full', objectFit: 'contain', boxShadow: 'md' },
   },
   // A photo's rating, flag, label (`PhotoBadges`), centred in a footer under its square,
-  // on the card's background: in the grid's cards and the film roll (`data-size="sm"`,
-  // `data-dark` on the loupe's black).
+  // on the card's background: in the grid's cards and the film roll (`data-size="sm"`).
   '.photo-badges': {
     h: `${CARD_FOOTER}px`,
     flexShrink: 0,
@@ -102,8 +101,5 @@ export const PHOTO_CARD_CSS: Record<string, SystemStyleObject> = {
     '&[data-size=sm]': { h: `${ROLL_FOOTER}px`, px: '1', gap: '1' },
     '&[data-size=sm] > .label': { w: '1.5', h: '1.5' },
     '&[data-align=start]': { justifyContent: 'flex-start', px: '0', h: '4' },
-    '&[data-dark]': { color: 'whiteAlpha.800' },
-    '&[data-dark] > .stars': { color: 'orange.300' },
-    '&[data-dark] > .rejected': { color: 'red.400' },
   },
 };
