@@ -50,7 +50,7 @@ export const Toolbar = memo(function Toolbar({
   actions: React.ReactNode;
   /** Opens the export dialog. */
   onExport: () => void;
-  /** On a phone (roadmap 10.2): Back in place of the app's menu, and buttons without labels. */
+  /** On a phone (roadmap 10.2): buttons without labels. */
   phone?: boolean;
   /** Back to where the developer was opened from (the library). */
   onBack?: () => void;
@@ -91,8 +91,15 @@ export const Toolbar = memo(function Toolbar({
       data-developer-header=""
       {...ZEN_HIDE}
     >
-      {phone && onBack ? (
-        <IconButton size={HEADER_SIZE} variant="ghost" aria-label="Back to the library" onClick={onBack}>
+      {/* From the library: back to it, as on a phone (the app menu is the library's). */}
+      {onBack ? (
+        <IconButton
+          size={HEADER_SIZE}
+          variant="ghost"
+          aria-label="Back to the library"
+          title="Back to the library (Esc)"
+          onClick={onBack}
+        >
           <ChevronLeft />
         </IconButton>
       ) : (
