@@ -484,6 +484,16 @@ export function DeveloperView({
   // Phones (roadmap 10.2): the image above the controls (beside them, held sideways), and
   // in the controls' place the scopes or the history when the header's buttons ask.
   const phone = usePhoneLayout();
+  // No pull-to-refresh here (Firefox's takes a slider's drag that goes down a little
+  // while the panel is at its top, and the page would lose the edit), nor any bounce.
+  useEffect(() => {
+    const root = document.documentElement.style;
+    const was = root.overscrollBehavior;
+    root.overscrollBehavior = 'none';
+    return () => {
+      root.overscrollBehavior = was;
+    };
+  }, []);
   const assessment = assessmentChoice ?? !phone;
   const setAssessment = useCallback(
     (next: boolean | ((on: boolean) => boolean)) =>
@@ -2389,6 +2399,8 @@ export function DeveloperView({
               borderTopWidth={phone === 'portrait' ? '1px' : undefined}
               bg="bg"
               overflowY="auto"
+              // Its scrolls stop at its ends, never handed to the page (pull-to-refresh).
+              overscrollBehavior="contain"
               style={phone ? undefined : { paddingBottom: modeBarHeight }}
               // Not anchored by the browser: the spotlight keeps the module in place itself.
               overflowAnchor="none"
