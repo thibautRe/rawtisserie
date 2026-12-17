@@ -372,12 +372,11 @@ watchdog), read back once at the end with `mapAsync`.
 On SwiftShader the diffused values are the CPU's bit for bit, for every built-in preset,
 iterations and all: the expectation that iterated float sums couldn't match was wrong.
 On Metal, which fuses multiply-adds, renders are at most a level off (two for the 50
-iterations of "Simulate line drawing") in under 0.03 % of values. So its outputs are
-handed over as inexact (`provide_diffuse(…, exact: false)`): interactive renders use them,
-while `Developer::spatial_for(…, exact: true)` (final renders, exports, filmic's
-auto-tune, illuminant detection) diffuses again on the CPU rather than use them, and drops
-the planes measured on them. `npm run test:gpu-diffuse` checks both, and that handing the
-CPU's own planes over changes nothing.
+iterations of "Simulate line drawing") in under 0.03 % of values. Its outputs were first
+handed over as inexact, for display only, final renders, exports and measures diffusing
+again on the CPU; since 2026-12-18 they're used as they are everywhere (a level nobody
+sees in a photo isn't worth the CPU's time), like raw denoise's. `npm run test:gpu-diffuse`
+checks both, and that handing the CPU's own planes over changes nothing.
 
 Each preset at 1344×896 on the golden Sony ARW (`test:gpu-diffuse` with `WEBGPU=gpu`),
 M3 Max: the GPU against one wasm thread (the pool splits a step's three channels over
@@ -417,13 +416,13 @@ a worker's wasm memory never shrinks.
 A convolution starts from its bias and adds `w · x` in (input channel, row, column)
 order, zeros past the edges as `conv3_rows` reads them, so on SwiftShader the heads are
 the CPU's bit for bit. On Metal they're within 1e-5 of their range, and a photo with a
-tile from each side renders at most a level apart in about 10 of 2 million values. So,
-unlike diffuse's, the GPU's tiles are final: kept (`denoised_file`) and exported as they
-are. (A first version ran them again on the CPU workers afterwards, to keep and export only
+tile from each side renders at most a level apart in about 10 of 2 million values. So
+the GPU's tiles are final: kept (`denoised_file`) and exported as they are. (A first version ran them again on the CPU workers afterwards, to keep and export only
 the CPU's bytes: a minute and a half of every core for the large model, for differences
-nobody can see in a neural network's output. Dropped.) The panel says "Denoising on the
-graphics card…" once the GPU has done a tile, and suggests a browser with WebGPU when
-it denoises on the processor.
+nobody can see in a neural network's output. Dropped.) The panel's "Denoising…" gets a
+lightning badge ("GPU denoising") once the GPU has done a tile, and suggests a browser
+with WebGPU when it denoises on the processor. Firefox's WebGPU takes it too, slower
+than Chrome's.
 
 Each layer is its own submit, split into bands of rows past ~4·10⁹ multiply-adds so no
 dispatch runs for seconds, and tensors are destroyed once the last layer reading them is

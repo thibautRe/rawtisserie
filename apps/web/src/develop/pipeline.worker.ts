@@ -60,7 +60,7 @@ const liveGpu = () => (gpu?.usable ? gpu : null);
 /**
  * Diffuse steps on the GPU (WebGPU compute, roadmap 2.8), tried before the pool: null
  * without WebGPU, once it failed, and in export workers. Its outputs are within a level
- * of the CPU's, so they're handed over as inexact: on screen only.
+ * of the CPU's: used as they are, exports included.
  */
 let gpuDiffuser: Promise<GpuDiffuser | null> =
   self.name === 'export' ? Promise.resolve(null) : GpuDiffuser.create().catch(() => null);
@@ -104,7 +104,7 @@ async function offloadDiffuse(
         const planes = [0, 1, 2].map((c) => job.takePlane(c));
         try {
           const [red, green, blue] = await diffuser.run(step, job.width, job.height, planes, job.mask);
-          dev.provideDiffuse(job.key, job.width, job.height, red!, green!, blue!, false);
+          dev.provideDiffuse(job.key, job.width, job.height, red!, green!, blue!);
           continue;
         } catch (err) {
           // Not again: the pool (or the developer) takes diffuse steps from now on.

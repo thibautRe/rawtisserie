@@ -694,9 +694,8 @@ impl Developer {
             .map(|inner| DiffuseJob { inner }))
     }
 
-    /// A `DiffuseJob`'s three planes, diffused, for the next render to use. `exact`
-    /// (the default) if diffused by `diffusePlane`; false for the GPU's, which only
-    /// interactive renders use (`Developer::spatial_for`).
+    /// A `DiffuseJob`'s three planes, diffused (by `diffusePlane` or the GPU), for the
+    /// next render to use.
     #[wasm_bindgen(js_name = provideDiffuse)]
     pub fn provide_diffuse(
         &mut self,
@@ -706,15 +705,13 @@ impl Developer {
         red: Vec<f32>,
         green: Vec<f32>,
         blue: Vec<f32>,
-        exact: Option<bool>,
     ) -> Result<(), JsError> {
         let key: u64 = key.parse().map_err(js_err)?;
         let n = width as usize * height as usize;
         if [&red, &green, &blue].iter().any(|p| p.len() != n) {
             return Err(JsError::new("a plane has width × height values"));
         }
-        let exact = exact.unwrap_or(true);
-        self.inner.provide_diffuse(key, width as usize, height as usize, &[red, green, blue], exact);
+        self.inner.provide_diffuse(key, width as usize, height as usize, &[red, green, blue]);
         Ok(())
     }
 

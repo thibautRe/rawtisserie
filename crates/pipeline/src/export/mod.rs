@@ -242,7 +242,7 @@ pub fn render(
     let size = render_size(dev, params, options.size, options.frame.as_ref());
     let space = options.color_space;
     let ops = dev.export_ops(params, space);
-    let (_, img, masks) = dev.spatial_for(params, size, true);
+    let (_, img, masks) = dev.spatial(params, size);
     let amount = options.sharpening.amount();
     let frame = options.frame.as_ref();
     if options.sixteen_bits() {

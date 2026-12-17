@@ -146,7 +146,7 @@ pub struct Developer {
     sensor_clip: Option<(usize, Mask)>,
     /// Outputs of diffuse steps computed elsewhere (see [`next_diffuse_job`](Self::next_diffuse_job)),
     /// by [`diffuse_key`], until a render uses them; most recent last.
-    diffused: Vec<Diffused>,
+    diffused: Vec<(u64, Image)>,
     /// Raw denoise: models, tiles, and the denoised photo (see `denoising.rs`).
     denoising: denoising::Denoising,
     /// Multiple exposure's input and mask over the last render asked for them (see
@@ -160,15 +160,6 @@ pub(crate) struct OnBase {
     pub input: Vec<Rgb>,
     /// `None` without a mask.
     pub mask: Option<Vec<f32>>,
-}
-
-/// A diffuse step's output computed elsewhere ([`Developer::provide_diffuse`]).
-struct Diffused {
-    key: u64,
-    image: Image,
-    /// Bit for bit what the developer computes (the pool's), rather than within a level
-    /// (the GPU's): only exact ones reach exports and measures.
-    exact: bool,
 }
 
 /// Most diffuse outputs kept for the next render.
@@ -386,8 +377,6 @@ struct Detail {
     step_masks: Vec<MaskPlane>,
     /// The masks of the steps that are raster sources, over the padded region.
     sources: Vec<(String, SourceMask)>,
-    /// Made only of exact diffuse outputs ([`Diffused::exact`]).
-    exact: bool,
 }
 
 /// What the masks of point modules feathered whole, and those of tone curves preserving
@@ -958,7 +947,7 @@ impl Developer {
     pub fn render(&mut self, params: &EditParams, size: RenderSize, quality: Quality) -> Rgba8 {
         self.sync_source(params);
         let ops = self.point_ops.render_ops(params, self.photo.as_shot_illuminant, quality);
-        let (_, img, masks) = self.spatial_for(params, size, quality == Quality::Final);
+        let (_, img, masks) = self.spatial(params, size);
         ops.render_masked(img, masks)
     }
 
@@ -1163,14 +1152,6 @@ impl Developer {
     /// enabled instances' masks over its pixels (by instance id): what the point
     /// operations read. The id changes whenever either does.
     pub fn spatial(&mut self, params: &EditParams, size: RenderSize) -> (u64, &Image, &[MaskPlane]) {
-        self.spatial_for(params, size, false)
-    }
-
-    /// [`spatial`](Self::spatial); `exact`, made only of what the developer computes
-    /// itself or exactly as it would (exports, final renders, measures), never of the
-    /// GPU's diffuse outputs ([`provide_diffuse`](Self::provide_diffuse)), which are for
-    /// display.
-    pub fn spatial_for(&mut self, params: &EditParams, size: RenderSize, exact: bool) -> (u64, &Image, &[MaskPlane]) {
         self.sync_source(params);
         let (plan, gkey, inner, mut changed) = self.prepare_slot(params, size);
         let pkey = point_masks_key(params, &plan, gkey.clone());
@@ -1180,27 +1161,16 @@ impl Developer {
             changed |= slot.detail.take().is_some();
         } else {
             let dkey = DetailKey { geometry: gkey.clone(), steps: plan.steps.clone() };
-            let same = slot.detail.as_ref().map(|d| &d.key) == Some(&dkey);
-            if !same || (exact && slot.detail.as_ref().is_some_and(|d| !d.exact)) {
-                // Planes measured on the inexact image go with it.
-                if same {
-                    slot.point_masks = None;
-                }
-                let mut all_exact = true;
+            if slot.detail.as_ref().map(|d| &d.key) != Some(&dkey) {
                 let guide = &slot.geometry.as_ref().expect("geometry was just built").1;
                 let img = guide.clone();
                 let drawn = slot.masks.as_ref().expect("masks were just built");
                 let origin = (plan.padded.x, plan.padded.y);
-                // Diffuse steps computed elsewhere are used (and dropped), the rest computed
-                // here; those within a level only when that's enough.
+                // Diffuse steps computed elsewhere are used (and dropped), the rest computed here.
                 let diffuse = |i: usize, p: &params::Diffuse, scale: f32, input: &Image| {
                     let key = diffuse_key(&gkey, &plan, i);
-                    Some(match diffused.iter().position(|d| d.key == key && (d.exact || !exact)) {
-                        Some(at) => {
-                            let d = diffused.remove(at);
-                            all_exact &= d.exact;
-                            d.image
-                        }
+                    Some(match diffused.iter().position(|(k, _)| *k == key) {
+                        Some(at) => diffused.remove(at).1,
                         None => {
                             let mut out = input.clone();
                             DiffuseOp::new(p, scale).apply(&mut out, origin);
@@ -1213,14 +1183,8 @@ impl Developer {
                 let img = pass.image;
                 let (padded, image) =
                     if plan.padded != plan.region { (Some(img.clone()), img.crop(inner)) } else { (None, img) };
-                slot.detail = Some(Detail {
-                    key: dkey,
-                    padded,
-                    image,
-                    step_masks: pass.step_masks,
-                    sources: pass.sources,
-                    exact: all_exact,
-                });
+                slot.detail =
+                    Some(Detail { key: dkey, padded, image, step_masks: pass.step_masks, sources: pass.sources });
                 changed = true;
             }
         }
@@ -1398,7 +1362,7 @@ impl Developer {
         let missing = (0..=last).find(|&i| {
             plan.steps[i].active
                 && matches!(plan.steps[i].op, DetailOp::Diffuse { .. })
-                && !self.diffused.iter().any(|d| d.key == diffuse_key(&gkey, &plan, i))
+                && !self.diffused.iter().any(|(k, _)| *k == diffuse_key(&gkey, &plan, i))
         })?;
         let slot = &self.slots[0];
         let guide = &slot.geometry.as_ref().expect("geometry was just built").1;
@@ -1410,8 +1374,8 @@ impl Developer {
         let diffused = &self.diffused;
         detail_pass(guide.clone(), &plan.steps[..=missing], &plan, drawn, guide, inner, |i, p, scale, input| {
             let key = diffuse_key(&gkey, &plan, i);
-            if let Some(d) = diffused.iter().find(|d| d.key == key) {
-                return Some(d.image.clone());
+            if let Some((_, out)) = diffused.iter().find(|(k, _)| *k == key) {
+                return Some(out.clone());
             }
             let planes = DiffuseOp::new(p, scale).prepare(input, origin);
             job = Some(DiffuseJob { key, params: *p, scale, width: input.width, height: input.height, planes });
@@ -1421,14 +1385,12 @@ impl Developer {
     }
 
     /// The diffused planes of [`next_diffuse_job`](Self::next_diffuse_job)'s `key`, for
-    /// the next render to use: `exact` if computed as the developer does
-    /// ([`DiffuseOp::diffuse_plane`]), else (the GPU's, within a level) for display only,
-    /// never for exports or measures ([`spatial_for`](Self::spatial_for)).
-    pub fn provide_diffuse(&mut self, key: u64, width: usize, height: usize, planes: &[Vec<f32>; 3], exact: bool) {
+    /// the next render to use.
+    pub fn provide_diffuse(&mut self, key: u64, width: usize, height: usize, planes: &[Vec<f32>; 3]) {
         let mut img = Image::new(width, height);
         DiffuseOp::finish(&mut img, planes);
-        self.diffused.retain(|d| d.key != key);
-        self.diffused.push(Diffused { key, image: img, exact });
+        self.diffused.retain(|(k, _)| *k != key);
+        self.diffused.push((key, img));
         if self.diffused.len() > MAX_DIFFUSED {
             self.diffused.remove(0);
         }
@@ -1836,7 +1798,7 @@ impl Developer {
         self.sync_source(params);
         let scaling = params.get::<Filmic>()?.dynamic_range_scaling;
         let ops = self.point_ops.ops(params, self.photo.as_shot_illuminant, None);
-        let (_, img, masks) = self.spatial_for(params, size, true);
+        let (_, img, masks) = self.spatial(params, size);
         filmic::auto_tune(ops.adjust_image(img, masks).into_iter(), scaling, mode)
     }
 
@@ -1860,7 +1822,7 @@ impl Developer {
         };
         let ops = self.point_ops.ops(&before, self.photo.as_shot_illuminant, None);
         // The spatial modules all come before calibration: same image, from cache.
-        let (_, img, masks) = self.spatial_for(params, size, true);
+        let (_, img, masks) = self.spatial(params, size);
         let input = Image { width: img.width, height: img.height, pixels: ops.adjust_image(img, masks) };
         calibration::detect_illuminant(&input, |px| px, method)
     }

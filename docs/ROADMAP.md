@@ -267,20 +267,22 @@ The plan:
    i9 laptop's) and a phone, and Firefox, before the pool loses its point work.
 
 Then the spatial stages (diffuse, equalizer, glow, demosaic, raw denoise) in WebGPU
-compute, for display only: exports stay on the CPU.
+compute. Their results are used as they are, exports included: a level off on some GPUs
+doesn't matter in a photo, and the server should run them on a GPU too once it has one.
 
 > **Diffuse** done 2026-12-17 ([PERFORMANCE.md](PERFORMANCE.md#diffuse-on-the-gpu-2026-12-17)):
 > the pipeline worker runs diffuse steps on the GPU (`develop/gpu/diffuse.ts`) before the
 > pool, through the pool's seam (`next_diffuse_job`/`provide_diffuse`): "Add local
 > contrast" 439 → 38 ms in the developer, presets 10–100× faster than a wasm thread.
 > Iterated float sums do match: identical on SwiftShader, within a level on Metal (two
-> for 50 iterations). Its outputs are marked inexact, and exports, final renders and
-> measures (`Developer::spatial_for`) diffuse again on the CPU. `npm run test:gpu-diffuse`.
+> for 50 iterations), so its outputs are used as they are, exports included (at first
+> they were display only, exports diffusing again on the CPU: dropped 2026-12-18).
+> `npm run test:gpu-diffuse`.
 
 Next, decided so far:
 
 - **A seam per stage, not a GPU pipeline yet.** Each stage takes its input from the
-  developer and hands back its output (`next_*_job` → GPU → `provide_*`, marked inexact),
+  developer and hands back its output (`next_*_job` → GPU → `provide_*`),
   like diffuse: no texture sharing between WebGPU and the WebGL point pass, and the
   caches, regions and masks stay the developer's. A readback per stage costs a few ms
   next to seconds of CPU. Only once several stages are on the GPU does keeping the
@@ -291,13 +293,16 @@ Next, decided so far:
   photo in ~11 s instead of ~95 s on the pool. Identical on SwiftShader, within a level
   in a few values on Metal, so its tiles are final: kept and exported as they are.
   `npm run test:gpu-denoise`.
-- **Raw denoise on the server's GPU** (S–M, when a server has one: localhost does,
-  production doesn't yet). `GpuDenoiser` (`@rawtisserie/pipeline/gpu-denoise`) takes any
-  WebGPU `GPU`, and runs a whole tile (`denoiseTile`): give it one from Dawn's Node
-  bindings (the `webgpu` package) in the export worker (`exports/worker.ts`, which today
-  denoises every tile on one CPU thread, `denoiseNow`), behind a setting, falling back to
-  the CPU when it throws `GpuDenoiseError`. Then library previews could denoise too (they
-  never do today), and a larger default model costs the server little.
+- **The GPU stages on the server** (M, when a server has one: localhost does,
+  production doesn't yet): as much as possible there, as in the browser. Raw denoise
+  first: `GpuDenoiser` (`@rawtisserie/pipeline/gpu-denoise`) takes any WebGPU `GPU` and
+  runs a whole tile (`denoiseTile`); give it one from Dawn's Node bindings (the `webgpu`
+  package) in the export worker (`exports/worker.ts`, which today denoises every tile on
+  one CPU thread, `denoiseNow`), behind a setting, falling back to the CPU when it throws
+  `GpuDenoiseError`. Then library previews could denoise too (they never do today), and a
+  larger default model costs the server little. Diffuse next: `GpuDiffuser` moves to
+  `@rawtisserie/pipeline` the same way, for the render, zoom and export workers (each
+  stage's seam, `next_*_job`/`provide_*`, works there as in the pipeline worker).
 - **Equalizer and glow** (M each): a generic `next_detail_job` for any detail step, the
   diffuse one becoming a case of it. The equalizer's edge-aware à-trous is per pixel, like
   diffuse; glow's blur is separable. Both make zoomed-in regions slow today (the

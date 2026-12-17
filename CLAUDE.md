@@ -384,9 +384,9 @@ documentation site) are in docs/guide/.
   The GPU takes them first (WebGPU compute, `develop/gpu/diffuse.ts`, roadmap 2.8): its
   shaders mirror `decompose` and `Kernels::chunk` from `DiffuseOp::gpu`'s coefficients, so
   a change to diffuse's per-pixel arithmetic changes them too (`test:gpu-diffuse` in
-  `apps/web`: identical on SwiftShader). Its outputs are handed over inexact
-  (`provide_diffuse`'s `exact`): what must be exact (exports, final renders, measures)
-  reads `Developer::spatial_for(…, true)`, which diffuses again, and so must a new one. Pool size is capped at 4: more
+  `apps/web`: identical on SwiftShader). Its outputs are used as they are, exports
+  included: a level off at most on a GPU that fuses multiply-adds, which no photo shows
+  (the same goes for every GPU stage: the server may run them too, once it has a GPU). Pool size is capped at 4: more
   workers starve the main thread on hyperthreaded laptops. Findings and dead ends are in
   `docs/PERFORMANCE.md`; read it before another performance pass.
 - The point pass also runs on the GPU (roadmap 2.8, `develop/gpu/`), ahead of the pool,
@@ -606,9 +606,8 @@ documentation site) are in docs/guide/.
   nets on the GPU first (`packages/pipeline/src/gpuDenoise.ts`, roadmap 2.8; the rest of a tile is
   `denoise::TileRun`, stepped): its shader mirrors `nn.rs`'s convolution order and
   GELU (`fast_erf`'s coefficients come from Rust), so a change there changes it too
-  (`test:gpu-denoise` in `apps/web`: identical on SwiftShader). Unlike diffuse's, its
-  results are used as they are, kept and exported: a few values a level off on a GPU
-  that fuses multiply-adds don't matter for a neural network's denoising. Models are pinned by hash in
+  (`test:gpu-denoise` in `apps/web`: identical on SwiftShader). As diffuse's, its
+  results are used as they are, kept and exported. Models are pinned by hash in
   `scripts/fetch-denoise-models.sh` (sizes in `DENOISE_MODEL_BYTES`): never change the
   file behind an id; a retrained model is a new version (`LATEST_DENOISE_VERSION`).
 - Lensfun (roadmap 3.6): the lens instance's `lensfun` is one shot's profile (mirrored:

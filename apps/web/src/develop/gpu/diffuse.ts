@@ -6,7 +6,7 @@
  * then a horizontal pass, each clamped at 0) and `Kernels::chunk` (a band's four
  * operators over its 3×3 neighbourhoods, its energy, the inpainting mask), in the same
  * order. GPUs may fuse multiply-adds and iterations compound it, so it isn't the CPU's
- * bytes: exports stay on the CPU (`Developer::provide_diffuse` marks it inexact).
+ * bytes on every GPU (a level off at most): used as it is, exports included.
  *
  * One channel at a time through the same buffers: the plane, a column pass's output,
  * the low pass ping-ponged, and a detail band per scale.
