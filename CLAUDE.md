@@ -460,6 +460,15 @@ documentation site) are in docs/guide/.
   `ShapeUi.pick`) reads an area of an instance's input with `Developer::module_input_in`,
   on what's shown (the worker's `pickPlace`); a new thing to pick is a `PickTool` kind. In a
   browser: `npm run test:picker -w @rawtisserie/web`.
+- Speed edit (roadmap 2.6, `develop/speedEdit.ts`, gesture in `useSpeedEdit.ts`): a key
+  (physical, `code`) held or tapped drives a slider with the mouse's moves or wheel, never
+  capturing the pointer. What a key can drive is `SPEED_TARGETS`: its slider's spec comes
+  from `modulePanel/sliderSpecs.ts`, which the module's controls spread too, so both show
+  the same slider; its writes start from the instance's values when the gesture began. It
+  drives the first instance without a mask (or the kind's future one). It listens first
+  (window, capture), so a new single-key shortcut of the developer goes into
+  `DEVELOPER_KEYS`, or a binding could take it unawares. Keys and layout are kept on the
+  device (Settings › Keyboard). In a browser: `npm run test:speed -w @rawtisserie/web`.
 - Compare (roadmap M5, `develop/compare.ts`): the developer renders a second recipe, a
   history entry or another version with the edited one's lens and geometry instances
   (`FRAMING_KINDS`, `compareRecipe`), in its own pane whose stage the zoom moves too

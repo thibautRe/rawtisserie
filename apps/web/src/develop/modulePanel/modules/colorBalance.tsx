@@ -18,10 +18,9 @@ import {
   GRADING_LABELS,
   RANGE_LABELS,
 } from '../../panelCatalog.ts';
-import { tracks } from '../../slider.ts';
 import { PageTabs } from '../chrome.tsx';
 import { TEMPERATURE_SOFT, TEMPERATURE_TRACK } from '../calibration.ts';
-import { shiftDegrees, type MixerTarget } from '../mixer.ts';
+import { type MixerTarget } from '../mixer.ts';
 import {
   BALANCE_PAGE_KEYS,
   BALANCE_PAGE_TITLES,
@@ -33,7 +32,7 @@ import {
   mean3,
   sameValues,
 } from '../colorBalance.tsx';
-import { HUE_SHIFT_180 } from '../curves.ts';
+import { BALANCE_GRADING_SLIDER, BALANCE_HUE_SHIFT, BALANCE_VIBRANCE } from '../sliderSpecs.ts';
 import { type ControlsProps, type Editor, type ModulePanelProps, usePanel } from '../panel.ts';
 import { useRef } from 'react';
 
@@ -163,17 +162,8 @@ export function ColorBalanceControls({
       />
       {page === 'master' && (
         <>
-          <ParamSlider
-            label="Hue shift"
-            min={-180}
-            max={180}
-            step={0.1}
-            curve={HUE_SHIFT_180}
-            track={tracks.hueShift(0, 180, HUE_SHIFT_180)}
-            format={shiftDegrees}
-            {...e.bind('hueShift')}
-          />
-          <ParamSlider label="Vibrance" min={-1} max={1} step={0.01} {...e.bind('vibrance')} />
+          <ParamSlider label="Hue shift" {...BALANCE_HUE_SHIFT} {...e.bind('hueShift')} />
+          <ParamSlider label="Vibrance" {...BALANCE_VIBRANCE} {...e.bind('vibrance')} />
           {BALANCE_GRADING.map((g) => (
             // The group not shown stays in the page, hidden: the spotlight counts groups there.
             <Stack key={g.key} gap="1.5" display={shownGroup(g.key) ? 'flex' : 'none'}>
@@ -204,11 +194,7 @@ export function ColorBalanceControls({
                 <ParamSlider
                   key={`${g.key}-${i}`}
                   label={label}
-                  min={-1}
-                  max={1}
-                  hardMin={-GRADING_HARD}
-                  hardMax={GRADING_HARD}
-                  step={0.01}
+                  {...BALANCE_GRADING_SLIDER}
                   track={(g.key === 'brilliance' ? GRADING_GREY_TRACKS : GRADING_COLOR_TRACKS)[i]}
                   {...bindGrading(e, g.key, i)}
                 />

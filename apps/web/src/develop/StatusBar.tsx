@@ -256,7 +256,7 @@ const ViewToggles = memo(function ViewToggles({
       <Button
         size="2xs"
         variant={focus ? 'subtle' : 'ghost'}
-        title="Focus: where the photo is sharp (F)"
+        title="Focus: where the photo is sharp (Shift+F)"
         aria-label="Focus"
         px="1.5"
         onClick={() => onFocusChange(!focus)}

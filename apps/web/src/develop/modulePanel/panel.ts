@@ -130,6 +130,11 @@ export interface ModulePanelProps {
    */
   revealed?: string | null;
   only?: PanelFocus | null;
+  /**
+   * An instance to show (speed edit's): unfolded, on these views (tabs), each time `seq`
+   * changes. Focusing its control is the caller's, once that's on the page.
+   */
+  reveal?: (PanelFocus & { seq: number }) | null;
 }
 
 /** Reads and edits one instance (or, without any, the kind's future one). */

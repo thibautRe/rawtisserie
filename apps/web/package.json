@@ -16,6 +16,7 @@
     "test:picker": "node --test perf/picker.check.ts",
     "test:compare": "node --test perf/compare.check.ts",
     "test:spotlight": "node --test perf/spotlight.check.ts",
+    "test:speed": "node --test perf/speedEdit.check.ts",
     "test:library": "node --test perf/library.check.ts",
     "test:ui": "node --test perf/ui.check.ts",
     "test:shapes": "node --test perf/shapes.check.ts",

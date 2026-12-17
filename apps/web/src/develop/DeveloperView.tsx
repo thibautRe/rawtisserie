@@ -128,6 +128,10 @@ import { ImportNotice } from './ImportNotice.tsx';
 import { ZEN_HIDE, ZenButton, useZen } from './zen.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { Toolbar } from './DeveloperToolbar.tsx';
+import { SpeedEditBar, SpeedEditKeysDialog } from './SpeedEdit.tsx';
+import { type SpeedContext, type SpeedGesture, speedValue } from './speedEdit.ts';
+import { useSpeedEdit } from './useSpeedEdit.ts';
+import { findTarget } from './Spotlight.tsx';
 import {
   LoadingStatus,
   PaneLabel,
@@ -322,7 +326,7 @@ const NO_PLACES: [number, number][] = [];
 const TONE_MEASURE_DELAY_MS = 500;
 
 /** The modes that take the image's clicks: one at a time. */
-const MODES = ['crop', 'guides', 'draw', 'pick', 'pipette'] as const;
+const MODES = ['crop', 'guides', 'draw', 'pick', 'pipette', 'speed'] as const;
 type Mode = (typeof MODES)[number];
 
 export function DeveloperView({
@@ -1544,6 +1548,44 @@ export function DeveloperView({
   // ── Copy and paste (roadmap 8.6) ──
   const clipboard = useClipboard();
   const [copying, setCopying] = useState(false);
+
+  // ── Speed edit (roadmap 2.6): a key held or tapped, and the mouse drives its slider ──
+  const [speedKeysOpen, setSpeedKeysOpen] = useState(false);
+  /** The instance speed edit drives, shown on its slider's tabs and unfolded (`ModulePanel`'s `reveal`). */
+  const [speedReveal, setSpeedReveal] = useState<{ id: string; view?: Record<string, string>; seq: number } | null>(
+    null,
+  );
+  const speedContext = (): SpeedContext => ({
+    original,
+    asShotIlluminant: metadata?.asShotIlluminant ?? null,
+    imageFormat: metadata?.imageFormat ?? null,
+  });
+  /** Its slider takes the focus once the panel shows it, so it's where it is in the panel. */
+  const focusSpeedControl = (g: SpeedGesture, frames = 10) => {
+    const block = spotlight.aside.current?.querySelector(`[data-instance="${CSS.escape(g.id)}"]`);
+    const { label, nth = 0 } = g.target.control;
+    const found = block && findTarget(block, { control: { kind: 'slider', label, nth } });
+    if (!found || found.kind !== 'slider') {
+      if (frames > 0) requestAnimationFrame(() => focusSpeedControl(g, frames - 1));
+      return;
+    }
+    found.focus.focus({ preventScroll: true });
+    found.outline.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  const speed = useSpeedEdit({
+    enabled: ready && !exportOpen && !copying && !speedKeysOpen && !spotlight.open,
+    live: () => store.getState().live,
+    context: speedContext,
+    onChange: (p) => store.setLive(p),
+    onCommit: (p) => commit(p),
+    onAutoTune: () => autoTuneAll(),
+    onStart: (g) => {
+      setSpeedReveal((r) => ({ id: g.id, view: g.target.control.view, seq: (r?.seq ?? 0) + 1 }));
+      requestAnimationFrame(() => focusSpeedControl(g));
+    },
+    onRefused: (name, why) =>
+      toaster.create({ id: 'speed-edit', type: 'error', title: `Speed edit can’t drive ${name}`, description: why }),
+  });
   const copy = (selection: StyleSelection) => {
     const n = copyEdits(store.getState().live, selection, sourceName(filename));
     toaster.create({ type: 'info', title: n === 1 ? 'Copied 1 module' : `Copied ${n} modules`, duration: 2500 });
@@ -1648,7 +1690,14 @@ export function DeveloperView({
   // Modes that take the image's clicks (crop, guides, a drawing tool, picking, the pins'
   // pipette) are one at a time: entering one leaves the others, keeping what they did (a
   // crop or guides applied, a path closed: the shape overlay stays mounted for that).
-  const modes = { crop: cropDraft !== null, guides: guides !== null, draw: drawingShapes, pick: !!pick, pipette };
+  const modes = {
+    crop: cropDraft !== null,
+    guides: guides !== null,
+    draw: drawingShapes,
+    pick: !!pick,
+    pipette,
+    speed: speed.state !== null,
+  };
   const wasModes = useRef(modes);
   useEffect(() => {
     const was = wasModes.current;
@@ -1661,7 +1710,8 @@ export function DeveloperView({
     if (leave('draw')) setShapeUi((u) => ({ ...u, tool: 'select' }));
     if (leave('pick')) setShapeUi((u) => ({ ...u, pick: null }));
     if (leave('pipette')) setPipette(false);
-  }, [modes.crop, modes.guides, modes.draw, modes.pick, modes.pipette]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (leave('speed')) speed.commit();
+  }, [modes.crop, modes.guides, modes.draw, modes.pick, modes.pipette, modes.speed]); // eslint-disable-line react-hooks/exhaustive-deps
   const showShapes = shapeUi.editing && !framing && !comparing && !pipette && !pickOn;
   // A click (not a drag) on the image pins a sample there, or removes the pin under it.
   // On the zoom window: zoomed in, a press is a pan's start, which takes the pointer, and
@@ -1698,7 +1748,7 @@ export function DeveloperView({
       // Nothing to act on until the photo is in, but going back.
       if (!ready && e.key !== 'Escape') return;
       // The export and copy dialogs are modal: the shortcuts would act on the photo behind them.
-      if (exportOpen || copying) return;
+      if (exportOpen || copying || speedKeysOpen) return;
       const field =
         e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) ? e.target : null;
       // Esc leaves a field first (it may also be closing a native dropdown), except a
@@ -1725,12 +1775,14 @@ export function DeveloperView({
       } else if (!mod && key === '\\') setComparing(true);
       else if (!mod && key === 'y') setCompareOn((on) => !on);
       else if (!mod && key === 'c') startCrop();
+      // Speed edit's A, unless its keys moved it (they come first: `useSpeedEdit`).
       else if (!mod && key === 'a' && !e.shiftKey && !e.altKey) autoTuneAll();
       else if (mod && key === 'b') setAssessment((a) => !a);
       else if (!mod && key === 'o' && e.shiftKey) setClipping({ sensor: !clipping.sensor });
       else if (!mod && key === 'o') setClipping({ display: !clipping.display });
       else if (!mod && key === 'i' && !e.shiftKey && !e.altKey) setPipette((p) => !p);
-      else if (!mod && key === 'f' && !e.shiftKey && !e.altKey) setShowFocus((f) => !f);
+      // Shift+F: speed edit's keys have F (dynamic range scaling); F still, when they don't.
+      else if (!mod && key === 'f' && !e.altKey) setShowFocus((f) => !f);
       else if (key === 'escape' && shapeUi.pick) setShapeUi((u) => ({ ...u, pick: null }));
       else if (key === 'escape' && pipette) setPipette(false);
       else if (key === 'enter' && cropDraft) applyCrop();
@@ -1799,9 +1851,24 @@ export function DeveloperView({
   // The bars of the modes that take the image's clicks: at the bottom of the controls, or
   // on phones in a place of their own above them (`mode` in `LAYOUTS`), wrapped to its width.
   const modeBarShown =
-    (showShapes && shapeUi.tool !== 'select') || (pickOn && !!pickTool) || guides !== null || cropDraft !== null;
+    speed.state !== null ||
+    (showShapes && shapeUi.tool !== 'select') ||
+    (pickOn && !!pickTool) ||
+    guides !== null ||
+    cropDraft !== null;
   const modeBars = (
     <>
+      {speed.state && (
+        <SpeedEditBar
+          {...ZEN_HIDE}
+          state={speed.state}
+          value={speedValue(params, speed.state.gesture, speedContext())}
+          onSet={speed.set}
+          onCommit={speed.commit}
+          onCancel={speed.cancel}
+          onKeys={() => setSpeedKeysOpen(true)}
+        />
+      )}
       {/* The path tool's bar, which its overlay puts here (`ShapeOverlay`'s `bar`). */}
       {showShapes && shapeUi.tool === 'path' && <Box ref={setPathBar} {...ZEN_HIDE} />}
       {showShapes && shapeUi.tool !== 'select' && shapeUi.tool !== 'path' && (
@@ -2019,6 +2086,7 @@ export function DeveloperView({
                 />
               )}
             </Box>
+            {speedKeysOpen && <SpeedEditKeysDialog onClose={() => setSpeedKeysOpen(false)} />}
             {exportInfo && (
               <ExportDialog
                 open={exportOpen}
@@ -2335,6 +2403,7 @@ export function DeveloperView({
               <Box ref={spotlight.panel} inert={!ready || undefined}>
                 <ModulePanel
                   only={spotlight.focus}
+                  reveal={speedReveal}
                   revealed={spotlight.revealed}
                   params={params}
                   denoise={panelDenoise}

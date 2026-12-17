@@ -146,6 +146,21 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 > back where it was, then scrolls to a preset's module. The matches are read from the recipe as it was when the spotlight
 > opened, so a previewed style's instance never joins them. Styles only with an
 > account, as their menu.
+>
+> **Speed edit** (2026-12-17), after Capture One's: a key takes one slider and the mouse drives
+> it, its moves (the pointer never captured: only its moves are read) or its wheel, Shift ×10
+> and Ctrl ×0.1 as on a slider. Held, the release commits one history entry; tapped, a
+> click, Enter or the key again does; Esc puts back the recipe it started from; another
+> speed edit key commits and goes on with its slider. The slider is focused in the panel
+> (its module unfolded, on its tab: `ModulePanel`'s `reveal`) and shown in a mode bar
+> (`SpeedEditBar`, `MODES`' `speed`). Keys are physical (`code`): Q W E R, A S D F by
+> default (exposure, filmic contrast, colour balance's global saturation, calibration's
+> temperature; auto-tune, toe, shoulder, dynamic range scaling), wherever the layout puts
+> them, which only names them (read from Chromium's `navigator.keyboard`, else picked).
+> Changed, added and removed in Settings › Keyboard or from the bar, kept on the device
+> (`develop/speedEdit.ts`, gesture in `useSpeedEdit.ts`, `npm run test:speed`). A key
+> whose slider the recipe can't take says why: every instance masked, a light without a
+> temperature, filmic on an image. F was the focus areas': Shift+F now (F still, unbound).
 
 **Required for 1.0** (decided 2026-11-21). Needs brainstorming and prototyping before
 it's planned. The idea is a primarily

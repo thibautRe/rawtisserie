@@ -15,9 +15,22 @@ develops · Esc, Space or `E` closes.
 
 **Developer**: Ctrl/⌘+P or Ctrl/⌘+K opens the spotlight (type a few letters of a module, a slider, a button, a preset or a style: Enter goes there, presses it or applies it, ↑/↓ another match, Esc closes) ·
 Ctrl/⌘+Z undo · Ctrl/⌘+Shift+Z redo · Ctrl/⌘+S save · Ctrl/⌘+B
-colour-assessment frame · `F` shows where the photo is in focus · hold `\` to compare with the unedited image · hold `H` to hide
+colour-assessment frame · Shift+`F` (or `F`, when speed edit doesn't have it) shows where the photo is in focus · `A` runs every auto-tune · hold `\` to compare with the unedited image · hold `H` to hide
 everything but the image (a short press keeps it hidden until `H` or Esc) · `C` crop
 (Enter applies, Esc cancels) · retouch and masks: Delete removes the selected spot or
 shape, Enter closes a path, Esc cancels a path, then leaves the tool, the selection and the shapes' overlay ·
 Esc closes an open menu, otherwise goes back to the library · double-click a slider to reset it · click its number to type a value · typed
 values can go past a slider's usual range · drags and arrows take Shift ×10 and Ctrl/⌘ ×0.1.
+
+**Speed edit** (developer): a key takes one slider, and the mouse drives it. Hold the key and move the
+mouse (or scroll) to change the value, release it to apply. Or tap the key: move or scroll, then click,
+press Enter or tap the key again to apply. Shift goes ×10 faster and Ctrl/⌘ ×0.1 finer, as on a
+slider; the arrows step it; Esc cancels and puts the value back; another speed edit key applies and
+goes on with its own slider. The slider is shown in the panel and in a bar below it. The default keys,
+by their place on the keyboard (on QWERTY): `Q` exposure · `W` filmic contrast · `E` colour balance's
+global saturation · `R` white balance (colour calibration's temperature) · `A` every auto-tune ·
+`S` filmic toe · `D` filmic shoulder · `F` filmic dynamic range scaling. A key keeps its place
+whatever the keyboard's layout (on AZERTY they're `A` `Z` `E` `R` over `Q` `S` `D` `F`). Change
+them, add more, or pick the layout that names them in Settings › Keyboard, or from the bar's
+keyboard button. Exposure takes the first instance without a mask; white balance needs a daylight,
+black body or as-shot light.

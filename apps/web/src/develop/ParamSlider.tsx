@@ -8,6 +8,7 @@ import {
   type SliderCurve,
   type SliderRange,
   dragTo,
+  fmt,
   fineStep,
   growExtent,
   modifierFactor,
@@ -53,8 +54,7 @@ interface Props {
   onCommit: (v: number) => void;
 }
 
-const signed = (digits: number) => (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(digits)}`;
-export const fmt = { ev: (v: number) => `${signed(2)(v)} EV`, signed2: signed(2), fixed2: (v: number) => v.toFixed(2) };
+export { fmt };
 
 /** How far (px) a press may move and still count as a click (a double click resets). */
 const DRAG_SLOP = 3;

@@ -12,6 +12,10 @@ export interface SliderRange {
   fine: number;
 }
 
+const signed = (digits: number) => (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(digits)}`;
+/** Value formats for sliders. */
+export const fmt = { ev: (v: number) => `${signed(2)(v)} EV`, signed2: signed(2), fixed2: (v: number) => v.toFixed(2) };
+
 export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** Decimals that a step needs: 0.05 → 2, 0.5 → 1, 10 → 0. */

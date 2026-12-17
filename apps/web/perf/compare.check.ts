@@ -395,11 +395,11 @@ test('the history folds as it was left; undo, redo and a menu are in its header;
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('developer.history')!)), { open: false });
 });
 
-test('F shows where the photo is in focus, over the edited image (8.9)', async () => {
+test('Shift+F shows where the photo is in focus, over the edited image (8.9)', async () => {
   const overlay = page.locator('[data-focus-overlay]');
   assert.equal(await overlay.count(), 0);
   await page.locator('body').click({ position: { x: 5, y: 5 } });
-  await page.keyboard.press('f');
+  await page.keyboard.press('Shift+F');
   // Measured by the worker the first time.
   await overlay.waitFor({ timeout: 30_000 });
   const tinted = await overlay.locator('canvas').evaluate((c: HTMLCanvasElement) => {

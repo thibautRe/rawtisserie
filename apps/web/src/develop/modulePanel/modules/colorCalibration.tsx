@@ -9,8 +9,6 @@ import {
   type Illuminant,
   LEDS,
   type Led,
-  TEMPERATURE_MAX,
-  TEMPERATURE_MIN,
   type Xy,
   hueChromaToXy,
   asShotTemperature,
@@ -41,11 +39,10 @@ import {
   ILLUMINANT_LABELS,
   LED_LABELS,
   NORMALIZE_KEYS,
-  TEMPERATURE_SOFT,
-  TEMPERATURE_TRACK,
   type Calibration,
 } from '../calibration.ts';
 import { type MixerTarget } from '../mixer.ts';
+import { CALIBRATION_TEMPERATURE } from '../sliderSpecs.ts';
 import { type ControlsProps, type Editor, type ModulePanelProps, usePanel } from '../panel.ts';
 
 type CalibrationEditor = Editor<'colorCalibration'>;
@@ -227,13 +224,7 @@ export function ColorCalibrationControls({
               {(v.illuminant === 'daylight' || v.illuminant === 'blackBody' || asShotStart) && (
                 <ParamSlider
                   label="Temperature"
-                  min={TEMPERATURE_SOFT[0]}
-                  max={TEMPERATURE_SOFT[1]}
-                  hardMin={TEMPERATURE_MIN}
-                  hardMax={TEMPERATURE_MAX}
-                  step={10}
-                  track={TEMPERATURE_TRACK}
-                  format={(t) => `${t.toFixed(0)} K`}
+                  {...CALIBRATION_TEMPERATURE}
                   {...e.bind('temperature')}
                   value={asShotStart?.temperature ?? v.temperature}
                   onChange={(t) => latest.current.onChange(e.edit(temperaturePatch(t)))}

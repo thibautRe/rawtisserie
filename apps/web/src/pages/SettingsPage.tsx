@@ -1,3 +1,4 @@
+import { SpeedEditKeys } from '../develop/SpeedEdit.tsx';
 import {
   Box,
   Button,
@@ -52,6 +53,7 @@ import { formatBytes, formatDateTime } from '../lib/format.ts';
 export const SETTINGS_TABS = [
   { label: 'Profile', to: '/settings' },
   { label: 'Sharing', to: '/settings/sharing' },
+  { label: 'Keyboard', to: '/settings/keyboard' },
 ];
 
 /** The user's settings, in tabs (`Outlet`): their profile and storage. */
@@ -1061,5 +1063,16 @@ function AgentsSection() {
         onClose={() => setRevoking(null)}
       />
     </Section>
+  );
+}
+
+/** Speed edit's keys (roadmap 2.6), on this device only (`develop/speedEdit.ts`). */
+export function KeyboardSettings() {
+  return (
+    <Stack gap="6">
+      <Section title="Speed edit">
+        <SpeedEditKeys />
+      </Section>
+    </Stack>
   );
 }

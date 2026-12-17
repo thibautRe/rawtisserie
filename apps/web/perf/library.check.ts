@@ -1616,7 +1616,7 @@ test(
 );
 
 test(
-  'in Fast mode, F shows where the photo is in focus as the server measured it, without the original',
+  'in Fast mode, Shift+F shows where the photo is in focus as the server measured it, without the original',
   { skip: !existsSync(RAW) },
   async () => {
     await open('/');
@@ -1639,7 +1639,7 @@ test(
     await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
     await page.locator('[data-status-bar] button[aria-label*="Fast mode"]').waitFor();
     await page.locator('body').click({ position: { x: 5, y: 5 } });
-    await page.keyboard.press('f');
+    await page.keyboard.press('Shift+F');
     const overlay = page.locator('[data-focus-overlay]');
     await overlay.waitFor();
     // The server's map (sharp on the left half), placed on the frame, not a measure of the fast copy.
@@ -1653,7 +1653,7 @@ test(
     assert.equal(await page.getByText('Focus areas need High-res mode').count(), 0);
     await page.locator('[data-status-bar] button[aria-label*="Fast mode"]').waitFor();
     assert.equal(originalAsked, false);
-    await page.keyboard.press('f');
+    await page.keyboard.press('Shift+F');
   },
 );
 

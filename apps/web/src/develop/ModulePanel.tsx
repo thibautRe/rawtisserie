@@ -118,6 +118,13 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
     ) as Partial<InstanceView>;
     setViews((v) => ({ ...v, [only.id]: { ...DEFAULT_VIEW, ...v[only.id], ...patch } }));
   }, [only?.id, onlyView]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Speed edit's instance, on its slider's tabs and unfolded.
+  const reveal = props.reveal;
+  useLayoutEffect(() => {
+    if (!reveal) return;
+    const patch = { ...reveal.view, folded: false } as Partial<InstanceView>;
+    setViews((v) => ({ ...v, [reveal.id]: { ...DEFAULT_VIEW, ...v[reveal.id], ...patch } }));
+  }, [reveal?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The same angles, for handlers: updated as soon as they are set.
   const angles = useRef<Record<string, Record<string, number>>>({});

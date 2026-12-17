@@ -5,8 +5,16 @@ import { UnfoldVertical, WandSparkles } from 'lucide-react';
 import { useRef } from 'react';
 import { type FilmicRange, moveRange, pickRange } from '../../filmicRange.ts';
 import { ParamSlider, fmt } from '../../ParamSlider.tsx';
-import { tracks } from '../../slider.ts';
 import { BLACK_TARGET_CURVE, BLEACH_LABELS, WHITE_TARGET_CURVE } from '../curves.ts';
+import {
+  FILMIC_BLACK,
+  FILMIC_CONTRAST,
+  FILMIC_HUE_PRESERVATION,
+  FILMIC_RANGE_SCALING,
+  FILMIC_SHOULDER,
+  FILMIC_TOE,
+  FILMIC_WHITE,
+} from '../sliderSpecs.ts';
 import { type ControlsProps, type Editor, type ModulePanelProps, usePanel } from '../panel.ts';
 
 export function FilmicControls({ e }: ControlsProps<'filmic', Pick<ModulePanelProps, 'autoTuning'>>) {
@@ -62,64 +70,13 @@ export function FilmicControls({ e }: ControlsProps<'filmic', Pick<ModulePanelPr
 
   return (
     <>
-      <ParamSlider
-        label="White relative exposure"
-        min={1}
-        max={10}
-        hardMin={0.1}
-        hardMax={16}
-        step={0.05}
-        format={fmt.ev}
-        track={tracks.grey}
-        {...bindRange(e, 'whiteExposure')}
-      />
-      <ParamSlider
-        label="Black relative exposure"
-        min={-14}
-        max={-3}
-        hardMin={-16}
-        hardMax={-0.1}
-        step={0.05}
-        format={fmt.ev}
-        track={tracks.grey}
-        {...bindRange(e, 'blackExposure')}
-      />
-      <ParamSlider
-        label="Dynamic range scaling"
-        min={-50}
-        max={200}
-        step={1}
-        origin={0}
-        format={(v) => `${v > 0 ? '+' : ''}${v.toFixed(0)} %`}
-        {...bindRange(e, 'dynamicRangeScaling')}
-      />
-      <ParamSlider
-        label="Contrast"
-        min={0.5}
-        max={3}
-        hardMin={0}
-        hardMax={5}
-        step={0.01}
-        format={fmt.fixed2}
-        {...e.bind('contrast')}
-      />
-      <ParamSlider label="Toe" min={0} max={100} step={0.5} format={(v) => `${v.toFixed(1)} %`} {...e.bind('toe')} />
-      <ParamSlider
-        label="Shoulder"
-        min={0}
-        max={100}
-        step={0.5}
-        format={(v) => `${v.toFixed(1)} %`}
-        {...e.bind('shoulder')}
-      />
-      <ParamSlider
-        label="Hue preservation"
-        min={-100}
-        max={100}
-        step={1}
-        format={(v) => `${v > 0 ? '+' : ''}${v.toFixed(0)} %`}
-        {...e.bind('huePreservation')}
-      />
+      <ParamSlider label="White relative exposure" {...FILMIC_WHITE} {...bindRange(e, 'whiteExposure')} />
+      <ParamSlider label="Black relative exposure" {...FILMIC_BLACK} {...bindRange(e, 'blackExposure')} />
+      <ParamSlider label="Dynamic range scaling" {...FILMIC_RANGE_SCALING} {...bindRange(e, 'dynamicRangeScaling')} />
+      <ParamSlider label="Contrast" {...FILMIC_CONTRAST} {...e.bind('contrast')} />
+      <ParamSlider label="Toe" {...FILMIC_TOE} {...e.bind('toe')} />
+      <ParamSlider label="Shoulder" {...FILMIC_SHOULDER} {...e.bind('shoulder')} />
+      <ParamSlider label="Hue preservation" {...FILMIC_HUE_PRESERVATION} {...e.bind('huePreservation')} />
       <ParamSlider
         label="AgX bleach"
         min={0}

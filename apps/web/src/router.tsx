@@ -67,6 +67,11 @@ export const router = createBrowserRouter([
                 path: 'sharing',
                 lazy: async () => ({ Component: (await import('./pages/SharingSettings.tsx')).SharingSettings }),
               },
+              // Speed edit's keys (roadmap 2.6).
+              {
+                path: 'keyboard',
+                lazy: async () => ({ Component: (await import('./pages/SettingsPage.tsx')).KeyboardSettings }),
+              },
             ],
           },
           {

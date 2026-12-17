@@ -3,7 +3,6 @@ import { TONE_RANGES, type ToneRange, toneRangeWeights, type ModuleParams, PRESE
 import { memo } from 'react';
 import { useModuleReads } from '../picker.ts';
 import { BALANCE_PAGES, type BalancePage } from '../panelCatalog.ts';
-import { tracks } from '../slider.ts';
 
 type Balance = ModuleParams['colorBalance'];
 
@@ -22,22 +21,7 @@ export const RANGE_COLORS: Record<ToneRange, string> = {
   midtones: '#8d8d8d',
   highlights: '#f5a524',
 };
-/** What a range's grading value can be typed to (dragging stays within ±1). */
-export const GRADING_HARD = 2;
-/**
- * Tracks of the grading sliders, as `GRADING_LABELS`: the global one plain, the ranges'
- * darker for the shadows and brighter for the highlights. Chroma and saturation: the
- * same OKLCH hue for all three, so they differ in lightness only (HSL's hue drifts to yellow).
- */
-export const GRADING_COLOR_TRACKS = [
-  undefined,
-  tracks.chroma(0.56, 0.15, 48),
-  tracks.chroma(0.678, 0.179, 48), // hsl(25 85% 50%), the orange of the other saturation tracks
-  tracks.chroma(0.78, 0.135, 48), // as much chroma as sRGB has at this lightness
-];
-export const GRADING_GREY_TRACKS = [undefined, tracks.lightness(0.14, 0.66), tracks.grey, tracks.lightness(0.42, 0.99)];
-export const mean3 = (v: readonly number[]) => (v[0]! + v[1]! + v[2]!) / 3;
-export const sameValues = (a: readonly number[], b: readonly number[]) => a.every((x, i) => x === b[i]);
+export { GRADING_COLOR_TRACKS, GRADING_GREY_TRACKS, GRADING_HARD, mean3, sameValues } from './sliderSpecs.ts';
 /** The luminances the weights graph spans, EV relative to middle grey. */
 const RANGE_GRAPH_EV = [-10, 8] as const;
 

@@ -131,6 +131,7 @@ each time.
   computer (`localhost`) opens high-res files directly. Choose when
   it's used from the same menu: Automatic, Always or Never.
 - A spotlight (Ctrl/⌘+P or Ctrl/⌘+K, experimental) to jump to any slider, or apply a preset or a style, by typing a few letters.
+- Speed edit: hold or tap a key (Q exposure, W contrast, E saturation, R white balance…) and drive its slider with the mouse or the wheel. Keys can be changed and added in Settings › Keyboard. See [Keyboard shortcuts](keyboard-shortcuts.md).
 
 ### Modules
 

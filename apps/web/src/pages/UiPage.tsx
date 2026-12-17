@@ -45,8 +45,10 @@ import { PanelDrawer } from '../components/PanelDrawer.tsx';
 import { ManagerDialog } from '../develop/ManagerDialog.tsx';
 import { ImportReportNotice } from '../develop/ImportNotice.tsx';
 import { MaskFold } from '../develop/MaskFold.tsx';
+import { SpeedEditBar } from '../develop/SpeedEdit.tsx';
+import { DEFAULT_BINDINGS, SPEED_TARGETS, type SliderTarget, resolveSpeedTarget } from '../develop/speedEdit.ts';
 import { ModeBar, ModeBarDone } from '../develop/ModeBar.tsx';
-import { DEFAULT_EXPORT_SETTINGS, type ImportReport } from '@rawtisserie/pipeline';
+import { DEFAULT_EXPORT_SETTINGS, type ImportReport, originalEditParams } from '@rawtisserie/pipeline';
 import { StorageBreakdown, StorageMeter } from '../components/StorageMeter.tsx';
 import { TransferSummary } from '../components/transfer.tsx';
 import { ImportSummary, InterruptedImport } from '../library/ImportToast.tsx';
@@ -947,6 +949,7 @@ export function UiPage() {
             <ModeBar hint="Click or drag to pick the luminance · Shift to widen the range · Middle-drag to pan · Esc to stop">
               <ModeBarDone onClick={() => {}} />
             </ModeBar>
+            <SpeedBarExample />
           </Stack>
         </Block>
 
@@ -1332,3 +1335,24 @@ const IMPORT_TOASTS = [
     ),
   ],
 ] as const;
+
+/** Speed edit's bar (roadmap 2.6), as Q held shows it on the default recipe. */
+function SpeedBarExample() {
+  const [value, setValue] = useState(0);
+  const resolved = resolveSpeedTarget(originalEditParams, SPEED_TARGETS.exposure as SliderTarget, {
+    original: originalEditParams,
+    asShotIlluminant: null,
+    imageFormat: null,
+  });
+  if (!('gesture' in resolved)) return null;
+  return (
+    <SpeedEditBar
+      state={{ binding: DEFAULT_BINDINGS[0]!, gesture: resolved.gesture, held: true }}
+      value={value}
+      onSet={setValue}
+      onCommit={() => {}}
+      onCancel={() => setValue(0)}
+      onKeys={() => {}}
+    />
+  );
+}
