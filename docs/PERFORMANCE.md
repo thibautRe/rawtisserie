@@ -404,7 +404,7 @@ saturated colours by more (16 levels on a few pixels of the golden photo).
 
 ### Raw denoise on the GPU (2026-12-17)
 
-The second spatial stage in WebGPU compute (`develop/gpu/denoise.ts`), through the seam
+The second spatial stage in WebGPU compute (`packages/pipeline/src/gpuDenoise.ts`), through the seam
 the denoise pool had (`next_denoise_tile`/`provide_denoise_tile`). Only the nets moved:
 `denoise::TileRun` runs a tile a step at a time, asking for each `Model::forward` (the
 coarse net, then the fine one) and doing the rest (σ map, binning, the coarse guide, the
@@ -417,10 +417,13 @@ a worker's wasm memory never shrinks.
 A convolution starts from its bias and adds `w · x` in (input channel, row, column)
 order, zeros past the edges as `conv3_rows` reads them, so on SwiftShader the heads are
 the CPU's bit for bit. On Metal they're within 1e-5 of their range, and a photo with a
-tile from each side renders at most a level apart in about 10 of 2 million values. Still
-inexact (`provide_denoise_tile(…, exact: false)`): shown at once, then handed out again
-(`DenoiseJob::refine`) to the CPU workers, and only the photo made of exact tiles is kept
-(`denoised_file`) or exported (`finishDenoise`). The panel says "Refining…" meanwhile.
+tile from each side renders at most a level apart in about 10 of 2 million values. So,
+unlike diffuse's, the GPU's tiles are final: kept (`denoised_file`) and exported as they
+are. (A first version ran them again on the CPU workers afterwards, to keep and export only
+the CPU's bytes: a minute and a half of every core for the large model, for differences
+nobody can see in a neural network's output. Dropped.) The panel says "Denoising on the
+graphics card…" once the GPU has done a tile, and suggests a browser with WebGPU when
+it denoises on the processor.
 
 Each layer is its own submit, split into bands of rows past ~4·10⁹ multiply-adds so no
 dispatch runs for seconds, and tensors are destroyed once the last layer reading them is

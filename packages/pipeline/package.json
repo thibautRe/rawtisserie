@@ -10,10 +10,14 @@
     "./node": "./src/node.ts",
     "./wasm": "./wasm/pipeline.js",
     "./wasm/pipeline_bg.wasm": "./wasm/pipeline_bg.wasm",
-    "./lensfun.json": "./lensfun/lensfun.json"
+    "./lensfun.json": "./lensfun/lensfun.json",
+    "./gpu-denoise": "./src/gpuDenoise.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
     "test": "node --test src/*.test.ts"
+  },
+  "devDependencies": {
+    "@webgpu/types": "^0.1.74"
   }
 }

@@ -240,7 +240,7 @@ impl Model {
         Ok(Model { fine, coarse, bin_bayer, bin_xtrans, anchor, blob })
     }
 
-    /// The nets for a GPU to run [`Model::forward`] (`develop/gpu/denoise.ts`): their
+    /// The nets for a GPU to run [`Model::forward`] (`packages/pipeline/src/gpuDenoise.ts`): their
     /// convolutions, as offsets into [`weights`](Self::weights).
     pub fn gpu(&self) -> GpuModel<'_> {
         GpuModel {

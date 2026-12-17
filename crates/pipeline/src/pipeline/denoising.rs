@@ -8,11 +8,6 @@
 //! the original's place, and the image caches are dropped. The tiles stay at full
 //! strength, so a strength change only blends again.
 //!
-//! Tiles run elsewhere may come back inexact (the GPU's: `develop/gpu/denoise.ts`).
-//! The photo is shown with them, then they're handed out again
-//! ([`DenoiseJob::refine`]) for an exact run, on the CPU, and the photo is swapped for
-//! the exact one once they're all in: only that one is kept as a file or exported.
-//!
 //! The denoised photo can be kept as a file ([`Developer::denoised_file`]) and a
 //! developer opened from it without the RAW file ([`Developer::from_denoised_file`]):
 //! [`DenoiseStatus::NeedsOriginal`] says when a recipe needs the original again
@@ -92,9 +87,8 @@ pub enum DenoiseStatus {
     NeedsOriginal,
     /// Tiles to compute ([`Developer::next_denoise_tile`]); renders use the original.
     Pending { done: usize, total: usize },
-    /// Renders use the denoised photo: `refining` of its tiles are inexact, and handed
-    /// out again to be made exact (0: it's the photo to keep and export).
-    Ready { refining: usize },
+    /// Renders use the denoised photo.
+    Ready,
 }
 
 /// A tile to denoise, from [`Developer::next_denoise_tile`].
@@ -104,8 +98,6 @@ pub struct DenoiseJob {
     /// The model to run it with (its id).
     pub model: String,
     pub input: TileInput,
-    /// Its tile is in, inexact: this run must be exact (on the CPU).
-    pub refine: bool,
 }
 
 #[derive(Default)]
@@ -114,30 +106,8 @@ pub(super) struct Denoising {
     /// The photo as decoded, `None` when opened from a denoised file.
     original: Option<Rc<RawPhoto>>,
     run: Option<Run>,
-    /// The denoised photo renders use.
-    ready: Option<Ready>,
-}
-
-#[derive(Clone)]
-struct Ready {
-    key: DenoiseKey,
-    strength: f32,
-    photo: Rc<RawPhoto>,
-    /// Made of exact tiles only.
-    exact: bool,
-}
-
-impl Ready {
-    fn is(&self, key: DenoiseKey, strength: f32) -> bool {
-        self.key == key && self.strength == strength
-    }
-}
-
-/// A tile's result, at full strength.
-struct Tile {
-    core: Region,
-    values: Vec<f32>,
-    exact: bool,
+    /// The denoised photo renders use, its key and strength.
+    ready: Option<(DenoiseKey, f32, Rc<RawPhoto>)>,
 }
 
 /// Tiles computed for one key, at full strength.
@@ -145,14 +115,8 @@ struct Run {
     key: DenoiseKey,
     profile: NoiseProfile,
     total: usize,
-    tiles: HashMap<(usize, usize), Tile>,
+    tiles: HashMap<(usize, usize), (Region, Vec<f32>)>,
     in_flight: HashSet<(usize, usize)>,
-}
-
-impl Run {
-    fn inexact(&self) -> usize {
-        self.tiles.values().filter(|t| !t.exact).count()
-    }
 }
 
 impl Denoising {
@@ -176,8 +140,8 @@ impl Developer {
         let photo = Rc::new(photo);
         let mut dev = Self::with_photo(Rc::clone(&photo));
         dev.denoising.original = None;
-        if let Some((key, strength)) = parse_name(&key) {
-            dev.denoising.ready = Some(Ready { key, strength, photo, exact: true });
+        if let Some((k, strength)) = parse_name(&key) {
+            dev.denoising.ready = Some((k, strength, photo));
         }
         Ok((key, dev))
     }
@@ -216,17 +180,13 @@ impl Developer {
             return DenoiseStatus::Unsupported;
         }
         let d = &self.denoising;
-        let run = d.run.as_ref().filter(|r| r.key == key);
-        if let Some(ready) = d.ready.as_ref().filter(|r| r.is(key, strength)) {
-            let refining = if ready.exact { 0 } else { run.map_or(0, Run::inexact) };
-            // Without its run (or the original), an inexact photo stays as it is.
-            let refining = if d.original.is_some() && d.models.contains_key(&key.model.id()) { refining } else { 0 };
-            return DenoiseStatus::Ready { refining };
+        if d.ready.as_ref().is_some_and(|(k, s, _)| *k == key && *s == strength) {
+            return DenoiseStatus::Ready;
         }
         let Some(original) = &d.original else { return DenoiseStatus::NeedsOriginal };
         let total = denoise::tiles(original.width, original.height).len();
         match &d.run {
-            Some(run) if run.key == key && run.tiles.len() == total => DenoiseStatus::Ready { refining: run.inexact() },
+            Some(run) if run.key == key && run.tiles.len() == total => DenoiseStatus::Ready,
             _ if !d.models.contains_key(&key.model.id()) => DenoiseStatus::NeedsModel(key.model.id()),
             Some(run) if run.key == key => DenoiseStatus::Pending { done: run.tiles.len(), total },
             _ => DenoiseStatus::Pending { done: 0, total },
@@ -234,14 +194,9 @@ impl Developer {
     }
 
     /// The next tile to denoise for the recipe, nearest `focus` (a point of the sensor,
-    /// normalised: what's in view first), or `None` when none is left to hand out. Once
-    /// every tile is in, the inexact ones, to run again exactly ([`DenoiseJob::refine`]).
+    /// normalised: what's in view first), or `None` when none is left to hand out.
     pub fn next_denoise_tile(&mut self, params: &EditParams, focus: Option<(f32, f32)>) -> Option<DenoiseJob> {
-        match self.denoise_status(params) {
-            DenoiseStatus::Pending { .. } => {}
-            DenoiseStatus::Ready { refining } if refining > 0 => {}
-            _ => return None,
-        }
+        let DenoiseStatus::Pending { .. } = self.denoise_status(params) else { return None };
         let (key, _) = DenoiseKey::of(params)?;
         let original = Rc::clone(self.denoising.original.as_ref()?);
         let model = Rc::clone(self.denoising.models.get(&key.model.id())?);
@@ -262,31 +217,23 @@ impl Developer {
             let (tx, ty) = (t.x as f32 + t.width as f32 / 2.0, t.y as f32 + t.height as f32 / 2.0);
             (tx - cx).powi(2) + (ty - cy).powi(2)
         };
-        // Tiles missing first, then the inexact ones.
-        let refine = run.tiles.len() == run.total;
         let core = denoise::tiles(original.width, original.height)
             .into_iter()
-            .filter(|t| {
-                let at = (t.x, t.y);
-                !run.in_flight.contains(&at) && run.tiles.get(&at).is_none_or(|t| refine && !t.exact)
-            })
+            .filter(|t| !run.tiles.contains_key(&(t.x, t.y)) && !run.in_flight.contains(&(t.x, t.y)))
             .min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
         let input = denoise::tile_input(&original, &run.profile, &key.conditioning, denoise::margin(&model), core)?;
         run.in_flight.insert((core.x, core.y));
-        Some(DenoiseJob { key: key.id(), model: key.model.id(), input, refine })
+        Some(DenoiseJob { key: key.id(), model: key.model.id(), input })
     }
 
-    /// A tile's result ([`denoise::run_tile`]'s, or inexact: not `exact`), for the job
-    /// with this `key` (ignored if the recipe's settings changed since), or `None` if it
-    /// failed: it's handed out again. An exact result is never replaced by an inexact one.
-    pub fn provide_denoise_tile(&mut self, key: u64, core: Region, values: Option<Vec<f32>>, exact: bool) {
+    /// A tile's result ([`denoise::run_tile`]'s), for the job with this `key` (ignored if
+    /// the recipe's settings changed since), or `None` if it failed: it's handed out again.
+    pub fn provide_denoise_tile(&mut self, key: u64, core: Region, values: Option<Vec<f32>>) {
         let Some(run) = self.denoising.run.as_mut().filter(|r| r.key.id() == key) else { return };
         run.in_flight.remove(&(core.x, core.y));
-        let Some(values) = values.filter(|v| v.len() == core.width * core.height) else { return };
-        if run.tiles.get(&(core.x, core.y)).is_some_and(|t| t.exact && !exact) {
-            return;
+        if let Some(values) = values.filter(|v| v.len() == core.width * core.height) {
+            run.tiles.insert((core.x, core.y), (core, values));
         }
-        run.tiles.insert((core.x, core.y), Tile { core, values, exact });
     }
 
     /// Denoises every tile left here and now, on this thread (native callers, tests).
@@ -294,17 +241,16 @@ impl Developer {
         while let Some(job) = self.next_denoise_tile(params, None) {
             let core = job.input.core;
             let values = self.denoising.models.get(&job.model).and_then(|m| denoise::run_tile(m, job.input));
-            self.provide_denoise_tile(job.key, core, values, true);
+            self.provide_denoise_tile(job.key, core, values);
         }
     }
 
     /// The denoised photo renders use, as a file to keep ([`from_denoised_file`](Self::from_denoised_file)),
-    /// once the recipe's raw denoise is ready and exact.
+    /// once the recipe's raw denoise is ready.
     pub fn denoised_file(&mut self, params: &EditParams) -> Option<Vec<u8>> {
         self.sync_source(params);
-        let (key, strength) = DenoiseKey::of(params)?;
-        let ready = self.denoising.ready.as_ref().filter(|r| r.is(key, strength) && r.exact)?;
-        ready.photo.to_denoised_file(&key.name(strength))
+        let (key, strength, photo) = self.denoising.ready.as_ref()?;
+        photo.to_denoised_file(&key.name(*strength))
     }
 
     /// Reads samples from the photo the recipe wants: the denoised one when it's ready,
@@ -328,17 +274,13 @@ impl Developer {
     fn wanted_source(&mut self, params: &EditParams) -> Option<Rc<RawPhoto>> {
         if let Some((key, strength)) = DenoiseKey::of(params) {
             let d = &mut self.denoising;
-            if let (Some(run), Some(original)) = (&d.run, &d.original)
+            let stale = d.ready.as_ref().is_none_or(|(k, s, _)| *k != key || *s != strength);
+            if stale
+                && let (Some(run), Some(original)) = (&d.run, &d.original)
                 && run.key == key
                 && run.tiles.len() == run.total
             {
-                let exact = run.inexact() == 0;
-                // Made again for other settings, or once its tiles are all exact.
-                let stale = d.ready.as_ref().is_none_or(|r| !r.is(key, strength) || (exact && !r.exact));
-                if stale {
-                    let photo = Rc::new(blend(original, run, strength));
-                    d.ready = Some(Ready { key, strength, photo, exact });
-                }
+                d.ready = Some((key, strength, Rc::new(blend(original, run, strength))));
             }
         }
         self.wanted_source_now(params)
@@ -349,9 +291,11 @@ impl Developer {
     fn wanted_source_now(&self, params: &EditParams) -> Option<Rc<RawPhoto>> {
         let d = &self.denoising;
         if let Some((key, strength)) = DenoiseKey::of(params)
-            && let Some(ready) = d.ready.as_ref().filter(|r| r.is(key, strength))
+            && let Some((k, s, photo)) = &d.ready
+            && *k == key
+            && *s == strength
         {
-            return Some(Rc::clone(&ready.photo));
+            return Some(Rc::clone(photo));
         }
         d.original.clone()
     }
@@ -361,7 +305,7 @@ impl Developer {
 fn blend(original: &RawPhoto, run: &Run, strength: f32) -> RawPhoto {
     let w = original.width;
     let mut samples = vec![0.0f32; w * original.height];
-    for Tile { core, values, .. } in run.tiles.values() {
+    for (core, values) in run.tiles.values() {
         for y in 0..core.height {
             let row = (core.y + y) * w + core.x;
             for x in 0..core.width {

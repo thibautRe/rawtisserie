@@ -603,13 +603,12 @@ documentation site) are in docs/guide/.
   browser, tiles run on `denoisePool.ts`'s workers, and the page keeps the denoised
   photo (`RawPhoto::to_denoised_file`) in place of the original (`keepDenoised`), named
   by `denoiseKeyName` ↔ `DenoiseKey::name`. With WebGPU, one of them runs the tiles'
-  nets on the GPU first (`develop/gpu/denoise.ts`, roadmap 2.8; the rest of a tile is
+  nets on the GPU first (`packages/pipeline/src/gpuDenoise.ts`, roadmap 2.8; the rest of a tile is
   `denoise::TileRun`, stepped): its shader mirrors `nn.rs`'s convolution order and
   GELU (`fast_erf`'s coefficients come from Rust), so a change there changes it too
-  (`test:gpu-denoise` in `apps/web`: identical on SwiftShader). Those tiles are
-  inexact (`provide_denoise_tile`'s `exact`): shown, then handed out again
-  (`DenoiseJob::refine`) for the CPU, and only the exact photo is kept or exported
-  (`denoised_file`, `finishDenoise`). Models are pinned by hash in
+  (`test:gpu-denoise` in `apps/web`: identical on SwiftShader). Unlike diffuse's, its
+  results are used as they are, kept and exported: a few values a level off on a GPU
+  that fuses multiply-adds don't matter for a neural network's denoising. Models are pinned by hash in
   `scripts/fetch-denoise-models.sh` (sizes in `DENOISE_MODEL_BYTES`): never change the
   file behind an id; a retrained model is a new version (`LATEST_DENOISE_VERSION`).
 - Lensfun (roadmap 3.6): the lens instance's `lensfun` is one shot's profile (mirrored:

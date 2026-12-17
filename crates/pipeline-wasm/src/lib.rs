@@ -171,7 +171,7 @@ impl DenoiseRunner {
         pipeline::denoise::run_tile(&self.model, input).ok_or_else(|| JsError::new("this tile isn't for this model"))
     }
 
-    /// `run`, a step at a time: the nets are run elsewhere (`develop/gpu/denoise.ts`).
+    /// `run`, a step at a time: the nets are run elsewhere (`packages/pipeline/src/gpuDenoise.ts`).
     pub fn start(
         &self,
         core: &[u32],
@@ -291,12 +291,6 @@ impl DenoiseTile {
     #[wasm_bindgen(getter)]
     pub fn size(&self) -> u32 {
         self.job.as_ref().map_or(0, |j| j.input.size as u32)
-    }
-
-    /// Its tile is in, inexact: run it on the CPU.
-    #[wasm_bindgen(getter)]
-    pub fn refine(&self) -> bool {
-        self.job.as_ref().is_some_and(|j| j.refine)
     }
 
     #[wasm_bindgen(getter)]
@@ -1101,8 +1095,7 @@ impl Developer {
     }
 
     /// Where the recipe's raw denoise stands, as JSON: `{ "state": "off" | "unsupported"
-    /// | "needsModel" | "needsOriginal" | "pending" | "ready", "model"?, "done"?, "total"?,
-    /// "refining"? }` (`refining`: inexact tiles to run again, on the CPU),
+    /// | "needsModel" | "needsOriginal" | "pending" | "ready", "model"?, "done"?, "total"? }`,
     /// plus `profileMatched` (whether the camera has a noise profile).
     #[wasm_bindgen(js_name = denoiseStatus)]
     pub fn denoise_status(&self, params_json: &str) -> Result<String, JsError> {
@@ -1116,7 +1109,7 @@ impl Developer {
             S::NeedsModel(model) => serde_json::json!({ "state": "needsModel", "model": model }),
             S::NeedsOriginal => serde_json::json!({ "state": "needsOriginal" }),
             S::Pending { done, total } => serde_json::json!({ "state": "pending", "done": done, "total": total }),
-            S::Ready { refining } => serde_json::json!({ "state": "ready", "refining": refining }),
+            S::Ready => serde_json::json!({ "state": "ready" }),
         };
         let mut status = status;
         status["profileMatched"] = matched.into();
@@ -1141,19 +1134,12 @@ impl Developer {
         }))
     }
 
-    /// A tile's result, or none if it failed (it's handed out again). `exact: false` for
-    /// the GPU's (it's shown, then run again on the CPU); true by default.
+    /// A tile's result (the CPU's or the GPU's), or none if it failed (it's handed out again).
     #[wasm_bindgen(js_name = provideDenoiseTile)]
-    pub fn provide_denoise_tile(
-        &mut self,
-        key: u64,
-        core: &[u32],
-        values: Option<Vec<f32>>,
-        exact: Option<bool>,
-    ) -> Result<(), JsError> {
+    pub fn provide_denoise_tile(&mut self, key: u64, core: &[u32], values: Option<Vec<f32>>) -> Result<(), JsError> {
         let [x, y, width, height] =
             <[u32; 4]>::try_from(core).map_err(|_| JsError::new("core is [x, y, width, height]"))?.map(|v| v as usize);
-        self.inner.provide_denoise_tile(key, Region { x, y, width, height }, values, exact.unwrap_or(true));
+        self.inner.provide_denoise_tile(key, Region { x, y, width, height }, values);
         Ok(())
     }
 

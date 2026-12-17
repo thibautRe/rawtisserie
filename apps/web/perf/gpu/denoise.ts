@@ -7,7 +7,7 @@
  */
 import init, { DenoiseRunner, Developer } from '@rawtisserie/pipeline/wasm';
 import { type EditParams, type ModuleInstance, defaultModuleParams, defaultRecipe } from '@rawtisserie/pipeline';
-import { GpuDenoiser, type GpuModel } from '../../src/develop/gpu/denoise.ts';
+import { GpuDenoiser, type GpuModel } from '@rawtisserie/pipeline/gpu-denoise';
 
 export interface NetOutcome {
   model: string;
@@ -166,12 +166,13 @@ window.denoiseParity = async (rawUrl, models, crop, compared) => {
         const job = [a.core, a.size, a.xtrans, a.noise] as const;
         const input = a.takePlanes();
         let t = performance.now();
-        const steps = runner.start(...job, count < compared ? input.slice() : input);
-        for (let next = steps.next(); next; next = steps.next()) {
-          const [coarse, w, h] = next;
-          steps.give(await denoiser.forward(coarse === 1, steps.input(), w!, h!));
-        }
-        const out = steps.finish();
+        const out = await denoiser.denoiseTile(id, runner, {
+          core: job[0],
+          size: job[1],
+          xtrans: job[2],
+          noise: job[3],
+          planes: count < compared ? input.slice() : input,
+        });
         gpuMs += performance.now() - t;
         let cpu = out;
         if (count < compared) {

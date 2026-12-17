@@ -6,10 +6,11 @@
  * as the cores and memory allow (`denoiseWorkers`): the pipeline worker hands out no
  * new tile during a drag, so the page keeps its share.
  *
- * With WebGPU, one more worker runs tiles' nets on the GPU (`gpu/denoise.ts`), one tile
- * at a time, many times faster: those results are inexact, shown at once and run again
- * on the CPU workers afterwards (`DenoiseTile.refine`). If the GPU can't (no WebGPU, too
- * little memory, a lost device), `gpu` turns false and the CPU workers do it all.
+ * With WebGPU, one more worker runs tiles' nets on the GPU (`@rawtisserie/pipeline/gpu-denoise`), one tile
+ * at a time, dozens of times faster, and takes them all. Its results aren't the CPU's
+ * bytes (GPUs fuse multiply-adds), a few values a level apart: they're used as they are,
+ * kept and exported. If the GPU can't (no WebGPU, too little memory, a lost device),
+ * `gpu` turns false and the CPU workers do it all.
  */
 import type { DenoiseTile } from '@rawtisserie/pipeline/wasm';
 import type { DenoiseRequest, DenoiseResponse } from './protocol.ts';
@@ -51,8 +52,6 @@ export interface TileResult {
   core: Uint32Array;
   /** Null if it failed (the developer hands the tile out again). */
   values: Float32Array | null;
-  /** The CPU's result (the GPU's isn't, quite). */
-  exact: boolean;
 }
 
 export class DenoisePool {
@@ -60,6 +59,8 @@ export class DenoisePool {
   private gpuSlot: Promise<Slot> | null = null;
   /** Whether to try the GPU: false once it failed, and in browsers without WebGPU. */
   gpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
+  /** Whether the GPU has denoised a tile. */
+  gpuWorks = false;
   private pending = new Map<number, { resolve: (v: ArrayBuffer) => void; reject: (e: Error) => void }>();
   private nextId = 1;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -99,13 +100,15 @@ export class DenoisePool {
         slot.model = model;
       }
       const values = await this.request(slot.worker, msg);
-      return { key, core, values: new Float32Array(values), exact: !onGpu };
+      if (onGpu) this.gpuWorks = true;
+      return { key, core, values: new Float32Array(values) };
     } catch (err) {
       if (err instanceof NoGpuError) {
         console.info('Denoising on the CPU:', err.message);
         this.gpu = false;
+        this.gpuWorks = false;
       } else console.warn('Denoising a tile failed', err);
-      return { key, core, values: null, exact: !onGpu };
+      return { key, core, values: null };
     } finally {
       if (slot) slot.busy = false;
       this.scheduleIdle();

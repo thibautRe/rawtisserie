@@ -127,8 +127,8 @@ export interface DenoiseStatus {
   /** Tiles done and in all (`pending`). */
   done?: number;
   total?: number;
-  /** Tiles the GPU denoised, to run again on the CPU before the photo is kept (`ready`). */
-  refining?: number;
+  /** Where tiles are denoised (`pending`): on the graphics card once it has done one, on the processor without it. */
+  device?: 'gpu' | 'cpu';
   /** Whether the camera has a noise profile (else a generic one is used). */
   profileMatched: boolean;
   /** How much of the model has downloaded, 0 … 1 (`needsModel`; added by the page). */
@@ -265,7 +265,7 @@ export type DenoiseRequest =
       xtrans: boolean;
       noise: number[];
       planes: ArrayBuffer;
-      /** Its nets on the GPU (`gpu/denoise.ts`): an inexact result. */
+      /** Its nets on the GPU (`@rawtisserie/pipeline/gpu-denoise`). */
       gpu?: boolean;
     };
 

@@ -269,7 +269,7 @@ pub fn run_tile(model: &Model, input: TileInput) -> Option<Vec<f32>> {
 }
 
 /// [`run_tile`] a step at a time, for a caller that runs the nets elsewhere (the GPU,
-/// `develop/gpu/denoise.ts`): it asks for each [`Model::forward`] in turn
+/// `packages/pipeline/src/gpuDenoise.ts`): it asks for each [`Model::forward`] in turn
 /// ([`next_forward`](Self::next_forward)), takes its head back ([`give`](Self::give)),
 /// and does the rest itself.
 pub struct TileRun {

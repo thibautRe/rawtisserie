@@ -9,14 +9,30 @@
  * bias and adds `w · x` in (input channel, row, column) order, zeros past the edges as
  * `conv3_rows` reads them; GELU is `0.5 · x · (1 + fast_erf(x / √2))` with Eigen's
  * rational `erf`, its coefficients sent from Rust (`ERF_P`, `ERF_Q`). GPUs may fuse
- * multiply-adds, so it isn't the CPU's bytes on every GPU: the developer takes these
- * tiles as inexact (`Developer::provide_denoise_tile`) and denoises them again on the
- * CPU before keeping or exporting the photo.
+ * multiply-adds, so it isn't the CPU's bytes on every GPU (a few values a level off in a
+ * render): the tiles are used as they are, kept and exported.
  *
  * Each layer is its own submit (in bands of rows when it's a long one, so no dispatch
  * runs for seconds), and a tensor is destroyed once the last layer reading it is
  * submitted: at most a level's few tensors are alive at once.
+ *
+ * Only WebGPU's API, given (`create`), so whatever has one can use it: the browser's
+ * denoise pool (`develop/denoisePool.ts`) today, a server with a GPU later (Node through
+ * Dawn's bindings, Deno or Bun natively: roadmap 2.8).
  */
+import type { DenoiseRunner } from '../wasm/pipeline.js';
+
+/** A tile to denoise, as `DenoiseTile` gives it (`DenoiseRunner.run`'s arguments). */
+export interface GpuTile {
+  core: Uint32Array;
+  size: number;
+  xtrans: boolean;
+  noise: Float32Array;
+  planes: Float32Array;
+}
+
+/** The GPU couldn't run a net (out of memory, past its buffers, lost): the CPU can. */
+export class GpuDenoiseError extends Error {}
 
 /** One convolution of a net (`nn::Conv`): offsets into the weights, in floats. */
 export interface GpuConv {
@@ -262,9 +278,9 @@ export class GpuDenoiser {
     });
   }
 
-  /** A denoiser on this machine's GPU, or null without WebGPU. */
-  static async create(): Promise<GpuDenoiser | null> {
-    const gpu = (navigator as Navigator & { gpu?: GPU }).gpu;
+  /** A denoiser on `gpu`'s (the browser's `navigator.gpu` by default), or null without one. */
+  static async create(gpu?: GPU): Promise<GpuDenoiser | null> {
+    gpu ??= typeof navigator === 'undefined' ? undefined : (navigator as Navigator & { gpu?: GPU }).gpu;
     const adapter = await gpu?.requestAdapter({ powerPreference: 'high-performance' });
     if (!adapter) return null;
     const device = await adapter.requestDevice({
@@ -301,6 +317,33 @@ export class GpuDenoiser {
 
   get modelId(): string | null {
     return this.model?.id ?? null;
+  }
+
+  /**
+   * A tile denoised with `runner`'s model (its id: `id`), the nets here and the rest on
+   * the CPU (`DenoiseRunner.start`): what `DenoiseRunner.run` gives, a few values off.
+   * Throws a `GpuDenoiseError` when the GPU can't.
+   */
+  async denoiseTile(id: string, runner: DenoiseRunner, tile: GpuTile): Promise<Float32Array> {
+    if (!this.usable) throw new GpuDenoiseError('The GPU was lost');
+    if (this.modelId !== id) this.load(id, JSON.parse(runner.gpu) as GpuModel, runner.weights);
+    const steps = runner.start(tile.core, tile.size, tile.xtrans, tile.noise, tile.planes);
+    try {
+      for (let next = steps.next(); next; next = steps.next()) {
+        const [coarse, w, h] = next;
+        let head: Float32Array;
+        try {
+          head = await this.forward(coarse === 1, steps.input(), w!, h!);
+        } catch (err) {
+          throw new GpuDenoiseError(err instanceof Error ? err.message : String(err));
+        }
+        steps.give(head);
+      }
+    } catch (err) {
+      steps.free();
+      throw err;
+    }
+    return steps.finish();
   }
 
   /** Whether a `width × height` input fits the device's buffers for this net. */

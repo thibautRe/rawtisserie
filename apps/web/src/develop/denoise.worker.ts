@@ -2,10 +2,11 @@
 /**
  * One worker of the pipeline worker's denoise pool (`denoisePool.ts`): holds a raw
  * denoise model (`DenoiseRunner`) and denoises the tiles it's sent, one at a time, on
- * the CPU, or with its nets on the GPU (`gpu/denoise.ts`) for the pool's GPU worker.
+ * the CPU, or with its nets on the GPU (`@rawtisserie/pipeline/gpu-denoise`) for the
+ * pool's GPU worker.
  */
 import init, { DenoiseRunner } from '@rawtisserie/pipeline/wasm';
-import { GpuDenoiser, type GpuModel } from './gpu/denoise.ts';
+import { GpuDenoiseError, GpuDenoiser } from '@rawtisserie/pipeline/gpu-denoise';
 import type { DenoiseRequest, DenoiseResponse } from './protocol.ts';
 import { announceAlive } from './startWorker.ts';
 
@@ -21,41 +22,21 @@ const post = (msg: DenoiseResponse, transfer: Transferable[] = []) => self.postM
 /** Made on the first GPU tile; null without WebGPU. */
 let gpu: Promise<GpuDenoiser | null> | null = null;
 
-class NoGpu extends Error {}
-
-/** A tile's nets on the GPU, the rest here (`DenoiseRunner.start`). */
+/** A tile's nets on the GPU, the rest here. */
 async function onGpu(r: { id: string; runner: DenoiseRunner }, msg: Extract<DenoiseRequest, { type: 'run' }>) {
   gpu ??= GpuDenoiser.create().catch((err: unknown) => {
     console.warn('No GPU denoising', err);
     return null;
   });
   const denoiser = await gpu;
-  if (!denoiser?.usable) throw new NoGpu('WebGPU is unavailable');
-  if (denoiser.modelId !== r.id) denoiser.load(r.id, JSON.parse(r.runner.gpu) as GpuModel, r.runner.weights);
-  const steps = r.runner.start(
-    new Uint32Array(msg.core),
-    msg.size,
-    msg.xtrans,
-    new Float32Array(msg.noise),
-    new Float32Array(msg.planes),
-  );
-  try {
-    for (let next = steps.next(); next; next = steps.next()) {
-      const [coarse, w, h] = next;
-      let head: Float32Array;
-      try {
-        head = await denoiser.forward(coarse === 1, steps.input(), w!, h!);
-      } catch (err) {
-        // Out of memory, past the device's buffers, or lost: the CPU does it.
-        throw new NoGpu(err instanceof Error ? err.message : String(err));
-      }
-      steps.give(head);
-    }
-  } catch (err) {
-    steps.free();
-    throw err;
-  }
-  return steps.finish();
+  if (!denoiser) throw new GpuDenoiseError('WebGPU is unavailable');
+  return denoiser.denoiseTile(r.id, r.runner, {
+    core: new Uint32Array(msg.core),
+    size: msg.size,
+    xtrans: msg.xtrans,
+    noise: new Float32Array(msg.noise),
+    planes: new Float32Array(msg.planes),
+  });
 }
 
 self.onmessage = async (event: MessageEvent<DenoiseRequest>) => {
@@ -86,7 +67,7 @@ self.onmessage = async (event: MessageEvent<DenoiseRequest>) => {
         type: 'error',
         id: msg.id,
         message: err instanceof Error ? err.message : String(err),
-        noGpu: err instanceof NoGpu,
+        noGpu: err instanceof GpuDenoiseError,
       });
     else console.error(err);
   }

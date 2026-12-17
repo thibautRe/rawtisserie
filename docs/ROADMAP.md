@@ -286,11 +286,18 @@ Next, decided so far:
   next to seconds of CPU. Only once several stages are on the GPU does keeping the
   image there (and moving the point pass to WebGPU) pay.
 - ~~**Raw denoise** (M)~~ done 2026-12-17 ([PERFORMANCE.md](PERFORMANCE.md#raw-denoise-on-the-gpu-2026-12-17)):
-  the nets of each tile on the pool's GPU worker (`develop/gpu/denoise.ts`), the rest of
+  the nets of each tile on the pool's GPU worker (`packages/pipeline/src/gpuDenoise.ts`), the rest of
   the tile on the CPU (`denoise::TileRun`): ~50× one wasm thread, the large model's 24 MP
   photo in ~11 s instead of ~95 s on the pool. Identical on SwiftShader, within a level
-  in a few values on Metal. Its tiles are inexact: shown at once, then run again on the
-  CPU workers, and only the exact photo is kept or exported. `npm run test:gpu-denoise`.
+  in a few values on Metal, so its tiles are final: kept and exported as they are.
+  `npm run test:gpu-denoise`.
+- **Raw denoise on the server's GPU** (S–M, when a server has one: localhost does,
+  production doesn't yet). `GpuDenoiser` (`@rawtisserie/pipeline/gpu-denoise`) takes any
+  WebGPU `GPU`, and runs a whole tile (`denoiseTile`): give it one from Dawn's Node
+  bindings (the `webgpu` package) in the export worker (`exports/worker.ts`, which today
+  denoises every tile on one CPU thread, `denoiseNow`), behind a setting, falling back to
+  the CPU when it throws `GpuDenoiseError`. Then library previews could denoise too (they
+  never do today), and a larger default model costs the server little.
 - **Equalizer and glow** (M each): a generic `next_detail_job` for any detail step, the
   diffuse one becoming a case of it. The equalizer's edge-aware à-trous is per pixel, like
   diffuse; glow's blur is separable. Both make zoomed-in regions slow today (the

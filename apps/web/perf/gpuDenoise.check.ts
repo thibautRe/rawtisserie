@@ -1,5 +1,5 @@
 /**
- * Raw denoise's nets on the GPU (roadmap 2.8, `src/develop/gpu/denoise.ts`) against the
+ * Raw denoise's nets on the GPU (roadmap 2.8, `packages/pipeline/src/gpuDenoise.ts`) against the
  * CPU (`nn.rs`), on the golden Sony ARW's centre tile.
  *
  *   npm run test:gpu-denoise -w @rawtisserie/web
@@ -10,7 +10,8 @@
  * heads within 1e-4 of their largest value, every model, and photos with DENOISE_TILES
  * tiles (2; 0 skips them) denoised both ways rendering at most a level apart. Models are read
  * from DENOISE_MODELS (models/denoise: ./scripts/fetch-denoise-models.sh); PERF_RAW picks
- * the photo, DENOISE_ONLY the models (those whose id contains it).
+ * the photo, DENOISE_ONLY the models (those whose id contains it), DENOISE_DEV_MODEL the
+ * developer's (`large-multi`; the default model otherwise).
  */
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
@@ -115,7 +116,7 @@ test(
 );
 
 test(
-  'the developer shows the GPU’s denoising, then refines it on the CPU',
+  'the developer denoises on the GPU',
   { skip: swiftshader && 'a GPU only: SwiftShader takes minutes a photo' },
   async (t) => {
     // The app as built (the dev server compiles it for minutes on its first load).
@@ -135,14 +136,15 @@ test(
     await app.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
     const start = Date.now();
     await app.locator('[aria-label="Enable Raw denoise"]').first().click({ force: true });
-    // Every tile in from the GPU: shown, and being refined.
-    const refining = app.locator('[data-denoise-working="refining"]');
-    await refining.waitFor({ timeout: 120_000 });
-    const shown = Date.now() - start;
-    await refining.waitFor({ state: 'detached', timeout: 600_000 });
-    t.diagnostic(
-      `denoised on the GPU in ${(shown / 1000).toFixed(1)} s, refined ${((Date.now() - start - shown) / 1000).toFixed(1)} s later`,
-    );
+    // DENOISE_DEV_MODEL=large-multi: another model than the default (size-variant).
+    const [size, variant] = (process.env.DENOISE_DEV_MODEL ?? '').split('-');
+    if (size) await app.getByLabel('Model', { exact: true }).selectOption(size);
+    if (variant) await app.getByLabel('Variant', { exact: true }).selectOption(variant);
+    // On the graphics card, then done.
+    const working = app.locator('[data-denoise-working="gpu"]');
+    await working.waitFor({ timeout: 120_000 });
+    await working.waitFor({ state: 'detached', timeout: 600_000 });
+    t.diagnostic(`denoised on the GPU in ${((Date.now() - start) / 1000).toFixed(1)} s`);
     assert.equal(await app.locator('[data-denoise-working]').count(), 0);
     await app.close();
   },

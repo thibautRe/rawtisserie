@@ -29,7 +29,7 @@ export function DenoiseState({
 }) {
   const lines: React.ReactNode[] = [];
   // Work going on, in a box of its own (the selects' fill), with its count on the right.
-  const working = (text: string, tip?: React.ReactNode, count?: string, kind = 'working') => (
+  const working = (text: string, tip?: React.ReactNode, count?: string, kind = 'cpu') => (
     <HStack gap="1.5" bg="bg.muted" rounded="l2" px="2" py="1" data-denoise-working={kind}>
       <Spinner size="xs" color="fg.subtle" />
       <Text>{text}</Text>
@@ -65,20 +65,16 @@ export function DenoiseState({
     const { done = 0, total = 1 } = status;
     lines.push(
       working(
-        'Denoising…',
-        "The image is shown without denoising until it's done. Keep editing the rest of the picture meanwhile.",
+        status.device === 'gpu' ? 'Denoising on the graphics card…' : 'Denoising…',
+        "The image is shown without denoising until it's done. Keep editing the rest of the picture meanwhile." +
+          (status.device === 'cpu'
+            ? ' Here it runs on the processor: a browser with WebGPU denoises on the graphics card, dozens of times faster.'
+            : ''),
         `${done} / ${total}`,
+        status.device ?? 'working',
       ),
     );
-  } else if (status?.state === 'ready' && status.refining)
-    lines.push(
-      working(
-        'Refining…',
-        'Denoised on the graphics card, as shown. The processor denoises it again, exactly as exports do, before it is kept.',
-        `${status.refining} left`,
-        'refining',
-      ),
-    );
+  }
   if (status && !status.profileMatched && status.state !== 'unsupported' && status.state !== 'needsHighRes')
     lines.push('No noise profile for this camera: a generic one is used. Adjust the noise corrections if needed.');
   if (denoiseUpgradable(model))

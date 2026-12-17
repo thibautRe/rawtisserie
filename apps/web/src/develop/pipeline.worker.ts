@@ -290,7 +290,7 @@ function pumpDenoise(): DenoiseStatus | null {
   const { json, params } = denoise;
   if (!dev || !json || !params) return null;
   for (const r of denoise.results.splice(0)) {
-    if (r.generation === denoise.generation) dev.provideDenoiseTile(r.key, r.core, r.values ?? undefined, r.exact);
+    if (r.generation === denoise.generation) dev.provideDenoiseTile(r.key, r.core, r.values ?? undefined);
   }
   let status = JSON.parse(dev.denoiseStatus(json)) as DenoiseStatus;
   if (status.state === 'needsModel' && status.model) {
@@ -310,8 +310,9 @@ function pumpDenoise(): DenoiseStatus | null {
     tell({ kind: 'needOriginal' });
   }
   const paused = denoise.pausedUntil - performance.now();
-  // Tiles missing, or the GPU's to run again on the CPU.
-  const work = status.state === 'pending' || (status.state === 'ready' && !!status.refining);
+  if (status.state === 'pending' && denoisePool && (denoisePool.gpuWorks || !denoisePool.gpu))
+    status = { ...status, device: denoisePool.gpuWorks ? 'gpu' : 'cpu' };
+  const work = status.state === 'pending';
   if (work && denoisePool && paused > 0) scheduleDenoise(paused);
   else if (work && denoisePool) {
     const pool = denoisePool;
@@ -324,8 +325,7 @@ function pumpDenoise(): DenoiseStatus | null {
         tile.free();
         return false;
       }
-      // A tile to refine must be exact.
-      const gpu = onGpu && !tile.refine;
+      const gpu = onGpu;
       const generation = denoise.generation;
       if (gpu) denoise.gpuInFlight++;
       else denoise.inFlight++;
@@ -337,10 +337,9 @@ function pumpDenoise(): DenoiseStatus | null {
       });
       return true;
     };
-    // The GPU takes the missing tiles, one at a time; the CPU's workers all of them
-    // without it, else what the GPU did, once every tile is in.
-    if (pool.gpu && status.state === 'pending') while (denoise.gpuInFlight < 1 && handOut(true));
-    if (!pool.gpu || status.state === 'ready') {
+    // The GPU takes them all, one at a time; the CPU's workers without it.
+    if (pool.gpu) while (denoise.gpuInFlight < 1 && handOut(true));
+    else {
       const active = activeDenoise(params);
       const limit = active ? denoiseWorkers(denoiseModelId(active.params.model)) : 1;
       while (denoise.inFlight < limit && handOut(false));
@@ -370,11 +369,9 @@ async function finishDenoise(dev: Developer, params: EditParams, json: string) {
   watchDenoise(params, json);
   for (;;) {
     const status = pumpDenoise();
-    if (!status || status.state === 'off' || status.state === 'unsupported') return;
-    // Exports read the CPU's tiles only.
-    if (status.state === 'ready' && !status.refining) return;
+    if (!status || status.state === 'off' || status.state === 'unsupported' || status.state === 'ready') return;
     if (status.error) throw new Error(status.error);
-    if ((status.state === 'pending' || status.state === 'ready') && !denoisePool) {
+    if (status.state === 'pending' && !denoisePool) {
       dev.denoiseNow(json);
       continue;
     }
