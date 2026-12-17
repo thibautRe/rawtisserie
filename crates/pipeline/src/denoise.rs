@@ -260,30 +260,117 @@ pub fn tile_input(
 /// Denoises a tile at full strength: its photosites, row by row, normalised and
 /// unclamped. `None` if `input` wasn't made for this model's margin.
 pub fn run_tile(model: &Model, input: TileInput) -> Option<Vec<f32>> {
-    let TileInput { core, size: n, planes: first, xtrans, profile, scale } = input;
-    let m = margin(model);
-    if n != TILE + 2 * m || n % model.alignment() != 0 || first.len() != 5 * n * n {
-        return None;
+    let mut run = TileRun::new(model, input)?;
+    while let Some(f) = run.next_forward() {
+        let head = model.forward(f.coarse, f.input, f.width, f.height, false)?;
+        run.give(head)?;
     }
-    let plane = n * n;
-    let mut planes = first;
-    planes.resize(model.in_channels() * plane, 0.0);
-    let bin = model.bin(xtrans);
-    if bin > 1 {
-        let guide = coarse_guide(model, &planes, n, bin, &profile, scale)?;
-        planes[5 * plane..8 * plane].copy_from_slice(&guide);
+    run.finish()
+}
+
+/// [`run_tile`] a step at a time, for a caller that runs the nets elsewhere (the GPU,
+/// `develop/gpu/denoise.ts`): it asks for each [`Model::forward`] in turn
+/// ([`next_forward`](Self::next_forward)), takes its head back ([`give`](Self::give)),
+/// and does the rest itself.
+pub struct TileRun {
+    core: Region,
+    n: usize,
+    margin: usize,
+    anchor: bool,
+    /// The fine net's input planes.
+    planes: Vec<f32>,
+    stage: Stage,
+}
+
+enum Stage {
+    /// The coarse net's input (`cn × cn`, binned by `bin`), to run first.
+    Coarse {
+        input: Vec<f32>,
+        cn: usize,
+        bin: usize,
+    },
+    Fine,
+    Done(Vec<f32>),
+}
+
+/// A [`Model::forward`] for [`TileRun`]'s caller to run: on which net, its input planes
+/// and their size. Not residual: it gives back the head.
+pub struct Forward<'a> {
+    pub coarse: bool,
+    pub input: &'a [f32],
+    pub width: usize,
+    pub height: usize,
+}
+
+impl TileRun {
+    /// `None` if `input` wasn't made for this model's margin.
+    pub fn new(model: &Model, input: TileInput) -> Option<Self> {
+        let TileInput { core, size: n, planes: first, xtrans, profile, scale } = input;
+        let margin = margin(model);
+        if n != TILE + 2 * margin || n % model.alignment() != 0 || first.len() != 5 * n * n {
+            return None;
+        }
+        let mut planes = first;
+        planes.resize(model.in_channels() * n * n, 0.0);
+        let bin = model.bin(xtrans);
+        let stage = if bin > 1 {
+            let (input, cn) = coarse_input(&planes, n, bin, &profile, scale);
+            Stage::Coarse { input, cn, bin }
+        } else {
+            Stage::Fine
+        };
+        Some(Self { core, n, margin, anchor: model.anchor() > 0, planes, stage })
     }
-    let head = model.forward(false, &planes, n, n, false)?;
-    let mut denoised: Vec<f32> = planes[..plane].iter().zip(&head).map(|(i, h)| i - h).collect();
-    drop(head);
-    if model.anchor() > 0 {
-        anchor_low_band(&planes, &mut denoised, n);
+
+    /// The next net to run, `None` once both have.
+    pub fn next_forward(&self) -> Option<Forward<'_>> {
+        match &self.stage {
+            Stage::Coarse { input, cn, .. } => Some(Forward { coarse: true, input, width: *cn, height: *cn }),
+            Stage::Fine => Some(Forward { coarse: false, input: &self.planes, width: self.n, height: self.n }),
+            Stage::Done(_) => None,
+        }
     }
-    let mut out = Vec::with_capacity(core.width * core.height);
-    for y in 0..core.height {
-        out.extend_from_slice(&denoised[(y + m) * n + m..][..core.width]);
+
+    /// The head of [`next_forward`](Self::next_forward)'s net. `None` if it isn't its size.
+    pub fn give(&mut self, head: Vec<f32>) -> Option<()> {
+        let n = self.n;
+        let plane = n * n;
+        match std::mem::replace(&mut self.stage, Stage::Fine) {
+            Stage::Coarse { input, cn, bin } => {
+                if head.len() != 3 * cn * cn {
+                    return None;
+                }
+                let guide = coarse_guide(&input, &head, n, cn, bin);
+                self.planes[5 * plane..8 * plane].copy_from_slice(&guide);
+            }
+            Stage::Fine => {
+                if head.len() != plane {
+                    return None;
+                }
+                let denoised = self.planes[..plane].iter().zip(&head).map(|(i, h)| i - h).collect();
+                self.stage = Stage::Done(denoised);
+            }
+            Stage::Done(d) => {
+                self.stage = Stage::Done(d);
+                return None;
+            }
+        }
+        Some(())
     }
-    Some(out)
+
+    /// The tile's photosites, once both nets ran (as [`run_tile`] gives them).
+    pub fn finish(self) -> Option<Vec<f32>> {
+        let Stage::Done(mut denoised) = self.stage else { return None };
+        let (n, m, core) = (self.n, self.margin, self.core);
+        if self.anchor {
+            anchor_low_band(&self.planes, &mut denoised, n);
+        }
+        let mut out = Vec::with_capacity(core.width * core.height);
+        for y in 0..core.height {
+            out.extend_from_slice(&denoised[(y + m) * n + m..][..core.width]);
+        }
+        Some(out)
+    }
 }
 
 /// [`tile_input`] then [`run_tile`].
@@ -326,16 +413,9 @@ fn assemble(
     }
 }
 
-/// The coarse stage: bins the mosaic into superpixels, denoises them, and returns them
-/// nearest-upsampled as the fine net's guide planes (R, G, B).
-fn coarse_guide(
-    model: &Model,
-    planes: &[f32],
-    n: usize,
-    bin: usize,
-    profile: &NoiseProfile,
-    scale: [f32; 3],
-) -> Option<Vec<f32>> {
+/// The coarse stage's input: the mosaic binned into superpixels (R, G, B means and
+/// their σ), `cn × cn`.
+fn coarse_input(planes: &[f32], n: usize, bin: usize, profile: &NoiseProfile, scale: [f32; 3]) -> (Vec<f32>, usize) {
     let cn = n / bin;
     let cplane = cn * cn;
     let mut input = vec![0.0f32; 6 * cplane];
@@ -349,11 +429,17 @@ fn coarse_guide(
             input[(3 + c) * cplane + i] = scale[c] * var.max(1e-12).sqrt();
         }
     }
-    let head = model.forward(true, &input, cn, cn, false)?;
-    let rgb: Vec<f32> = input[..3 * cplane].iter().zip(&head).map(|(i, h)| i - h).collect();
+    (input, cn)
+}
+
+/// The coarse stage's output (its net's `head` on [`coarse_input`]'s `input`): the
+/// superpixels denoised, nearest-upsampled as the fine net's guide planes (R, G, B).
+fn coarse_guide(input: &[f32], head: &[f32], n: usize, cn: usize, bin: usize) -> Vec<f32> {
+    let cplane = cn * cn;
+    let rgb: Vec<f32> = input[..3 * cplane].iter().zip(head).map(|(i, h)| i - h).collect();
     let mut guide = vec![0.0f32; 3 * n * n];
     nn::upsample_nearest(&rgb, 3, cn, cn, bin, &mut guide);
-    Some(guide)
+    guide
 }
 
 /// Fraction of a block's photosites of each colour (Bayer's, for X-Trans too, as the

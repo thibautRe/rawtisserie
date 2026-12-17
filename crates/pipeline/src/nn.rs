@@ -51,8 +51,9 @@ fn err<T>(msg: impl Into<String>) -> Result<T, ModelError> {
 }
 
 /// One convolution: weights `(out_ch, in_ch, k, k)` and biases, as offsets in the blob.
-#[derive(Debug, Clone, Copy, Default)]
-struct Conv {
+#[derive(Debug, Clone, Copy, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conv {
     w: usize,
     b: usize,
     out_ch: usize,
@@ -60,8 +61,10 @@ struct Conv {
     k: usize,
 }
 
-#[derive(Debug, Clone, Default)]
-struct Unet {
+/// One U-Net, as [`Model::gpu`] describes it: its convolutions by stage.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Unet {
     base: usize,
     depth: usize,
     in_ch: usize,
@@ -84,6 +87,18 @@ pub struct NetConfig {
     pub depth: usize,
     pub in_channels: usize,
     pub out_channels: usize,
+}
+
+/// A model's nets ([`Model::gpu`]).
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuModel<'a> {
+    pub fine: &'a Unet,
+    pub coarse: Option<&'a Unet>,
+    /// GELU's constants: [`fast_erf`]'s coefficients, and 1/√2.
+    pub erf_p: [f32; 7],
+    pub erf_q: [f32; 5],
+    pub frac_1_sqrt_2: f32,
 }
 
 #[derive(Debug)]
@@ -223,6 +238,23 @@ impl Model {
         // σ map's scaling is entirely the module's (visible) parameters.
         let blob = payload.as_chunks::<4>().0.iter().map(|&b| f32::from_le_bytes(b)).collect();
         Ok(Model { fine, coarse, bin_bayer, bin_xtrans, anchor, blob })
+    }
+
+    /// The nets for a GPU to run [`Model::forward`] (`develop/gpu/denoise.ts`): their
+    /// convolutions, as offsets into [`weights`](Self::weights).
+    pub fn gpu(&self) -> GpuModel<'_> {
+        GpuModel {
+            fine: &self.fine,
+            coarse: self.coarse.as_ref(),
+            erf_p: ERF_P,
+            erf_q: ERF_Q,
+            frac_1_sqrt_2: std::f32::consts::FRAC_1_SQRT_2,
+        }
+    }
+
+    /// Every weight and bias, which [`gpu`](Self::gpu)'s offsets index.
+    pub fn weights(&self) -> &[f32] {
+        &self.blob
     }
 
     /// Input planes of the fine net: 5 for "unet" (mosaic, R, G, B one-hot, σ), 8 for
@@ -687,25 +719,36 @@ fn gelu(x: &mut [f32]) {
     }
 }
 
+/// [`fast_erf`]'s numerator coefficients, highest degree first.
+#[allow(clippy::excessive_precision)]
+pub const ERF_P: [f32; 7] = [
+    -2.72614225801306e-10,
+    2.77068142495902e-08,
+    -2.10102402082508e-06,
+    -5.69250639462346e-05,
+    -7.34990630326855e-04,
+    -2.95459980854025e-03,
+    -1.60960333262415e-02,
+];
+/// Its denominator's.
+#[allow(clippy::excessive_precision)]
+pub const ERF_Q: [f32; 5] =
+    [-1.45660718464996e-05, -2.13374055278905e-04, -1.68282697438203e-03, -7.37332916720468e-03, -1.42647390514189e-02];
+
 /// Branch-free `erf` (Eigen's `generic_fast_erf_float`, a rational approximation on
 /// [-4, 4]), so GELU vectorises.
-#[allow(clippy::excessive_precision)]
 #[inline(always)]
 pub fn fast_erf(x: f32) -> f32 {
     let x = x.clamp(-4.0, 4.0);
     let x2 = x * x;
-    let mut p = -2.72614225801306e-10f32;
-    p = p * x2 + 2.77068142495902e-08;
-    p = p * x2 - 2.10102402082508e-06;
-    p = p * x2 - 5.69250639462346e-05;
-    p = p * x2 - 7.34990630326855e-04;
-    p = p * x2 - 2.95459980854025e-03;
-    p = p * x2 - 1.60960333262415e-02;
-    let mut q = -1.45660718464996e-05f32;
-    q = q * x2 - 2.13374055278905e-04;
-    q = q * x2 - 1.68282697438203e-03;
-    q = q * x2 - 7.37332916720468e-03;
-    q = q * x2 - 1.42647390514189e-02;
+    let mut p = ERF_P[0];
+    for c in &ERF_P[1..] {
+        p = p * x2 + c;
+    }
+    let mut q = ERF_Q[0];
+    for c in &ERF_Q[1..] {
+        q = q * x2 + c;
+    }
     x * p / q
 }
 

@@ -285,10 +285,12 @@ Next, decided so far:
   caches, regions and masks stay the developer's. A readback per stage costs a few ms
   next to seconds of CPU. Only once several stages are on the GPU does keeping the
   image there (and moving the point pass to WebGPU) pay.
-- **Raw denoise** (M) next: the heaviest stage, and already tiled with a seam (`next_denoise_tile`/`provide_denoise_tile`); its 3×3 convolutions
-  are plain compute. Its tiles are on a fixed grid, so the GPU's can be swapped in tile by
-  tile. The denoised photo is kept by the page (`keepDenoised`) and exports read it: an
-  inexact one must not be kept, or exports must denoise again.
+- ~~**Raw denoise** (M)~~ done 2026-12-17 ([PERFORMANCE.md](PERFORMANCE.md#raw-denoise-on-the-gpu-2026-12-17)):
+  the nets of each tile on the pool's GPU worker (`develop/gpu/denoise.ts`), the rest of
+  the tile on the CPU (`denoise::TileRun`): ~50× one wasm thread, the large model's 24 MP
+  photo in ~11 s instead of ~95 s on the pool. Identical on SwiftShader, within a level
+  in a few values on Metal. Its tiles are inexact: shown at once, then run again on the
+  CPU workers, and only the exact photo is kept or exported. `npm run test:gpu-denoise`.
 - **Equalizer and glow** (M each): a generic `next_detail_job` for any detail step, the
   diffuse one becoming a case of it. The equalizer's edge-aware à-trous is per pixel, like
   diffuse; glow's blur is separable. Both make zoomed-in regions slow today (the

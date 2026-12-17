@@ -167,22 +167,97 @@ impl DenoiseRunner {
         noise: &[f32],
         planes: Vec<f32>,
     ) -> Result<Vec<f32>, JsError> {
-        let [x, y, width, height] =
-            <[u32; 4]>::try_from(core).map_err(|_| JsError::new("core is [x, y, width, height]"))?.map(|v| v as usize);
-        let noise = <[f32; 9]>::try_from(noise).map_err(|_| JsError::new("noise is [a×3, b×3, scale×3]"))?;
-        let input = pipeline::denoise::TileInput {
-            core: Region { x, y, width, height },
-            size: size as usize,
-            planes,
-            xtrans,
-            profile: pipeline::denoise::NoiseProfile {
-                a: [noise[0], noise[1], noise[2]],
-                b: [noise[3], noise[4], noise[5]],
-                matched: true,
-            },
-            scale: [noise[6], noise[7], noise[8]],
-        };
+        let input = tile_input(core, size, xtrans, noise, planes)?;
         pipeline::denoise::run_tile(&self.model, input).ok_or_else(|| JsError::new("this tile isn't for this model"))
+    }
+
+    /// `run`, a step at a time: the nets are run elsewhere (`develop/gpu/denoise.ts`).
+    pub fn start(
+        &self,
+        core: &[u32],
+        size: u32,
+        xtrans: bool,
+        noise: &[f32],
+        planes: Vec<f32>,
+    ) -> Result<TileSteps, JsError> {
+        let input = tile_input(core, size, xtrans, noise, planes)?;
+        let run = pipeline::denoise::TileRun::new(&self.model, input)
+            .ok_or_else(|| JsError::new("this tile isn't for this model"))?;
+        Ok(TileSteps { run })
+    }
+
+    /// The nets, for the GPU (`GpuModel`, JSON): convolutions as offsets into `weights`.
+    #[wasm_bindgen(getter)]
+    pub fn gpu(&self) -> String {
+        serde_json::to_string(&self.model.gpu()).expect("serialises")
+    }
+
+    /// Every weight and bias of the model.
+    #[wasm_bindgen(getter)]
+    pub fn weights(&self) -> Vec<f32> {
+        self.model.weights().to_vec()
+    }
+
+    /// One net on planar `input` (`width × height`): its head, as the GPU must give it.
+    /// For the parity check.
+    pub fn forward(&self, coarse: bool, input: &[f32], width: u32, height: u32) -> Result<Vec<f32>, JsError> {
+        self.model
+            .forward(coarse, input, width as usize, height as usize, false)
+            .ok_or_else(|| JsError::new("no such net, or a size it can't take"))
+    }
+}
+
+fn tile_input(
+    core: &[u32],
+    size: u32,
+    xtrans: bool,
+    noise: &[f32],
+    planes: Vec<f32>,
+) -> Result<pipeline::denoise::TileInput, JsError> {
+    let [x, y, width, height] =
+        <[u32; 4]>::try_from(core).map_err(|_| JsError::new("core is [x, y, width, height]"))?.map(|v| v as usize);
+    let noise = <[f32; 9]>::try_from(noise).map_err(|_| JsError::new("noise is [a×3, b×3, scale×3]"))?;
+    Ok(pipeline::denoise::TileInput {
+        core: Region { x, y, width, height },
+        size: size as usize,
+        planes,
+        xtrans,
+        profile: pipeline::denoise::NoiseProfile {
+            a: [noise[0], noise[1], noise[2]],
+            b: [noise[3], noise[4], noise[5]],
+            matched: true,
+        },
+        scale: [noise[6], noise[7], noise[8]],
+    })
+}
+
+/// A tile denoised a step at a time (`DenoiseRunner.start`): run each net it asks for
+/// (`next`, `input`), give its head back (`give`), then `finish`.
+#[wasm_bindgen]
+pub struct TileSteps {
+    run: pipeline::denoise::TileRun,
+}
+
+#[wasm_bindgen]
+impl TileSteps {
+    /// The next net to run: `[coarse (0 or 1), width, height]`, or undefined once both ran.
+    pub fn next(&self) -> Option<Vec<u32>> {
+        self.run.next_forward().map(|f| vec![f.coarse as u32, f.width as u32, f.height as u32])
+    }
+
+    /// That net's input planes.
+    pub fn input(&self) -> Vec<f32> {
+        self.run.next_forward().map(|f| f.input.to_vec()).unwrap_or_default()
+    }
+
+    /// Its head.
+    pub fn give(&mut self, head: Vec<f32>) -> Result<(), JsError> {
+        self.run.give(head).ok_or_else(|| JsError::new("not the head asked for"))
+    }
+
+    /// The tile's photosites (as `DenoiseRunner.run` gives them). Ends it.
+    pub fn finish(self) -> Result<Vec<f32>, JsError> {
+        self.run.finish().ok_or_else(|| JsError::new("the nets haven't all run"))
     }
 }
 
@@ -216,6 +291,12 @@ impl DenoiseTile {
     #[wasm_bindgen(getter)]
     pub fn size(&self) -> u32 {
         self.job.as_ref().map_or(0, |j| j.input.size as u32)
+    }
+
+    /// Its tile is in, inexact: run it on the CPU.
+    #[wasm_bindgen(getter)]
+    pub fn refine(&self) -> bool {
+        self.job.as_ref().is_some_and(|j| j.refine)
     }
 
     #[wasm_bindgen(getter)]
@@ -1020,7 +1101,8 @@ impl Developer {
     }
 
     /// Where the recipe's raw denoise stands, as JSON: `{ "state": "off" | "unsupported"
-    /// | "needsModel" | "needsOriginal" | "pending" | "ready", "model"?, "done"?, "total"? }`,
+    /// | "needsModel" | "needsOriginal" | "pending" | "ready", "model"?, "done"?, "total"?,
+    /// "refining"? }` (`refining`: inexact tiles to run again, on the CPU),
     /// plus `profileMatched` (whether the camera has a noise profile).
     #[wasm_bindgen(js_name = denoiseStatus)]
     pub fn denoise_status(&self, params_json: &str) -> Result<String, JsError> {
@@ -1034,7 +1116,7 @@ impl Developer {
             S::NeedsModel(model) => serde_json::json!({ "state": "needsModel", "model": model }),
             S::NeedsOriginal => serde_json::json!({ "state": "needsOriginal" }),
             S::Pending { done, total } => serde_json::json!({ "state": "pending", "done": done, "total": total }),
-            S::Ready => serde_json::json!({ "state": "ready" }),
+            S::Ready { refining } => serde_json::json!({ "state": "ready", "refining": refining }),
         };
         let mut status = status;
         status["profileMatched"] = matched.into();
@@ -1059,12 +1141,19 @@ impl Developer {
         }))
     }
 
-    /// A tile's result, or none if it failed (it's handed out again).
+    /// A tile's result, or none if it failed (it's handed out again). `exact: false` for
+    /// the GPU's (it's shown, then run again on the CPU); true by default.
     #[wasm_bindgen(js_name = provideDenoiseTile)]
-    pub fn provide_denoise_tile(&mut self, key: u64, core: &[u32], values: Option<Vec<f32>>) -> Result<(), JsError> {
+    pub fn provide_denoise_tile(
+        &mut self,
+        key: u64,
+        core: &[u32],
+        values: Option<Vec<f32>>,
+        exact: Option<bool>,
+    ) -> Result<(), JsError> {
         let [x, y, width, height] =
             <[u32; 4]>::try_from(core).map_err(|_| JsError::new("core is [x, y, width, height]"))?.map(|v| v as usize);
-        self.inner.provide_denoise_tile(key, Region { x, y, width, height }, values);
+        self.inner.provide_denoise_tile(key, Region { x, y, width, height }, values, exact.unwrap_or(true));
         Ok(())
     }
 

@@ -402,6 +402,53 @@ take filmic exactly on its settings' first render and through its 3D table after
 developers that rendered different things before can differ by a level, and at
 saturated colours by more (16 levels on a few pixels of the golden photo).
 
+### Raw denoise on the GPU (2026-12-17)
+
+The second spatial stage in WebGPU compute (`develop/gpu/denoise.ts`), through the seam
+the denoise pool had (`next_denoise_tile`/`provide_denoise_tile`). Only the nets moved:
+`denoise::TileRun` runs a tile a step at a time, asking for each `Model::forward` (the
+coarse net, then the fine one) and doing the rest (σ map, binning, the coarse guide, the
+low band's anchor) on the CPU. Rust describes the nets (`nn::Model::gpu`: every
+convolution as offsets into the weights, uploaded once per model) and sends GELU's
+`fast_erf` coefficients, so no constant is retyped. It runs on the pool's own GPU worker,
+one tile at a time, not on the pipeline worker: a tile's planes are a few hundred MB, and
+a worker's wasm memory never shrinks.
+
+A convolution starts from its bias and adds `w · x` in (input channel, row, column)
+order, zeros past the edges as `conv3_rows` reads them, so on SwiftShader the heads are
+the CPU's bit for bit. On Metal they're within 1e-5 of their range, and a photo with a
+tile from each side renders at most a level apart in about 10 of 2 million values. Still
+inexact (`provide_denoise_tile(…, exact: false)`): shown at once, then handed out again
+(`DenoiseJob::refine`) to the CPU workers, and only the photo made of exact tiles is kept
+(`denoised_file`) or exported (`finishDenoise`). The panel says "Refining…" meanwhile.
+
+Each layer is its own submit, split into bands of rows past ~4·10⁹ multiply-adds so no
+dispatch runs for seconds, and tensors are destroyed once the last layer reading them is
+submitted (a level's few at a time: ~1.4 GB for the large model's 1920² tiles). The
+first shader was one invocation per pixel and 8 output channels, reading the input and
+weights from storage: 7× one wasm thread. Tiling the 3×3 convolutions (most of the work)
+in workgroup memory, each workgroup loading an input patch and its 8 channels' 9 taps per
+input channel and each invocation computing 2 pixels, made it 4–7× faster again. 2 pixels
+× 16 channels was no faster (and wastes half on the quarter models' 8 channels); 4 × 16
+was 5× slower (registers spill).
+
+A tile of the golden Sony ARW (1536² and its margin), M3 Max (`test:gpu-denoise` with
+`WEBGPU=gpu`), against one wasm thread (the pool runs six):
+
+| model          | GPU    | CPU, one thread |
+| -------------- | ------ | --------------- |
+| quarter-single | 0.07 s | 2.4 s           |
+| quarter-multi  | 0.19 s | 5.1 s           |
+| half-single    | 0.19 s | 9.0 s           |
+| half-multi     | 0.35 s | 13.5 s          |
+| large-single   | 0.67 s | 35.6 s          |
+| large-multi    | 0.93 s | 47.0 s          |
+
+The photo has 12 tiles: the large model's denoising shows after ~11 s instead of ~95 s on
+the pool. In the developer (`/develop`), switching raw denoise on (quarter-multi, the
+default) showed the denoised photo after 3.8 s, model loading included, where the pool
+took ~19 s; refining took 18.9 s more.
+
 ## How to measure
 
 - Native: `cargo run --release --example bench -- photo.ARW 2400`. It's noisy on a

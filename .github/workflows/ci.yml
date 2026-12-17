@@ -136,6 +136,13 @@ jobs:
           path: crates/pipeline/tests/golden/raws
           key: golden-raws-${{ hashFiles('crates/pipeline/tests/golden/raws.txt') }}
       - run: ./scripts/fetch-golden-raws.sh
+      # The smallest raw denoise models, for perf/gpuDenoise.check.ts.
+      - name: Cache denoise models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/denoise
+          key: denoise-models-quarter-${{ hashFiles('scripts/fetch-denoise-models.sh') }}
+      - run: ./scripts/fetch-denoise-models.sh models/denoise quarter
       - name: Cache Playwright's browsers
         id: playwright-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -5,13 +5,17 @@
 # its "v1" files in place while it was in development, and a recipe that names a model
 # must always get the same one. A retrained model is a new version (a new line here, a
 # new id), never a new file under an old name. Files already present are only checked.
+# A second argument fetches only the models whose id contains it (CI's browser checks:
+# `quarter`).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 dir="${1:-models/denoise}"
+only="${2:-}"
 mkdir -p "$dir"
 repo=https://raw.githubusercontent.com/aurelienpierreeng/ansel-denoise
 
 while read -r sha rev id; do
+  case "$id" in *"$only"*) ;; *) continue ;; esac
   if [ ! -f "$dir/$id.anselnn" ]; then
     echo "fetching $id"
     curl -fsSL --proto '=https' --retry 3 -o "$dir/$id.anselnn.part" "$repo/$rev/models/$id.anselnn"

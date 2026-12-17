@@ -29,8 +29,8 @@ export function DenoiseState({
 }) {
   const lines: React.ReactNode[] = [];
   // Work going on, in a box of its own (the selects' fill), with its count on the right.
-  const working = (text: string, tip?: React.ReactNode, count?: string) => (
-    <HStack gap="1.5" bg="bg.muted" rounded="l2" px="2" py="1" data-denoise-working>
+  const working = (text: string, tip?: React.ReactNode, count?: string, kind = 'working') => (
+    <HStack gap="1.5" bg="bg.muted" rounded="l2" px="2" py="1" data-denoise-working={kind}>
       <Spinner size="xs" color="fg.subtle" />
       <Text>{text}</Text>
       {tip && <InfoTip label="About denoising">{tip}</InfoTip>}
@@ -70,7 +70,15 @@ export function DenoiseState({
         `${done} / ${total}`,
       ),
     );
-  }
+  } else if (status?.state === 'ready' && status.refining)
+    lines.push(
+      working(
+        'Refining…',
+        'Denoised on the graphics card, as shown. The processor denoises it again, exactly as exports do, before it is kept.',
+        `${status.refining} left`,
+        'refining',
+      ),
+    );
   if (status && !status.profileMatched && status.state !== 'unsupported' && status.state !== 'needsHighRes')
     lines.push('No noise profile for this camera: a generic one is used. Adjust the noise corrections if needed.');
   if (denoiseUpgradable(model))

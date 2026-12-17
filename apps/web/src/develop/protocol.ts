@@ -127,6 +127,8 @@ export interface DenoiseStatus {
   /** Tiles done and in all (`pending`). */
   done?: number;
   total?: number;
+  /** Tiles the GPU denoised, to run again on the CPU before the photo is kept (`ready`). */
+  refining?: number;
   /** Whether the camera has a noise profile (else a generic one is used). */
   profileMatched: boolean;
   /** How much of the model has downloaded, 0 … 1 (`needsModel`; added by the page). */
@@ -263,10 +265,14 @@ export type DenoiseRequest =
       xtrans: boolean;
       noise: number[];
       planes: ArrayBuffer;
+      /** Its nets on the GPU (`gpu/denoise.ts`): an inexact result. */
+      gpu?: boolean;
     };
 
 export type DenoiseResponse =
-  { type: 'denoised'; id: number; values: ArrayBuffer } | { type: 'error'; id: number; message: string };
+  | { type: 'denoised'; id: number; values: ArrayBuffer }
+  /** `noGpu`: the GPU can't denoise here (no WebGPU, too little memory, lost). */
+  | { type: 'error'; id: number; message: string; noGpu?: boolean };
 
 /** From the pipeline worker to a worker of its pool (`pointPool.ts`). */
 export type PointRequest =

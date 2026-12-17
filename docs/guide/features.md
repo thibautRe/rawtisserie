@@ -180,7 +180,9 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
 
 **Detail and effects**
 
-- Raw denoise, by a neural network (Ansel's), before demosaicing.
+- Raw denoise, by a neural network (Ansel's), before demosaicing: on the graphics card
+  where the browser allows it (WebGPU), dozens of times faster, then refined on the
+  processor for exports.
 - Diffuse or sharpen: lens deblur, local contrast, dehaze, denoise, highlight
   inpainting and softening.
 - Contrast equalizer: contrast and denoise by detail size.

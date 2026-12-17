@@ -405,7 +405,9 @@ request. Five jobs run in parallel:
   `format:check`, `typecheck`, `lint` (oxlint, `.oxlintrc.json`), the workspaces' tests and the production web build. The
   tests get an S3 server (`rclone serve s3`, `TEST_S3_*`) and a Postgres service (the
   deployed version, with pgvector: pgvector's Debian image, `TEST_DATABASE_URL`) for those that need one, which skip without them.
-- **Browser checks:** builds the wasm and fetches the golden RAWs as above, installs
+- **Browser checks:** builds the wasm and fetches the golden RAWs as above and the
+  quarter raw denoise models (`fetch-denoise-models.sh models/denoise quarter`, cached
+  by that script's hash, for the GPU denoise check on SwiftShader), installs
   Playwright's Chromium (cached by the lockfile's hash), and runs `test:browser`: every
   `apps/web/perf/*.check.ts`, one file at a time (each builds the app and serves it on its
   port), the API mocked.

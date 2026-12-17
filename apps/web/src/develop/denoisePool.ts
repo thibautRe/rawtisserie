@@ -5,6 +5,11 @@
  * render pool's: a tile takes seconds, and colour drags would wait behind it. As many
  * as the cores and memory allow (`denoiseWorkers`): the pipeline worker hands out no
  * new tile during a drag, so the page keeps its share.
+ *
+ * With WebGPU, one more worker runs tiles' nets on the GPU (`gpu/denoise.ts`), one tile
+ * at a time, many times faster: those results are inexact, shown at once and run again
+ * on the CPU workers afterwards (`DenoiseTile.refine`). If the GPU can't (no WebGPU, too
+ * little memory, a lost device), `gpu` turns false and the CPU workers do it all.
  */
 import type { DenoiseTile } from '@rawtisserie/pipeline/wasm';
 import type { DenoiseRequest, DenoiseResponse } from './protocol.ts';
@@ -30,6 +35,8 @@ export function denoiseWorkers(model: string): number {
   const byMemory = Math.floor((memoryGb * 1024) / 2 / TILE_MB[size]!);
   return Math.max(1, Math.min(MAX_WORKERS, cores, byMemory));
 }
+class NoGpuError extends Error {}
+
 /** Workers end this long after their last tile. */
 const IDLE_MS = 20_000;
 
@@ -44,10 +51,15 @@ export interface TileResult {
   core: Uint32Array;
   /** Null if it failed (the developer hands the tile out again). */
   values: Float32Array | null;
+  /** The CPU's result (the GPU's isn't, quite). */
+  exact: boolean;
 }
 
 export class DenoisePool {
   private slots: Promise<Slot>[] = [];
+  private gpuSlot: Promise<Slot> | null = null;
+  /** Whether to try the GPU: false once it failed, and in browsers without WebGPU. */
+  gpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
   private pending = new Map<number, { resolve: (v: ArrayBuffer) => void; reject: (e: Error) => void }>();
   private nextId = 1;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -63,7 +75,7 @@ export class DenoisePool {
    * Denoises `tile` with `model` (its bytes, sent to a worker that doesn't have it), on a
    * free worker. Resolves with the result, or a failure (never rejects).
    */
-  async run(tile: DenoiseTile, model: string, bytes: Uint8Array): Promise<TileResult> {
+  async run(tile: DenoiseTile, model: string, bytes: Uint8Array, onGpu = false): Promise<TileResult> {
     const core = new Uint32Array(tile.core);
     const key = tile.key;
     const msg = {
@@ -74,22 +86,26 @@ export class DenoisePool {
       xtrans: tile.xtrans,
       noise: Array.from(tile.noise),
       planes: tile.takePlanes().buffer as ArrayBuffer,
+      gpu: onGpu,
     };
     tile.free();
     if (this.idleTimer) clearTimeout(this.idleTimer);
     let slot: Slot | null = null;
     try {
-      slot = await this.take();
+      slot = onGpu ? await this.takeGpu() : await this.take();
       if (slot.model !== model) {
         const copy = bytes.slice().buffer;
         slot.worker.postMessage({ type: 'model', model, bytes: copy } satisfies DenoiseRequest, [copy]);
         slot.model = model;
       }
       const values = await this.request(slot.worker, msg);
-      return { key, core, values: new Float32Array(values) };
+      return { key, core, values: new Float32Array(values), exact: !onGpu };
     } catch (err) {
-      console.warn('Denoising a tile failed', err);
-      return { key, core, values: null };
+      if (err instanceof NoGpuError) {
+        console.info('Denoising on the CPU:', err.message);
+        this.gpu = false;
+      } else console.warn('Denoising a tile failed', err);
+      return { key, core, values: null, exact: !onGpu };
     } finally {
       if (slot) slot.busy = false;
       this.scheduleIdle();
@@ -98,6 +114,14 @@ export class DenoisePool {
 
   dispose() {
     void this.end();
+  }
+
+  /** The GPU's worker (callers keep one tile going on it). */
+  private async takeGpu(): Promise<Slot> {
+    this.gpuSlot ??= this.start(true);
+    const slot = await this.gpuSlot;
+    slot.busy = true;
+    return slot;
   }
 
   /** A free worker, started if there's room for one (callers keep at most `size` tiles going). */
@@ -121,7 +145,7 @@ export class DenoisePool {
     }
   }
 
-  private async start(): Promise<Slot> {
+  private async start(gpu = false): Promise<Slot> {
     const module = await this.wasm;
     const worker = await startWorker(
       () => new Worker(new URL('./denoise.worker.ts', import.meta.url), { type: 'module' }),
@@ -131,14 +155,15 @@ export class DenoisePool {
       const p = this.pending.get(e.data.id);
       if (!p) return;
       this.pending.delete(e.data.id);
-      if (e.data.type === 'error') p.reject(new Error(e.data.message));
+      if (e.data.type === 'error') p.reject(e.data.noGpu ? new NoGpuError(e.data.message) : new Error(e.data.message));
       else p.resolve(e.data.values);
     };
     worker.onerror = (e) => {
       const err = new Error(e.message || 'Denoise worker crashed');
       for (const p of this.pending.values()) p.reject(err);
       this.pending.clear();
-      // Its memory may be what failed: start afresh next time.
+      // Its memory may be what failed: start afresh next time, on the CPU if it was the GPU's.
+      if (gpu) this.gpu = false;
       void this.end();
     };
     worker.postMessage({ type: 'init', module } satisfies DenoiseRequest);
@@ -156,15 +181,17 @@ export class DenoisePool {
   private scheduleIdle() {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => {
-      void Promise.all(this.slots).then((slots) => {
+      void Promise.all(this.gpuSlot ? [...this.slots, this.gpuSlot] : this.slots).then((slots) => {
         if (slots.every((s) => !s.busy)) void this.end();
       });
     }, IDLE_MS);
   }
 
   private async end() {
-    const slots = await Promise.all(this.slots.map((s) => s.catch(() => null)));
+    const all = this.gpuSlot ? [...this.slots, this.gpuSlot] : this.slots;
+    const slots = await Promise.all(all.map((s) => s.catch(() => null)));
     this.slots = [];
+    this.gpuSlot = null;
     for (const s of slots) s?.worker.terminate();
   }
 }
