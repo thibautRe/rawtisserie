@@ -630,13 +630,13 @@ async function handle(msg: WorkerRequest) {
         return { mode: req.mode, image: createImageBitmap(new ImageData(pixels, req.width, req.height)) };
       };
       const rendered = async (
-        data: Uint8Array,
+        image: Uint8Array | ImageBitmap,
         width: number,
         height: number,
         scope: ReturnType<typeof drawScope>,
         engine: Engine,
       ) => {
-        const bitmap = await toBitmap(data, width, height, msg.display);
+        const bitmap = image instanceof ImageBitmap ? image : await toBitmap(image, width, height, msg.display);
         const scopeBitmap = scope && (await scope.image);
         post(
           {
@@ -663,6 +663,12 @@ async function handle(msg: WorkerRequest) {
       // that (the GPU when it can run the recipe's point operations).
       const pool = livePool();
       const gpu = msg.gpu ? liveGpu() : null;
+      // The overlays of a full-size render: stripe widths were scaled for the draft.
+      let fullOverlays: Overlays = ownOverlays;
+      if (isDraft && fullOverlays.stripes) {
+        const [draftWidth] = developer.outputSize(params, msg.maxWidth, msg.maxHeight);
+        fullOverlays = { ...fullOverlays, stripes: (fullOverlays.stripes * frameWidth!) / draftWidth! };
+      }
       // The GPU also takes a drag whose spatial image is cached but not the planes over
       // it (an earlier point module under a tone curve preserving detail, or a mask
       // feathered whole): they're made again from it, cheaply next to a render here.
@@ -676,24 +682,42 @@ async function handle(msg: WorkerRequest) {
           ? await (async () => {
               await offloadDiffuse(developer!, params, full.width, full.height, full.region);
               // The overlays that read an instance's input: the GPU paints them over its
-              // frame when it can (the others, clipping, stay below).
-              const o = ownOverlays;
+              // frame when it can. Unless another recipe's overlays go on it (a compared
+              // render), it draws the frame into a bitmap, clipping and all: it never
+              // comes back here, but for the scope's samples.
+              const o = fullOverlays;
               const inputOverlays = o.mask || o.toneCurve || o.toneRange ? JSON.stringify(o) : undefined;
-              const onGpu = gpu?.render(developer!, params, full.width, full.height, full.region, inputOverlays);
+              const present = fromRecipe
+                ? undefined
+                : {
+                    space: msg.display,
+                    clipping: o.display || o.sensor ? JSON.stringify(o) : undefined,
+                    scope: !!msg.scope && msg.scope.width > 0 && msg.scope.height > 0,
+                  };
+              const onGpu = gpu?.render(
+                developer!,
+                params,
+                full.width,
+                full.height,
+                full.region,
+                inputOverlays,
+                present,
+              );
               if (onGpu) return { ...onGpu, engine: 'gpu' as const };
               const onPool = await pool?.render(developer!, params, msg.display, full.width, full.height, full.region);
-              return onPool && { ...onPool, overlaid: false, engine: 'pool' as const };
+              return onPool && { ...onPool, overlaid: false, bitmap: undefined, engine: 'pool' as const };
             })()
           : null;
+      if (frame?.bitmap) {
+        const { width, height, bitmap, samples, engine } = frame;
+        const scope = samples ? drawScope(samples.data, samples.width, samples.height) : null;
+        await rendered(bitmap, width, height, scope, engine);
+        return;
+      }
       if (frame) {
         const { width, height, data, engine, overlaid } = frame;
-        let overlays: Overlays = ownOverlays;
+        let overlays: Overlays = fullOverlays;
         if (overlaid) overlays = { ...overlays, mask: undefined, toneCurve: undefined, toneRange: undefined };
-        if (upgrade && overlays.stripes) {
-          // Stripe widths were scaled for the draft.
-          const [draftWidth] = developer.outputSize(params, msg.maxWidth, msg.maxHeight);
-          overlays = { ...overlays, stripes: (overlays.stripes * frameWidth!) / draftWidth! };
-        }
         const scope = drawScope(data, width, height);
         paintFromRecipe(data, width, height, full.width, full.height, full.region);
         if (overlays.display || overlays.sensor || overlays.mask || overlays.toneCurve || overlays.toneRange) {

@@ -62,6 +62,9 @@ after(async () => {
   await server?.close();
 });
 
+/** Outcomes of a case's other runs: on synthetic pixels, presented, its scope's samples. */
+const derived = (name: string) => /\((synthetic|presented|scope samples)\)$/.test(name);
+
 test('the GPU renders what the CPU does', (t) => {
   t.diagnostic(renderer);
   // Every case reported, then every failure.
@@ -84,34 +87,40 @@ test('the GPU renders what the CPU does', (t) => {
     const overlay = o.name.startsWith('overlay: ') || (o.name.startsWith('LUT') && o.name.includes('Display P3'));
     const share = o.name.endsWith('(synthetic)') || overlay ? 0.005 : 0.001;
     // A hue on a degree's edge takes the next degree's colour there.
-    const maxLevels = o.name === 'overlay: hue values' ? 4 : 1;
+    const maxLevels = o.name.startsWith('overlay: hue values') ? 4 : 1;
     if (exact && !overlay ? o.differing > 0 : o.max > maxLevels || o.differing > o.pixels * share)
       failures.push(`${o.name}: ${o.differing} pixels differ, by up to ${o.max}`);
   }
   assert.deepEqual(failures, [], exact ? 'SwiftShader must give the CPU’s bytes' : 'at most one level off');
 });
 
+test('every case is presented on the GPU, clipping included', () => {
+  const cases = outcomes.filter((o) => !derived(o.name));
+  const presented = outcomes.filter((o) => o.name.endsWith('(presented)'));
+  for (const c of cases)
+    assert.ok(
+      presented.some((p) => p.name === `${c.name} (presented)`),
+      c.name,
+    );
+  for (const p of presented) assert.equal(p.refusal, null, `${p.name}: ${p.refusal}`);
+  assert.equal(presented.filter((o) => o.name.startsWith('clipping: ')).length, 7);
+});
+
 test('colour calibration and colour balance run on the GPU, whatever their settings', () => {
-  const mixers = outcomes.filter(
-    (o) => /^(calibration|colour balance)/.test(o.name) && !o.name.endsWith('(synthetic)'),
-  );
+  const mixers = outcomes.filter((o) => /^(calibration|colour balance)/.test(o.name) && !derived(o.name));
   assert.equal(mixers.length, 15);
   for (const o of mixers) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 
 test('colour primaries and the tone curve run on the GPU, every way they read', () => {
-  const curves = outcomes.filter(
-    (o) => /^(colour primaries|tone curve)/.test(o.name) && !o.name.endsWith('(synthetic)'),
-  );
+  const curves = outcomes.filter((o) => /^(colour primaries|tone curve)/.test(o.name) && !derived(o.name));
   assert.equal(curves.length, 12);
   for (const o of curves) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 
 test('every case runs on synthetic pixels too', () => {
   // Overlays aren't in the pass's own render (`renderOnCpu`).
-  const photos = outcomes.filter(
-    (o) => !o.refusal && !o.name.endsWith('(synthetic)') && !o.name.startsWith('overlay: '),
-  );
+  const photos = outcomes.filter((o) => !o.refusal && !derived(o.name) && !/^(overlay|clipping): /.test(o.name));
   for (const o of photos)
     assert.ok(
       outcomes.some((s) => s.name === `${o.name} (synthetic)`),
@@ -120,7 +129,7 @@ test('every case runs on synthetic pixels too', () => {
 });
 
 test('the starting recipe runs on the GPU', () => {
-  const starting = outcomes.filter((o) => o.name.startsWith('starting recipe') && !o.name.endsWith('(synthetic)'));
+  const starting = outcomes.filter((o) => o.name.startsWith('starting recipe') && !derived(o.name));
   assert.equal(starting.length, 4);
   for (const o of starting) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
@@ -130,7 +139,7 @@ test('nothing falls back because the GPU failed', () => {
 });
 
 test('masks run on the GPU: each range, every blend mode, on each kind', () => {
-  const masks = outcomes.filter((o) => o.name.startsWith('mask: ') && !o.name.endsWith('(synthetic)'));
+  const masks = outcomes.filter((o) => o.name.startsWith('mask: ') && !derived(o.name));
   assert.equal(masks.length, 31);
   for (const o of masks) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
@@ -141,27 +150,25 @@ test('many instances run on the GPU (tables share textures)', () => {
 });
 
 test('creative LUTs run on the GPU', () => {
-  const luts = outcomes.filter((o) => o.name.startsWith('LUT'));
+  const luts = outcomes.filter((o) => o.name.startsWith('LUT') && !/\((presented|scope samples)\)$/.test(o.name));
   assert.equal(luts.length, 22);
   for (const o of luts) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 
 test('overlays that read an instance\u2019s input are painted on the GPU', () => {
-  const overlays = outcomes.filter((o) => o.name.startsWith('overlay: '));
+  const overlays = outcomes.filter((o) => o.name.startsWith('overlay: ') && !derived(o.name));
   assert.equal(overlays.length, 22);
   for (const o of overlays) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 
 test('the tone curve preserving detail runs on the GPU', () => {
-  const tones = outcomes.filter((o) => o.name.startsWith('tone planes: ') && !o.name.endsWith('(synthetic)'));
+  const tones = outcomes.filter((o) => o.name.startsWith('tone planes: ') && !derived(o.name));
   assert.equal(tones.length, 5);
   for (const o of tones) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 
 test('filmic runs on the GPU exactly too, and the output without it', () => {
-  const filmic = outcomes.filter(
-    (o) => /^(filmic exactly|without filmic)/.test(o.name) && !o.name.endsWith('(synthetic)'),
-  );
+  const filmic = outcomes.filter((o) => /^(filmic exactly|without filmic)/.test(o.name) && !derived(o.name));
   assert.equal(filmic.length, 9);
   for (const o of filmic) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });

@@ -238,6 +238,40 @@ fn paint_display(img: &mut Rgba8, p: &DisplayClipping, stripes: Stripes) {
     }
 }
 
+/// The clipping overlays of `overlays` for the GPU (`develop/gpu/`), over an image at
+/// `(x0, y0)` of a render `frame_height` high: what `paint_region` paints, from the same
+/// 8-bit thresholds and table, so that it paints the same pixels. `sensor`: whether
+/// sensor clipping is painted (its mask comes separately).
+pub fn gpu_json(
+    overlays: &Overlays,
+    (x0, y0): (usize, usize),
+    (frame_width, frame_height): (usize, usize),
+    sensor: bool,
+) -> serde_json::Value {
+    let display = overlays.display.as_ref().map(|p| {
+        let linear: [f32; 256] = std::array::from_fn(|i| srgb_eotf(i as f32 / 255.0));
+        let lower = p.lower_ev.exp2();
+        let over = (0..=255u8).find(|&v| linear[v as usize] >= p.upper).map_or(256, u16::from);
+        let under = (0..=255u8).rev().find(|&v| linear[v as usize] < lower).map_or(-1, i16::from);
+        let mode = match p.mode {
+            ClipMode::AnyChannel => 0,
+            ClipMode::Luminance => 1,
+            ClipMode::Saturation => 2,
+        };
+        serde_json::json!({
+            "mode": mode, "over": over, "under": under, "upper": p.upper, "lower": lower,
+            "luma": LUMA_REC709, "linear": linear.to_vec(),
+        })
+    });
+    serde_json::json!({
+        "display": display,
+        "sensor": sensor && overlays.sensor,
+        "stripes": overlays.stripes,
+        "x0": x0, "y0": y0, "frameWidth": frame_width, "frameHeight": frame_height,
+        "over": OVER, "under": UNDER, "sensorColor": SENSOR,
+    })
+}
+
 fn paint_sensor(img: &mut Rgba8, mask: &Mask, stripes: Stripes) {
     debug_assert_eq!((mask.width, mask.height), (img.width, img.height));
     let width = img.width;

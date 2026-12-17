@@ -218,6 +218,15 @@ The plan:
 > back into the same `ImageBitmap` rather than owning the page's canvas, so scopes,
 > overlays and the picker didn't change; drawing to the page's canvas (and P3 in
 > Firefox) is left for when the readback matters. `npm run test:gpu` checks parity.
+>
+> **Display from the GPU** done 2026-12-17 ([PERFORMANCE.md](PERFORMANCE.md#display-from-the-gpu-2026-12-17)):
+> frames are no longer read back. The GPU draws the finished frame, clipping indicators
+> included, into its own canvas and hands the page an `ImageBitmap` of it
+> (`transferToImageBitmap`); the scope reads back only its samples. The page's canvases
+> stay as they are: there are four, remounted per photo, and exports and the library
+> read bitmaps. Worker time per exposure frame 7.6 → 4.8 ms. P3 in Firefox follows once
+> `displaySpace.ts` lets it choose P3 there (the GPU tags its canvas
+> `drawingBufferColorSpace`), not checked yet.
 
 1. The pipeline worker owns the canvas (`transferControlToOffscreen`) and a WebGL 2
    context; it uploads the spatial image when its id changes (2–10 ms at screen sizes),
@@ -233,7 +242,7 @@ The plan:
    blend modes) (M–L)~~ (done 2026-12-17, identical on SwiftShader and Metal); ~~filmic exactly, for its drags and pixels past its table (M)~~ (done
    2026-12-16: a filmic contrast drag 22.5 → 59 fps; recipes without filmic too); ~~creative
    LUTs and their masks (S–M)~~ (done 2026-12-17: sRGB identical, Display P3 a level off at most); ~~output spaces, P3 (S)~~ (done with step 1); ~~the overlays painted over the frame
-   (masks, tones) as a pass of their own (M)~~ (done 2026-12-17; clipping stays on the CPU, over it).
+   (masks, tones) as a pass of their own (M)~~ (done 2026-12-17); ~~clipping (S)~~ (done 2026-12-17, with the display).
 3. With frames at a few ms, colour edits render at the full device resolution (DPR
    included) every frame; drafts remain for spatial edits. Measure an integrated GPU (the
    i9 laptop's) and a phone, and Firefox, before the pool loses its point work.

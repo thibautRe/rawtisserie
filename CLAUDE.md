@@ -404,7 +404,13 @@ documentation site) are in docs/guide/.
   range) are a second draw (`Developer::gpu_overlay`), mirroring `paint_overlays`' views:
   a change to one there changes it in `shader.ts`' `OVERLAY` too (cases in `parity.ts`).
   Creative LUTs run there too (`LOOKS`, sRGB and Display P3 only), mirroring
-  `encode_chunk`: Display P3 after LUTs is the one case allowed a level off (`powf`). The developer re-renders at up to 60 frames a
+  `encode_chunk`: Display P3 after LUTs is the one case allowed a level off (`powf`).
+  Frames aren't read back: the last draw (`gpu/present.ts`) paints clipping, mirroring
+  `clipping::paint_region` from `clipping::gpu_json`, into the context's canvas, handed
+  to the page as an `ImageBitmap`; the scope reads back only its samples. A change to
+  clipping's painting changes it there too (`clipping: ` cases in `parity.ts`, which
+  read every case's bitmap too). What the GPU can't paint (another recipe's overlays,
+  refused ones) reads the frame back and paints on the CPU. The developer re-renders at up to 60 frames a
   second then: `useRenderLoop` presents frames placed like the shown one without a
   React commit (`present`), keep it that way.
 - Any module folds to its header by its title (`Module`'s `fold`, `InstanceView.folded`;

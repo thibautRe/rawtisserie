@@ -986,6 +986,32 @@ impl Developer {
         clipping::paint_region(img, overlays, sensor, region, frame_height);
     }
 
+    /// The clipping overlays of `overlays` for the GPU to paint over its frame of
+    /// `params` at `size` ([`paint_overlays`](Self::paint_overlays) paints them the same):
+    /// `clipping::gpu_json`, none without any. Sensor clipping reads
+    /// [`sensor_clip_plane`](Self::sensor_clip_plane).
+    pub fn clipping_gpu(
+        &mut self,
+        params: &EditParams,
+        size: RenderSize,
+        overlays: &Overlays,
+    ) -> Option<serde_json::Value> {
+        if overlays.display.is_none() && !overlays.sensor {
+            return None;
+        }
+        self.sync_source(params);
+        let (frame_width, frame_height, _) = self.output_size(params, size);
+        let region = self.output_region(params, size);
+        Some(clipping::gpu_json(overlays, (region.x, region.y), (frame_width, frame_height), overlays.sensor))
+    }
+
+    /// [`sensor_clip_mask`](Self::sensor_clip_mask), one byte per pixel (1: clipped).
+    pub fn sensor_clip_plane(&mut self, params: &EditParams, size: RenderSize) -> Vec<u8> {
+        let mask = self.sensor_clip_mask(params, size);
+        let (width, height) = (mask.width, mask.height);
+        (0..height).flat_map(|y| (0..width).map(move |x| (x, y))).map(|(x, y)| u8::from(mask.get(x, y))).collect()
+    }
+
     /// Output pixels that contain saturated photosites, from cache when possible.
     pub fn sensor_clip_mask(&mut self, params: &EditParams, size: RenderSize) -> &Mask {
         self.sync_source(params);

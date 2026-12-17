@@ -294,6 +294,34 @@ and `exp`: SwiftShader gives the CPU's bytes for masks and tone curves and is on
 off on a few pixels for the rest; on Metal, a hue on a degree's edge takes the next
 degree's colour.
 
+### Display from the GPU (2026-12-17)
+
+A GPU frame used to be read back (`readPixels`, synchronous) and made into an
+`ImageBitmap` from bytes: most of the worker's 7.6 ms. Now the last draw (`gpu/present.ts`)
+goes into the context's own canvas, sized to the frame, with the clipping indicators
+painted there, and `transferToImageBitmap` hands the page a bitmap that never left the GPU.
+Its colour space is the canvas's `drawingBufferColorSpace`. The scope reads back only its
+samples: a draw of every `sampleStep`-th pixel into a small target (at most
+`MAX_SAMPLES`, 0.6 MB). Clipping is ported per pixel from `clipping.rs`, on the frame's
+8-bit levels with Rust's thresholds and table (`clipping::gpu_json`), and the sensor's
+mask uploaded per spatial image. Stripes are looked up by diagonal from a table built in
+JS (`stripeTable`): Metal's division moved fractional stripes' edges. The page still
+gets bitmaps (four canvases, remounted per photo, exports and library previews read
+them), so nothing changed there. Compared renders painting another recipe's overlays,
+and overlays the GPU refuses, still read back and paint on the CPU.
+
+`npm run test:perf`, M3 Max on mains, before → after (image fps, worker ms per frame):
+
+| scenario                                 | before      | after       | pool (`PERF_GPU=off`) |
+| ---------------------------------------- | ----------- | ----------- | --------------------- |
+| exposure                                 | 59, 7.6 ms  | 62, 4.8 ms  | 28, 35 ms             |
+| saturation under tones preserving detail | 51, 17.5 ms | 58, 14.2 ms | 14, 68 ms             |
+| filmic contrast                          | 60, 9 ms    | 60, 6.4 ms  | 23, 42 ms             |
+| primaries hue                            | 34, 27.6 ms | 39, 24.5 ms | 10, 98 ms             |
+| equalizer mix                            | 60, 7.6 ms  | 63, 5 ms    | 21, 46 ms             |
+
+The main thread is no less busy (40 %): it's the developer's React work, not the pixels.
+
 Planes measured on a point module's input (a tone curve preserving detail, a mask
 feathered whole) are made again whenever an earlier point module changes, and the
 spatial cache was then cold: a colour balance drag under a tone curve preserving detail

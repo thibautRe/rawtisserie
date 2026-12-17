@@ -12,6 +12,8 @@
  */
 import type { Developer, GpuPass } from '@rawtisserie/pipeline/wasm';
 import type { Description, OverlayDescription, TableRef } from './description.ts';
+import { PRESENT, SAMPLES, STRIPE_ROW, bindPresent, stripeTable, type ClippingParts } from './present.ts';
+import { sampleStep } from '../scopes.ts';
 import {
   type BindContext,
   PLANES_UNIT,
@@ -34,12 +36,30 @@ interface Program {
 }
 
 /** A render's RGBA8 pixels, as `PointPool.render` gives them. */
-export interface GpuFrame {
+export type GpuFrame = {
   width: number;
   height: number;
-  data: Uint8Array;
   /** Whether the overlays that read an instance's input are painted on it already. */
   overlaid: boolean;
+} & (
+  | { data: Uint8Array; bitmap?: undefined }
+  | {
+      /** The frame, never read back: with every overlay asked for, clipping included. */
+      bitmap: ImageBitmap;
+      data?: undefined;
+      /** Every `sampleStep`-th pixel both ways, before any overlay, RGBA8. */
+      samples?: { data: Uint8Array; width: number; height: number };
+    }
+);
+
+/** What `render` draws into an `ImageBitmap` rather than reads back (`present`). */
+export interface PresentRequest {
+  /** The display's space, the bitmap's colour space. */
+  space: 'srgb' | 'displayP3';
+  /** `Overlays` JSON with clipping to paint (`display`, `sensor`, `stripes`), if any. */
+  clipping?: string;
+  /** Whether a scope is drawn: its samples come back (`sampleStep` of the frame). */
+  scope?: boolean;
 }
 
 /** The shared textures of 1D tables (`BindContext.rows`): 0 is the spatial image. */
@@ -53,6 +73,8 @@ const FRAME_UNIT = 12;
 
 /** What draws: the frame, or its overlay over it. Each keeps its tables and target. */
 type Slot = 'main' | 'overlay';
+/** Render targets: the slots', and the scope's samples. */
+type TargetSlot = Slot | 'samples';
 
 /** What gives a draw's tables by name: a `GpuPass` or a `GpuOverlay`. */
 interface Tables {
@@ -91,7 +113,13 @@ export class GpuPointPass {
   /** The masks' planes that came with the spatial image (`PLANES_UNIT`): their layers by id. */
   private planes: { texture: WebGLTexture; layers: Map<string, number> } | null = null;
   /** Where each slot draws: the frame, and the frame with its overlay. */
-  private targets: Record<Slot, Target | null> = { main: null, overlay: null };
+  private targets: Record<TargetSlot, Target | null> = { main: null, overlay: null, samples: null };
+  /** The context's own canvas, which `present` draws into. */
+  private canvas: OffscreenCanvas;
+  /** Sensor clipping's mask over the spatial image, by its image id and size. */
+  private sensor: { key: string; texture: WebGLTexture } | null = null;
+  /** Clipping's stripes by diagonal (`stripeTable`), by their width and the render's size. */
+  private stripes: { key: string; texture: WebGLTexture } | null = null;
   private quad: WebGLBuffer;
   /** Why the last render didn't run on the GPU, for whoever's curious (tests, logs). */
   lastRefusal: string | null = null;
@@ -114,6 +142,7 @@ export class GpuPointPass {
 
   private constructor(canvas: OffscreenCanvas, gl: WebGL2RenderingContext) {
     this.gl = gl;
+    this.canvas = canvas;
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.lost = true;
@@ -125,7 +154,9 @@ export class GpuPointPass {
       this.rowTextures = emptyRowTextures();
       this.spatial = null;
       this.planes = null;
-      this.targets = { main: null, overlay: null };
+      this.targets = { main: null, overlay: null, samples: null };
+      this.sensor = null;
+      this.stripes = null;
       this.quad = this.makeQuad();
       this.unusedTables();
       this.lost = false;
@@ -164,6 +195,7 @@ export class GpuPointPass {
     maxHeight: number,
     region?: Uint32Array,
     overlays?: string,
+    present?: PresentRequest,
   ): GpuFrame | null {
     if (!this.usable) return null;
     const pass = dev.gpuPass(params);
@@ -180,8 +212,21 @@ export class GpuPointPass {
       this.uploadSpatial(dev, params, maxWidth, maxHeight, region, id, imageId, width, height);
       if (!this.paint('main', pass, describe(pass), width, height)) return null;
       const overlay = overlays ? this.paintOverlay(dev, params, overlays, width, height) : 'refused';
-      const data = this.readBack(overlay === 'painted' ? 'overlay' : 'main', width, height);
-      return data && { width, height, data, overlaid: overlay !== 'refused' };
+      const source = overlay === 'painted' ? 'overlay' : 'main';
+      const overlaid = overlay !== 'refused';
+      // Drawn into a bitmap when the GPU paints every overlay asked for: else the caller
+      // paints those it couldn't over the frame's bytes.
+      if (present && (!overlays || overlaid)) {
+        const json = present.clipping && dev.clippingGpu(params, maxWidth, maxHeight, present.clipping, region);
+        const clipping = json ? (JSON.parse(json) as ClippingParts) : null;
+        if (clipping?.sensor) this.uploadSensor(dev, params, maxWidth, maxHeight, region, imageId, width, height);
+        const samples = present.scope ? this.readSamples(width, height, sampleStep(width, height)) : undefined;
+        if (present.scope && !samples) return null;
+        const bitmap = this.present(source, clipping, width, height, present.space);
+        return bitmap && { width, height, bitmap, samples, overlaid };
+      }
+      const data = this.readBack(source, width, height);
+      return data && { width, height, data, overlaid };
     } catch (err) {
       if (err instanceof TooManyTables) {
         this.lastRefusal = err.message;
@@ -308,6 +353,121 @@ export class GpuPointPass {
     gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return !this.lost;
+  }
+
+  /**
+   * `slot`'s target into the canvas, flipped (its first row is the image's last), with
+   * `clipping` painted, as an `ImageBitmap` tagged `space`: the frame never comes back
+   * to the CPU. Null when the context was lost.
+   */
+  private present(
+    slot: Slot,
+    clipping: ClippingParts | null,
+    width: number,
+    height: number,
+    space: PresentRequest['space'],
+  ): ImageBitmap | null {
+    const gl = this.gl;
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
+    const tagged = gl as WebGL2RenderingContext & { drawingBufferColorSpace?: PredefinedColorSpace };
+    if ('drawingBufferColorSpace' in tagged)
+      tagged.drawingBufferColorSpace = space === 'displayP3' ? 'display-p3' : 'srgb';
+    const program = this.program('present', () => PRESENT);
+    gl.useProgram(program.program);
+    const uniform = this.uniforms(program);
+    gl.activeTexture(gl.TEXTURE0 + FRAME_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, this.targets[slot]!.texture);
+    gl.uniform1i(uniform('p_source'), FRAME_UNIT);
+    // Targets are only bound there while made: the sensor's mask (or anything, unread).
+    gl.activeTexture(gl.TEXTURE0 + TARGET_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, clipping?.sensor ? this.sensor!.texture : this.targets[slot]!.texture);
+    gl.uniform1i(uniform('p_sensor'), TARGET_UNIT);
+    // A 2D texture on the planes' unit, whose 2D array stays bound for the other programs.
+    gl.activeTexture(gl.TEXTURE0 + PLANES_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, this.stripeTexture(clipping));
+    gl.uniform1i(uniform('p_stripeTable'), PLANES_UNIT);
+    bindPresent(gl, uniform, clipping, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.drawQuad(program, width, height);
+    if (this.lost || gl.isContextLost()) return null;
+    const error = gl.getError();
+    if (error !== gl.NO_ERROR) throw new Error(`GPU point pass: WebGL error ${error}`);
+    return this.canvas.transferToImageBitmap();
+  }
+
+  /** Every `step`-th pixel both ways of the main target, read back (what scopes read). */
+  private readSamples(width: number, height: number, step: number) {
+    const gl = this.gl;
+    const [w, h] = [Math.ceil(width / step), Math.ceil(height / step)];
+    const target = this.renderTarget('samples', w, h);
+    const program = this.program('samples', () => SAMPLES);
+    gl.useProgram(program.program);
+    const uniform = this.uniforms(program);
+    gl.activeTexture(gl.TEXTURE0 + FRAME_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, this.targets.main!.texture);
+    gl.uniform1i(uniform('s_source'), FRAME_UNIT);
+    gl.uniform1i(uniform('s_step'), step);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+    this.drawQuad(program, w, h);
+    const data = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    if (this.lost || gl.isContextLost()) return undefined;
+    return { data, width: w, height: h };
+  }
+
+  /** `stripeTable` of `clipping` (or anything, unread), uploaded when it changes. */
+  private stripeTexture(clipping: ClippingParts | null): WebGLTexture {
+    const gl = this.gl;
+    const key = clipping ? `${clipping.stripes} ${clipping.frameWidth}×${clipping.frameHeight}` : '';
+    if (this.stripes && (this.stripes.key === key || !clipping || clipping.stripes <= 0)) return this.stripes.texture;
+    const table = clipping && clipping.stripes > 0 ? stripeTable(clipping) : new Uint8Array(STRIPE_ROW);
+    const texture = this.stripes?.texture ?? newTexture(gl);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, STRIPE_ROW, table.length / STRIPE_ROW, 0, gl.RED, gl.UNSIGNED_BYTE, table);
+    this.stripes = { key: clipping && clipping.stripes > 0 ? key : '', texture };
+    return texture;
+  }
+
+  /** Sensor clipping's mask, uploaded when the spatial image (`imageId`) changes. */
+  private uploadSensor(
+    dev: Developer,
+    params: string,
+    maxWidth: number,
+    maxHeight: number,
+    region: Uint32Array | undefined,
+    imageId: number,
+    width: number,
+    height: number,
+  ) {
+    const key = `${imageId} ${width}×${height}`;
+    if (this.sensor?.key === key) return;
+    const gl = this.gl;
+    const plane = dev.sensorClipPlane(params, maxWidth, maxHeight, region);
+    gl.activeTexture(gl.TEXTURE0 + TARGET_UNIT);
+    const texture = this.sensor?.texture ?? newTexture(gl);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, plane);
+    this.sensor = { key, texture };
+  }
+
+  private uniforms(program: Program) {
+    const gl = this.gl;
+    return (name: string) => {
+      if (!program.uniforms.has(name)) program.uniforms.set(name, gl.getUniformLocation(program.program, name));
+      return program.uniforms.get(name)!;
+    };
+  }
+
+  /** `program` (in use) over the whole of the bound framebuffer, `width × height`. */
+  private drawQuad(program: Program, width: number, height: number) {
+    const gl = this.gl;
+    gl.viewport(0, 0, width, height);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    const pos = gl.getAttribLocation(program.program, 'a_pos');
+    gl.enableVertexAttribArray(pos);
+    gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
   /** `slot`'s target, read back as RGBA8; null when the context was lost. */
@@ -467,7 +627,7 @@ export class GpuPointPass {
     return unit;
   }
 
-  private renderTarget(slot: Slot, width: number, height: number): Target {
+  private renderTarget(slot: TargetSlot, width: number, height: number): Target {
     const gl = this.gl;
     const known = this.targets[slot];
     if (known?.width === width && known.height === height) return known;

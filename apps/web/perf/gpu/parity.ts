@@ -16,6 +16,7 @@ import {
 import type { DisplaySpace } from '../../src/develop/displaySpace.ts';
 import type { Overlays } from '../../src/develop/protocol.ts';
 import { GpuPointPass } from '../../src/develop/gpu/gpuPointPass.ts';
+import { sampleStep } from '../../src/develop/scopes.ts';
 
 export interface Case {
   name: string;
@@ -362,6 +363,60 @@ function lutCases(start: EditParams, luts: string[]): Case[] {
   ];
 }
 
+/** RGBA8 of a bitmap, drawn into a canvas of its space. */
+function bitmapBytes(bitmap: ImageBitmap, space: DisplaySpace): Uint8Array {
+  const colorSpace = space === 'displayP3' ? 'display-p3' : 'srgb';
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const ctx = canvas.getContext('2d', { colorSpace })!;
+  ctx.drawImage(bitmap, 0, 0);
+  const data = ctx.getImageData(0, 0, bitmap.width, bitmap.height, { colorSpace }).data;
+  return new Uint8Array(data.buffer, data.byteOffset, data.length);
+}
+
+/** Clipping indicators, painted only into the presented bitmap. */
+function clippingCases(start: EditParams): Case[] {
+  const size = { width: 1344, height: 896 };
+  const bright = brighter(start, 2);
+  const display = (mode: 'anyChannel' | 'luminance' | 'saturation') => ({ mode });
+  return [
+    { name: 'clipping: any channel, solid', params: bright, overlays: { display: display('anyChannel') }, ...size },
+    {
+      name: 'clipping: luminance, stripes',
+      params: bright,
+      overlays: { display: display('luminance'), stripes: 6 },
+      ...size,
+    },
+    {
+      name: 'clipping: saturation, stripes',
+      params: bright,
+      overlays: { display: display('saturation'), stripes: 6 },
+      ...size,
+    },
+    { name: 'clipping: sensor', params: brighter(start, 3), overlays: { sensor: true, stripes: 0 }, ...size },
+    {
+      name: 'clipping: display and sensor, fractional stripes, Display P3',
+      params: bright,
+      overlays: { display: display('anyChannel'), sensor: true, stripes: 5.3 },
+      display: 'displayP3',
+      ...size,
+    },
+    {
+      name: 'clipping: display and sensor, a region',
+      params: bright,
+      overlays: { display: display('anyChannel'), sensor: true, stripes: 7 },
+      width: 2688,
+      height: 1792,
+      region: [700, 500, 640, 480],
+    },
+    {
+      name: 'clipping: with a mask overlay',
+      params: masked(bright, { luminance: [-5, -2, 1, 4] }),
+      overlays: { display: display('anyChannel'), stripes: 4, mask: 'gpu-masked-' + bright.modules.length },
+      ...size,
+    },
+  ];
+}
+
 /** Every overlay that reads an instance's input, painted by the GPU over its frame. */
 function overlayCases(start: EditParams): Case[] {
   const size = { width: 1344, height: 896 };
@@ -592,6 +647,7 @@ window.parity = async (rawUrl, golden) => {
     ...tonePlaneCases(start),
     ...overlayCases(start),
     ...lutCases(start, luts),
+    ...clippingCases(start),
     manyInstancesCase(
       start,
       curveCases(start, mixerCases(start).find((c) => c.name.endsWith('everything'))!.params).find((c) =>
@@ -636,6 +692,47 @@ window.parity = async (rawUrl, golden) => {
       img.free();
     }
     if (c.exact) reset();
+    // Drawn into a bitmap as the developer shows it, clipping and all, read back here
+    // through a canvas in its space.
+    const clips = !!(c.overlays?.display || c.overlays?.sensor);
+    const space = c.display ?? 'srgb';
+    const shown = gpu.render(dev, json, c.width, c.height, region, overlays, {
+      space,
+      clipping: clips ? overlays : undefined,
+      scope: true,
+    });
+    if (!shown?.bitmap) {
+      outcomes.push({
+        name: `${c.name} (presented)`,
+        refusal: gpu.lastRefusal ?? 'failed',
+        pixels: 0,
+        differing: 0,
+        max: 0,
+        cpuMs,
+        gpuMs: 0,
+      });
+      continue;
+    }
+    outcomes.push({
+      name: `${c.name} (presented)`,
+      refusal: null,
+      ...compare(bitmapBytes(shown.bitmap, space), cpu!),
+      cpuMs,
+      gpuMs: 0,
+    });
+    if (!overlays && shown.samples) {
+      const { data, width } = shown.samples;
+      const step = sampleStep(shown.width, shown.height);
+      const want = new Uint8Array(data.length);
+      for (let i = 0; i < data.length / 4; i++) {
+        const [x, y] = [(i % width) * step, Math.floor(i / width) * step];
+        want.set(cpu!.subarray((y * shown.width + x) * 4, (y * shown.width + x) * 4 + 4), i * 4);
+      }
+      outcomes.push({ name: `${c.name} (scope samples)`, refusal: null, ...compare(data, want), cpuMs, gpuMs: 0 });
+    }
+    // Clipping is painted only into the bitmap.
+    if (clips) continue;
+    if (c.exact) reset();
     const t = performance.now();
     const frame = gpu.render(dev, json, c.width, c.height, region, overlays);
     const gpuMs = performance.now() - t;
@@ -651,7 +748,7 @@ window.parity = async (rawUrl, golden) => {
       });
       continue;
     }
-    outcomes.push({ name: c.name, refusal: null, ...compare(frame.data, cpu!), cpuMs, gpuMs });
+    outcomes.push({ name: c.name, refusal: null, ...compare(frame.data!, cpu!), cpuMs, gpuMs });
     // Overlays aren't in the pass's own render.
     if (overlays) continue;
 

@@ -712,6 +712,37 @@ impl Developer {
         Ok(GpuPass { inner: self.inner.gpu_pass(&params) })
     }
 
+    /// The clipping overlays of `overlays_json` (`Overlays`) for the GPU, as JSON
+    /// (`develop/gpu/description.ts`' `ClippingParts`); none without any.
+    #[wasm_bindgen(js_name = clippingGpu)]
+    pub fn clipping_gpu(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        overlays_json: &str,
+        region: Option<Vec<u32>>,
+    ) -> Result<Option<String>, JsError> {
+        let params = EditParams::from_json(params_json).map_err(js_err)?;
+        let overlays: Overlays = serde_json::from_str(overlays_json).map_err(js_err)?;
+        let size = render_size(max_width, max_height, region)?;
+        Ok(self.inner.clipping_gpu(&params, size, &overlays).map(|v| v.to_string()))
+    }
+
+    /// The pixels with saturated photosites, one byte each (1: clipped), row-major, over
+    /// the spatial image of these parameters (of the region, as for `render`).
+    #[wasm_bindgen(js_name = sensorClipPlane)]
+    pub fn sensor_clip_plane(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+    ) -> Result<Vec<u8>, JsError> {
+        let params = EditParams::from_json(params_json).map_err(js_err)?;
+        Ok(self.inner.sensor_clip_plane(&params, render_size(max_width, max_height, region)?))
+    }
+
     /// The overlays of `overlays_json` (`Overlays`) that the GPU paints over its frame of
     /// these parameters (a mask, a tone curve's view, a colour balance range): the others,
     /// clipping indicators, stay `paintOverlays`'.

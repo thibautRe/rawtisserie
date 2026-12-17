@@ -74,7 +74,8 @@ export function vectorscopePoint(r: number, g: number, b: number, size: number, 
 }
 
 /** Grid step so that a `width × height` image gives at most `MAX_SAMPLES` samples. */
-function sampleStep(width: number, height: number) {
+/** Every how many pixels, both ways, a scope reads: at most `MAX_SAMPLES` of them. */
+export function sampleStep(width: number, height: number) {
   return Math.max(1, Math.ceil(Math.sqrt((width * height) / MAX_SAMPLES)));
 }
 
