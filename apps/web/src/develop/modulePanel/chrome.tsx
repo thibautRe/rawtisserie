@@ -1,4 +1,5 @@
 import { Box, HStack, Heading, IconButton, Menu, Portal, Stack, Switch, Tabs, Text } from '@chakra-ui/react';
+import { SpeedInstanceContext } from '../speedKeys.ts';
 import {
   type ToneRange,
   type EditParams,
@@ -204,6 +205,8 @@ export function Module({
         top="0"
         zIndex="1"
         bg="bg.panel"
+        // What covers the panel's top while its block is scrolled through (speed edit scrolls past it).
+        data-module-header
       >
         {fold ? (
           <HStack
@@ -250,7 +253,8 @@ export function Module({
         display={fold?.collapsed ? 'none' : 'flex'}
         onFocus={onFocusControls}
       >
-        {children}
+        {/* Its sliders show the speed edit keys that drive them here (`speedKeys.ts`). */}
+        <SpeedInstanceContext value={instanceId ?? null}>{children}</SpeedInstanceContext>
       </Stack>
     </Stack>
   );

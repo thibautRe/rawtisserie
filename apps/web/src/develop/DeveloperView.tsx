@@ -128,7 +128,7 @@ import { ImportNotice } from './ImportNotice.tsx';
 import { ZEN_HIDE, ZenButton, useZen } from './zen.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { Toolbar } from './DeveloperToolbar.tsx';
-import { SpeedEditBar, SpeedEditKeysDialog } from './SpeedEdit.tsx';
+import { SpeedEditBar } from './SpeedEdit.tsx';
 import { type SpeedContext, type SpeedGesture, speedValue } from './speedEdit.ts';
 import { useSpeedEdit } from './useSpeedEdit.ts';
 import { findTarget } from './Spotlight.tsx';
@@ -327,6 +327,9 @@ const TONE_MEASURE_DELAY_MS = 500;
 
 /** The modes that take the image's clicks: one at a time. */
 const MODES = ['crop', 'guides', 'draw', 'pick', 'pipette', 'speed'] as const;
+
+/** Room (CSS px) left around the slider speed edit scrolls to, from what covers the panel. */
+const SPEED_SCROLL_MARGIN = 8;
 type Mode = (typeof MODES)[number];
 
 export function DeveloperView({
@@ -1550,7 +1553,6 @@ export function DeveloperView({
   const [copying, setCopying] = useState(false);
 
   // ── Speed edit (roadmap 2.6): a key held or tapped, and the mouse drives its slider ──
-  const [speedKeysOpen, setSpeedKeysOpen] = useState(false);
   /** The instance speed edit drives, shown on its slider's tabs and unfolded (`ModulePanel`'s `reveal`). */
   const [speedReveal, setSpeedReveal] = useState<{ id: string; view?: Record<string, string>; seq: number } | null>(
     null,
@@ -1565,15 +1567,26 @@ export function DeveloperView({
     const block = spotlight.aside.current?.querySelector(`[data-instance="${CSS.escape(g.id)}"]`);
     const { label, nth = 0 } = g.target.control;
     const found = block && findTarget(block, { control: { kind: 'slider', label, nth } });
-    if (!found || found.kind !== 'slider') {
+    // Not yet laid out: its module unfolds, or shows its tab, on the next render.
+    if (!found || found.kind !== 'slider' || !found.outline.getClientRects().length) {
       if (frames > 0) requestAnimationFrame(() => focusSpeedControl(g, frames - 1));
       return;
     }
     found.focus.focus({ preventScroll: true });
-    found.outline.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const box = spotlight.aside.current;
+    if (!box) return;
+    // Clear of what covers the panel: its block's header, sticky at the top, and the mode
+    // bar over the bottom (wide; on phones it has a place of its own).
+    const header = block.querySelector<HTMLElement>('[data-module-header]')?.offsetHeight ?? 0;
+    const bar = phone ? 0 : (columnBar.current?.offsetHeight ?? 0);
+    const panel = box.getBoundingClientRect();
+    const r = found.outline.getBoundingClientRect();
+    const [top, bottom] = [panel.top + header + SPEED_SCROLL_MARGIN, panel.bottom - bar - SPEED_SCROLL_MARGIN];
+    const by = r.top < top ? r.top - top : r.bottom > bottom ? r.bottom - bottom : 0;
+    if (by) box.scrollBy({ top: by, behavior: 'smooth' });
   };
   const speed = useSpeedEdit({
-    enabled: ready && !exportOpen && !copying && !speedKeysOpen && !spotlight.open,
+    enabled: ready && !exportOpen && !copying && !spotlight.open,
     live: () => store.getState().live,
     context: speedContext,
     onChange: (p) => store.setLive(p),
@@ -1748,7 +1761,7 @@ export function DeveloperView({
       // Nothing to act on until the photo is in, but going back.
       if (!ready && e.key !== 'Escape') return;
       // The export and copy dialogs are modal: the shortcuts would act on the photo behind them.
-      if (exportOpen || copying || speedKeysOpen) return;
+      if (exportOpen || copying) return;
       const field =
         e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) ? e.target : null;
       // Esc leaves a field first (it may also be closing a native dropdown), except a
@@ -1866,7 +1879,6 @@ export function DeveloperView({
           onSet={speed.set}
           onCommit={speed.commit}
           onCancel={speed.cancel}
-          onKeys={() => setSpeedKeysOpen(true)}
         />
       )}
       {/* The path tool's bar, which its overlay puts here (`ShapeOverlay`'s `bar`). */}
@@ -2086,7 +2098,6 @@ export function DeveloperView({
                 />
               )}
             </Box>
-            {speedKeysOpen && <SpeedEditKeysDialog onClose={() => setSpeedKeysOpen(false)} />}
             {exportInfo && (
               <ExportDialog
                 open={exportOpen}

@@ -464,7 +464,8 @@ documentation site) are in docs/guide/.
   (physical, `code`) held or tapped drives a slider with the mouse's moves or wheel, never
   capturing the pointer. What a key can drive is `SPEED_TARGETS`: its slider's spec comes
   from `modulePanel/sliderSpecs.ts`, which the module's controls spread too, so both show
-  the same slider; its writes start from the instance's values when the gesture began. It
+  the same slider, and the controls tag that slider with its `speedTarget`, which shows
+  the key there (`speedKeys.ts`); its writes start from the instance's values when the gesture began. It
   drives the first instance without a mask (or the kind's future one). It listens first
   (window, capture), so a new single-key shortcut of the developer goes into
   `DEVELOPER_KEYS`, or a binding could take it unawares. Keys and layout are kept on the

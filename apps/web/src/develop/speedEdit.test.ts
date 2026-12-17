@@ -14,6 +14,9 @@ import {
   type SpeedContext,
   type SpeedGesture,
   bindingConflict,
+  changedDefault,
+  panelSpeedKeys,
+  speedKeyOf,
   keyLabel,
   parseSpeedSettings,
   resolveSpeedTarget,
@@ -159,5 +162,46 @@ test('settings read back what they understand', () => {
       }),
     ),
     { layout: 'azerty', bindings: [{ code: 'KeyG', target: 'vibrance' }] },
+  );
+});
+
+test('a default changed remembers what it was; one added has nothing to revert to', () => {
+  const q = DEFAULT_BINDINGS[0]!;
+  assert.equal(changedDefault(q), null);
+  assert.equal(changedDefault({ ...q, code: 'KeyG' }), q);
+  assert.equal(changedDefault({ ...q, target: 'vibrance' }), q);
+  assert.equal(changedDefault({ code: 'KeyG', target: 'vibrance' }), null);
+  // Stored before origins were kept: a default left as it was is that default.
+  const read = parseSpeedSettings(
+    JSON.stringify({
+      bindings: [
+        { code: 'KeyQ', target: 'exposure' },
+        { code: 'KeyW', target: 'vibrance' },
+      ],
+    }),
+  );
+  assert.deepEqual(read.bindings, [
+    { code: 'KeyQ', target: 'exposure', origin: 'KeyQ' },
+    { code: 'KeyW', target: 'vibrance' },
+  ]);
+  assert.deepEqual(parseSpeedSettings(JSON.stringify(DEFAULT_SPEED_SETTINGS)).bindings, DEFAULT_BINDINGS);
+});
+
+test('the panel shows each key on the instance it drives, and none it would refuse', () => {
+  const plain = { ...recipe.modules[0]!, id: 'plain' } as ModuleInstance;
+  const p = { ...recipe, modules: [recipe.modules[0]!, plain, ...recipe.modules.slice(1)] };
+  const keys = panelSpeedKeys(p, DEFAULT_BINDINGS, { ...ctx, asShotIlluminant: null }, 'azerty');
+  assert.equal(keys[speedKeyOf('exposure', 'exposure')], 'A');
+  assert.equal(keys[speedKeyOf('plain', 'exposure')], undefined);
+  assert.equal(keys[speedKeyOf('filmic', 'contrast')], 'Z');
+  // As shot without the camera's light: no temperature to drive.
+  assert.equal(
+    Object.keys(keys).some((k) => k.endsWith(' temperature')),
+    false,
+  );
+  // Auto-tune has no slider.
+  assert.equal(
+    Object.keys(keys).some((k) => k.endsWith(' autoTune')),
+    false,
   );
 });

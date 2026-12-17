@@ -6,8 +6,8 @@ import { type ControlsProps } from '../panel.ts';
 export function ExposureControls({ e }: ControlsProps<'exposure'>) {
   return (
     <>
-      <ParamSlider label="Exposure" {...EXPOSURE_EV} {...e.bind('ev')} />
-      <ParamSlider label="Black level" {...EXPOSURE_BLACK} {...e.bind('black')} />
+      <ParamSlider label="Exposure" {...EXPOSURE_EV} speedTarget="exposure" {...e.bind('ev')} />
+      <ParamSlider label="Black level" {...EXPOSURE_BLACK} speedTarget="blackLevel" {...e.bind('black')} />
     </>
   );
 }

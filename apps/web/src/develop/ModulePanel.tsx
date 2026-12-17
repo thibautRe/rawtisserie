@@ -26,7 +26,7 @@ import {
   removeMask,
   updateMask,
 } from '@rawtisserie/pipeline';
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { RenameDialog } from '../components/RenameDialog.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { MODULE_TITLES, instanceTitle } from './changes.ts';
@@ -64,6 +64,8 @@ import { DiffuseControls } from './modulePanel/modules/diffuse.tsx';
 import { LensControls } from './modulePanel/modules/lens.tsx';
 import { GeometryActions, GeometryControls } from './modulePanel/modules/geometry.tsx';
 import { RetouchControls } from './modulePanel/modules/retouch.tsx';
+import { panelSpeedKeys, speedEditSettings, subscribeSpeedEdit } from './speedEdit.ts';
+import { SpeedKeysContext, useKeyLayout } from './speedKeys.ts';
 import { MultipleExposureControls } from './modulePanel/modules/multipleExposure.tsx';
 import { RawDenoiseControls } from './modulePanel/modules/rawDenoise.tsx';
 import {
@@ -533,77 +535,96 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
     })(),
   });
 
+  // Speed edit's keys, on the sliders they'd drive (`speedKeys.ts`): a new object only when they move.
+  const { layout } = useKeyLayout();
+  const { bindings } = useSyncExternalStore(subscribeSpeedEdit, speedEditSettings);
+  // Not on every drag: which instance a key drives changes only with these.
+  const speedSignature = params.modules
+    .map((m) => {
+      const light = m.kind === 'colorCalibration' ? `${m.params.illuminant}/${m.params.adaptation}` : '';
+      return `${m.id}:${m.kind}:${m.label ?? ''}:${m.enabled}:${!!m.mask}:${light}`;
+    })
+    .join('|');
+  const speedKeys = useJsonStable(
+    useMemo(
+      () => panelSpeedKeys(params, bindings, { original, asShotIlluminant, imageFormat }, layout),
+      [speedSignature, bindings, original, asShotIlluminant, imageFormat, layout], // eslint-disable-line react-hooks/exhaustive-deps -- `params` as far as `speedSignature` says
+    ),
+  );
+
   return (
     <PanelContext value={api}>
-      {/* No gap above the first module (a dark line there); room below the last to scroll it
+      <SpeedKeysContext value={speedKeys}>
+        {/* No gap above the first module (a dark line there); room below the last to scroll it
           up: half the screen, a quarter on a phone held upright (the panel is half of it). */}
-      <Stack gap="1.5" pb={props.only ? '1.5' : { base: '25vh', md: '50vh' }}>
-        {sections('exposure', ExposureControls, {})}
+        <Stack gap="1.5" pb={props.only ? '1.5' : { base: '25vh', md: '50vh' }}>
+          {sections('exposure', ExposureControls, {})}
 
-        {sections('colorCalibration', ColorCalibrationControls, { asShotIlluminant, detecting })}
+          {sections('colorCalibration', ColorCalibrationControls, { asShotIlluminant, detecting })}
 
-        {sections('colorBalance', ColorBalanceControls, { rangeView })}
+          {sections('colorBalance', ColorBalanceControls, { rangeView })}
 
-        {sections('colorPrimaries', ColorPrimariesControls, {})}
+          {sections('colorPrimaries', ColorPrimariesControls, {})}
 
-        {sections('toneCurve', ToneCurveControls, { toneInputs, fittingTone, toneView }, ToneCurveActions)}
+          {sections('toneCurve', ToneCurveControls, { toneInputs, fittingTone, toneView }, ToneCurveActions)}
 
-        {sections('contrastEqualizer', ContrastEqualizerControls, {})}
+          {sections('contrastEqualizer', ContrastEqualizerControls, {})}
 
-        {sections('filmic', FilmicControls, { autoTuning }, FilmicActions)}
+          {sections('filmic', FilmicControls, { autoTuning }, FilmicActions)}
 
-        {sections('lut', LutControls, { luts, missingLuts })}
+          {sections('lut', LutControls, { luts, missingLuts })}
 
-        {sections('glow', GlowControls, {})}
+          {sections('glow', GlowControls, {})}
 
-        {sections('grain', GrainControls, {})}
+          {sections('grain', GrainControls, {})}
 
-        {sections('diffuse', DiffuseControls, {})}
+          {sections('diffuse', DiffuseControls, {})}
 
-        {sections('lens', LensControls, { lensCorrection, lensShot })}
+          {sections('lens', LensControls, { lensCorrection, lensShot })}
 
-        {sections('geometry', GeometryControls, { cropping, aspect, guides, fittingPerspective }, GeometryActions)}
-        {sections('retouch', RetouchControls, { shapeUi, spotShapes })}
-        {sections('multipleExposure', MultipleExposureControls, { missingExposures })}
-        {sections('rawDenoise', RawDenoiseControls, { denoise, iso })}
-        {/* In the room below the last module: how to reach any control (not without a keyboard). */}
-        {!props.only && (
-          <Text
-            textStyle="xs"
-            color="fg.subtle"
-            textAlign="center"
-            pt="6"
-            css={{ '@media (hover: none)': { display: 'none' } }}
-          >
-            {commandLabel('Ctrl+K')} for quick access
-          </Text>
-        )}
-        <RenameDialog
-          title={`Rename ${renamed ? MODULE_TITLES[renamed.kind].toLowerCase() : 'module'}`}
-          hint="Leave empty to number it automatically."
-          maxLength={60}
-          open={!!renamed}
-          name={renamed?.label ?? null}
-          placeholder={renamed ? MODULE_TITLES[renamed.kind] : ''}
-          onClose={onRenameClose}
-          onRename={onRename}
-        />
-        {savingPreset && (
-          <SavePresetDialog
-            key={savingPreset.id}
-            kind={savingPreset.kind}
-            title={savingPreset.title}
-            params={
-              params.modules.find((m) => m.id === savingPreset.id)?.params ?? defaultModuleParams[savingPreset.kind]
-            }
-            mask={params.modules.find((m) => m.id === savingPreset.id)?.mask}
-            shapes={params.shapes}
-            existing={props.presets[savingPreset.kind] ?? NO_PRESETS}
-            onClose={onSavePresetClose}
-            onSave={onSavePreset}
+          {sections('geometry', GeometryControls, { cropping, aspect, guides, fittingPerspective }, GeometryActions)}
+          {sections('retouch', RetouchControls, { shapeUi, spotShapes })}
+          {sections('multipleExposure', MultipleExposureControls, { missingExposures })}
+          {sections('rawDenoise', RawDenoiseControls, { denoise, iso })}
+          {/* In the room below the last module: how to reach any control (not without a keyboard). */}
+          {!props.only && (
+            <Text
+              textStyle="xs"
+              color="fg.subtle"
+              textAlign="center"
+              pt="6"
+              css={{ '@media (hover: none)': { display: 'none' } }}
+            >
+              {commandLabel('Ctrl+K')} for quick access
+            </Text>
+          )}
+          <RenameDialog
+            title={`Rename ${renamed ? MODULE_TITLES[renamed.kind].toLowerCase() : 'module'}`}
+            hint="Leave empty to number it automatically."
+            maxLength={60}
+            open={!!renamed}
+            name={renamed?.label ?? null}
+            placeholder={renamed ? MODULE_TITLES[renamed.kind] : ''}
+            onClose={onRenameClose}
+            onRename={onRename}
           />
-        )}
-      </Stack>
+          {savingPreset && (
+            <SavePresetDialog
+              key={savingPreset.id}
+              kind={savingPreset.kind}
+              title={savingPreset.title}
+              params={
+                params.modules.find((m) => m.id === savingPreset.id)?.params ?? defaultModuleParams[savingPreset.kind]
+              }
+              mask={params.modules.find((m) => m.id === savingPreset.id)?.mask}
+              shapes={params.shapes}
+              existing={props.presets[savingPreset.kind] ?? NO_PRESETS}
+              onClose={onSavePresetClose}
+              onSave={onSavePreset}
+            />
+          )}
+        </Stack>
+      </SpeedKeysContext>
     </PanelContext>
   );
 });

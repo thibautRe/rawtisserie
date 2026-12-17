@@ -225,6 +225,7 @@ export function ColorCalibrationControls({
                 <ParamSlider
                   label="Temperature"
                   {...CALIBRATION_TEMPERATURE}
+                  speedTarget="temperature"
                   {...e.bind('temperature')}
                   value={asShotStart?.temperature ?? v.temperature}
                   onChange={(t) => latest.current.onChange(e.edit(temperaturePatch(t)))}

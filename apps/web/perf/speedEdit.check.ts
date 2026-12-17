@@ -90,7 +90,9 @@ test('Q held: the mouse drives exposure, its slider focused; the release commits
   const entries = (await history()).length;
   await page.keyboard.down('KeyQ');
   await bar().waitFor();
-  assert.match((await bar().textContent()) ?? '', /Release Q to apply/);
+  // Named plainly, with its key; nothing else to read.
+  assert.equal(await bar().locator('[data-part="label"]').textContent(), 'Exposure');
+  assert.equal(await bar().locator('[data-speed-key]').textContent(), 'Q');
   // A quarter of the track: 2 EV of the ±4.
   await page.mouse.move(600 + SPEED_TRACK_PX / 4, 520, { steps: 8 });
   await page.waitForTimeout(100);
@@ -113,7 +115,8 @@ test('W tapped: the gesture stays after the release; Esc puts contrast back, not
   await page.keyboard.press('KeyW');
   await bar().waitFor();
   await page.waitForTimeout(HOLD_MS);
-  assert.match((await bar().textContent()) ?? '', /Click, Enter or W to apply/);
+  // Released quickly: still on, waiting for a click, Enter or the key.
+  assert.equal(await bar().locator('[data-part="label"]').textContent(), 'Filmic › Contrast');
   await page.mouse.move(450, 520, { steps: 8 });
   await page.waitForTimeout(100);
   assert.notEqual(await valueOf('Filmic', 'Contrast'), before);
@@ -187,20 +190,96 @@ test('a key the recipe can’t take says why', async () => {
   assert.equal(await bar().count(), 0);
 });
 
-test('keys are edited in a dialog from the bar', async () => {
+test('the panel shows each key on the slider it drives', async () => {
+  const keyOn = (module: string, label: string) =>
+    page.evaluate(
+      ([module, label]) => {
+        const block = [...document.querySelectorAll('aside [data-instance]')].find(
+          (b) => b.querySelector('h2')?.textContent === module,
+        );
+        const slider = [...(block?.querySelectorAll('[data-scope="slider"][data-part="root"]') ?? [])].find(
+          (s) => s.querySelector('[data-part="label"]')?.textContent === label,
+        );
+        return slider?.querySelector('[data-speed-key]')?.textContent ?? null;
+      },
+      [module, label] as const,
+    );
+  assert.equal(await keyOn('Exposure', 'Exposure'), 'Q');
+  assert.equal(await keyOn('Exposure', 'Black level'), null);
+  assert.equal(await keyOn('Filmic', 'Contrast'), 'W');
+  assert.equal(await keyOn('Filmic', 'Dynamic range scaling'), 'F');
+  // The calibration's light is custom now (above): no temperature, so no R.
+  assert.equal(await keyOn('Color calibration', 'Temperature'), null);
+});
+
+test('the slider is scrolled to between its module’s header and the bar, up and down', async () => {
+  const aside = page.locator('aside:has([data-instance])');
+  const clear = (module: string, label: string) =>
+    page.evaluate(
+      ([module, label]) => {
+        const block = [...document.querySelectorAll('aside [data-instance]')].find(
+          (b) => b.querySelector('h2')?.textContent === module,
+        )!;
+        const slider = [...block.querySelectorAll('[data-scope="slider"][data-part="root"]')].find(
+          (s) => s.querySelector('[data-part="label"]')?.textContent === label,
+        )!;
+        const r = slider.getBoundingClientRect();
+        const header = block.querySelector('[data-module-header]')!.getBoundingClientRect();
+        const bar = document.querySelector('[data-mode-bar="speed"]')!.getBoundingClientRect();
+        return { below: r.top >= header.bottom, above: r.bottom <= bar.top };
+      },
+      [module, label] as const,
+    );
+  // From the panel's end, up to exposure.
+  await aside.evaluate((el) => (el.scrollTop = el.scrollHeight));
   await page.keyboard.press('KeyQ');
   await bar().waitFor();
-  await bar().getByRole('button', { name: 'Speed edit keys' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.waitFor();
-  await shot('keys');
-  // C is the developer's (crop).
-  await dialog.getByRole('button', { name: 'Add a key' }).click();
-  await page.keyboard.press('KeyC');
-  await dialog.getByText('C crops').waitFor();
-  await page.keyboard.press('KeyG');
-  await dialog.getByRole('button', { name: 'Key G: change' }).waitFor();
-  await dialog.getByRole('button', { name: 'Reset to defaults' }).click();
-  assert.equal(await dialog.getByRole('button', { name: 'Key G: change' }).count(), 0);
-  await dialog.getByRole('button', { name: 'Done' }).click();
+  await page.waitForTimeout(800);
+  assert.deepEqual(await clear('Exposure', 'Exposure'), { below: true, above: true });
+  await shot('scrolled-up');
+  await page.keyboard.press('Escape');
+  // From the top, down to filmic's dynamic range scaling.
+  await aside.evaluate((el) => (el.scrollTop = 0));
+  await page.keyboard.press('KeyF');
+  await bar().waitFor();
+  await page.waitForTimeout(800);
+  assert.deepEqual(await clear('Filmic', 'Dynamic range scaling'), { below: true, above: true });
+  await shot('scrolled-down');
+  await page.keyboard.press('Escape');
+});
+
+test('keys are edited in Settings › Keyboard (shown on /ui): revert, conflicts, layouts', async () => {
+  const ui = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  ui.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
+  await ui.route('**/api/**', (route) => route.fulfill({ status: 401, json: { error: 'unauthenticated' } }));
+  await ui.goto(`http://localhost:${PORT}/ui`);
+  const keys = ui.locator('[data-speed-keys]');
+  await keys.scrollIntoViewIfNeeded();
+  const revert = keys.getByRole('button', { name: /^Revert to Q/ });
+  assert.equal(await revert.count(), 0);
+  // Q drives vibrance instead: it can be reverted.
+  await keys.getByLabel('What the key drives').first().selectOption('vibrance');
+  await revert.waitFor();
+  if (shots) await ui.screenshot({ path: join(shots, 'keys.png') });
+  await revert.click();
+  await revert.waitFor({ state: 'detached' });
+  assert.equal(await keys.getByLabel('What the key drives').first().inputValue(), 'exposure');
+  // C is the developer's (crop); G is free.
+  await ui.getByRole('button', { name: 'Add a key' }).click();
+  await ui.keyboard.press('KeyC');
+  await keys.getByText('C crops').waitFor();
+  await ui.keyboard.press('KeyG');
+  await keys.getByRole('button', { name: 'Key G: change' }).waitFor();
+  // An added key has nothing to revert to.
+  assert.equal(await keys.getByRole('button', { name: /^Revert/ }).count(), 0);
+  await ui.getByRole('button', { name: 'Reset to defaults' }).click();
+  assert.equal(await keys.getByRole('button', { name: 'Key G: change' }).count(), 0);
+  // "Detected" is offered only where the browser can tell the layout.
+  const canDetect = await ui.evaluate(async () => {
+    const kb = (navigator as { keyboard?: { getLayoutMap?: () => Promise<unknown> } }).keyboard;
+    return !!(await kb?.getLayoutMap?.().catch(() => null));
+  });
+  const options = await ui.getByLabel('Keyboard layout').locator('option').allTextContents();
+  assert.equal(options.includes('Detected'), canDetect);
+  await ui.close();
 });

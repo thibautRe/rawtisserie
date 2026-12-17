@@ -152,12 +152,15 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 > and Ctrl ×0.1 as on a slider. Held, the release commits one history entry; tapped, a
 > click, Enter or the key again does; Esc puts back the recipe it started from; another
 > speed edit key commits and goes on with its slider. The slider is focused in the panel
-> (its module unfolded, on its tab: `ModulePanel`'s `reveal`) and shown in a mode bar
-> (`SpeedEditBar`, `MODES`' `speed`). Keys are physical (`code`): Q W E R, A S D F by
+> (its module unfolded, on its tab: `ModulePanel`'s `reveal`, scrolled clear of its
+> module's sticky header and of the bar) and shown in a mode bar (`SpeedEditBar`, `MODES`'
+> `speed`): only the slider, named larger, with its key, Cancel and Apply (a first bar's
+> hints and keys button were in the way; if it stays in the way, it goes). The panel shows
+> each key left of the value of the slider it drives (`speedKeys.ts`). Keys are physical (`code`): Q W E R, A S D F by
 > default (exposure, filmic contrast, colour balance's global saturation, calibration's
 > temperature; auto-tune, toe, shoulder, dynamic range scaling), wherever the layout puts
 > them, which only names them (read from Chromium's `navigator.keyboard`, else picked).
-> Changed, added and removed in Settings › Keyboard or from the bar, kept on the device
+> Changed (Revert puts a default back), added and removed in Settings › Keyboard, kept on the device
 > (`develop/speedEdit.ts`, gesture in `useSpeedEdit.ts`, `npm run test:speed`). A key
 > whose slider the recipe can't take says why: every instance masked, a light without a
 > temperature, filmic on an image. F was the focus areas': Shift+F now (F still, unbound).

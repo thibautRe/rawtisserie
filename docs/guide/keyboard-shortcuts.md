@@ -26,11 +26,12 @@ values can go past a slider's usual range · drags and arrows take Shift ×10 an
 mouse (or scroll) to change the value, release it to apply. Or tap the key: move or scroll, then click,
 press Enter or tap the key again to apply. Shift goes ×10 faster and Ctrl/⌘ ×0.1 finer, as on a
 slider; the arrows step it; Esc cancels and puts the value back; another speed edit key applies and
-goes on with its own slider. The slider is shown in the panel and in a bar below it. The default keys,
+goes on with its own slider. The slider is shown in the panel and in a bar below it. In the panel, a
+slider a key drives shows that key left of its value. The default keys,
 by their place on the keyboard (on QWERTY): `Q` exposure · `W` filmic contrast · `E` colour balance's
 global saturation · `R` white balance (colour calibration's temperature) · `A` every auto-tune ·
 `S` filmic toe · `D` filmic shoulder · `F` filmic dynamic range scaling. A key keeps its place
 whatever the keyboard's layout (on AZERTY they're `A` `Z` `E` `R` over `Q` `S` `D` `F`). Change
-them, add more, or pick the layout that names them in Settings › Keyboard, or from the bar's
-keyboard button. Exposure takes the first instance without a mask; white balance needs a daylight,
+them (Revert puts a changed one back), add more, or pick the layout that names them in
+Settings › Keyboard. Exposure takes the first instance without a mask; white balance needs a daylight,
 black body or as-shot light.

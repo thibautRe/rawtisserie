@@ -32,10 +32,20 @@ export function ModeBar({ hint, children, ...props }: { hint: ReactNode; childre
         {...props}
       >
         {/* Beside the buttons when they fit, else on a line of its own; the buttons together. */}
-        <Text textStyle="xs" color="fg.muted" px="1" flex="1 0 auto" maxW="full">
-          {hint}
-        </Text>
-        <HStack gap="1" flexWrap="wrap" justify="end" ms="auto">
+        {hint !== null && (
+          <Text textStyle="xs" color="fg.muted" px="1" flex="1 0 auto" maxW="full">
+            {hint}
+          </Text>
+        )}
+        {/* Without a hint, what's in it takes the width (speed edit's slider). */}
+        <HStack
+          gap="1"
+          flexWrap={hint === null ? 'nowrap' : 'wrap'}
+          justify="end"
+          ms="auto"
+          flex={hint === null ? '1' : undefined}
+          minW="0"
+        >
           {children}
         </HStack>
       </HStack>

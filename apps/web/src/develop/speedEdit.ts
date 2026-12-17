@@ -263,19 +263,54 @@ export function withSpeedValue(params: EditParams, g: SpeedGesture, v: number, c
 export interface SpeedBinding {
   code: string;
   target: SpeedTargetId;
+  /** The default binding it was (its key, `DEFAULT_BINDINGS`), changed or not: what Revert puts back. */
+  origin?: string;
 }
 
 /** Q W E R over A S D F, as on a QWERTY keyboard (the same places on any other). */
-export const DEFAULT_BINDINGS: readonly SpeedBinding[] = [
-  { code: 'KeyQ', target: 'exposure' },
-  { code: 'KeyW', target: 'contrast' },
-  { code: 'KeyE', target: 'saturation' },
-  { code: 'KeyR', target: 'temperature' },
-  { code: 'KeyA', target: 'autoTune' },
-  { code: 'KeyS', target: 'toe' },
-  { code: 'KeyD', target: 'shoulder' },
-  { code: 'KeyF', target: 'rangeScaling' },
-];
+export const DEFAULT_BINDINGS: readonly SpeedBinding[] = (
+  [
+    ['KeyQ', 'exposure'],
+    ['KeyW', 'contrast'],
+    ['KeyE', 'saturation'],
+    ['KeyR', 'temperature'],
+    ['KeyA', 'autoTune'],
+    ['KeyS', 'toe'],
+    ['KeyD', 'shoulder'],
+    ['KeyF', 'rangeScaling'],
+  ] as const
+).map(([code, target]) => ({ code, target, origin: code }));
+
+/** How `panelSpeedKeys` names a slider: its instance and target. */
+export const speedKeyOf = (instance: string, target: SpeedTargetId) => `${instance} ${target}`;
+
+/** The default `b` was, if it's one of them changed (its key or what it drives): what Revert puts back. */
+export function changedDefault(b: SpeedBinding): SpeedBinding | null {
+  const d = DEFAULT_BINDINGS.find((x) => x.code === b.origin);
+  return d && (d.code !== b.code || d.target !== b.target) ? d : null;
+}
+
+/**
+ * Which key shows on which slider in the panel (`speedKeys.ts`): by `speedKeyOf(instance,
+ * target)`, the instance each key would drive in `params`, the first key where several
+ * drive the same slider. Keys that would be refused show nowhere.
+ */
+export function panelSpeedKeys(
+  params: EditParams,
+  bindings: readonly SpeedBinding[],
+  ctx: SpeedContext,
+  layout: KeyLayout,
+): Record<string, string> {
+  const keys: Record<string, string> = {};
+  for (const b of bindings) {
+    const target: SpeedTarget = SPEED_TARGETS[b.target];
+    if (target.type !== 'slider') continue;
+    const resolved = resolveSpeedTarget(params, target, ctx);
+    if (!('gesture' in resolved)) continue;
+    keys[speedKeyOf(resolved.gesture.id, b.target)] ??= keyLabel(b.code, layout);
+  }
+  return keys;
+}
 
 export const KEY_LAYOUTS = ['auto', 'qwerty', 'azerty', 'qwertz', 'dvorak', 'colemak'] as const;
 export type KeyLayout = (typeof KEY_LAYOUTS)[number];
@@ -485,12 +520,20 @@ export function parseSpeedSettings(text: string | null): SpeedEditSettings {
     const raw = JSON.parse(text) as Partial<{ layout: unknown; bindings: unknown }>;
     const layout = KEY_LAYOUTS.includes(raw.layout as KeyLayout) ? (raw.layout as KeyLayout) : 'auto';
     const bindings = Array.isArray(raw.bindings)
-      ? (raw.bindings as Partial<SpeedBinding>[]).filter(
-          (b): b is SpeedBinding =>
-            typeof b?.code === 'string' &&
-            isBindableCode(b.code) &&
-            SPEED_TARGET_IDS.includes(b.target as SpeedTargetId),
-        )
+      ? (raw.bindings as Partial<SpeedBinding>[])
+          .filter(
+            (b): b is SpeedBinding =>
+              typeof b?.code === 'string' &&
+              isBindableCode(b.code) &&
+              SPEED_TARGET_IDS.includes(b.target as SpeedTargetId),
+          )
+          .map(({ code, target, origin }) => {
+            // Kept before origins were: a default left as it was is that default.
+            const known = DEFAULT_BINDINGS.find((d) =>
+              origin === undefined ? d.code === code && d.target === target : d.code === origin,
+            );
+            return known ? { code, target, origin: known.code } : { code, target };
+          })
       : DEFAULT_BINDINGS;
     return { layout, bindings };
   } catch {

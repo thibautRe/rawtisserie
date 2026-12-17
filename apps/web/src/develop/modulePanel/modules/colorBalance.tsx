@@ -162,8 +162,8 @@ export function ColorBalanceControls({
       />
       {page === 'master' && (
         <>
-          <ParamSlider label="Hue shift" {...BALANCE_HUE_SHIFT} {...e.bind('hueShift')} />
-          <ParamSlider label="Vibrance" {...BALANCE_VIBRANCE} {...e.bind('vibrance')} />
+          <ParamSlider label="Hue shift" {...BALANCE_HUE_SHIFT} speedTarget="hueShift" {...e.bind('hueShift')} />
+          <ParamSlider label="Vibrance" {...BALANCE_VIBRANCE} speedTarget="vibrance" {...e.bind('vibrance')} />
           {BALANCE_GRADING.map((g) => (
             // The group not shown stays in the page, hidden: the spotlight counts groups there.
             <Stack key={g.key} gap="1.5" display={shownGroup(g.key) ? 'flex' : 'none'}>
@@ -195,6 +195,8 @@ export function ColorBalanceControls({
                   key={`${g.key}-${i}`}
                   label={label}
                   {...BALANCE_GRADING_SLIDER}
+                  // Global moves all three: speed edit drives it (`SPEED_TARGETS`, by the group).
+                  speedTarget={i === 0 ? g.key : undefined}
                   track={(g.key === 'brilliance' ? GRADING_GREY_TRACKS : GRADING_COLOR_TRACKS)[i]}
                   {...bindGrading(e, g.key, i)}
                 />

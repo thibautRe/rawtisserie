@@ -1,6 +1,8 @@
-import { Box, HStack, Input, Slider, Text } from '@chakra-ui/react';
+import { Box, HStack, Input, Kbd, Slider, Text } from '@chakra-ui/react';
 import { InfoTip } from '../components/InfoTip.tsx';
 import { memo, useEffect, useRef, useState } from 'react';
+import type { SpeedTargetId } from './speedEdit.ts';
+import { useSpeedKey } from './speedKeys.ts';
 import {
   type DragAnchor,
   type Extent,
@@ -50,6 +52,15 @@ interface Props {
   disabled?: boolean;
   /** What the slider does, in a small "i" beside its label. */
   info?: string;
+  /**
+   * What speed edit calls it (roadmap 2.6): the key that drives it on this instance, if
+   * any, shows left of the value (`speedKeys.ts`).
+   */
+  speedTarget?: SpeedTargetId;
+  /** A key to show left of the value, whatever drives it (speed edit's bar). */
+  shortcut?: string;
+  /** Its label and value larger (speed edit's bar, where it's the whole point). */
+  prominent?: boolean;
   onChange: (v: number) => void;
   onCommit: (v: number) => void;
 }
@@ -125,9 +136,15 @@ export const ParamSlider = memo(
     detents,
     disabled,
     info,
+    speedTarget,
+    shortcut,
+    prominent,
     onChange,
     onCommit,
   }: Props) {
+    const speedKey = useSpeedKey(speedTarget);
+    const key = shortcut ?? speedKey;
+    const textStyle = prominent ? 'sm' : 'xs';
     const range: SliderRange = { min, max, step, fine: step };
     const [typing, setTyping] = useState(false);
     const [extent, setExtent] = useState<Extent>(() => growExtent([min, max], value, range));
@@ -348,8 +365,13 @@ export const ParamSlider = memo(
         css={{ WebkitTouchCallout: 'none' }}
       >
         <HStack justify="space-between" lineHeight="1.2">
-          <HStack gap="1">
-            <Slider.Label textStyle="xs" color="fg.muted" fontWeight="normal">
+          <HStack gap="1" minW="0">
+            <Slider.Label
+              textStyle={textStyle}
+              color={prominent ? 'fg' : 'fg.muted'}
+              fontWeight={prominent ? 'medium' : 'normal'}
+              truncate
+            >
               {label}
             </Slider.Label>
             {info && (
@@ -363,52 +385,59 @@ export const ParamSlider = memo(
               </Box>
             )}
           </HStack>
-          {typing ? (
-            <Input
-              size="2xs"
-              h="3.5"
-              minH="0"
-              w="16"
-              px="1"
-              textStyle="xs"
-              fontFamily="numeric"
-              textAlign="right"
-              aria-label={label}
-              autoFocus
-              defaultValue={typedText(value, scale)}
-              onFocus={(e) => e.target.select()}
-              onBlur={(e) => finishTyping(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') finishTyping(e.currentTarget.value);
-                else if (e.key === 'Escape') {
-                  // Tells the developer's shortcuts this press is taken.
-                  e.preventDefault();
-                  finishTyping(null);
-                }
-              }}
-            />
-          ) : detents ? (
-            <Text textStyle="xs" fontFamily="numeric" color={value === defaultValue ? 'fg.subtle' : 'fg'}>
-              {format(value)}
-            </Text>
-          ) : (
-            <Text
-              as="button"
-              textStyle="xs"
-              fontFamily="numeric"
-              fontVariantNumeric="tabular-nums"
-              color={value === defaultValue ? 'fg.subtle' : 'fg'}
-              cursor={disabled ? undefined : 'text'}
-              title="Click to type a value"
-              aria-label={`${label}: ${format(value)}, type a value`}
-              {...{ type: 'button', disabled }}
-              onClick={startTyping}
-              onContextMenu={startTyping}
-              onDoubleClick={(e) => e.stopPropagation()}
-            >
-              {format(value)}
-            </Text>
-          )}
+          <HStack gap="1.5" flexShrink={0}>
+            {key && (
+              <Kbd size="sm" title={`Speed edit: ${key} with the mouse`} data-speed-key>
+                {key}
+              </Kbd>
+            )}
+            {typing ? (
+              <Input
+                size="2xs"
+                h="3.5"
+                minH="0"
+                w="16"
+                px="1"
+                textStyle="xs"
+                fontFamily="numeric"
+                textAlign="right"
+                aria-label={label}
+                autoFocus
+                defaultValue={typedText(value, scale)}
+                onFocus={(e) => e.target.select()}
+                onBlur={(e) => finishTyping(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') finishTyping(e.currentTarget.value);
+                  else if (e.key === 'Escape') {
+                    // Tells the developer's shortcuts this press is taken.
+                    e.preventDefault();
+                    finishTyping(null);
+                  }
+                }}
+              />
+            ) : detents ? (
+              <Text textStyle={textStyle} fontFamily="numeric" color={value === defaultValue ? 'fg.subtle' : 'fg'}>
+                {format(value)}
+              </Text>
+            ) : (
+              <Text
+                as="button"
+                textStyle={textStyle}
+                fontFamily="numeric"
+                fontVariantNumeric="tabular-nums"
+                color={value === defaultValue ? 'fg.subtle' : 'fg'}
+                cursor={disabled ? undefined : 'text'}
+                title="Click to type a value"
+                aria-label={`${label}: ${format(value)}, type a value`}
+                {...{ type: 'button', disabled }}
+                onClick={startTyping}
+                onContextMenu={startTyping}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                {format(value)}
+              </Text>
+            )}
+          </HStack>
         </HStack>
         {/* The slider's own `touch-action: none` is inline. */}
         <Slider.Control minH="3.5" style={{ touchAction: 'pan-y' }}>
@@ -498,5 +527,8 @@ export const ParamSlider = memo(
     a.origin === b.origin &&
     a.curve === b.curve &&
     a.detents === b.detents &&
-    a.disabled === b.disabled,
+    a.disabled === b.disabled &&
+    a.speedTarget === b.speedTarget &&
+    a.shortcut === b.shortcut &&
+    a.prominent === b.prominent,
 );

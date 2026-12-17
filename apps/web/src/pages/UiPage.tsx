@@ -45,7 +45,7 @@ import { PanelDrawer } from '../components/PanelDrawer.tsx';
 import { ManagerDialog } from '../develop/ManagerDialog.tsx';
 import { ImportReportNotice } from '../develop/ImportNotice.tsx';
 import { MaskFold } from '../develop/MaskFold.tsx';
-import { SpeedEditBar } from '../develop/SpeedEdit.tsx';
+import { SpeedEditBar, SpeedEditKeys } from '../develop/SpeedEdit.tsx';
 import { DEFAULT_BINDINGS, SPEED_TARGETS, type SliderTarget, resolveSpeedTarget } from '../develop/speedEdit.ts';
 import { ModeBar, ModeBarDone } from '../develop/ModeBar.tsx';
 import { DEFAULT_EXPORT_SETTINGS, type ImportReport, originalEditParams } from '@rawtisserie/pipeline';
@@ -954,6 +954,15 @@ export function UiPage() {
         </Block>
 
         <Block
+          title="Speed edit keys"
+          guide="Settings › Keyboard (`SpeedEditKeys`): each key and what it drives, Revert on a default changed, the layout that names them. These are this device's real settings."
+        >
+          <Panel w="md">
+            <SpeedEditKeys />
+          </Panel>
+        </Block>
+
+        <Block
           title="Culling"
           guide="Rating, flag and colour label, as in the library's info panel (shortcuts 0–5, P/X/U, 6–9)."
         >
@@ -1352,7 +1361,6 @@ function SpeedBarExample() {
       onSet={setValue}
       onCommit={() => {}}
       onCancel={() => setValue(0)}
-      onKeys={() => {}}
     />
   );
 }

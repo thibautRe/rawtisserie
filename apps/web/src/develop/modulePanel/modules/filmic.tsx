@@ -70,13 +70,33 @@ export function FilmicControls({ e }: ControlsProps<'filmic', Pick<ModulePanelPr
 
   return (
     <>
-      <ParamSlider label="White relative exposure" {...FILMIC_WHITE} {...bindRange(e, 'whiteExposure')} />
-      <ParamSlider label="Black relative exposure" {...FILMIC_BLACK} {...bindRange(e, 'blackExposure')} />
-      <ParamSlider label="Dynamic range scaling" {...FILMIC_RANGE_SCALING} {...bindRange(e, 'dynamicRangeScaling')} />
-      <ParamSlider label="Contrast" {...FILMIC_CONTRAST} {...e.bind('contrast')} />
-      <ParamSlider label="Toe" {...FILMIC_TOE} {...e.bind('toe')} />
-      <ParamSlider label="Shoulder" {...FILMIC_SHOULDER} {...e.bind('shoulder')} />
-      <ParamSlider label="Hue preservation" {...FILMIC_HUE_PRESERVATION} {...e.bind('huePreservation')} />
+      <ParamSlider
+        label="White relative exposure"
+        {...FILMIC_WHITE}
+        speedTarget="whiteExposure"
+        {...bindRange(e, 'whiteExposure')}
+      />
+      <ParamSlider
+        label="Black relative exposure"
+        {...FILMIC_BLACK}
+        speedTarget="blackExposure"
+        {...bindRange(e, 'blackExposure')}
+      />
+      <ParamSlider
+        label="Dynamic range scaling"
+        {...FILMIC_RANGE_SCALING}
+        speedTarget="rangeScaling"
+        {...bindRange(e, 'dynamicRangeScaling')}
+      />
+      <ParamSlider label="Contrast" {...FILMIC_CONTRAST} speedTarget="contrast" {...e.bind('contrast')} />
+      <ParamSlider label="Toe" {...FILMIC_TOE} speedTarget="toe" {...e.bind('toe')} />
+      <ParamSlider label="Shoulder" {...FILMIC_SHOULDER} speedTarget="shoulder" {...e.bind('shoulder')} />
+      <ParamSlider
+        label="Hue preservation"
+        {...FILMIC_HUE_PRESERVATION}
+        speedTarget="huePreservation"
+        {...e.bind('huePreservation')}
+      />
       <ParamSlider
         label="AgX bleach"
         min={0}
