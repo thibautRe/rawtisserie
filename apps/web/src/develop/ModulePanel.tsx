@@ -64,7 +64,7 @@ import { DiffuseControls } from './modulePanel/modules/diffuse.tsx';
 import { LensControls } from './modulePanel/modules/lens.tsx';
 import { GeometryActions, GeometryControls } from './modulePanel/modules/geometry.tsx';
 import { RetouchControls } from './modulePanel/modules/retouch.tsx';
-import { panelSpeedKeys, speedEditSettings, subscribeSpeedEdit } from './speedEdit.ts';
+import { activeBindings, panelSpeedKeys, speedEditSettings, subscribeSpeedEdit } from './speedEdit.ts';
 import { SpeedKeysContext, useKeyLayout } from './speedKeys.ts';
 import { MultipleExposureControls } from './modulePanel/modules/multipleExposure.tsx';
 import { RawDenoiseControls } from './modulePanel/modules/rawDenoise.tsx';
@@ -537,7 +537,8 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
 
   // Speed edit's keys, on the sliders they'd drive (`speedKeys.ts`): a new object only when they move.
   const { layout } = useKeyLayout();
-  const { bindings } = useSyncExternalStore(subscribeSpeedEdit, speedEditSettings);
+  const speedSettings = useSyncExternalStore(subscribeSpeedEdit, speedEditSettings);
+  const bindings = activeBindings(speedSettings);
   // Not on every drag: which instance a key drives changes only with these.
   const speedSignature = params.modules
     .map((m) => {

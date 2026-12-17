@@ -468,8 +468,9 @@ documentation site) are in docs/guide/.
   the key there (`speedKeys.ts`); its writes start from the instance's values when the gesture began. It
   drives the first instance without a mask (or the kind's future one). It listens first
   (window, capture), so a new single-key shortcut of the developer goes into
-  `DEVELOPER_KEYS`, or a binding could take it unawares. Keys and layout are kept on the
-  device (Settings › Keyboard). In a browser: `npm run test:speed -w @rawtisserie/web`.
+  `DEVELOPER_KEYS`, or a binding could take it unawares. Keys, layout and whether it's on are kept on the
+  device (Settings › Keyboard; off by default on touch screens): off, it shows no keys and
+  takes none (`activeBindings`). In a browser: `npm run test:speed -w @rawtisserie/web`.
 - Compare (roadmap M5, `develop/compare.ts`): the developer renders a second recipe, a
   history entry or another version with the edited one's lens and geometry instances
   (`FRAMING_KINDS`, `compareRecipe`), in its own pane whose stage the zoom moves too

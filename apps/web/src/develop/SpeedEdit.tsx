@@ -2,7 +2,7 @@
  * Speed edit's views (roadmap 2.6, `speedEdit.ts`): the bar under the image while a key
  * drives a slider, and the keys' editor (Settings › Keyboard).
  */
-import { Box, Button, HStack, IconButton, NativeSelect, Stack, type StackProps, Text } from '@chakra-ui/react';
+import { Box, Button, HStack, IconButton, NativeSelect, Stack, type StackProps, Switch, Text } from '@chakra-ui/react';
 import { Check, Plus, Trash2, Undo2, X } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { ModeBar } from './ModeBar.tsx';
@@ -20,6 +20,7 @@ import {
   changedDefault,
   keyLabel,
   setSpeedEditSettings,
+  speedEditOn,
   speedEditSettings,
   subscribeSpeedEdit,
   targetTitle,
@@ -239,56 +240,71 @@ export function SpeedEditKeys() {
     );
   };
 
+  const on = speedEditOn(settings);
   return (
     <Stack gap="4">
       <Text textStyle="sm" color="fg.muted">
         In the developer, hold a key and move the mouse (or scroll) to drive its slider; release the key to apply.
       </Text>
-      <HStack gap="2">
-        <Text textStyle="sm" flexShrink={0}>
-          Keyboard layout
-        </Text>
-        <NativeSelect.Root size="xs" maxW="56">
-          <NativeSelect.Field
-            aria-label="Keyboard layout"
-            value={shownLayout}
-            onChange={(e) => setSpeedEditSettings({ ...settings, layout: e.target.value as KeyLayout })}
-          >
-            {layouts.map((l) => (
-              <option key={l} value={l}>
-                {KEY_LAYOUT_LABELS[l]}
-              </option>
-            ))}
-          </NativeSelect.Field>
-          <NativeSelect.Indicator />
-        </NativeSelect.Root>
-      </HStack>
-      <Stack gap="2" data-speed-keys>
-        {bindings.map((b, i) => row(i, b.code, b.target, (target) => save(bindings.with(i, { ...b, target }))))}
-        {recording === bindings.length && row(bindings.length, null, adding, setAdding)}
-        {!bindings.length && recording === null && (
-          <Text textStyle="sm" color="fg.muted">
-            No keys
-          </Text>
-        )}
-      </Stack>
-      <HStack gap="2">
-        <Button size="xs" variant="outline" disabled={recording !== null} onClick={() => record(bindings.length)}>
-          <Plus /> Add a key
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={atDefaults}
-          onClick={() => {
-            setRecording(null);
-            setError(null);
-            setSpeedEditSettings({ ...settings, bindings: DEFAULT_SPEED_SETTINGS.bindings });
-          }}
-        >
-          Reset to defaults
-        </Button>
-      </HStack>
+      <Switch.Root
+        size="sm"
+        colorPalette="orange"
+        checked={on}
+        onCheckedChange={(e) => setSpeedEditSettings({ ...settings, on: e.checked })}
+      >
+        <Switch.HiddenInput />
+        <Switch.Control />
+        <Switch.Label>Speed edit</Switch.Label>
+      </Switch.Root>
+      {on && (
+        <>
+          <HStack gap="2">
+            <Text textStyle="sm" flexShrink={0}>
+              Keyboard layout
+            </Text>
+            <NativeSelect.Root size="xs" maxW="56">
+              <NativeSelect.Field
+                aria-label="Keyboard layout"
+                value={shownLayout}
+                onChange={(e) => setSpeedEditSettings({ ...settings, layout: e.target.value as KeyLayout })}
+              >
+                {layouts.map((l) => (
+                  <option key={l} value={l}>
+                    {KEY_LAYOUT_LABELS[l]}
+                  </option>
+                ))}
+              </NativeSelect.Field>
+              <NativeSelect.Indicator />
+            </NativeSelect.Root>
+          </HStack>
+          <Stack gap="2" data-speed-keys>
+            {bindings.map((b, i) => row(i, b.code, b.target, (target) => save(bindings.with(i, { ...b, target }))))}
+            {recording === bindings.length && row(bindings.length, null, adding, setAdding)}
+            {!bindings.length && recording === null && (
+              <Text textStyle="sm" color="fg.muted">
+                No keys
+              </Text>
+            )}
+          </Stack>
+          <HStack gap="2">
+            <Button size="xs" variant="outline" disabled={recording !== null} onClick={() => record(bindings.length)}>
+              <Plus /> Add a key
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={atDefaults}
+              onClick={() => {
+                setRecording(null);
+                setError(null);
+                setSpeedEditSettings({ ...settings, bindings: DEFAULT_SPEED_SETTINGS.bindings });
+              }}
+            >
+              Reset to defaults
+            </Button>
+          </HStack>
+        </>
+      )}
     </Stack>
   );
 }

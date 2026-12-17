@@ -31,6 +31,7 @@ import {
   type SpeedBinding,
   type SpeedContext,
   type SpeedGesture,
+  activeBindings,
   resolveSpeedTarget,
   speedEditSettings,
   subscribeSpeedEdit,
@@ -180,7 +181,7 @@ export function useSpeedEdit(options: SpeedEditOptions) {
       const { options: o, settings: s } = latest.current;
       const r = running.current;
       const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
-      const bound = plain ? s.bindings.find((b) => b.code === e.code) : undefined;
+      const bound = plain ? activeBindings(s).find((b) => b.code === e.code) : undefined;
       if (r) {
         if (MODIFIERS.has(e.key)) return;
         if (e.key === 'Escape') return (taken(e), api.cancel());

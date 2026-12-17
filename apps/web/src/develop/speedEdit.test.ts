@@ -9,6 +9,7 @@ import {
 } from '@rawtisserie/pipeline';
 import {
   DEFAULT_BINDINGS,
+  activeBindings,
   DEFAULT_SPEED_SETTINGS,
   SPEED_TARGETS,
   type SpeedContext,
@@ -19,6 +20,7 @@ import {
   speedKeyOf,
   keyLabel,
   parseSpeedSettings,
+  speedEditOn,
   resolveSpeedTarget,
   speedValue,
   withSpeedValue,
@@ -163,6 +165,19 @@ test('settings read back what they understand', () => {
     ),
     { layout: 'azerty', bindings: [{ code: 'KeyG', target: 'vibrance' }] },
   );
+});
+
+test('speed edit switched off keeps its keys but drives nothing', () => {
+  const off = parseSpeedSettings(JSON.stringify({ ...DEFAULT_SPEED_SETTINGS, on: false }));
+  assert.equal(off.on, false);
+  assert.equal(speedEditOn(off), false);
+  assert.deepEqual(off.bindings, DEFAULT_BINDINGS);
+  assert.deepEqual(activeBindings(off), []);
+  const on = parseSpeedSettings(JSON.stringify({ ...DEFAULT_SPEED_SETTINGS, on: true }));
+  assert.equal(activeBindings(on), on.bindings);
+  // Unset: the device's default (on without a touch screen, as under Node).
+  assert.equal(parseSpeedSettings(JSON.stringify({ on: 'yes' })).on, undefined);
+  assert.equal(speedEditOn(DEFAULT_SPEED_SETTINGS), true);
 });
 
 test('a default changed remembers what it was; one added has nothing to revert to', () => {

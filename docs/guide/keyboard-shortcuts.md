@@ -22,7 +22,7 @@ shape, Enter closes a path, Esc cancels a path, then leaves the tool, the select
 Esc closes an open menu, otherwise goes back to the library · double-click a slider to reset it · click its number to type a value · typed
 values can go past a slider's usual range · drags and arrows take Shift ×10 and Ctrl/⌘ ×0.1.
 
-**Speed edit** (developer): a key takes one slider, and the mouse drives it. Hold the key and move the
+**Speed edit** (developer; switched on or off in Settings › Keyboard, off by default on touch screens): a key takes one slider, and the mouse drives it. Hold the key and move the
 mouse (or scroll) to change the value, release it to apply. Or tap the key: move or scroll, then click,
 press Enter or tap the key again to apply. Shift goes ×10 faster and Ctrl/⌘ ×0.1 finer, as on a
 slider; the arrows step it; Esc cancels and puts the value back; another speed edit key applies and

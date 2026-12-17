@@ -505,9 +505,23 @@ export function bindingConflict(
 // ── Settings, on this device ───────────────────────────────────────────────
 
 export interface SpeedEditSettings {
+  /** Switched on or off in Settings; unset, it's this device's default (`speedEditOn`). */
+  on?: boolean;
   layout: KeyLayout;
   bindings: readonly SpeedBinding[];
 }
+
+/** Off by default where the screen is touched rather than pointed at: a phone or a tablet has no keys to hold. */
+export const speedEditByDefault = () =>
+  typeof matchMedia !== 'function' || !matchMedia('(hover: none) and (pointer: coarse)').matches;
+
+/** Whether speed edit is on: its keys shown in the panel and its gestures taken. */
+export const speedEditOn = (s: SpeedEditSettings) => s.on ?? speedEditByDefault();
+
+/** The keys that drive something now: none while speed edit is off. */
+export const activeBindings = (s: SpeedEditSettings): readonly SpeedBinding[] =>
+  speedEditOn(s) ? s.bindings : NO_BINDINGS;
+const NO_BINDINGS: readonly SpeedBinding[] = [];
 
 const STORAGE_KEY = 'developer.speedEdit';
 
@@ -517,7 +531,7 @@ export const DEFAULT_SPEED_SETTINGS: SpeedEditSettings = { layout: 'auto', bindi
 export function parseSpeedSettings(text: string | null): SpeedEditSettings {
   if (!text) return DEFAULT_SPEED_SETTINGS;
   try {
-    const raw = JSON.parse(text) as Partial<{ layout: unknown; bindings: unknown }>;
+    const raw = JSON.parse(text) as Partial<{ on: unknown; layout: unknown; bindings: unknown }>;
     const layout = KEY_LAYOUTS.includes(raw.layout as KeyLayout) ? (raw.layout as KeyLayout) : 'auto';
     const bindings = Array.isArray(raw.bindings)
       ? (raw.bindings as Partial<SpeedBinding>[])
@@ -535,7 +549,7 @@ export function parseSpeedSettings(text: string | null): SpeedEditSettings {
             return known ? { code, target, origin: known.code } : { code, target };
           })
       : DEFAULT_BINDINGS;
-    return { layout, bindings };
+    return typeof raw.on === 'boolean' ? { on: raw.on, layout, bindings } : { layout, bindings };
   } catch {
     return DEFAULT_SPEED_SETTINGS;
   }

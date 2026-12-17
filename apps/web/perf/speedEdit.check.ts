@@ -34,7 +34,8 @@ before(async () => {
   await build({ root, logLevel: 'error' });
   server = await preview({ root, logLevel: 'warn', preview: { port: PORT, strictPort: true } });
   browser = await chromium.launch({ channel: 'chromium' });
-  page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  // A context of its own, so that Settings opened beside it (/ui) shares its storage.
+  page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
   page.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
   await page.route('**/api/**', (route) => route.fulfill({ status: 401, json: { error: 'unauthenticated' } }));
   await page.goto(`http://localhost:${PORT}/develop`);
@@ -257,7 +258,9 @@ test('the slider is scrolled to between its module’s header and the bar, up an
 });
 
 test('keys are edited in Settings › Keyboard (shown on /ui): revert, conflicts, layouts', async () => {
-  const ui = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  // Beside the developer, sharing its storage: what's set here reaches it.
+  const ui = await page.context().newPage();
+  await ui.setViewportSize({ width: 1400, height: 1000 });
   ui.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
   await ui.route('**/api/**', (route) => route.fulfill({ status: 401, json: { error: 'unauthenticated' } }));
   await ui.goto(`http://localhost:${PORT}/ui`);
@@ -293,5 +296,23 @@ test('keys are edited in Settings › Keyboard (shown on /ui): revert, conflicts
   });
   const options = await ui.getByLabel('Keyboard layout').locator('option').allTextContents();
   assert.equal(options.includes('Detected'), canDetect);
+
+  // Switched off (here, in another tab): the developer shows no keys and takes none.
+  const toggle = ui.getByRole('checkbox', { name: 'Speed edit' });
+  assert.equal(await toggle.isChecked(), true);
+  await toggle.click({ force: true });
+  await keys.waitFor({ state: 'detached' });
+  await page.locator('aside [data-speed-key]').first().waitFor({ state: 'detached' });
+  const entries = (await history()).length;
+  await page.mouse.move(600, 500);
+  await page.keyboard.down('KeyQ');
+  await page.mouse.move(700, 500, { steps: 4 });
+  await page.keyboard.up('KeyQ');
+  await page.waitForTimeout(300);
+  assert.equal(await bar().count(), 0);
+  assert.equal((await history()).length, entries);
+  await toggle.click({ force: true });
+  await keys.waitFor();
+  await page.locator('aside [data-speed-key]').first().waitFor();
   await ui.close();
 });
