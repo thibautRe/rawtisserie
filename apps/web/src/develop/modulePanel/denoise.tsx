@@ -6,6 +6,7 @@ import {
   denoiseModelId,
   denoiseUpgradable,
 } from '@rawtisserie/pipeline';
+import { Zap } from 'lucide-react';
 import { InfoTip } from '../../components/InfoTip.tsx';
 import type { DenoiseStatus } from '../protocol.ts';
 
@@ -34,6 +35,11 @@ export function DenoiseState({
       <Spinner size="xs" color="fg.subtle" />
       <Text>{text}</Text>
       {tip && <InfoTip label="About denoising">{tip}</InfoTip>}
+      {kind === 'gpu' && (
+        <InfoTip label="GPU denoising" icon={<Zap />}>
+          GPU denoising
+        </InfoTip>
+      )}
       {count && (
         <Text ms="auto" fontFamily="numeric" fontVariantNumeric="tabular-nums" whiteSpace="nowrap">
           {count}
@@ -65,7 +71,7 @@ export function DenoiseState({
     const { done = 0, total = 1 } = status;
     lines.push(
       working(
-        status.device === 'gpu' ? 'Denoising on the graphics card…' : 'Denoising…',
+        'Denoising…',
         "The image is shown without denoising until it's done. Keep editing the rest of the picture meanwhile." +
           (status.device === 'cpu'
             ? ' Here it runs on the processor: a browser with WebGPU denoises on the graphics card, dozens of times faster.'

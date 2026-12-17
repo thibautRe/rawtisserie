@@ -105,7 +105,15 @@ export function StatusBar({
   gridArea,
 }: Props) {
   const time = (
-    <Text textStyle="2xs" color="fg.subtle" fontFamily="numeric" fontVariantNumeric="tabular-nums" px="1">
+    <Text
+      textStyle="2xs"
+      color="fg.subtle"
+      fontFamily="numeric"
+      fontVariantNumeric="tabular-nums"
+      px="1"
+      // The pixel readout goes first when the bar is narrow.
+      css={compact ? undefined : { [`@container status-bar (width < ${TIME_FROM_PX}px)`]: { display: 'none' } }}
+    >
       {/* Room for 5 digits, kept without a time: the readout after it doesn't move. */}
       {ms === null ? FIGURE_SPACE.repeat(8) : `${String(Math.round(ms)).padStart(5, FIGURE_SPACE)} ms`}
     </Text>
@@ -200,10 +208,15 @@ const ViewToggles = memo(function ViewToggles({
         <Button
           size="2xs"
           variant={clipping.display ? 'subtle' : 'ghost'}
-          title="Display clipping: pixels the output can't show (O)"
+          title={`Display clipping: pixels the output can't show (O)${clipping.sensor ? '; sensor clipping on (Shift+O)' : ''}`}
+          aria-label="Clipping"
+          px="1.5"
           onClick={() => onClippingChange({ display: !clipping.display })}
         >
-          <SunMoon /> Clipping
+          <SunMoon />
+          <ToggleLabel>Clipping</ToggleLabel>
+          {/* Sensor clipping is in the menu: its icon says it's on. */}
+          {clipping.sensor && <Zap aria-label="Sensor clipping on" data-sensor-clipping />}
         </Button>
         <Menu.Root>
           <Menu.Trigger asChild>
@@ -213,7 +226,27 @@ const ViewToggles = memo(function ViewToggles({
           </Menu.Trigger>
           <Portal>
             <Menu.Positioner>
-              <Menu.Content minW="44">
+              <Menu.Content minW="52">
+                <Menu.CheckboxItem
+                  value="display"
+                  checked={clipping.display}
+                  onCheckedChange={(checked) => onClippingChange({ display: checked })}
+                >
+                  <SunMoon /> Display clipping
+                  <Menu.ItemCommand>O</Menu.ItemCommand>
+                  <Menu.ItemIndicator />
+                </Menu.CheckboxItem>
+                <Menu.CheckboxItem
+                  value="sensor"
+                  title="Saturated photosites"
+                  checked={clipping.sensor}
+                  onCheckedChange={(checked) => onClippingChange({ sensor: checked })}
+                >
+                  <Zap /> Sensor clipping
+                  <Menu.ItemCommand>{commandLabel('Shift+O')}</Menu.ItemCommand>
+                  <Menu.ItemIndicator />
+                </Menu.CheckboxItem>
+                <Menu.Separator />
                 <Menu.ItemGroup>
                   <Menu.ItemGroupLabel>Display clipping</Menu.ItemGroupLabel>
                   <Menu.RadioItemGroup
@@ -250,17 +283,6 @@ const ViewToggles = memo(function ViewToggles({
           </Portal>
         </Menu.Root>
       </HStack>
-      <Button
-        size="2xs"
-        variant={clipping.sensor ? 'subtle' : 'ghost'}
-        title="Sensor clipping: saturated photosites (Shift+O)"
-        aria-label="Sensor"
-        px="1.5"
-        onClick={() => onClippingChange({ sensor: !clipping.sensor })}
-      >
-        <Zap />
-        <ToggleLabel>Sensor</ToggleLabel>
-      </Button>
       <Button
         size="2xs"
         variant={focus ? 'subtle' : 'ghost'}
@@ -435,6 +457,8 @@ function DisplaySpaceItems() {
 
 /** A view toggle's label: only its icon (and title) when the bar is narrower than this. */
 const LABELS_FROM_PX = 920;
+/** The render time: hidden when the bar is narrower than this, for the readout. */
+const TIME_FROM_PX = 720;
 
 function ToggleLabel({ children }: { children: string }) {
   return (

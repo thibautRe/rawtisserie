@@ -5,9 +5,18 @@ import { useState } from 'react';
 /**
  * A small "i" that explains what's next to it in a tooltip: on hover, on keyboard
  * focus, and on a tap (touch screens have no hover). The icon only brightens on hover,
- * and the tooltip follows the colour mode (a panel, not the inverted default).
+ * and the tooltip follows the colour mode (a panel, not the inverted default). `icon`
+ * replaces the "i" (a badge that says what it is on hover).
  */
-export function InfoTip({ children, label = 'More about this' }: { children: React.ReactNode; label?: string }) {
+export function InfoTip({
+  children,
+  label = 'More about this',
+  icon = <Info />,
+}: {
+  children: React.ReactNode;
+  label?: string;
+  icon?: React.ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <Tooltip.Root open={open} onOpenChange={(e) => setOpen(e.open)} openDelay={200} closeOnPointerDown={false}>
@@ -33,7 +42,7 @@ export function InfoTip({ children, label = 'More about this' }: { children: Rea
           css={{ '& svg': { width: '3.5', height: '3.5' } }}
           onClick={() => setOpen((o) => !o)}
         >
-          <Info />
+          {icon}
         </chakra.button>
       </Tooltip.Trigger>
       <Portal>
