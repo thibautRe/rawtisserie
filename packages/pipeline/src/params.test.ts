@@ -493,6 +493,16 @@ const samples: unknown[] = [
 // Multiple exposure's gain on the other photo, moved to its balance and the exposure.
 const photo = { sha256: 'ab', name: 'A' };
 samples.push(
+  // Glow between the two: its threshold follows the base.
+  {
+    version: 8,
+    modules: [
+      { kind: 'multipleExposure', params: { photo, blend: 'additive', ev: -5.8 } },
+      { kind: 'glow', params: { threshold: 2.85 } },
+      { kind: 'glow', params: {} },
+      { kind: 'exposure', params: { ev: 0.7 } },
+    ],
+  },
   {
     version: 8,
     modules: [
@@ -538,6 +548,12 @@ test('multiple exposure gain on the other photo becomes its balance and the expo
       ['Multiple exposure', 1],
       [null, 1],
     ],
+  );
+  // Glow sees the base 2.9 EV brighter than it did: its threshold follows.
+  const glows = normalizeEditParams(samples.at(-6)).modules.filter((m) => m.kind === 'glow');
+  assert.deepEqual(
+    glows.map((m) => (m.params as { threshold: number }).threshold),
+    [5.75, 4.4],
   );
 });
 

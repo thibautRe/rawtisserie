@@ -681,6 +681,14 @@ fn migrate_multiple_exposure(json: &mut Value) {
     if gain == 0.0 {
         return;
     }
+    // The base reaches glow `gain` EV darker than it did (brighter for a negative gain), the
+    // exposure making up for it only after: its threshold follows, which gives the same
+    // glow (its bright pass scales with the threshold, knee and all).
+    for m in modules.iter_mut().filter(|m| kind(m, "glow")) {
+        let Some(p) = m.get_mut("params").and_then(Value::as_object_mut) else { continue };
+        let threshold = p.get("threshold").and_then(Value::as_f64).unwrap_or(f64::from(Glow::default().threshold));
+        p.insert("threshold".into(), round(threshold - gain).into());
+    }
     let first = modules.iter().position(|m| kind(m, "exposure") && enabled(m));
     let plain = |m: &Value| {
         m.get("mask").is_none_or(Value::is_null)
@@ -2567,6 +2575,15 @@ mod tests {
             assert_eq!(p.modules.iter().find_map(|m| MultipleExposure::get(&m.module)).unwrap().balance, 1.0);
             assert_eq!(exposures(&p), vec![(0.7, 0.0)]);
         }
+        // Glow, between the two, sees the base brighter by half the gain taken off: its
+        // threshold follows.
+        let p = read(serde_json::json!([
+            { "kind": "multipleExposure", "params": { "photo": photo, "blend": "additive", "ev": -5.8 } },
+            { "kind": "glow", "params": { "threshold": 2.85 } },
+            { "kind": "glow", "params": {} },
+            { "kind": "exposure", "params": { "ev": 0.7 } },
+        ]));
+        assert_eq!(p.all::<Glow>().map(|g| g.threshold).collect::<Vec<_>>(), vec![5.75, 4.4]);
     }
 
     #[test]

@@ -2035,6 +2035,15 @@ function migrateMultipleExposure(raw: Record<string, unknown>) {
     if (enabled(m) && isObject(p.photo)) gain += ev / 2;
   }
   if (gain === 0) return;
+  // The base reaches glow `gain` EV darker than it did (brighter for a negative gain), the
+  // exposure making up for it only after: its threshold follows, which gives the same
+  // glow (its bright pass scales with the threshold, knee and all).
+  for (const m of modules) {
+    if (!isObject(m) || m.kind !== 'glow') continue;
+    const p = isObject(m.params) ? m.params : (m.params = {});
+    const threshold = typeof p.threshold === 'number' ? p.threshold : defaultModuleParams.glow.threshold;
+    p.threshold = round(threshold - gain);
+  }
   const first = modules.findIndex((m) => isObject(m) && m.kind === 'exposure' && enabled(m));
   const target = first >= 0 ? (modules[first] as Record<string, unknown>) : null;
   const params = target && isObject(target.params) ? target.params : {};
