@@ -27,7 +27,7 @@ mouse (or scroll) to change the value, release it to apply. Or tap the key: move
 press Enter or tap the key again to apply. Shift goes ×10 faster and Ctrl/⌘ ×0.1 finer, as on a
 slider; the arrows step it; Esc cancels and puts the value back; another speed edit key applies and
 goes on with its own slider. The slider is shown in the panel and in a bar below it. In the panel, a
-slider a key drives shows that key left of its value. The default keys,
+slider a key drives shows that key next to its name. The default keys,
 by their place on the keyboard (on QWERTY): `Q` exposure · `W` filmic contrast · `E` colour balance's
 global saturation · `R` white balance (colour calibration's temperature) · `A` every auto-tune ·
 `S` filmic toe · `D` filmic shoulder · `F` filmic dynamic range scaling. A key keeps its place

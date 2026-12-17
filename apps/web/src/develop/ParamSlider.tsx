@@ -54,11 +54,9 @@ interface Props {
   info?: string;
   /**
    * What speed edit calls it (roadmap 2.6): the key that drives it on this instance, if
-   * any, shows left of the value (`speedKeys.ts`).
+   * any, shows by its label (`speedKeys.ts`).
    */
   speedTarget?: SpeedTargetId;
-  /** A key to show left of the value, whatever drives it (speed edit's bar). */
-  shortcut?: string;
   /** Its label and value larger (speed edit's bar, where it's the whole point). */
   prominent?: boolean;
   onChange: (v: number) => void;
@@ -137,13 +135,11 @@ export const ParamSlider = memo(
     disabled,
     info,
     speedTarget,
-    shortcut,
     prominent,
     onChange,
     onCommit,
   }: Props) {
-    const speedKey = useSpeedKey(speedTarget);
-    const key = shortcut ?? speedKey;
+    const key = useSpeedKey(speedTarget);
     const textStyle = prominent ? 'sm' : 'xs';
     const range: SliderRange = { min, max, step, fine: step };
     const [typing, setTyping] = useState(false);
@@ -384,13 +380,21 @@ export const ParamSlider = memo(
                 <InfoTip label={`About ${label.toLowerCase()}`}>{info}</InfoTip>
               </Box>
             )}
-          </HStack>
-          <HStack gap="1.5" flexShrink={0}>
+            {/* By the label, where it stays put (the value's width changes). */}
             {key && (
-              <Kbd size="sm" title={`Speed edit: ${key} with the mouse`} data-speed-key>
+              <Kbd
+                size="sm"
+                variant="outline"
+                color="fg.subtle"
+                flexShrink={0}
+                title={`Speed edit: hold ${key} and move the mouse`}
+                data-speed-key
+              >
                 {key}
               </Kbd>
             )}
+          </HStack>
+          <HStack gap="1.5" flexShrink={0}>
             {typing ? (
               <Input
                 size="2xs"
@@ -529,6 +533,5 @@ export const ParamSlider = memo(
     a.detents === b.detents &&
     a.disabled === b.disabled &&
     a.speedTarget === b.speedTarget &&
-    a.shortcut === b.shortcut &&
     a.prominent === b.prominent,
 );

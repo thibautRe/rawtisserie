@@ -90,9 +90,15 @@ test('Q held: the mouse drives exposure, its slider focused; the release commits
   const entries = (await history()).length;
   await page.keyboard.down('KeyQ');
   await bar().waitFor();
-  // Named plainly, with its key; nothing else to read.
+  // Named plainly; nothing else to read, and held, nothing to press (the release applies).
   assert.equal(await bar().locator('[data-part="label"]').textContent(), 'Exposure');
-  assert.equal(await bar().locator('[data-speed-key]').textContent(), 'Q');
+  assert.equal(await bar().locator('[data-speed-key]').count(), 0);
+  assert.equal(
+    await bar()
+      .getByRole('button', { name: /^(Apply|Cancel)/ })
+      .count(),
+    0,
+  );
   // A quarter of the track: 2 EV of the ±4.
   await page.mouse.move(600 + SPEED_TRACK_PX / 4, 520, { steps: 8 });
   await page.waitForTimeout(100);
@@ -115,8 +121,10 @@ test('W tapped: the gesture stays after the release; Esc puts contrast back, not
   await page.keyboard.press('KeyW');
   await bar().waitFor();
   await page.waitForTimeout(HOLD_MS);
-  // Released quickly: still on, waiting for a click, Enter or the key.
+  // Released quickly: still on, waiting for a click, Enter or the key, or its buttons.
   assert.equal(await bar().locator('[data-part="label"]').textContent(), 'Filmic › Contrast');
+  await bar().getByRole('button', { name: 'Apply (Enter)' }).waitFor();
+  await bar().getByRole('button', { name: 'Cancel (Esc)' }).waitFor();
   await page.mouse.move(450, 520, { steps: 8 });
   await page.waitForTimeout(100);
   assert.notEqual(await valueOf('Filmic', 'Contrast'), before);
@@ -256,10 +264,13 @@ test('keys are edited in Settings › Keyboard (shown on /ui): revert, conflicts
   const keys = ui.locator('[data-speed-keys]');
   await keys.scrollIntoViewIfNeeded();
   const revert = keys.getByRole('button', { name: /^Revert to Q/ });
+  const reset = ui.getByRole('button', { name: 'Reset to defaults' });
   assert.equal(await revert.count(), 0);
+  assert.equal(await reset.isDisabled(), true);
   // Q drives vibrance instead: it can be reverted.
   await keys.getByLabel('What the key drives').first().selectOption('vibrance');
   await revert.waitFor();
+  assert.equal(await reset.isDisabled(), false);
   if (shots) await ui.screenshot({ path: join(shots, 'keys.png') });
   await revert.click();
   await revert.waitFor({ state: 'detached' });
@@ -272,7 +283,8 @@ test('keys are edited in Settings › Keyboard (shown on /ui): revert, conflicts
   await keys.getByRole('button', { name: 'Key G: change' }).waitFor();
   // An added key has nothing to revert to.
   assert.equal(await keys.getByRole('button', { name: /^Revert/ }).count(), 0);
-  await ui.getByRole('button', { name: 'Reset to defaults' }).click();
+  await reset.click();
+  assert.equal(await reset.isDisabled(), true);
   assert.equal(await keys.getByRole('button', { name: 'Key G: change' }).count(), 0);
   // "Detected" is offered only where the browser can tell the layout.
   const canDetect = await ui.evaluate(async () => {

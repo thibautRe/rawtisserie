@@ -45,8 +45,7 @@ export function SpeedEditBar({
   onCommit: () => void;
   onCancel: () => void;
 } & Omit<StackProps, 'onChange'>) {
-  const { layout } = useKeyLayout();
-  const { gesture, binding } = state;
+  const { gesture, binding, held } = state;
   const target = gesture.target;
   return (
     <ModeBar {...props} data-mode-bar="speed" hint={null}>
@@ -58,7 +57,6 @@ export function SpeedEditBar({
           value={value}
           defaultValue={gesture.defaultValue}
           {...target.slider}
-          shortcut={keyLabel(binding.code, layout)}
           prominent
           onChange={onSet}
           onCommit={(v) => {
@@ -67,18 +65,23 @@ export function SpeedEditBar({
           }}
         />
       </Box>
-      <IconButton size="xs" variant="ghost" aria-label="Cancel (Esc)" title="Cancel (Esc)" onClick={onCancel}>
-        <X />
-      </IconButton>
-      <IconButton
-        size="xs"
-        colorPalette="orange"
-        aria-label="Apply (Enter)"
-        title="Apply (Enter, a click, or the key again)"
-        onClick={onCommit}
-      >
-        <Check />
-      </IconButton>
+      {/* Held, its release applies it: buttons only for a tap's gesture, which waits. */}
+      {!held && (
+        <>
+          <IconButton size="xs" variant="ghost" aria-label="Cancel (Esc)" title="Cancel (Esc)" onClick={onCancel}>
+            <X />
+          </IconButton>
+          <IconButton
+            size="xs"
+            colorPalette="orange"
+            aria-label="Apply (Enter)"
+            title="Apply (Enter, a click, or the key again)"
+            onClick={onCommit}
+          >
+            <Check />
+          </IconButton>
+        </>
+      )}
     </ModeBar>
   );
 }
@@ -104,7 +107,8 @@ function KeyButton({
       size="xs"
       variant={recording ? 'solid' : 'outline'}
       colorPalette={recording ? 'orange' : undefined}
-      minW="20"
+      w="10"
+      flexShrink={0}
       fontFamily={recording ? undefined : 'mono'}
       aria-label={recording ? 'Press a key' : `Key ${code && keyLabel(code, layout)}: change`}
       title={recording ? 'Press a key (Esc to keep it)' : 'Change the key'}
@@ -120,7 +124,7 @@ function KeyButton({
         else if (!['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key)) onKey(e.code);
       }}
     >
-      {recording ? 'Press a key…' : code && keyLabel(code, layout)}
+      {recording ? '…' : code && keyLabel(code, layout)}
     </Button>
   );
 }
@@ -154,6 +158,7 @@ export function SpeedEditKeys() {
   const [error, setError] = useState<{ at: number; text: string } | null>(null);
   const [adding, setAdding] = useState<SpeedTargetId>('exposure');
 
+  const atDefaults = JSON.stringify(bindings) === JSON.stringify(DEFAULT_SPEED_SETTINGS.bindings);
   const save = (next: readonly SpeedBinding[]) => setSpeedEditSettings({ ...settings, bindings: next });
   const record = (at: number) => {
     setError(null);
@@ -195,19 +200,21 @@ export function SpeedEditKeys() {
             }}
           />
           <TargetSelect value={target} onChange={onTarget} />
-          {/* Its place kept on every row, so that the rows line up. */}
-          {!was && <Box w="6" flexShrink={0} />}
-          {was && (
-            <IconButton
-              size="xs"
-              variant="ghost"
-              aria-label={`Revert to ${keyLabel(was.code, layout)}: ${SPEED_TARGETS[was.target].name}`}
-              title={`Changed: revert to ${keyLabel(was.code, layout)}, ${targetTitle(was.target)}`}
-              onClick={() => revert(at, was)}
-            >
-              <Undo2 />
-            </IconButton>
-          )}
+          {/* Its place kept on every row (hidden), so that the rows line up and don't move. */}
+          <IconButton
+            size="xs"
+            variant="ghost"
+            visibility={was ? 'visible' : 'hidden'}
+            disabled={!was}
+            aria-hidden={!was || undefined}
+            aria-label={
+              was ? `Revert to ${keyLabel(was.code, layout)}: ${SPEED_TARGETS[was.target].name}` : 'Unchanged'
+            }
+            title={was ? `Changed: revert to ${keyLabel(was.code, layout)}, ${targetTitle(was.target)}` : undefined}
+            onClick={() => was && revert(at, was)}
+          >
+            <Undo2 />
+          </IconButton>
           {at < bindings.length ? (
             <IconButton
               size="xs"
@@ -272,6 +279,7 @@ export function SpeedEditKeys() {
         <Button
           size="xs"
           variant="ghost"
+          disabled={atDefaults}
           onClick={() => {
             setRecording(null);
             setError(null);
@@ -281,9 +289,6 @@ export function SpeedEditKeys() {
           Reset to defaults
         </Button>
       </HStack>
-      <Text textStyle="xs" color="fg.subtle">
-        {SPEED_TARGETS.autoTune.name} has no slider: its key runs every auto-tune at once.
-      </Text>
     </Stack>
   );
 }

@@ -154,9 +154,10 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
 > speed edit key commits and goes on with its slider. The slider is focused in the panel
 > (its module unfolded, on its tab: `ModulePanel`'s `reveal`, scrolled clear of its
 > module's sticky header and of the bar) and shown in a mode bar (`SpeedEditBar`, `MODES`'
-> `speed`): only the slider, named larger, with its key, Cancel and Apply (a first bar's
-> hints and keys button were in the way; if it stays in the way, it goes). The panel shows
-> each key left of the value of the slider it drives (`speedKeys.ts`). Keys are physical (`code`): Q W E R, A S D F by
+> `speed`): only the slider, named larger, and Cancel and Apply only for a tapped key's
+> gesture (a held one applies on release). A first bar's hints, key and keys button were
+> in the way; if it stays in the way, it goes. The panel shows each key, greyed, by the
+> label of the slider it drives (`speedKeys.ts`): not by the value, whose width changes. Keys are physical (`code`): Q W E R, A S D F by
 > default (exposure, filmic contrast, colour balance's global saturation, calibration's
 > temperature; auto-tune, toe, shoulder, dynamic range scaling), wherever the layout puts
 > them, which only names them (read from Chromium's `navigator.keyboard`, else picked).
