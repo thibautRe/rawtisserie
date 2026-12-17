@@ -17,7 +17,7 @@ import {
   colorPositions,
   toSensor,
 } from '@rawtisserie/pipeline';
-import init, { Developer, parseLut } from '@rawtisserie/pipeline/wasm';
+import init, { type DetailJob, Developer, parseLut } from '@rawtisserie/pipeline/wasm';
 import wasmUrl from '@rawtisserie/pipeline/wasm/pipeline_bg.wasm?url';
 import { DenoisePool, type TileResult, denoiseWorkers } from './denoisePool.ts';
 import { PointPool } from './pointPool.ts';
@@ -39,6 +39,8 @@ import { type DisplaySpace, imageColorSpace } from './displaySpace.ts';
 import type { Engine } from './gpu/allowed.ts';
 import { GpuPointPass } from './gpu/gpuPointPass.ts';
 import { GpuDiffuser, type GpuDiffuseStep } from './gpu/diffuse.ts';
+import { GpuEqualizer, type GpuEqualizerStep } from './gpu/equalizer.ts';
+import { GpuGlow, type GpuGlowStep } from './gpu/glow.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -58,12 +60,29 @@ const livePool = () => (pool?.ready ? pool : null);
 const gpu = self.name === 'export' ? null : GpuPointPass.create();
 const liveGpu = () => (gpu?.usable ? gpu : null);
 /**
- * Diffuse steps on the GPU (WebGPU compute, roadmap 2.8), tried before the pool: null
- * without WebGPU, once it failed, and in export workers. Its outputs are within a level
- * of the CPU's: used as they are, exports included.
+ * The spatial stages on the GPU (WebGPU compute, roadmap 2.8), tried before the pool:
+ * diffuse steps, and the contrast equalizer's and glows' (`equalizer`, `glow`: null if
+ * their shaders don't compile). Null without WebGPU, once it failed, and in export
+ * workers. Its outputs are within a level of the CPU's: used as they are, exports included.
  */
-let gpuDiffuser: Promise<GpuDiffuser | null> =
-  self.name === 'export' ? Promise.resolve(null) : GpuDiffuser.create().catch(() => null);
+interface GpuStages {
+  diffuser: GpuDiffuser;
+  equalizer: GpuEqualizer | null;
+  glow: GpuGlow | null;
+}
+let gpuStages: Promise<GpuStages | null> =
+  self.name === 'export'
+    ? Promise.resolve(null)
+    : GpuDiffuser.create()
+        .then(async (diffuser) => {
+          if (!diffuser) return null;
+          const [equalizer, glow] = await Promise.all([
+            GpuEqualizer.create(diffuser.device),
+            GpuGlow.create(diffuser.device),
+          ]);
+          return { diffuser, equalizer, glow };
+        })
+        .catch(() => null);
 
 const post = (msg: WorkerResponse, transfer: Transferable[] = []) => self.postMessage(msg, transfer);
 
@@ -79,11 +98,11 @@ const toBitmap = (data: Uint8Array, width: number, height: number, space: Displa
   );
 
 /**
- * Before a render, have the GPU diffuse its uncached diffuse steps (`allowGpu`), or else
- * the pool their channels in parallel (the developer would do them one after the
- * other): the render then uses them.
+ * Before a render, have the GPU compute its uncached detail steps (`allowGpu`: diffuse,
+ * contrast equalizer, glow), or else the pool the channels of its diffuse steps in
+ * parallel (the developer would do them one after the other): the render then uses them.
  */
-async function offloadDiffuse(
+async function offloadDetail(
   dev: Developer,
   params: string,
   maxWidth: number,
@@ -91,31 +110,49 @@ async function offloadDiffuse(
   region: Uint32Array | undefined,
   allowGpu: boolean,
 ) {
-  const diffuser = allowGpu ? await gpuDiffuser : null;
+  const stages = allowGpu ? await gpuStages : null;
   const pool = livePool();
-  if (!diffuser && !pool) return;
-  // Each job is one diffuse step; a recipe rarely has more than a couple.
+  if (!stages && !pool) return;
+  // Each job is one step; a recipe rarely has more than a few.
   for (let i = 0; i < 16; i++) {
-    const job = dev.nextDiffuseJob(params, maxWidth, maxHeight, region);
+    const usable = stages?.diffuser.usable ? stages : null;
+    const job = dev.nextDetailJob(params, maxWidth, maxHeight, region, !!(usable?.equalizer && usable.glow));
     if (!job) return;
     try {
-      if (diffuser?.usable && diffuser.fits(job.width * job.height)) {
-        const step = JSON.parse(job.gpu) as GpuDiffuseStep;
-        const planes = [0, 1, 2].map((c) => job.takePlane(c));
+      if (job.kind === 'equalizer' || job.kind === 'glow') {
         try {
-          const [red, green, blue] = await diffuser.run(step, job.width, job.height, planes, job.mask);
-          dev.provideDiffuse(job.key, job.width, job.height, red!, green!, blue!);
+          if (!(await runOnGpu(dev, usable!, job))) return;
           continue;
         } catch (err) {
-          // Not again: the pool (or the developer) takes diffuse steps from now on.
-          console.warn('Diffusing on the GPU failed', err);
-          gpuDiffuser = Promise.resolve(null);
+          // Not again: the developer computes them from now on, the pool diffuse steps.
+          console.warn('A detail step on the GPU failed', err);
+          gpuStages = Promise.resolve(null);
           return;
         }
       }
-      if (!pool) return;
-      const [red, green, blue] = await pool.diffuse(job);
-      dev.provideDiffuse(job.key, job.width, job.height, red, green, blue);
+      const diffuse = job.takeDiffuse()!;
+      try {
+        const diffuser = usable?.diffuser;
+        if (diffuser?.fits(diffuse.width * diffuse.height)) {
+          const step = JSON.parse(diffuse.gpu) as GpuDiffuseStep;
+          const planes = [0, 1, 2].map((c) => diffuse.takePlane(c));
+          try {
+            const [red, green, blue] = await diffuser.run(step, diffuse.width, diffuse.height, planes, diffuse.mask);
+            dev.provideDiffuse(diffuse.key, diffuse.width, diffuse.height, red!, green!, blue!);
+            continue;
+          } catch (err) {
+            // Not again: the pool (or the developer) takes diffuse steps from now on.
+            console.warn('Diffusing on the GPU failed', err);
+            gpuStages = Promise.resolve(null);
+            return;
+          }
+        }
+        if (!pool) return;
+        const [red, green, blue] = await pool.diffuse(diffuse);
+        dev.provideDiffuse(diffuse.key, diffuse.width, diffuse.height, red, green, blue);
+      } finally {
+        diffuse.free();
+      }
     } catch (err) {
       // The render computes what's missing itself.
       console.warn('Diffusing on the pool failed', err);
@@ -124,6 +161,25 @@ async function offloadDiffuse(
       job.free();
     }
   }
+}
+
+/** An equalizer's or a glow's job run on the GPU and handed back; false if it doesn't fit. */
+async function runOnGpu(dev: Developer, stages: GpuStages, job: DetailJob): Promise<boolean> {
+  if (job.kind === 'equalizer') {
+    const equalizer = stages.equalizer!;
+    if (!equalizer.fits(job.width * job.height)) return false;
+    const step = JSON.parse(job.gpu) as GpuEqualizerStep;
+    const values = await equalizer.run(step, job.width, job.height, job.takeValues());
+    dev.provideEqualizer(job.key, job.width, job.height, values);
+    return true;
+  }
+  const glow = stages.glow!;
+  const step = JSON.parse(job.gpu) as GpuGlowStep;
+  if (!glow.fits(step.width * step.height)) return false;
+  const bright = job.takeBright();
+  const patch = await glow.run(step, bright, job.takeValues());
+  dev.provideGlow(job.key, Uint32Array.from(step.patch), patch);
+  return true;
 }
 
 /** A region as the wasm module takes it. */
@@ -714,16 +770,22 @@ async function handle(msg: WorkerRequest) {
       }
       // The GPU also takes a drag whose spatial image is cached but not the planes over
       // it (an earlier point module under a tone curve preserving detail, or a mask
-      // feathered whole): they're made again from it, cheaply next to a render here.
+      // feathered whole): they're made again from it, cheaply next to a render here. And
+      // one whose detail steps it computes itself (diffuse, equalizer, glow): only the
+      // geometry needs to be cached.
+      const stages = gpu ? await gpuStages : null;
+      const detailOnGpu = !!(stages?.diffuser.usable && stages.equalizer && stages.glow);
       const upgrade =
         isDraft &&
         !!(pool || gpu) &&
         (developer.isSpatialCached(params, full.width, full.height, full.region) ||
-          (!!gpu && developer.isSpatialImageCached(params, full.width, full.height, full.region)));
+          (!!gpu &&
+            (developer.isSpatialImageCached(params, full.width, full.height, full.region) ||
+              (detailOnGpu && developer.isDetailOffloadable(params, full.width, full.height, full.region)))));
       const frame =
         (pool || gpu) && (!isDraft || upgrade)
           ? await (async () => {
-              await offloadDiffuse(developer!, params, full.width, full.height, full.region, msg.gpu);
+              await offloadDetail(developer!, params, full.width, full.height, full.region, msg.gpu);
               // The overlays that read an instance's input: the GPU paints them over its
               // frame when it can. Unless another recipe's overlays go on it (a compared
               // render), it draws the frame into a bitmap, clipping and all: it never
@@ -777,7 +839,7 @@ async function handle(msg: WorkerRequest) {
       // after those of another recipe.
       const split = (painted && !!msg.scope) || !!fromRecipe;
       const overlays = split ? '{}' : JSON.stringify(o);
-      await offloadDiffuse(developer, params, msg.maxWidth, msg.maxHeight, region, msg.gpu);
+      await offloadDetail(developer, params, msg.maxWidth, msg.maxHeight, region, msg.gpu);
       const img = developer.render(params, msg.maxWidth, msg.maxHeight, overlays, region);
       const { width, height } = img;
       const data = img.takeData();

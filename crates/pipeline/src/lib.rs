@@ -41,7 +41,7 @@ pub use decode::RawPhoto;
 pub use image::{Image, Region, Rgba8};
 pub use metadata::PhotoMetadata;
 pub use params::EditParams;
-pub use pipeline::{Developer, DiffuseJob, PICK_PIXELS, Quality, RenderSize};
+pub use pipeline::{DetailJob, Developer, DiffuseJob, EqualizerJob, GlowStepJob, PICK_PIXELS, Quality, RenderSize};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

@@ -300,17 +300,29 @@ Next, decided so far:
   package) in the export worker (`exports/worker.ts`, which today denoises every tile on
   one CPU thread, `denoiseNow`), behind a setting, falling back to the CPU when it throws
   `GpuDenoiseError`. Then library previews could denoise too (they never do today), and a
-  larger default model costs the server little. Diffuse next: `GpuDiffuser` moves to
+  larger default model costs the server little. The detail steps next: `GpuDiffuser`,
+  `GpuEqualizer` and `GpuGlow` (`develop/gpu/compute.ts` with them) move to
   `@rawtisserie/pipeline` the same way, for the render, zoom and export workers (each
   stage's seam, `next_*_job`/`provide_*`, works there as in the pipeline worker).
-- **Equalizer and glow** (M each): a generic `next_detail_job` for any detail step, the
-  diffuse one becoming a case of it. The equalizer's edge-aware à-trous is per pixel, like
-  diffuse; glow's blur is separable. Both make zoomed-in regions slow today (the
-  equalizer's margin).
+- ~~**Equalizer and glow** (M each)~~ done 2026-12-18 ([PERFORMANCE.md](PERFORMANCE.md#contrast-equalizer-and-glow-on-the-gpu-2026-12-18)):
+  `next_detail_job` gives any detail step (diffuse becoming a case of it); the GPU takes
+  the equalizer's bands (`develop/gpu/equalizer.ts`) and round glows' levels, blurs and
+  sums (`develop/gpu/glow.ts`), the per-pixel log and exp staying in Rust. Identical on
+  SwiftShader, within a level (two where steps stack) on Metal; `npm run test:gpu-detail`.
+  Zoomed in, the equalizer's margin no longer costs seconds (3.1 → 0.7 s).
+- **Streaks, motion glows and grain** (S–M): the last detail steps on the CPU. Streaks sum
+  their turned grid in f64 (no f64 in WGSL): sums in f32 from fixed points of the grid
+  (blocks), or a direct box sum per pixel, would do, a level off. Grain's tile simulation
+  is cached per setting; only its application per pixel would move.
 - **Demosaic** (L): RCD and Markesteijn keep upstream's index arithmetic, and the base
   feeds every cache; least gain per work while bases are binned for the screen. Last.
-- With spatial stages at tens of ms, spatial sliders can render at full size while
-  dragged instead of drafts (step 3's measures first).
+- ~~With spatial stages at tens of ms, spatial sliders can render at full size while
+  dragged instead of drafts~~ done 2026-12-18 for detail steps: when the geometry is
+  cached and the GPU takes every detail step left (`is_detail_offloadable`), a drag renders
+  full size, its steps and then its point pass on the GPU (a glow drag: 9 → 23 frames a
+  second, at 1196 px instead of 854). Next: the CPU's part of a frame there (a glow's
+  bright pass and patch, the copies in and out), and geometry drags (straighten: 230 ms a
+  draft).
 
 Still open: what a tagged `<img>` of still frames (PNG with a P3 profile) would give
 Firefox meanwhile (decided against for now: encoding is slow).

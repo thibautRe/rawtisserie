@@ -181,47 +181,13 @@ impl GlowOp {
     /// pixel of `img`, a source mask) is: the bright pass is weighted by it, and the glow
     /// lands anywhere.
     pub fn apply_from(&self, img: &mut Image, origin: (usize, usize), source: Option<&[f32]>) {
-        if !self.active() {
-            return;
-        }
-        let (w, h) = (img.width, img.height);
-        debug_assert!(source.is_none_or(|m| m.len() == w * h));
-        let Some([x0, y0, x1, y1]) = self.bright_box(img, source) else { return };
-        // The box with the reach, in frame coordinates, out to whole cells (pixels
-        // outside the image repeat its edges, as the blurs do).
-        let (reach, cell) = (self.reach(), self.cell());
-        let (ox, oy) = origin;
-        let fx0 = (ox + x0.saturating_sub(reach)) / cell * cell;
-        let fy0 = (oy + y0.saturating_sub(reach)) / cell * cell;
-        let fx1 = (ox + (x1 + reach + 1).min(w)).next_multiple_of(cell);
-        let fy1 = (oy + (y1 + reach + 1).min(h)).next_multiple_of(cell);
-        let (bw, bh) = (fx1 - fx0, fy1 - fy0);
-        let at = |f: usize, o: usize, n: usize| (f as isize - o as isize).clamp(0, n as isize - 1) as usize;
-        let mut px = Vec::with_capacity(bw * bh);
-        let mut row = vec![[0.0f32; 3]; bw];
-        for fy in fy0..fy1 {
-            let y = at(fy, oy, h);
-            let src = &img.pixels[y * w..][..w];
-            let weight = source.map(|m| &m[y * w..][..w]);
-            let bright = |x: usize| {
-                let b = self.bright(src[x]);
-                weight.map_or(b, |m| b.map(|c| c * m[x]))
-            };
-            // Pixels before and after the image repeat its edges.
-            let (first, last) = (ox.clamp(fx0, fx1), (ox + w).clamp(fx0, fx1));
-            row[first - fx0..last - fx0].iter_mut().zip(first - ox..last - ox).for_each(|(r, x)| *r = bright(x));
-            if first > fx0 {
-                row[..first - fx0].fill(bright(0));
-            }
-            if last < fx1 {
-                row[last - fx0..].fill(bright(w - 1));
-            }
-            px.extend_from_slice(&row);
-        }
-        let bright = Level { w: bw, h: bh, px };
+        let Some((fx0, fy0, bright)) = self.bright_pass(img, origin, source) else { return };
         if let Some(axis) = &self.axis {
             return self.apply_along(axis, img, origin, (fx0, fy0), &bright);
         }
+        let (fx1, fy1) = (fx0 + bright.w, fy0 + bright.h);
+        let (w, h) = (img.width, img.height);
+        let (ox, oy) = origin;
         let mut levels = vec![bright];
         let top = self.octaves.iter().map(|o| o.0).max().unwrap_or(0);
         for _ in 0..top {
@@ -257,6 +223,109 @@ impl GlowOp {
                 }
             }
         }
+    }
+
+    /// Whether [`gpu`](Self::gpu) can run it: round glows (streaks and motion glows sum
+    /// their rows in f64, which WGSL doesn't have).
+    pub fn gpu_supported(&self) -> bool {
+        self.axis.is_none()
+    }
+
+    /// [`apply_from`](Self::apply_from) for the GPU (roadmap 2.8, `develop/gpu/glow.ts`):
+    /// the bright pass and the part of `img` the glow lands on, for the shaders to halve,
+    /// blur and add as [`apply_from`](Self::apply_from) does, then [`finish`](Self::finish).
+    /// None when nothing glows (or a [`gpu_supported`](Self::gpu_supported) refusal).
+    pub fn gpu(&self, img: &Image, origin: (usize, usize), source: Option<&[f32]>) -> Option<GlowJob> {
+        if !self.gpu_supported() {
+            return None;
+        }
+        let (fx0, fy0, bright) = self.bright_pass(img, origin, source)?;
+        let (w, h) = (img.width, img.height);
+        let (ox, oy) = origin;
+        let (ix0, iy0) = (fx0.saturating_sub(ox), fy0.saturating_sub(oy));
+        let (ix1, iy1) = ((fx0 + bright.w - ox).min(w), (fy0 + bright.h - oy).min(h));
+        let patch = (iy0..iy1).flat_map(|y| img.pixels[y * w + ix0..y * w + ix1].iter().copied()).collect();
+        let octaves = self
+            .octaves
+            .iter()
+            .map(|&(level, sigma, weight)| {
+                let radii = filters::box_passes(sigma);
+                GpuGlowOctave {
+                    level,
+                    norms: radii.iter().map(|&r| 1.0 / (2 * r + 1) as f32).collect(),
+                    radii: radii.iter().map(|&r| r as u32).collect(),
+                    weight: self.gain.map(|g| g * weight),
+                }
+            })
+            .collect();
+        let gpu = GpuGlow {
+            width: bright.w,
+            height: bright.h,
+            levels: self.octaves.iter().map(|o| o.0).max().unwrap_or(0),
+            patch: [ix0, iy0, ix1, iy1],
+            offset: [ox + ix0 - fx0, oy + iy0 - fy0],
+            octaves,
+        };
+        Some(GlowJob { gpu, bright: bright.px, patch })
+    }
+
+    /// The part of `img` a [`GlowJob`] covers (`patch`, `[x0, y0, x1, y1]`), glowing.
+    pub fn finish(img: &mut Image, patch: [usize; 4], values: &[Rgb]) {
+        let [x0, y0, x1, y1] = patch;
+        let w = img.width;
+        debug_assert_eq!(values.len(), (x1 - x0) * (y1 - y0));
+        for (y, row) in (y0..y1).zip(values.chunks_exact((x1 - x0).max(1))) {
+            img.pixels[y * w + x0..y * w + x1].copy_from_slice(row);
+        }
+    }
+
+    /// The bright pass over the box the glow reaches from the pixels above the threshold
+    /// (in frame coordinates, out to whole cells: pixels outside the image repeat its
+    /// edges, as the blurs do), and that box's corner in the frame; None when nothing glows.
+    fn bright_pass(
+        &self,
+        img: &Image,
+        origin: (usize, usize),
+        source: Option<&[f32]>,
+    ) -> Option<(usize, usize, Level)> {
+        if !self.active() {
+            return None;
+        }
+        let (w, h) = (img.width, img.height);
+        debug_assert!(source.is_none_or(|m| m.len() == w * h));
+        let [x0, y0, x1, y1] = self.bright_box(img, source)?;
+        // The box with the reach, in frame coordinates, out to whole cells (pixels
+        // outside the image repeat its edges, as the blurs do).
+        let (reach, cell) = (self.reach(), self.cell());
+        let (ox, oy) = origin;
+        let fx0 = (ox + x0.saturating_sub(reach)) / cell * cell;
+        let fy0 = (oy + y0.saturating_sub(reach)) / cell * cell;
+        let fx1 = (ox + (x1 + reach + 1).min(w)).next_multiple_of(cell);
+        let fy1 = (oy + (y1 + reach + 1).min(h)).next_multiple_of(cell);
+        let (bw, bh) = (fx1 - fx0, fy1 - fy0);
+        let at = |f: usize, o: usize, n: usize| (f as isize - o as isize).clamp(0, n as isize - 1) as usize;
+        let mut px = Vec::with_capacity(bw * bh);
+        let mut row = vec![[0.0f32; 3]; bw];
+        for fy in fy0..fy1 {
+            let y = at(fy, oy, h);
+            let src = &img.pixels[y * w..][..w];
+            let weight = source.map(|m| &m[y * w..][..w]);
+            let bright = |x: usize| {
+                let b = self.bright(src[x]);
+                weight.map_or(b, |m| b.map(|c| c * m[x]))
+            };
+            // Pixels before and after the image repeat its edges.
+            let (first, last) = (ox.clamp(fx0, fx1), (ox + w).clamp(fx0, fx1));
+            row[first - fx0..last - fx0].iter_mut().zip(first - ox..last - ox).for_each(|(r, x)| *r = bright(x));
+            if first > fx0 {
+                row[..first - fx0].fill(bright(0));
+            }
+            if last < fx1 {
+                row[last - fx0..].fill(bright(w - 1));
+            }
+            px.extend_from_slice(&row);
+        }
+        Some((fx0, fy0, Level { w: bw, h: bh, px }))
     }
 
     /// A streak or a motion glow: `bright` (the bright pass from `corner` in the frame)
@@ -366,6 +435,44 @@ impl GlowOp {
 }
 
 /// A copy of the bright pass, reduced or not.
+/// A round glow to run on the GPU ([`GlowOp::gpu`]).
+#[derive(Clone, Debug)]
+pub struct GlowJob {
+    pub gpu: GpuGlow,
+    /// The bright pass, `gpu.width × gpu.height`.
+    pub bright: Vec<Rgb>,
+    /// The image's pixels in `gpu.patch`, row by row: the glow is added to them.
+    pub patch: Vec<Rgb>,
+}
+
+/// What the shaders run ([`GlowOp::gpu`]): everything compiled here, so they mirror only
+/// [`Level::half`], the box blurs' running sums and the bilinear sums of `apply_from`.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuGlow {
+    /// The bright pass's size.
+    pub width: usize,
+    pub height: usize,
+    /// How many halved copies the octaves read (level 0 is the bright pass).
+    pub levels: u32,
+    /// The part of the image the glow lands on, `[x0, y0, x1, y1]`.
+    pub patch: [usize; 4],
+    /// Where its first pixel is in the bright pass: `apply_from`'s `o + i − f0`.
+    pub offset: [usize; 2],
+    pub octaves: Vec<GpuGlowOctave>,
+}
+
+/// One Gaussian of a [`GpuGlow`]: the level it's blurred on, its box blur's passes
+/// (radii and `1 / (2r + 1)`), and its weight per channel (strength and tint included).
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuGlowOctave {
+    pub level: u32,
+    pub radii: Vec<u32>,
+    pub norms: Vec<f32>,
+    pub weight: Rgb,
+}
+
 #[derive(Clone)]
 struct Level {
     w: usize,

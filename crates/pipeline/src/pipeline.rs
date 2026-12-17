@@ -19,7 +19,7 @@ use crate::ops::clipping::{self, MaskPart, MaskView, Overlays};
 use crate::ops::clut::ClutStore;
 use crate::ops::color_balance;
 use crate::ops::diffuse::{DiffuseOp, Planes};
-use crate::ops::glow::GlowOp;
+use crate::ops::glow::{self, GlowOp};
 use crate::ops::grain::GrainOp;
 use crate::ops::lines::{self, GuideLine, Segment};
 use crate::ops::mask::{self, Drawn, MaskPlane, MaskStage, RasterParts, SourceMask};
@@ -144,9 +144,9 @@ pub struct Developer {
     input: Option<(InputKey, Rc<[Rgb]>)>,
     /// Saturated photosites at the base's resolution, built on demand.
     sensor_clip: Option<(usize, Mask)>,
-    /// Outputs of diffuse steps computed elsewhere (see [`next_diffuse_job`](Self::next_diffuse_job)),
-    /// by [`diffuse_key`], until a render uses them; most recent last.
-    diffused: Vec<(u64, Image)>,
+    /// Outputs of detail steps computed elsewhere (see [`next_detail_job`](Self::next_detail_job)),
+    /// by [`step_key`], until a render uses them; most recent last.
+    offloaded: Vec<(u64, Offloaded)>,
     /// Raw denoise: models, tiles, and the denoised photo (see `denoising.rs`).
     denoising: denoising::Denoising,
     /// Multiple exposure's input and mask over the last render asked for them (see
@@ -162,8 +162,75 @@ pub(crate) struct OnBase {
     pub mask: Option<Vec<f32>>,
 }
 
-/// Most diffuse outputs kept for the next render.
-const MAX_DIFFUSED: usize = 4;
+/// Most detail outputs kept for the next render.
+const MAX_OFFLOADED: usize = 8;
+
+/// A detail step's output computed elsewhere ([`Developer::next_detail_job`]).
+enum Offloaded {
+    Image(Image),
+    /// The step's input, with these pixels (`[x0, y0, x1, y1]`, row by row) in place: a
+    /// glow changes only the box it reaches.
+    Patch([usize; 4], Vec<Rgb>),
+}
+
+impl Offloaded {
+    fn output(&self, input: &Image) -> Image {
+        match self {
+            Offloaded::Image(img) => img.clone(),
+            Offloaded::Patch(patch, values) => {
+                let mut out = input.clone();
+                GlowOp::finish(&mut out, *patch, values);
+                out
+            }
+        }
+    }
+}
+
+/// What [`detail_pass`] does with a step: its output (computed elsewhere), computed
+/// here, or stop there.
+enum Offload {
+    Done(Image),
+    Here,
+    Stop,
+}
+
+/// A detail step for the caller to compute ([`Developer::next_detail_job`]).
+#[derive(Clone, Debug)]
+pub enum DetailJob {
+    Diffuse(DiffuseJob),
+    Equalizer(EqualizerJob),
+    Glow(GlowStepJob),
+}
+
+impl DetailJob {
+    /// Identifies the step and its input, for the `provide_*` methods.
+    pub fn key(&self) -> u64 {
+        match self {
+            DetailJob::Diffuse(j) => j.key,
+            DetailJob::Equalizer(j) => j.key,
+            DetailJob::Glow(j) => j.key,
+        }
+    }
+}
+
+/// A contrast equalizer step for the GPU: its bands ([`equalizer::gpu`]) over its
+/// input's values ([`equalizer::prepare`]), handed back with
+/// [`Developer::provide_equalizer`].
+#[derive(Clone, Debug)]
+pub struct EqualizerJob {
+    pub key: u64,
+    pub width: usize,
+    pub height: usize,
+    pub gpu: equalizer::GpuEqualizer,
+    pub values: Vec<[f32; 4]>,
+}
+
+/// A glow step for the GPU ([`GlowOp::gpu`]), handed back with [`Developer::provide_glow`].
+#[derive(Clone, Debug)]
+pub struct GlowStepJob {
+    pub key: u64,
+    pub job: glow::GlowJob,
+}
 
 /// A diffuse step for the caller to compute, one channel at a time if it likes (see
 /// [`Developer::next_diffuse_job`]).
@@ -590,7 +657,7 @@ impl Developer {
             point_ops: PointOpsCache::default(),
             input: None,
             sensor_clip: None,
-            diffused: Vec::new(),
+            offloaded: Vec::new(),
             on_base: None,
         }
     }
@@ -621,7 +688,7 @@ impl Developer {
     pub fn release_all_but_base(&mut self) {
         self.slots.clear();
         self.point_ops = self.point_ops.emptied();
-        self.diffused.clear();
+        self.offloaded.clear();
         self.on_base = None;
     }
 
@@ -1105,8 +1172,25 @@ impl Developer {
         (self.slots[0].id, self.slots[0].image_id, img)
     }
 
-    /// `None` when the spatial image isn't cached, else whether its planes are.
-    fn spatial_cache(&self, params: &EditParams, size: RenderSize) -> Option<bool> {
+    /// Whether a render's geometry and drawn masks are cached, and every detail step it
+    /// would compute could run on a GPU ([`next_detail_job`](Self::next_detail_job) with
+    /// `gpu`: no grain, no streak or motion glow). Dragging such a step's slider then
+    /// renders full size: its steps on the GPU, then the point operations there.
+    pub fn is_detail_offloadable(&self, params: &EditParams, size: RenderSize) -> bool {
+        let Some((_, plan, _)) = self.cached_geometry(params, size) else { return false };
+        plan.steps.iter().all(|s| {
+            !s.active
+                || match s.op {
+                    DetailOp::Diffuse { .. } | DetailOp::Equalizer { .. } => true,
+                    DetailOp::Glow { params, scale } => GlowOp::new(&params, scale).gpu_supported(),
+                    DetailOp::Grain { .. } => false,
+                }
+        })
+    }
+
+    /// The slot of a render whose geometry and drawn masks are cached, its plan and its
+    /// geometry's key.
+    fn cached_geometry(&self, params: &EditParams, size: RenderSize) -> Option<(&Slot, Plan, GeometryKey)> {
         if self.source_changes(params) {
             return None;
         }
@@ -1132,6 +1216,12 @@ impl Developer {
         if masks.map_or(!plan.drawn.is_empty(), |k| k.geometry != gkey || k.drawn != plan.drawn) {
             return None;
         }
+        Some((slot, plan, gkey))
+    }
+
+    /// `None` when the spatial image isn't cached, else whether its planes are.
+    fn spatial_cache(&self, params: &EditParams, size: RenderSize) -> Option<bool> {
+        let (slot, plan, gkey) = self.cached_geometry(params, size)?;
         if plan.has_detail()
             && !slot.detail.as_ref().is_some_and(|d| d.key.geometry == gkey && d.key.steps == plan.steps)
         {
@@ -1155,7 +1245,7 @@ impl Developer {
         self.sync_source(params);
         let (plan, gkey, inner, mut changed) = self.prepare_slot(params, size);
         let pkey = point_masks_key(params, &plan, gkey.clone());
-        let diffused = &mut self.diffused;
+        let offloaded = &mut self.offloaded;
         let slot = &mut self.slots[0];
         if !plan.has_detail() {
             changed |= slot.detail.take().is_some();
@@ -1165,21 +1255,19 @@ impl Developer {
                 let guide = &slot.geometry.as_ref().expect("geometry was just built").1;
                 let img = guide.clone();
                 let drawn = slot.masks.as_ref().expect("masks were just built");
-                let origin = (plan.padded.x, plan.padded.y);
-                // Diffuse steps computed elsewhere are used (and dropped), the rest computed here.
-                let diffuse = |i: usize, p: &params::Diffuse, scale: f32, input: &Image| {
-                    let key = diffuse_key(&gkey, &plan, i);
-                    Some(match diffused.iter().position(|(k, _)| *k == key) {
-                        Some(at) => diffused.remove(at).1,
-                        None => {
-                            let mut out = input.clone();
-                            DiffuseOp::new(p, scale).apply(&mut out, origin);
-                            out
-                        }
-                    })
+                // Steps computed elsewhere are used (and dropped), the rest computed here.
+                let offload = |i: usize, input: &Image, _: Option<&[f32]>| {
+                    if offloaded.is_empty() {
+                        return Offload::Here;
+                    }
+                    let key = step_key(&gkey, &plan, i);
+                    match offloaded.iter().position(|(k, _)| *k == key) {
+                        Some(at) => Offload::Done(offloaded.remove(at).1.output(input)),
+                        None => Offload::Here,
+                    }
                 };
                 let pass =
-                    detail_pass(img, &dkey.steps, &plan, drawn, guide, inner, diffuse).expect("every step is computed");
+                    detail_pass(img, &dkey.steps, &plan, drawn, guide, inner, offload).expect("every step is computed");
                 let img = pass.image;
                 let (padded, image) =
                     if plan.padded != plan.region { (Some(img.clone()), img.crop(inner)) } else { (None, img) };
@@ -1352,36 +1440,94 @@ impl Developer {
     /// spatial stages are cached or every diffuse step has been provided. Steps are given
     /// in order: each one's input is the output of those before it.
     pub fn next_diffuse_job(&mut self, params: &EditParams, size: RenderSize) -> Option<DiffuseJob> {
+        match self.next_detail_job(params, size, false)? {
+            DetailJob::Diffuse(job) => Some(job),
+            _ => unreachable!("only diffuse steps without a GPU"),
+        }
+    }
+
+    /// The next detail step a render of `params` at `size` would compute, for the caller
+    /// to compute instead (and hand back with the matching `provide_*`): diffuse steps,
+    /// and with `gpu` the contrast equalizer's and round glows too (roadmap 2.8, the GPU
+    /// takes them). `None` when the spatial stages are cached or every such step has been
+    /// provided. Steps are given in order: each one's input is the output of those before
+    /// it, so the caller provides each before asking for the next.
+    pub fn next_detail_job(&mut self, params: &EditParams, size: RenderSize, gpu: bool) -> Option<DetailJob> {
         self.sync_source(params);
         let plan = self.plan(params, size);
-        let last = plan.steps.iter().rposition(|s| s.active && matches!(s.op, DetailOp::Diffuse { .. }))?;
+        let offloadable = |op: &DetailOp| match *op {
+            DetailOp::Diffuse { .. } => true,
+            DetailOp::Equalizer { .. } => gpu,
+            DetailOp::Glow { params, scale } => gpu && GlowOp::new(&params, scale).gpu_supported(),
+            DetailOp::Grain { .. } => false,
+        };
+        let last = plan.steps.iter().rposition(|s| s.active && offloadable(&s.op))?;
         if self.is_spatial_cached(params, size) {
             return None;
         }
         let (plan, gkey, inner, _) = self.prepare_slot(params, size);
         let missing = (0..=last).find(|&i| {
             plan.steps[i].active
-                && matches!(plan.steps[i].op, DetailOp::Diffuse { .. })
-                && !self.diffused.iter().any(|(k, _)| *k == diffuse_key(&gkey, &plan, i))
+                && offloadable(&plan.steps[i].op)
+                && !self.offloaded.iter().any(|(k, _)| *k == step_key(&gkey, &plan, i))
         })?;
         let slot = &self.slots[0];
         let guide = &slot.geometry.as_ref().expect("geometry was just built").1;
         let drawn = slot.masks.as_ref().expect("masks were just built");
         let origin = (plan.padded.x, plan.padded.y);
+        let step = &plan.steps[missing];
+        let key = step_key(&gkey, &plan, missing);
         let mut job = None;
-        // Run the steps before it (diffuse steps, all provided: diffuse comes first) to get
-        // its input.
-        let diffused = &self.diffused;
-        detail_pass(guide.clone(), &plan.steps[..=missing], &plan, drawn, guide, inner, |i, p, scale, input| {
-            let key = diffuse_key(&gkey, &plan, i);
-            if let Some((_, out)) = diffused.iter().find(|(k, _)| *k == key) {
-                return Some(out.clone());
+        // Run the steps before it (provided, or computed here) to get its input.
+        let offloaded = &self.offloaded;
+        detail_pass(guide.clone(), &plan.steps[..=missing], &plan, drawn, guide, inner, |i, input, source| {
+            if i != missing {
+                let key = step_key(&gkey, &plan, i);
+                return match offloaded.iter().find(|(k, _)| *k == key) {
+                    Some((_, o)) => Offload::Done(o.output(input)),
+                    None => Offload::Here,
+                };
             }
-            let planes = DiffuseOp::new(p, scale).prepare(input, origin);
-            job = Some(DiffuseJob { key, params: *p, scale, width: input.width, height: input.height, planes });
-            None
+            let (width, height) = (input.width, input.height);
+            job = Some(match step.op {
+                DetailOp::Diffuse { params, scale } => {
+                    let planes = DiffuseOp::new(&params, scale).prepare(input, origin);
+                    Ok(DetailJob::Diffuse(DiffuseJob { key, params, scale, width, height, planes }))
+                }
+                DetailOp::Equalizer { params, scale } => match equalizer::gpu(&params, scale, plan.frame) {
+                    Some(gpu) => Ok(DetailJob::Equalizer(EqualizerJob {
+                        key,
+                        width,
+                        height,
+                        gpu,
+                        values: equalizer::prepare(input),
+                    })),
+                    None => Err(input.clone()),
+                },
+                DetailOp::Glow { params, scale } => match GlowOp::new(&params, scale).gpu(input, origin, source) {
+                    Some(job) => Ok(DetailJob::Glow(GlowStepJob { key, job })),
+                    None => Err(input.clone()),
+                },
+                DetailOp::Grain { .. } => unreachable!("grain isn't offloaded"),
+            });
+            Offload::Stop
         });
-        job
+        match job? {
+            Ok(job) => Some(job),
+            // Nothing to do: its output is its input.
+            Err(input) => {
+                self.keep_offloaded(key, Offloaded::Image(input));
+                self.next_detail_job(params, size, gpu)
+            }
+        }
+    }
+
+    fn keep_offloaded(&mut self, key: u64, output: Offloaded) {
+        self.offloaded.retain(|(k, _)| *k != key);
+        self.offloaded.push((key, output));
+        if self.offloaded.len() > MAX_OFFLOADED {
+            self.offloaded.remove(0);
+        }
     }
 
     /// The diffused planes of [`next_diffuse_job`](Self::next_diffuse_job)'s `key`, for
@@ -1389,11 +1535,20 @@ impl Developer {
     pub fn provide_diffuse(&mut self, key: u64, width: usize, height: usize, planes: &[Vec<f32>; 3]) {
         let mut img = Image::new(width, height);
         DiffuseOp::finish(&mut img, planes);
-        self.diffused.retain(|(k, _)| *k != key);
-        self.diffused.push((key, img));
-        if self.diffused.len() > MAX_DIFFUSED {
-            self.diffused.remove(0);
-        }
+        self.keep_offloaded(key, Offloaded::Image(img));
+    }
+
+    /// An [`EqualizerJob`]'s values, equalized, for the next render to use.
+    pub fn provide_equalizer(&mut self, key: u64, width: usize, height: usize, values: &[[f32; 4]]) {
+        let mut img = Image::new(width, height);
+        equalizer::finish(&mut img, values);
+        self.keep_offloaded(key, Offloaded::Image(img));
+    }
+
+    /// A [`GlowStepJob`]'s patch (its `gpu.patch`, row by row), glowing, for the next
+    /// render to use.
+    pub fn provide_glow(&mut self, key: u64, patch: [usize; 4], values: Vec<Rgb>) {
+        self.keep_offloaded(key, Offloaded::Patch(patch, values));
     }
 
     /// The most recent slot's spatial image and the planes the point operations read.
@@ -2029,7 +2184,7 @@ fn detail_pass(
     drawn: &DrawnMasks,
     guide: &Image,
     inner: Region,
-    mut diffuse: impl FnMut(usize, &params::Diffuse, f32, &Image) -> Option<Image>,
+    mut offload: impl FnMut(usize, &Image, Option<&[f32]>) -> Offload,
 ) -> Option<DetailPass> {
     let mut step_masks = Vec::new();
     let mut sources: Vec<(String, SourceMask)> = Vec::new();
@@ -2059,25 +2214,43 @@ fn detail_pass(
         let source = values.as_deref().filter(|_| step.mask.as_ref().is_some_and(|m| step.op.source_mask(&m.mask)));
         if step.active {
             let before = values.as_ref().filter(|_| source.is_none()).map(|_| img.clone());
+            // The step's output: computed elsewhere, or here by `here`.
+            let mut run =
+                |input: Image, source: Option<&[f32]>, here: &dyn Fn(&mut Image)| match offload(i, &input, source) {
+                    Offload::Done(out) => Some(out),
+                    Offload::Here => {
+                        let mut out = input;
+                        here(&mut out);
+                        Some(out)
+                    }
+                    Offload::Stop => None,
+                };
             match step.op {
                 DetailOp::Equalizer { params, scale } => {
-                    equalizer::apply_in_frame(&mut img, &params, scale, plan.frame)
+                    img = run(img, None, &|img| equalizer::apply_in_frame(img, &params, scale, plan.frame))?;
                 }
-                DetailOp::Glow { params, scale } => GlowOp::new(&params, scale).apply_from(&mut img, origin, source),
+                DetailOp::Glow { params, scale } => {
+                    let op = GlowOp::new(&params, scale);
+                    img = run(img, source, &|img| op.apply_from(img, origin, source))?;
+                }
                 DetailOp::Grain { params, scale } => GrainOp::new(&params, scale).apply(&mut img, origin),
-                DetailOp::Diffuse { params, scale } => match source {
-                    // The masked part, diffused, over the rest: (1 − m)·in + D(m·in).
-                    Some(m) => {
-                        let mut input = img.clone();
-                        input.pixels.iter_mut().zip(m).for_each(|(p, m)| *p = p.map(|c| c * m));
-                        let mut out = diffuse(i, &params, scale, &input)?;
-                        out.pixels.iter_mut().zip(&img.pixels).zip(m).for_each(|((o, p), m)| {
-                            (0..3).for_each(|c| o[c] += (1.0 - m) * p[c]);
-                        });
-                        img = out;
+                DetailOp::Diffuse { params, scale } => {
+                    let op = DiffuseOp::new(&params, scale);
+                    let diffuse = |img: &mut Image| op.apply(img, origin);
+                    match source {
+                        // The masked part, diffused, over the rest: (1 − m)·in + D(m·in).
+                        Some(m) => {
+                            let mut input = img.clone();
+                            input.pixels.iter_mut().zip(m).for_each(|(p, m)| *p = p.map(|c| c * m));
+                            let mut out = run(input, None, &diffuse)?;
+                            out.pixels.iter_mut().zip(&img.pixels).zip(m).for_each(|((o, p), m)| {
+                                (0..3).for_each(|c| o[c] += (1.0 - m) * p[c]);
+                            });
+                            img = out;
+                        }
+                        None => img = run(img, None, &diffuse)?,
                     }
-                    None => img = diffuse(i, &params, scale, &img)?,
-                },
+                }
             }
             if let (Some(mut out), Some(m), Some(values)) = (before, step.mask.as_ref(), values.as_ref()) {
                 Blend::scene(&m.mask).mix_all(&mut out.pixels, &img.pixels, values);
@@ -2099,10 +2272,10 @@ fn detail_pass(
     Some(DetailPass { image: img, step_masks, sources })
 }
 
-/// Identifies the output of `plan`'s detail step `i` (a diffuse step): the geometry
+/// Identifies the output of `plan`'s detail step `i` (one computed elsewhere): the geometry
 /// stage's output it starts from, the render's frame and padded region, and the steps
 /// up to it (with their masks).
-fn diffuse_key(gkey: &GeometryKey, plan: &Plan, i: usize) -> u64 {
+fn step_key(gkey: &GeometryKey, plan: &Plan, i: usize) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     format!("{gkey:?} {:?} {:?} {:?}", plan.frame, plan.padded, &plan.steps[..=i]).hash(&mut h);

@@ -196,6 +196,11 @@ fn box_cols_rgb(src: &[Rgb], dst: &mut [Rgb], w: usize, h: usize, r: usize) {
     }
 }
 
+/// The radii of [`box_blur_rgb`]'s passes (each a row then a column running sum).
+pub(crate) fn box_passes(sigma: f32) -> Vec<usize> {
+    box_radii(sigma).into_iter().filter(|&r| r > 0).collect()
+}
+
 /// Radii of three box filters approximating a gaussian (Kovesi / "boxes for gauss").
 fn box_radii(sigma: f32) -> [usize; 3] {
     let n = 3.0;

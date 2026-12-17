@@ -1,5 +1,5 @@
 //! The developer caches the spatial stages by what they depend on (`GeometryKey`,
-//! `MasksKey`, `PointMasksKey`, `DetailKey`, `diffuse_key`) and the point operations by
+//! `MasksKey`, `PointMasksKey`, `DetailKey`, `step_key`) and the point operations by
 //! theirs (`PointOpsCache`). A parameter missing from its key leaves an edit without
 //! effect, or the worker pool rendering a stale spatial image.
 //!

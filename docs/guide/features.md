@@ -186,6 +186,8 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
   inpainting and softening.
 - Contrast equalizer: contrast and denoise by detail size.
 - Glow: bloom, halation and diffusion-filter looks.
+- With WebGPU, diffuse, the contrast equalizer and round glows run on the graphics card
+  too, and their sliders render the full-size image as you drag.
 - Film grain: black and white or colour, from the size, number and layers of the film's
   crystals (Ansel's model), sized against the photo (smaller exports show it scaled down)
   or the output (the same grain at every export size).

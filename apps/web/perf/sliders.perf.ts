@@ -11,7 +11,9 @@
  * (default: the golden Sony ARW, see scripts/fetch-golden-raws.sh), PERF_CPU_THROTTLE
  * slows the CPU down (default 1; budgets then don't apply), PERF_JSON writes the results
  * to a file, PERF_NO_BUDGETS only reports, PERF_GPU=off renders without the GPU
- * (roadmap 2.8: the pool and the developer alone), PERF_TRACE=regex traces the drags of
+ * (roadmap 2.8: the pool and the developer alone), WEBGPU=gpu lets Chromium use the
+ * machine's GPU for WebGPU (the spatial stages; without it headless Chromium has none),
+ * PERF_TRACE=regex traces the drags of
  * the scenarios it matches and prints the main thread's busiest events (self time),
  * PERF_PROFILE=regex profiles their JavaScript on an unminified build (busiest functions).
  */
@@ -342,7 +344,10 @@ if (!existsSync(raw)) {
 
 await build({ root, logLevel: 'warn', ...(process.env.PERF_PROFILE && { build: { minify: false } }) });
 const server = await preview({ root, logLevel: 'warn', preview: { port: 4179, strictPort: true } });
-const browser = await chromium.launch({ channel: 'chromium' });
+const browser = await chromium.launch({
+  channel: 'chromium',
+  args: process.env.WEBGPU === 'gpu' ? ['--enable-unsafe-webgpu'] : [],
+});
 const results: Awaited<ReturnType<typeof drag>>[] = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });

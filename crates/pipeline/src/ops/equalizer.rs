@@ -155,10 +155,12 @@ fn join(v: [f32; 4]) -> Rgb {
 /// edge weights.
 #[inline(always)]
 fn fast_exp_neg(x: f32) -> f32 {
-    const ONE: f32 = 0x3f80_0000 as f32;
-    const E: f32 = 0x402d_f854 as f32;
-    f32::from_bits((ONE - x * (E - ONE)).max(0.0) as u32)
+    f32::from_bits((EXP_ONE - x * (EXP_E - EXP_ONE)).max(0.0) as u32)
 }
+
+/// [`fast_exp_neg`]'s 1.0 and e, as the bits of an f32 read as numbers.
+const EXP_ONE: f32 = 0x3f80_0000 as f32;
+const EXP_E: f32 = 0x402d_f854 as f32;
 
 /// The edge-aware weighted average of five taps around `centre`.
 #[inline(always)]
@@ -261,6 +263,69 @@ fn equalize<const N: usize>(data: &mut [[f32; N]], width: usize, height: usize, 
             }
             fine.copy_from_slice(coarse);
         });
+    }
+}
+
+/// The module compiled for the GPU (roadmap 2.8, `develop/gpu/equalizer.ts`): the bands
+/// of [`equalize`] for both parts, run on [`prepare`]'s values and handed to [`finish`].
+/// The shader mirrors only `tap5`, `filter_rows`, `filter_columns` and the bands' update.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuEqualizer {
+    /// Up to the last band either part changes, finest first.
+    pub bands: Vec<GpuEqualizerBand>,
+    /// The B-spline's taps.
+    pub filter: [f32; 5],
+    /// `fast_exp_neg`'s 1.0 bits and slope, as floats: `[ONE, E − ONE]`.
+    pub exp: [f32; 2],
+}
+
+/// One band of a [`GpuEqualizer`]: luminance's and colour's settings, `[boost,
+/// threshold, sharpen, applied]` (`applied` 1 when the band changes that part).
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuEqualizerBand {
+    pub mult: u32,
+    pub luma: [f32; 4],
+    pub chroma: [f32; 4],
+}
+
+/// [`apply_in_frame`] for the GPU: what runs there, or None when the module changes nothing.
+pub fn gpu(p: &ContrastEqualizer, scale: f32, frame: (usize, usize)) -> Option<GpuEqualizer> {
+    if p.is_identity() {
+        return None;
+    }
+    let (luma, chroma) = bands(p, frame.0, frame.1, scale);
+    let last = |bands: &[Band]| bands.iter().rposition(|b| !b.is_identity());
+    let (last_l, last_c) = (last(&luma), last(&chroma));
+    let end = last_l.max(last_c).map_or(0, |l| l + 1);
+    let part = |b: &Band, last: Option<usize>, i: usize| {
+        let applied = last.is_some_and(|l| i <= l) && !b.is_identity();
+        [b.boost, b.threshold, b.sharpen, if applied { 1.0 } else { 0.0 }]
+    };
+    Some(GpuEqualizer {
+        bands: (0..end)
+            .map(|i| GpuEqualizerBand {
+                mult: 1 << i,
+                luma: part(&luma[i], last_l, i),
+                chroma: part(&chroma[i], last_c, i),
+            })
+            .collect(),
+        filter: FILTER,
+        exp: [EXP_ONE, EXP_E - EXP_ONE],
+    })
+}
+
+/// The values the bands work on, per pixel: log₂ luminance and the colour relative to it.
+pub fn prepare(img: &Image) -> Vec<[f32; 4]> {
+    img.pixels.iter().map(|&px| split(px)).collect()
+}
+
+/// [`prepare`]'s values, equalized, back into `img`.
+pub fn finish(img: &mut Image, values: &[[f32; 4]]) {
+    debug_assert_eq!(values.len(), img.pixels.len());
+    for (px, &v) in img.pixels.iter_mut().zip(values) {
+        *px = join(v);
     }
 }
 

@@ -24,6 +24,7 @@
     "test:phone": "node --test perf/phone.check.ts",
     "test:gpu": "node --test perf/gpu.check.ts",
     "test:gpu-diffuse": "node --test perf/gpuDiffuse.check.ts",
+    "test:gpu-detail": "node --test perf/gpuDetail.check.ts",
     "test:gpu-denoise": "node --test perf/gpuDenoise.check.ts"
   },
   "dependencies": {

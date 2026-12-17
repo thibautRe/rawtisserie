@@ -449,7 +449,49 @@ A tile of the golden Sony ARW (1536² and its margin), M3 Max (`test:gpu-denoise
 The photo has 12 tiles: the large model's denoising shows after ~11 s instead of ~95 s on
 the pool. In the developer (`/develop`), switching raw denoise on (quarter-multi, the
 default) showed the denoised photo after 3.8 s, model loading included, where the pool
-took ~19 s; refining took 18.9 s more.
+took ~19 s.
+
+### Contrast equalizer and glow on the GPU (2026-12-18)
+
+The third and fourth spatial stages in WebGPU compute (`develop/gpu/equalizer.ts`,
+`develop/gpu/glow.ts`), through the diffuse seam made generic: `next_detail_job` gives
+any detail step the caller can compute (with `gpu`, the equalizer's and round glows'
+too), and each kind has its `provide_*`. What's cheap and per pixel stays in Rust, so the
+shaders have no transcendental to mirror: the equalizer's job is its values after
+`split` (log₂ luminance, colour over it) and `join` runs on the way back; a glow's is the
+bright pass over the box it reaches and the image's pixels there, and comes back as
+that patch with the glow added. The shaders run each band's row and column passes (the
+equalizer: `tap5`'s edge-aware weights, the bands' soft threshold) and, for glow, the
+halved levels, the box blurs' running sums (one invocation a row, then a column,
+summing in order: slow for a GPU, but on levels a few hundred pixels wide) and the
+bilinear sums, octave after octave. Streaks and motion glows sum their turned grid in
+f64, which WGSL lacks: they stay on the CPU, as grain does.
+
+Before any WGSL, `tests/gpu_detail_jobs.rs` runs the jobs through the shaders' arithmetic
+written in Rust and requires the developer's render bit for bit (fitted, a region, a
+mask, a source mask): the descriptions hold everything. Then on SwiftShader the shaders
+give the CPU's bytes for every case of `test:gpu-detail`; on Metal a level off in under
+0.1 % of values, two where an equalizer and two glows stack.
+
+Natively the equalizer takes 64 ms at 2400×1600 and round glows 33 ms (475 and 175 ms
+at 24 MP), so they matter most where the frame is large: zoomed in, the equalizer's
+margin reaches hundreds of pixels around the view. Golden Sony ARW, M3 Max, whole
+renders at final quality (`test:gpu-detail` with `WEBGPU=gpu`):
+
+| case                                   | with the GPU | without |
+| -------------------------------------- | ------------ | ------- |
+| Equalizer, every curve (1800 px)       | 324 ms       | 639 ms  |
+| Equalizer and two glows (1800 px)      | 412 ms       | 741 ms  |
+| Equalizer and glow, zoomed in (region) | 721 ms       | 3.1 s   |
+| A glow preset alone (1800 px)          | ~300 ms      | ~300 ms |
+
+A glow alone gains nothing there: the rest of the render is most of it. Drags gain more:
+the developer rendered a glow drag as a draft on the CPU (854×569, 108 ms a frame, 9
+frames a second in `test:perf`), because its spatial image wasn't cached. Now, when the
+geometry is and the GPU takes every detail step left (`is_detail_offloadable`), the
+worker renders it full size: steps on the GPU, then the point pass there. The same drag
+runs at 1196×797, 41 ms a frame (23 frames a second). `npm run test:perf` takes
+`WEBGPU=gpu` for this; without it headless Chromium has no WebGPU.
 
 ## How to measure
 

@@ -105,6 +105,99 @@ impl DiffuseJob {
     }
 }
 
+/// A detail step to compute elsewhere (`Developer.nextDetailJob`): a diffuse step
+/// (`takeDiffuse`), or for the GPU a contrast equalizer's (`develop/gpu/equalizer.ts`)
+/// or a glow's (`develop/gpu/glow.ts`).
+#[wasm_bindgen]
+pub struct DetailJob {
+    inner: Option<pipeline::DetailJob>,
+}
+
+#[wasm_bindgen]
+impl DetailJob {
+    /// `diffuse`, `equalizer` or `glow` (empty once the diffuse step was taken).
+    #[wasm_bindgen(getter)]
+    pub fn kind(&self) -> String {
+        match &self.inner {
+            Some(pipeline::DetailJob::Diffuse(_)) => "diffuse",
+            Some(pipeline::DetailJob::Equalizer(_)) => "equalizer",
+            Some(pipeline::DetailJob::Glow(_)) => "glow",
+            None => "",
+        }
+        .into()
+    }
+
+    /// For the `provide*` methods (a u64, as a decimal string).
+    #[wasm_bindgen(getter)]
+    pub fn key(&self) -> String {
+        self.inner.as_ref().map_or(0, |j| j.key()).to_string()
+    }
+
+    /// A diffuse step's job, taken out of this one.
+    #[wasm_bindgen(js_name = takeDiffuse)]
+    pub fn take_diffuse(&mut self) -> Option<DiffuseJob> {
+        match self.inner.take() {
+            Some(pipeline::DetailJob::Diffuse(inner)) => Some(DiffuseJob { inner }),
+            other => {
+                self.inner = other;
+                None
+            }
+        }
+    }
+
+    /// The step's input size (an equalizer's), or its patch's (a glow's).
+    #[wasm_bindgen(getter)]
+    pub fn width(&self) -> u32 {
+        match &self.inner {
+            Some(pipeline::DetailJob::Diffuse(j)) => j.width as u32,
+            Some(pipeline::DetailJob::Equalizer(j)) => j.width as u32,
+            Some(pipeline::DetailJob::Glow(j)) => (j.job.gpu.patch[2] - j.job.gpu.patch[0]) as u32,
+            None => 0,
+        }
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn height(&self) -> u32 {
+        match &self.inner {
+            Some(pipeline::DetailJob::Diffuse(j)) => j.height as u32,
+            Some(pipeline::DetailJob::Equalizer(j)) => j.height as u32,
+            Some(pipeline::DetailJob::Glow(j)) => (j.job.gpu.patch[3] - j.job.gpu.patch[1]) as u32,
+            None => 0,
+        }
+    }
+
+    /// The step compiled for the GPU, as JSON: `GpuEqualizer` or `GpuGlow`.
+    #[wasm_bindgen(getter)]
+    pub fn gpu(&self) -> String {
+        match &self.inner {
+            Some(pipeline::DetailJob::Equalizer(j)) => serde_json::to_string(&j.gpu),
+            Some(pipeline::DetailJob::Glow(j)) => serde_json::to_string(&j.job.gpu),
+            _ => Ok(String::new()),
+        }
+        .expect("serialises")
+    }
+
+    /// An equalizer's values (4 a pixel: log₂ luminance, then colour), or a glow's patch
+    /// (3 a pixel, RGB), taken out of the job.
+    #[wasm_bindgen(js_name = takeValues)]
+    pub fn take_values(&mut self) -> Vec<f32> {
+        match &mut self.inner {
+            Some(pipeline::DetailJob::Equalizer(j)) => std::mem::take(&mut j.values).into_flattened(),
+            Some(pipeline::DetailJob::Glow(j)) => std::mem::take(&mut j.job.patch).into_flattened(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// A glow's bright pass (3 a pixel, `gpu.width × gpu.height`), taken out of the job.
+    #[wasm_bindgen(js_name = takeBright)]
+    pub fn take_bright(&mut self) -> Vec<f32> {
+        match &mut self.inner {
+            Some(pipeline::DetailJob::Glow(j)) => std::mem::take(&mut j.job.bright).into_flattened(),
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// Diffuse one channel of a `DiffuseJob` (its `params`, `scale`, size and `mask`): the
 /// same as the developer would.
 #[wasm_bindgen(js_name = diffusePlane)]
@@ -676,9 +769,67 @@ impl Developer {
         Ok(self.inner.is_spatial_image_cached(&params, render_size(max_width, max_height, region)?))
     }
 
+    /// Whether the geometry is cached and every detail step left could run on the GPU
+    /// (`Developer::is_detail_offloadable`): a drag then renders full size.
+    #[wasm_bindgen(js_name = isDetailOffloadable)]
+    pub fn is_detail_offloadable(
+        &self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+    ) -> Result<bool, JsError> {
+        let params = EditParams::from_json(params_json).map_err(js_err)?;
+        Ok(self.inner.is_detail_offloadable(&params, render_size(max_width, max_height, region)?))
+    }
+
     /// The next diffuse step a render of these parameters (and region, as for `render`)
     /// would compute, to diffuse its channels on other workers (`diffusePlane`) and hand
     /// back with `provideDiffuse`; undefined when there's none left to compute.
+    /// The next detail step a render would compute (`Developer::next_detail_job`): with
+    /// `gpu`, the contrast equalizer's and glows too.
+    #[wasm_bindgen(js_name = nextDetailJob)]
+    pub fn next_detail_job(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+        gpu: bool,
+    ) -> Result<Option<DetailJob>, JsError> {
+        let params = EditParams::from_json(params_json).map_err(js_err)?;
+        Ok(self
+            .inner
+            .next_detail_job(&params, render_size(max_width, max_height, region)?, gpu)
+            .map(|inner| DetailJob { inner: Some(inner) }))
+    }
+
+    /// An equalizer `DetailJob`'s values, equalized (4 a pixel), for the next render.
+    #[wasm_bindgen(js_name = provideEqualizer)]
+    pub fn provide_equalizer(&mut self, key: &str, width: u32, height: u32, values: Vec<f32>) -> Result<(), JsError> {
+        let key: u64 = key.parse().map_err(js_err)?;
+        if values.len() != width as usize * height as usize * 4 {
+            return Err(JsError::new("4 values a pixel"));
+        }
+        let values = values.as_chunks::<4>().0;
+        self.inner.provide_equalizer(key, width as usize, height as usize, values);
+        Ok(())
+    }
+
+    /// A glow `DetailJob`'s patch (`patch`: its `gpu.patch`, `[x0, y0, x1, y1]`), glowing
+    /// (3 a pixel), for the next render.
+    #[wasm_bindgen(js_name = provideGlow)]
+    pub fn provide_glow(&mut self, key: &str, patch: Vec<u32>, values: Vec<f32>) -> Result<(), JsError> {
+        let key: u64 = key.parse().map_err(js_err)?;
+        let [x0, y0, x1, y1] = <[u32; 4]>::try_from(patch).map_err(|_| JsError::new("a patch is 4 numbers"))?;
+        if x1 < x0 || y1 < y0 || values.len() != (x1 - x0) as usize * (y1 - y0) as usize * 3 {
+            return Err(JsError::new("3 values a pixel of the patch"));
+        }
+        let values = values.as_chunks::<3>().0.to_vec();
+        self.inner.provide_glow(key, [x0, y0, x1, y1].map(|v| v as usize), values);
+        Ok(())
+    }
+
     #[wasm_bindgen(js_name = nextDiffuseJob)]
     pub fn next_diffuse_job(
         &mut self,

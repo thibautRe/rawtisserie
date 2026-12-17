@@ -375,18 +375,25 @@ documentation site) are in docs/guide/.
   changes. So the
   spatial cache keys must be complete (see above), or the pool renders a stale image.
   `PointRenderer` must give exactly what `Developer::render` does (`tests/point_strips.rs`).
-  Point-op caches live in `PointOpsCache`, shared by both. Diffuse steps are split by
-  channel across the pool too: before a render the pipeline worker takes
-  `Developer::next_diffuse_job`s and hands back their planes (`provide_diffuse`), which
-  the render then uses. They're matched by `diffuse_key` (geometry key, frame, padded
-  region, steps up to it): it must cover everything a diffuse step's input depends on,
-  or a render picks up a stale one. `tests/diffuse_jobs.rs` checks it's the same render.
-  The GPU takes them first (WebGPU compute, `develop/gpu/diffuse.ts`, roadmap 2.8): its
-  shaders mirror `decompose` and `Kernels::chunk` from `DiffuseOp::gpu`'s coefficients, so
-  a change to diffuse's per-pixel arithmetic changes them too (`test:gpu-diffuse` in
-  `apps/web`: identical on SwiftShader). Its outputs are used as they are, exports
-  included: a level off at most on a GPU that fuses multiply-adds, which no photo shows
-  (the same goes for every GPU stage: the server may run them too, once it has a GPU). Pool size is capped at 4: more
+  Point-op caches live in `PointOpsCache`, shared by both. Detail steps can be computed
+  elsewhere: before a render the pipeline worker takes `Developer::next_detail_job`s and
+  hands back their outputs (`provide_diffuse`, `provide_equalizer`, `provide_glow`),
+  which the render then uses. They're matched by `step_key` (geometry key, frame, padded
+  region, steps up to it): it must cover everything a step's input depends on, or a
+  render picks up a stale one. Diffuse steps go to the pool split by channel without a
+  GPU (`tests/diffuse_jobs.rs` checks it's the same render). With `gpu`, the GPU takes
+  them first (WebGPU compute, roadmap 2.8: `develop/gpu/diffuse.ts`), and the contrast
+  equalizer's and round glows' too (`gpu/equalizer.ts`, `gpu/glow.ts`; streaks and motion
+  glows sum in f64 and stay on the CPU, as grain does). Their shaders mirror only the
+  per-pixel arithmetic, from what Rust compiles (`DiffuseOp::gpu`, `equalizer::gpu`,
+  `GlowOp::gpu`): a change to that arithmetic changes them too.
+  `tests/gpu_detail_jobs.rs` runs the equalizer's and glow's shaders written in Rust and
+  requires the developer's render; `test:gpu-diffuse` and `test:gpu-detail` in
+  `apps/web` require the CPU's bytes on SwiftShader. Their outputs are used as they are,
+  exports included: a level off at most on a GPU that fuses multiply-adds (two where
+  steps stack), which no photo shows (the same goes for every GPU stage: the server may
+  run them too, once it has a GPU). A drag whose detail steps the GPU all takes, the
+  geometry cached (`is_detail_offloadable`), renders full size rather than a draft. Pool size is capped at 4: more
   workers starve the main thread on hyperthreaded laptops. Findings and dead ends are in
   `docs/PERFORMANCE.md`; read it before another performance pass.
 - The point pass also runs on the GPU (roadmap 2.8, `develop/gpu/`), ahead of the pool,

@@ -262,7 +262,7 @@ impl Developer {
         {
             self.photo = photo;
             self.release_cache();
-            self.diffused.clear();
+            self.offloaded.clear();
         }
     }
 
