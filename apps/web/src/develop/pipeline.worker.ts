@@ -38,6 +38,7 @@ import { computeScope, srgbSamples } from './scopes.ts';
 import { type DisplaySpace, imageColorSpace } from './displaySpace.ts';
 import type { Engine } from './gpu/allowed.ts';
 import { GpuPointPass } from './gpu/gpuPointPass.ts';
+import { GpuDiffuser, type GpuDiffuseStep } from './gpu/diffuse.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -56,6 +57,13 @@ const livePool = () => (pool?.ready ? pool : null);
  */
 const gpu = self.name === 'export' ? null : GpuPointPass.create();
 const liveGpu = () => (gpu?.usable ? gpu : null);
+/**
+ * Diffuse steps on the GPU (WebGPU compute, roadmap 2.8), tried before the pool: null
+ * without WebGPU, once it failed, and in export workers. Its outputs are within a level
+ * of the CPU's, so they're handed over as inexact: on screen only.
+ */
+let gpuDiffuser: Promise<GpuDiffuser | null> =
+  self.name === 'export' ? Promise.resolve(null) : GpuDiffuser.create().catch(() => null);
 
 const post = (msg: WorkerResponse, transfer: Transferable[] = []) => self.postMessage(msg, transfer);
 
@@ -71,23 +79,41 @@ const toBitmap = (data: Uint8Array, width: number, height: number, space: Displa
   );
 
 /**
- * Before a render, have the pool diffuse the channels of its uncached diffuse steps in
- * parallel (the developer would do them one after the other): the render then uses them.
+ * Before a render, have the GPU diffuse its uncached diffuse steps (`allowGpu`), or else
+ * the pool their channels in parallel (the developer would do them one after the
+ * other): the render then uses them.
  */
 async function offloadDiffuse(
   dev: Developer,
   params: string,
   maxWidth: number,
   maxHeight: number,
-  region?: Uint32Array,
+  region: Uint32Array | undefined,
+  allowGpu: boolean,
 ) {
+  const diffuser = allowGpu ? await gpuDiffuser : null;
   const pool = livePool();
-  if (!pool) return;
+  if (!diffuser && !pool) return;
   // Each job is one diffuse step; a recipe rarely has more than a couple.
   for (let i = 0; i < 16; i++) {
     const job = dev.nextDiffuseJob(params, maxWidth, maxHeight, region);
     if (!job) return;
     try {
+      if (diffuser?.usable && diffuser.fits(job.width * job.height)) {
+        const step = JSON.parse(job.gpu) as GpuDiffuseStep;
+        const planes = [0, 1, 2].map((c) => job.takePlane(c));
+        try {
+          const [red, green, blue] = await diffuser.run(step, job.width, job.height, planes, job.mask);
+          dev.provideDiffuse(job.key, job.width, job.height, red!, green!, blue!, false);
+          continue;
+        } catch (err) {
+          // Not again: the pool (or the developer) takes diffuse steps from now on.
+          console.warn('Diffusing on the GPU failed', err);
+          gpuDiffuser = Promise.resolve(null);
+          return;
+        }
+      }
+      if (!pool) return;
       const [red, green, blue] = await pool.diffuse(job);
       dev.provideDiffuse(job.key, job.width, job.height, red, green, blue);
     } catch (err) {
@@ -681,7 +707,7 @@ async function handle(msg: WorkerRequest) {
       const frame =
         (pool || gpu) && (!isDraft || upgrade)
           ? await (async () => {
-              await offloadDiffuse(developer!, params, full.width, full.height, full.region);
+              await offloadDiffuse(developer!, params, full.width, full.height, full.region, msg.gpu);
               // The overlays that read an instance's input: the GPU paints them over its
               // frame when it can. Unless another recipe's overlays go on it (a compared
               // render), it draws the frame into a bitmap, clipping and all: it never
@@ -735,7 +761,7 @@ async function handle(msg: WorkerRequest) {
       // after those of another recipe.
       const split = (painted && !!msg.scope) || !!fromRecipe;
       const overlays = split ? '{}' : JSON.stringify(o);
-      await offloadDiffuse(developer, params, msg.maxWidth, msg.maxHeight, region);
+      await offloadDiffuse(developer, params, msg.maxWidth, msg.maxHeight, region, msg.gpu);
       const img = developer.render(params, msg.maxWidth, msg.maxHeight, overlays, region);
       const { width, height } = img;
       const data = img.takeData();

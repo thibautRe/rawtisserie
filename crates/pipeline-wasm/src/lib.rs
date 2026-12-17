@@ -91,6 +91,13 @@ impl DiffuseJob {
         Ok(std::mem::take(plane))
     }
 
+    /// The step compiled for the GPU (`GpuDiffuse`, JSON): `develop/gpu/diffuse.ts`.
+    #[wasm_bindgen(getter)]
+    pub fn gpu(&self) -> String {
+        let op = pipeline::ops::diffuse::DiffuseOp::new(&self.inner.params, self.inner.scale);
+        serde_json::to_string(&op.gpu()).expect("serialises")
+    }
+
     /// The inpainting mask (1 inside), if the step has one.
     #[wasm_bindgen(getter)]
     pub fn mask(&self) -> Option<Vec<u8>> {
@@ -117,6 +124,14 @@ pub fn diffuse_plane(
     let mask: Option<Vec<bool>> = mask.map(|m| m.into_iter().map(|v| v != 0).collect());
     pipeline::ops::diffuse::DiffuseOp::new(&params, scale).diffuse_plane(&mut plane, mask.as_deref(), width, height);
     Ok(plane)
+}
+
+/// A diffuse step's parameters (`Diffuse`, JSON) at `scale`, compiled for the GPU
+/// (`GpuDiffuse`, JSON), as `DiffuseJob.gpu`: for the parity check.
+#[wasm_bindgen(js_name = diffuseGpu)]
+pub fn diffuse_gpu(params_json: &str, scale: f32) -> Result<String, JsError> {
+    let params: pipeline::params::Diffuse = serde_json::from_str(params_json).map_err(js_err)?;
+    Ok(serde_json::to_string(&pipeline::ops::diffuse::DiffuseOp::new(&params, scale).gpu()).expect("serialises"))
 }
 
 /// What a stored denoised photo for this recipe is named by (`DenoiseKey::name`), or
@@ -604,7 +619,9 @@ impl Developer {
             .map(|inner| DiffuseJob { inner }))
     }
 
-    /// A `DiffuseJob`'s three planes, diffused, for the next render to use.
+    /// A `DiffuseJob`'s three planes, diffused, for the next render to use. `exact`
+    /// (the default) if diffused by `diffusePlane`; false for the GPU's, which only
+    /// interactive renders use (`Developer::spatial_for`).
     #[wasm_bindgen(js_name = provideDiffuse)]
     pub fn provide_diffuse(
         &mut self,
@@ -614,13 +631,15 @@ impl Developer {
         red: Vec<f32>,
         green: Vec<f32>,
         blue: Vec<f32>,
+        exact: Option<bool>,
     ) -> Result<(), JsError> {
         let key: u64 = key.parse().map_err(js_err)?;
         let n = width as usize * height as usize;
         if [&red, &green, &blue].iter().any(|p| p.len() != n) {
             return Err(JsError::new("a plane has width × height values"));
         }
-        self.inner.provide_diffuse(key, width as usize, height as usize, &[red, green, blue]);
+        let exact = exact.unwrap_or(true);
+        self.inner.provide_diffuse(key, width as usize, height as usize, &[red, green, blue], exact);
         Ok(())
     }
 

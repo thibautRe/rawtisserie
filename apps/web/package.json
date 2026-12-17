@@ -22,7 +22,8 @@
     "test:shapes": "node --test perf/shapes.check.ts",
     "test:landing": "node --test perf/landing.check.ts",
     "test:phone": "node --test perf/phone.check.ts",
-    "test:gpu": "node --test perf/gpu.check.ts"
+    "test:gpu": "node --test perf/gpu.check.ts",
+    "test:gpu-diffuse": "node --test perf/gpuDiffuse.check.ts"
   },
   "dependencies": {
     "@chakra-ui/react": "^3.37.0",

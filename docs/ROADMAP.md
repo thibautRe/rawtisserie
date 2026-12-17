@@ -266,10 +266,37 @@ The plan:
    included) every frame; drafts remain for spatial edits. Measure an integrated GPU (the
    i9 laptop's) and a phone, and Firefox, before the pool loses its point work.
 
-Later, its own item: the spatial stages (diffuse, equalizer, glow, demosaic, raw
-denoise) in WebGPU compute, starting with diffuse (seconds per render). Upstream has
-OpenCL kernels for them to port from; iterated float sums won't match the CPU's bytes,
-so it would be for display only, exports staying on the CPU.
+Then the spatial stages (diffuse, equalizer, glow, demosaic, raw denoise) in WebGPU
+compute, for display only: exports stay on the CPU.
+
+> **Diffuse** done 2026-12-17 ([PERFORMANCE.md](PERFORMANCE.md#diffuse-on-the-gpu-2026-12-17)):
+> the pipeline worker runs diffuse steps on the GPU (`develop/gpu/diffuse.ts`) before the
+> pool, through the pool's seam (`next_diffuse_job`/`provide_diffuse`): "Add local
+> contrast" 439 → 38 ms in the developer, presets 10–100× faster than a wasm thread.
+> Iterated float sums do match: identical on SwiftShader, within a level on Metal (two
+> for 50 iterations). Its outputs are marked inexact, and exports, final renders and
+> measures (`Developer::spatial_for`) diffuse again on the CPU. `npm run test:gpu-diffuse`.
+
+Next, decided so far:
+
+- **A seam per stage, not a GPU pipeline yet.** Each stage takes its input from the
+  developer and hands back its output (`next_*_job` → GPU → `provide_*`, marked inexact),
+  like diffuse: no texture sharing between WebGPU and the WebGL point pass, and the
+  caches, regions and masks stay the developer's. A readback per stage costs a few ms
+  next to seconds of CPU. Only once several stages are on the GPU does keeping the
+  image there (and moving the point pass to WebGPU) pay.
+- **Raw denoise** (M) next: the heaviest stage, and already tiled with a seam (`next_denoise_tile`/`provide_denoise_tile`); its 3×3 convolutions
+  are plain compute. Its tiles are on a fixed grid, so the GPU's can be swapped in tile by
+  tile. The denoised photo is kept by the page (`keepDenoised`) and exports read it: an
+  inexact one must not be kept, or exports must denoise again.
+- **Equalizer and glow** (M each): a generic `next_detail_job` for any detail step, the
+  diffuse one becoming a case of it. The equalizer's edge-aware à-trous is per pixel, like
+  diffuse; glow's blur is separable. Both make zoomed-in regions slow today (the
+  equalizer's margin).
+- **Demosaic** (L): RCD and Markesteijn keep upstream's index arithmetic, and the base
+  feeds every cache; least gain per work while bases are binned for the screen. Last.
+- With spatial stages at tens of ms, spatial sliders can render at full size while
+  dragged instead of drafts (step 3's measures first).
 
 Still open: what a tagged `<img>` of still frames (PNG with a P3 profile) would give
 Firefox meanwhile (decided against for now: encoding is slow).

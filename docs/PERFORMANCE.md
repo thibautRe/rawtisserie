@@ -357,6 +357,51 @@ function's intermediate values to an `RGBA32F` target and compare them with the 
 arithmetic emulated in JavaScript (`Math.fround` after each operation is exact for
 `+ - * /` and `sqrt`): it points at the operation in one run.
 
+### Diffuse on the GPU (2026-12-17)
+
+The first spatial stage on the GPU, in WebGPU compute (`develop/gpu/diffuse.ts`). It
+takes the seam the pool already had: `Developer::next_diffuse_job` gives a step's
+prepared planes, and `provide_diffuse` takes them back diffused. Rust compiles the step
+(`DiffuseOp::gpu`: the bands' coefficients, the filter, `fast_exp`'s constants); three
+shaders mirror `decompose`'s column and row passes and `Kernels::chunk`, in its order,
+with the squared ratios summed inline rather than as a plane. One channel at a time
+through the same buffers (the plane, the column pass, the low pass ping-ponged, a detail
+band per scale), one submission per iteration (a long command buffer can trip a GPU's
+watchdog), read back once at the end with `mapAsync`.
+
+On SwiftShader the diffused values are the CPU's bit for bit, for every built-in preset,
+iterations and all: the expectation that iterated float sums couldn't match was wrong.
+On Metal, which fuses multiply-adds, renders are at most a level off (two for the 50
+iterations of "Simulate line drawing") in under 0.03 % of values. So its outputs are
+handed over as inexact (`provide_diffuse(…, exact: false)`): interactive renders use them,
+while `Developer::spatial_for(…, exact: true)` (final renders, exports, filmic's
+auto-tune, illuminant detection) diffuses again on the CPU rather than use them, and drops
+the planes measured on them. `npm run test:gpu-diffuse` checks both, and that handing the
+CPU's own planes over changes nothing.
+
+Each preset at 1344×896 on the golden Sony ARW (`test:gpu-diffuse` with `WEBGPU=gpu`),
+M3 Max: the GPU against one wasm thread (the pool splits a step's three channels over
+three):
+
+| preset                 | iterations, bands | GPU    | CPU, one thread |
+| ---------------------- | ----------------- | ------ | --------------- |
+| Sharpen demosaicing AA | 1, 2              | 9 ms   | 107 ms          |
+| Lens deblur: medium    | 16, 3             | 21 ms  | 1.6 s           |
+| Add local contrast     | 10, 9             | 35 ms  | 3.3 s           |
+| Dehaze                 | 10, 8             | 32 ms  | 2.7 s           |
+| Denoise: coarse        | 32, 3             | 34 ms  | 2.9 s           |
+| Simulate line drawing  | 50, 6             | 108 ms | 11.7 s          |
+
+In the developer (`/develop`, 1600×1000 window), applying "Add local contrast" diffused
+the fitted render's step (890×753) in 38 ms on the GPU and 439 ms on the pool; the draft
+before it in 116 ms (the first job, pipelines compiling: they're now compiled when the
+worker starts) and 809 ms.
+
+When comparing renders, compare at final quality (`renderFinal`): interactive renders
+take filmic exactly on its settings' first render and through its 3D table after, so two
+developers that rendered different things before can differ by a level, and at
+saturated colours by more (16 levels on a few pixels of the golden photo).
+
 ## How to measure
 
 - Native: `cargo run --release --example bench -- photo.ARW 2400`. It's noisy on a

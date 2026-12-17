@@ -380,7 +380,13 @@ documentation site) are in docs/guide/.
   `Developer::next_diffuse_job`s and hands back their planes (`provide_diffuse`), which
   the render then uses. They're matched by `diffuse_key` (geometry key, frame, padded
   region, steps up to it): it must cover everything a diffuse step's input depends on,
-  or a render picks up a stale one. `tests/diffuse_jobs.rs` checks it's the same render. Pool size is capped at 4: more
+  or a render picks up a stale one. `tests/diffuse_jobs.rs` checks it's the same render.
+  The GPU takes them first (WebGPU compute, `develop/gpu/diffuse.ts`, roadmap 2.8): its
+  shaders mirror `decompose` and `Kernels::chunk` from `DiffuseOp::gpu`'s coefficients, so
+  a change to diffuse's per-pixel arithmetic changes them too (`test:gpu-diffuse` in
+  `apps/web`: identical on SwiftShader). Its outputs are handed over inexact
+  (`provide_diffuse`'s `exact`): what must be exact (exports, final renders, measures)
+  reads `Developer::spatial_for(…, true)`, which diffuses again, and so must a new one. Pool size is capped at 4: more
   workers starve the main thread on hyperthreaded laptops. Findings and dead ends are in
   `docs/PERFORMANCE.md`; read it before another performance pass.
 - The point pass also runs on the GPU (roadmap 2.8, `develop/gpu/`), ahead of the pool,

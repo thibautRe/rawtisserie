@@ -102,11 +102,13 @@ fn num_steps_to_reach_equivalent_sigma(sigma_filter: f32, sigma_final: f32) -> u
     s + 1
 }
 
+/// [`fast_exp`]'s constants: 1.0's bits, and e's.
+const I1: i32 = 0x3f80_0000;
+const I2: i32 = 0x402D_F854;
+
 /// Ansel's `dt_fast_expf`: meant for [-100, 0], about -0.06 off at 0.
 #[inline(always)]
 fn fast_exp(x: f32) -> f32 {
-    const I1: i32 = 0x3f80_0000;
-    const I2: i32 = 0x402D_F854;
     // Below -94 the result is 0 either way; clamping first keeps the conversion in range
     // (and NaN out), so it needs no saturation and vectorises.
     let y = I1 as f32 + x.max(-100.0) * (I2 - I1) as f32;
@@ -162,6 +164,31 @@ impl DiffuseOp {
     /// Whether the module changes the image.
     pub fn active(&self) -> bool {
         self.active
+    }
+
+    /// What a GPU needs to run [`diffuse_plane`](Self::diffuse_plane) (roadmap 2.8,
+    /// `develop/gpu/diffuse.ts`): every coefficient compiled here, so the shader mirrors
+    /// only the per-pixel arithmetic of `decompose` and `Kernels::chunk`.
+    pub fn gpu(&self) -> GpuDiffuse {
+        GpuDiffuse {
+            iterations: if self.active { self.iterations } else { 0 },
+            bands: self
+                .bands
+                .iter()
+                .map(|b| GpuBand {
+                    mult: b.mult as u32,
+                    abcd: b.abcd,
+                    strength: b.strength,
+                    regularization: b.regularization,
+                })
+                .collect(),
+            anisotropy: self.anisotropy,
+            isotropic: self.isotropic,
+            gradient: self.gradient,
+            variance_threshold: self.variance_threshold,
+            filter: FILTER,
+            exp: [I1 as f32, (I2 - I1) as f32],
+        }
     }
 
     /// How far around each pixel, in output pixels, a region render must develop for its
@@ -584,6 +611,34 @@ fn add_anisotropic<const GRADIENT: bool>(
         let d = 0.5 * a01 * cross[i] + a11 * vertical[i] + a00 * horizontal[i] - 2.0 * (a00 + a11) * center[i];
         update[i] += speed * d;
     }
+}
+
+/// A compiled diffuse step for the GPU ([`DiffuseOp::gpu`]).
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuDiffuse {
+    /// 0 when the step does nothing.
+    pub iterations: usize,
+    /// Finest first.
+    pub bands: Vec<GpuBand>,
+    pub anisotropy: [f32; 4],
+    pub isotropic: [f32; 4],
+    pub gradient: [f32; 4],
+    pub variance_threshold: f32,
+    /// The B-spline's taps.
+    pub filter: [f32; 5],
+    /// `fast_exp`'s 1.0 bits and its slope, as floats: `[I1, I2 − I1]`.
+    pub exp: [f32; 2],
+}
+
+/// One band of a [`GpuDiffuse`].
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuBand {
+    pub mult: u32,
+    pub abcd: [f32; 4],
+    pub strength: f32,
+    pub regularization: f32,
 }
 
 /// An image's channels as [`DiffuseOp`] works on them, and its inpainting mask.

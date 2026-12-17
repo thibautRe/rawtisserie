@@ -26,7 +26,7 @@ fn render_with_jobs(dev: &mut Developer, p: &EditParams, size: RenderSize) -> (V
         for plane in job.planes.planes.iter_mut().rev() {
             op.diffuse_plane(plane, job.planes.mask.as_deref(), job.width, job.height);
         }
-        dev.provide_diffuse(job.key, job.width, job.height, &job.planes.planes);
+        dev.provide_diffuse(job.key, job.width, job.height, &job.planes.planes, true);
         assert!(jobs < 10, "jobs never run out");
     }
     (dev.render(p, size, Quality::Final).data, jobs)
@@ -80,4 +80,23 @@ fn no_jobs_without_diffuse() {
     let mut dev = developer();
     let p = EditParams::default_for(dev.metadata());
     assert!(dev.next_diffuse_job(&p, RenderSize::fit(600, 600)).is_none());
+}
+
+/// The GPU's diffuse outputs (within a level of the CPU's) are for display: interactive
+/// renders use them, final renders (exports, the library's) and measures never do.
+#[test]
+fn inexact_outputs_stay_on_screen() {
+    let mut p = EditParams::default_for(developer().metadata());
+    p.add(Diffuse { iterations: 3.0, radius: 8.0, ..Diffuse::default() });
+    let size = RenderSize::fit(900, 900);
+    let want = developer().render(&p, size, Quality::Final).data;
+    let mut dev = developer();
+    let job = dev.next_diffuse_job(&p, size).expect("a job");
+    // Visibly not what the developer computes: a stand-in for the GPU's planes.
+    let planes = job.planes.planes.clone().map(|plane| plane.iter().map(|v| v * 0.5).collect());
+    dev.provide_diffuse(job.key, job.width, job.height, &planes, false);
+    assert!(dev.render(&p, size, Quality::Interactive).data != developer().render(&p, size, Quality::Interactive).data);
+    assert!(dev.render(&p, size, Quality::Final).data == want, "a final render used the inexact output");
+    // Back on screen, the exact image is kept: nothing to diffuse again.
+    assert!(dev.next_diffuse_job(&p, size).is_none());
 }
