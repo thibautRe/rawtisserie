@@ -126,6 +126,7 @@ import { useElementSize } from '../lib/useElementSize.ts';
 import { useZoom } from './useZoom.ts';
 import { ImportNotice } from './ImportNotice.tsx';
 import { ZEN_HIDE, ZenButton, useZen } from './zen.tsx';
+import { useDisplaySpace } from './displaySpace.ts';
 import { commandLabel } from '../lib/keys.ts';
 import { Toolbar } from './DeveloperToolbar.tsx';
 import { SpeedEditBar } from './SpeedEdit.tsx';
@@ -712,6 +713,8 @@ export function DeveloperView({
     () => (comparison && targetRecipe ? compareRecipe(targetRecipe, committed) : null),
     [comparison, targetRecipe, committedFraming], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  // Its renders are for this space: chosen in the status bar, or the screen moved to.
+  const displaySpace = useDisplaySpace();
   const job = useMemo(() => {
     const inset = 2 * (margin + frameWidth);
     const width = Math.min(MAX_PREVIEW, Math.floor((pane.width - inset) * dpr));
@@ -727,8 +730,9 @@ export function DeveloperView({
       toneRange: comparing || framing ? null : rangeOverlay,
     };
     return { params: fitEffective, width, height, scale, overlays, scope: scopeRequest };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`: render again once denoised or high-res.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `displaySpace`: render again once denoised or high-res, or for another space.
   }, [
+    displaySpace,
     denoisedRenders,
     fastShown,
     fitEffective,
@@ -804,8 +808,8 @@ export function DeveloperView({
         },
         compare: true,
       },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`: render again once denoised or high-res.
-    [compareParams, job.width, job.height, clipping, dpr, denoisedRenders, fastShown, comparedOverlays],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `displaySpace`: render again once denoised or high-res, or for another space.
+    [compareParams, job.width, job.height, clipping, dpr, denoisedRenders, fastShown, comparedOverlays, displaySpace],
   );
   const { frame: compareFrame, pending: comparePending } = useRenderLoop(renderer, compareJob, (f) =>
     drawBitmap(compareCanvas.current, f.image),
@@ -851,6 +855,7 @@ export function DeveloperView({
     dpr,
   };
   const layout = zoomLayout.current;
+  /* eslint-disable react-hooks/exhaustive-deps -- by layout's value; `fastShown`, `displaySpace`: render again once high-res, or for another space. */
   const regionJob = useMemo(() => {
     const visible = layout && visibleRegion(layout, zoom);
     if (!zoom || !visible) return null;
@@ -868,7 +873,20 @@ export function DeveloperView({
       toneRange: comparing || framing ? null : rangeOverlay,
     };
     return { params: effective, width, height, region, scale, overlays };
-  }, [zoom, JSON.stringify(layout), effective, live, dpr, clipping, maskOverlay, toneOverlay, rangeOverlay, fastShown]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [
+    zoom,
+    JSON.stringify(layout),
+    effective,
+    live,
+    dpr,
+    clipping,
+    maskOverlay,
+    toneOverlay,
+    rangeOverlay,
+    fastShown,
+    displaySpace,
+  ]);
+  /* eslint-enable react-hooks/exhaustive-deps */
   const {
     frame: regionFrame,
     pending: regionPending,
@@ -887,7 +905,7 @@ export function DeveloperView({
       ...comparedOverlays,
     };
     return { params: compareParams, width, height, region, scale: 1, overlays, compare: true };
-  }, [zoom, JSON.stringify(layout), compareParams, dpr, clipping, comparedOverlays, fastShown]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [zoom, JSON.stringify(layout), compareParams, dpr, clipping, comparedOverlays, fastShown, displaySpace]); // eslint-disable-line react-hooks/exhaustive-deps
   const { frame: compareRegionFrame, pending: compareRegionPending } = useRenderLoop(renderer, compareRegionJob, (f) =>
     drawBitmap(compareRegionCanvas.current, f.image),
   );

@@ -336,7 +336,7 @@ documentation site) are in docs/guide/.
   in the output space: sRGB for previews, the export's (`output::ColorSpace`) for
   exports (`PointOps::for_space`, `FilmicStage::for_space`), and the screen's for the
   developer (`develop/displaySpace.ts`: Display P3 on a wide-gamut screen, when the
-  browser can tag an image P3). It's set on the developer and the pool's renderers
+  browser can tag an image P3, unless sRGB is chosen in the status bar). It's set on the developer and the pool's renderers
   (`set_display`, kept by `PointOpsCache::emptied`) and sent with each render; its
   bitmaps are tagged with it. The picker's values (`PixelSample::display`) and the
   scopes (`srgbSamples`) stay sRGB. The server never sets it.

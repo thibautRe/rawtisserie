@@ -450,3 +450,79 @@ test('on a Display P3 screen the image is rendered for P3 and looks the same; th
     await p3Browser.close();
   }
 });
+
+test('the status bar chooses P3 or sRGB; P3 is disabled where it is not available', async () => {
+  const p3Browser = await chromium.launch({ channel: 'chromium', args: ['--force-color-profile=display-p3-d65'] });
+  /** The photo open, on a P3 screen unless `srgb`; the edited image's canvas. */
+  const open = async (srgb: boolean) => {
+    const p = await p3Browser.newPage({ viewport: { width: 1600, height: 1000 } });
+    if (srgb)
+      await p.addInitScript(() => {
+        const real = window.matchMedia.bind(window);
+        window.matchMedia = (query: string) => real(query.includes('color-gamut') ? 'not all' : query);
+      });
+    p.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
+    await p.route('**/api/**', (route) => route.fulfill({ status: 401, json: { error: 'unauthenticated' } }));
+    await p.goto(`http://localhost:${PORT}/develop`);
+    await p.locator('input[type="file"]').setInputFiles(raw);
+    const canvas = p.locator('canvas[data-image="edited"]');
+    await canvas.waitFor({ timeout: 120_000 });
+    await p.waitForTimeout(2500);
+    return { p, canvas };
+  };
+  const shot = async (p: Page, canvas: ReturnType<Page['locator']>) => {
+    await p.mouse.move(5, 5);
+    await p.waitForTimeout(300);
+    return p.screenshot({ clip: (await canvas.boundingBox())! });
+  };
+  try {
+    const reference = await open(true);
+    const button = reference.p.getByRole('button', { name: /^Colour space/ });
+    assert.equal(await button.getAttribute('data-display-space'), 'srgb');
+    await button.click();
+    const unavailable = reference.p.getByRole('menuitemradio', { name: /Display P3/ });
+    assert.equal(await unavailable.getAttribute('data-disabled'), '');
+    await reference.p.getByText('Browser or screen not supported').waitFor();
+    await reference.p.keyboard.press('Escape');
+    const want = await shot(reference.p, reference.canvas);
+
+    const { p, canvas } = await open(false);
+    const before = await meanDifference(p, await shot(p, canvas), want);
+    const choose = p.getByRole('button', { name: /^Colour space/ });
+    assert.equal(await choose.getAttribute('data-display-space'), 'displayP3');
+    await choose.click();
+    await p.getByRole('menuitemradio', { name: 'sRGB' }).click();
+    await p.locator('[data-display-space="srgb"]').waitFor();
+    await p.waitForTimeout(1500);
+    // Rendered again for sRGB: as on an sRGB screen (0.0001 levels apart on the golden ARW,
+    // against 0.3 for the P3 render, shown as P3; 1.1 where P3 canvases show as sRGB).
+    const after = await meanDifference(p, await shot(p, canvas), want);
+    assert.ok(before > 0.1, `the P3 render is ${before.toFixed(2)} levels from the sRGB one`);
+    assert.ok(after < 0.05, `${after.toFixed(2)} levels from the sRGB render`);
+    // Kept on the device: a new page starts in sRGB.
+    await p.reload();
+    await p.locator('input[type="file"]').setInputFiles(raw);
+    await p.locator('[data-display-space="srgb"]').waitFor({ timeout: 120_000 });
+  } finally {
+    await p3Browser.close();
+  }
+});
+
+/** The mean difference between two screenshots, in levels per channel. */
+function meanDifference(p: Page, x: Buffer, y: Buffer): Promise<number> {
+  return p.evaluate(
+    async ([x, y]) => {
+      const decode = async (png: string) => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+        const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+        ctx.drawImage(bitmap, 0, 0);
+        return ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      };
+      const [a, b] = [await decode(x), await decode(y)];
+      let sum = 0;
+      for (let i = 0; i < a.length; i += 4) for (let c = 0; c < 3; c++) sum += Math.abs(a[i + c]! - b[i + c]!);
+      return a.length === b.length ? sum / ((a.length / 4) * 3) : Infinity;
+    },
+    [x.toString('base64'), y.toString('base64')] as const,
+  );
+}
