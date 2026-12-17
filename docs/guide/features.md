@@ -113,7 +113,8 @@ each time.
   image, which stays where it is; a short press keeps it hidden until pressed again.
 - On a wide-gamut (Display P3) screen, in Chrome, Edge or Safari, the image is developed
   for P3: colours past sRGB that an export to a wide colour space keeps show too.
-  Library previews stay sRGB.
+  Library previews stay sRGB. The status bar's screen button says which space the image
+  is rendered for, and why.
 - Scopes: waveform (the channels or luminance), RGB parade and vectorscope.
 - A colour picker that follows the pointer, with pins to keep samples in place. The
   scopes and the picker's values are sRGB's, whatever the screen.

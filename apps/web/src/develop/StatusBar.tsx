@@ -1,5 +1,5 @@
-import { Box, Button, HStack, IconButton, Menu, Portal, Separator, Text } from '@chakra-ui/react';
-import { ChevronDown, Eye, Focus, Frame, Pipette, SunMoon, Zap, ZoomIn } from 'lucide-react';
+import { Box, Button, HStack, IconButton, Menu, Portal, Separator, Stack, Text } from '@chakra-ui/react';
+import { ChevronDown, Eye, Focus, Frame, Monitor, Pipette, SunMoon, Zap, ZoomIn } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { FIGURE_SPACE, SampleValues } from './PinnedSamples.tsx';
 import { usePixelSample } from './picker.ts';
@@ -9,6 +9,7 @@ import type { FastState } from './fastMode.ts';
 import { PhotoStatus } from './PhotoStatus.tsx';
 import { commandLabel } from '../lib/keys.ts';
 import { ZEN_HIDE } from './zen.tsx';
+import { DISPLAY_SPACE_NAMES, canShowP3, useDisplaySpace, wideScreen } from './displaySpace.ts';
 
 /** Clipping indicator settings; display options, not part of the recipe. */
 export interface ClippingSettings {
@@ -172,6 +173,7 @@ export function StatusBar({
         focus={focus}
         onFocusChange={onFocusChange}
       />
+      <DisplaySpaceMenu />
       {zen}
     </HStack>
   );
@@ -358,12 +360,77 @@ const ViewMenu = memo(function ViewMenu({
                 ))}
               </Menu.RadioItemGroup>
             </Menu.ItemGroup>
+            <Menu.Separator />
+            <Menu.ItemGroup>
+              <Menu.ItemGroupLabel>Colour space</Menu.ItemGroupLabel>
+              <DisplaySpaceDetails />
+            </Menu.ItemGroup>
           </Menu.Content>
         </Menu.Positioner>
       </Portal>
     </Menu.Root>
   );
 });
+
+/**
+ * The colour space the image is rendered for (`displaySpace.ts`), and why: shown, not
+ * chosen. Between the view toggles and zen.
+ */
+function DisplaySpaceMenu() {
+  const space = useDisplaySpace();
+  const name = DISPLAY_SPACE_NAMES[space];
+  return (
+    <Menu.Root positioning={{ placement: 'top-end' }}>
+      <Menu.Trigger asChild>
+        <Button
+          size="2xs"
+          variant="ghost"
+          px="1.5"
+          title={`Rendered for ${name}`}
+          aria-label={`Colour space: ${name}`}
+          data-display-space={space}
+        >
+          <Monitor />
+          <ToggleLabel>{space === 'displayP3' ? 'P3' : 'sRGB'}</ToggleLabel>
+        </Button>
+      </Menu.Trigger>
+      <Portal>
+        <Menu.Positioner>
+          <Menu.Content maxW="72">
+            <Menu.ItemGroup>
+              <Menu.ItemGroupLabel>Colour space</Menu.ItemGroupLabel>
+              <DisplaySpaceDetails />
+            </Menu.ItemGroup>
+          </Menu.Content>
+        </Menu.Positioner>
+      </Portal>
+    </Menu.Root>
+  );
+}
+
+/** What the image is rendered for and why, as lines of a menu. */
+function DisplaySpaceDetails() {
+  const space = useDisplaySpace();
+  const why =
+    space === 'displayP3'
+      ? 'This screen shows Display P3: filmic maps colours into it, so those past sRGB that a wide export keeps show too.'
+      : wideScreen() && !canShowP3()
+        ? 'This screen shows Display P3, but this browser can’t show a P3 image: it’s rendered for sRGB.'
+        : 'This screen shows about sRGB, so the image is rendered for it.';
+  return (
+    <Stack gap="1.5" px="2" pb="1.5" maxW="72">
+      <Text textStyle="sm" fontWeight="medium">
+        {DISPLAY_SPACE_NAMES[space]}
+      </Text>
+      <Text textStyle="xs" color="fg.muted">
+        {why}
+      </Text>
+      <Text textStyle="xs" color="fg.muted">
+        The picker’s values, the scopes and the library’s previews stay sRGB.
+      </Text>
+    </Stack>
+  );
+}
 
 /** A view toggle's label: only its icon (and title) when the bar is narrower than this. */
 const LABELS_FROM_PX = 920;

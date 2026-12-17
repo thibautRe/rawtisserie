@@ -16,8 +16,11 @@ const gamut = typeof matchMedia === 'function' ? matchMedia('(color-gamut: p3)')
 
 let canTag: boolean | undefined;
 
+/** Whether the screen is wide-gamut (about Display P3 or wider). */
+export const wideScreen = () => !!gamut?.matches;
+
 /** Whether `ImageData` can hold P3 pixels (images made from it are then tagged P3). */
-function canShowP3(): boolean {
+export function canShowP3(): boolean {
   if (canTag === undefined) {
     try {
       canTag = new ImageData(1, 1, { colorSpace: 'display-p3' }).colorSpace === 'display-p3';
@@ -32,6 +35,9 @@ function canShowP3(): boolean {
 export function displaySpace(): DisplaySpace {
   return gamut?.matches && canShowP3() ? 'displayP3' : 'srgb';
 }
+
+/** A display space's name, as the developer says it. */
+export const DISPLAY_SPACE_NAMES: Record<DisplaySpace, string> = { srgb: 'sRGB', displayP3: 'Display P3' };
 
 /** `ImageData`'s name for a display space. */
 export const imageColorSpace = (space: DisplaySpace): PredefinedColorSpace =>
