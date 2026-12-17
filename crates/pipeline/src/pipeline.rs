@@ -8,6 +8,7 @@ use crate::output::ColorSpace;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::lens::LensProfile;
 
@@ -72,6 +73,15 @@ impl RenderSize {
     }
 }
 
+/// The id of a new spatial image. Unique in the process, not just in one developer:
+/// what keeps an image by its id (the GPU pass's texture, the pool's strips) outlives the
+/// developer, which the page makes anew for each photo, and a new photo's first image of
+/// the same size must not pass for the last one's.
+fn next_spatial_id() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 /// Holds a decoded RAW file plus caches of intermediate images, so that re-rendering
 /// with different parameters (e.g. dragging a slider) only re-runs the stages that
 /// are affected:
@@ -124,7 +134,8 @@ pub struct Developer {
     /// The interactive case uses a reduced "draft" size while dragging and full size
     /// after; zoomed in, the visible region too.
     slots: Vec<Slot>,
-    /// Last id given to a spatial image (see [`spatial_image_id`](Self::spatial_image_id)).
+    /// Last id given to a spatial image (see [`spatial_image_id`](Self::spatial_image_id)),
+    /// from [`next_spatial_id`]: unique among every developer of the process.
     last_id: u64,
     point_ops: PointOpsCache,
     /// The last instance input computed ([`module_input`](Self::module_input)): its
@@ -1188,7 +1199,7 @@ impl Developer {
             planes_changed = true;
         }
         if changed || planes_changed {
-            self.last_id += 1;
+            self.last_id = next_spatial_id();
             self.slots[0].id = self.last_id;
         }
         if changed {
@@ -1226,7 +1237,7 @@ impl Developer {
         let slot = match self.slots.iter().position(|s| s.frame == plan.frame && s.region == plan.region) {
             Some(i) => self.slots.remove(i),
             None => {
-                self.last_id += 1;
+                self.last_id = next_spatial_id();
                 Slot {
                     frame: plan.frame,
                     region: plan.region,
@@ -1328,7 +1339,7 @@ impl Developer {
             changed = true;
         }
         if changed {
-            self.last_id += 1;
+            self.last_id = next_spatial_id();
             self.slots[0].id = self.last_id;
             self.slots[0].image_id = self.last_id;
         }

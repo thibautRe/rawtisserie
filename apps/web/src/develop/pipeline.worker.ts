@@ -546,6 +546,7 @@ async function handle(msg: WorkerRequest) {
       focusMap = null;
       picker.fit = picker.region = null;
       pool?.invalidate();
+      gpu?.invalidate();
       post({
         type: 'loaded',
         id: msg.id,

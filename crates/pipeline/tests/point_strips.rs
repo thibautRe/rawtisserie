@@ -92,6 +92,23 @@ fn spatial_cache_and_ids_follow_the_spatial_parameters() {
     assert_eq!(dev.spatial_image_id(&p, SIZE).0, blurred);
 }
 
+/// The page makes a developer per photo, and what keeps an image by its id (the GPU
+/// pass's texture, the pool's strips) outlives it: another developer's first image, of
+/// the same size, must not have the last one's id, or the last photo stays on screen.
+#[test]
+fn spatial_ids_are_never_given_twice_by_two_developers() {
+    let mut first = developer();
+    let p = EditParams::default_for(first.metadata());
+    let (a, _) = first.spatial_image_id(&p, SIZE);
+    drop(first);
+    let mut second = developer();
+    let (b, _) = second.spatial_image_id(&p, SIZE);
+    assert_ne!(a, b);
+    let (_, image_a, _) = developer().spatial_ids(&p, SIZE);
+    let (_, image_b, _) = developer().spatial_ids(&p, SIZE);
+    assert_ne!(image_a, image_b);
+}
+
 #[test]
 fn masks_are_spatial_only_through_their_shapes() {
     let mut dev = developer();

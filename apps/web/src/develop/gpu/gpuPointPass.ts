@@ -178,6 +178,15 @@ export class GpuPointPass {
   }
 
   /** Whether it can render at all now. */
+  /**
+   * Another photo is loaded: what's uploaded is the last one's (its textures stay, to be
+   * filled again). Its ids are unique in the worker anyway, as a new developer's are.
+   */
+  invalidate() {
+    if (this.spatial) this.spatial = { ...this.spatial, id: Number.NaN, imageId: Number.NaN };
+    if (this.sensor) this.sensor = { ...this.sensor, key: '' };
+  }
+
   get usable() {
     return !this.lost && !this.failed;
   }
