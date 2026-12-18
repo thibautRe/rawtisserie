@@ -225,7 +225,7 @@ export function LandingPage() {
       <Section
         eyebrow="Modules"
         title="Room for the look you’re after"
-        lead="Past exposure and white balance, modules for creative work, shown here on photos from the gallery: move across one to compare. Any module can be masked, by shapes or by ranges of light and colour, and used more than once."
+        lead="Beyond the basics of exposure and white balance, modules for creative work. Mask any of them, use it twice, and shape the light and colour wherever you want."
       >
         <SimpleGrid columns={{ base: 1, sm: 2, lg: 3 }} gap={{ base: '8', md: '10' }}>
           {MODULE_SHOWS.map((show) => (
