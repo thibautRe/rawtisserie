@@ -1,4 +1,4 @@
-import { HStack, Slider, Text } from '@chakra-ui/react';
+import { HStack, Kbd, Slider, Text } from '@chakra-ui/react';
 import { memo } from 'react';
 import { InfoTip } from '../components/InfoTip.tsx';
 import { LINEAR, type SliderCurve } from '../develop/slider.ts';
@@ -17,6 +17,8 @@ interface Props {
   curve?: SliderCurve;
   /** What the control does, in an "i" beside its label. */
   info?: string;
+  /** The key speed edit drives it with, shown beside its name (with a mouse only). */
+  speedKey?: string;
   disabled?: boolean;
   /** Called while dragging, with the latest value: read the recipe when called. */
   onChange: (v: number) => void;
@@ -40,6 +42,7 @@ export const DemoSlider = memo(
     track,
     curve = LINEAR,
     info,
+    speedKey,
     disabled,
     onChange,
   }: Props) {
@@ -79,6 +82,16 @@ export const DemoSlider = memo(
               {label}
             </Slider.Label>
             {info && <InfoTip label={`About ${label.toLowerCase()}`}>{info}</InfoTip>}
+            {speedKey && (
+              <Kbd
+                size="sm"
+                fontFamily="numeric"
+                title={`Speed edit: hold ${speedKey} and move the mouse`}
+                css={{ '@media not ((hover: hover) and (pointer: fine))': { display: 'none' } }}
+              >
+                {speedKey}
+              </Kbd>
+            )}
           </HStack>
           <Text
             textStyle="xs"
@@ -110,5 +123,6 @@ export const DemoSlider = memo(
     a.track === b.track &&
     a.curve === b.curve &&
     a.label === b.label &&
-    a.info === b.info,
+    a.info === b.info &&
+    a.speedKey === b.speedKey,
 );

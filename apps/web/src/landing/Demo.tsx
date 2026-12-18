@@ -14,6 +14,7 @@ import {
   Flex,
   HStack,
   Image,
+  Kbd,
   Progress,
   Spinner,
   Stack,
@@ -48,10 +49,13 @@ import { LocalRenderBackend } from '../develop/localRenderBackend.ts';
 import { TEMPERATURE_SOFT, TEMPERATURE_TRACK } from '../develop/modulePanel/calibration.ts';
 import { sinhCurve, tracks } from '../develop/slider.ts';
 import type { Engine } from '../develop/gpu/allowed.ts';
+import type { Frame } from '../develop/renderBackend.ts';
 import { useRenderLoop, type Job } from '../develop/useRenderLoop.ts';
 import { PHOTO_ACCEPT } from '../lib/format.ts';
 import { useElementSize } from '../lib/useElementSize.ts';
 import { DemoSlider } from './DemoSlider.tsx';
+import { type DemoSpeedTarget, useDemoSpeedEdit } from './demoSpeedEdit.ts';
+import { type DemoLayout, type SpeedCode, SPEED_KEYS, keyLabel, useSpeedLayout } from './speedKeys.ts';
 import { demoSearch, pickFile, showcasePath } from './handoff.ts';
 import { SAMPLES, type Sample } from './samples.ts';
 import { ShowcaseLink } from './ShowcaseLink.tsx';
@@ -67,6 +71,23 @@ type Stage =
 const NO_OVERLAYS = {};
 /** Renders are capped: past this the sample has no more detail to show. */
 const MAX_RENDER = 2400;
+/**
+ * Frames rendered again once a sample is in, the same recipe each time: the first also
+ * makes what later ones reuse, as a drag's frames do, so the time shown is the last of these.
+ */
+const WARM_FRAMES = 3;
+/** Speed edit's sliders in the demo: which tab each is on (A auto-tunes; F has no slider here). */
+const SPEED_TABS: Partial<Record<SpeedCode, string>> = {
+  KeyQ: 'light',
+  KeyR: 'light',
+  KeyW: 'tone',
+  KeyS: 'tone',
+  KeyD: 'tone',
+  KeyE: 'color',
+};
+/** Only with a mouse: there's no speed edit without a keyboard and a pointer that hovers. */
+const FINE_POINTER = '(hover: hover) and (pointer: fine)';
+const TOUCH_ONLY = '@media not ((hover: hover) and (pointer: fine))';
 
 /**
  * How far the mixer's hues turn: a primary turned past its neighbour (57.5° for the
@@ -83,11 +104,31 @@ const MIXER_CHANNELS = [
   { key: 'blue', label: 'Blue', hue: 240 },
 ] as const;
 
+/** The ranges speed edit drives the sliders over: the sliders' own, below. */
+const SPEED_SLIDERS = {
+  exposure: { min: -3, max: 4, step: 0.05 },
+  contrast: { min: 0.5, max: 3, step: 0.01 },
+  saturation: { min: -1, max: 1, step: 0.01 },
+  temperature: { min: TEMPERATURE_SOFT[0], max: TEMPERATURE_SOFT[1], step: 10 },
+  toe: { min: 0, max: 60, step: 0.5 },
+  shoulder: { min: 0, max: 60, step: 0.5 },
+} as const;
+
 const signed =
   (digits: number, unit = '') =>
   (v: number) =>
     `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(digits)}${unit}`;
 const percent = (v: number) => `${signed(0)(v * 100)} %`;
+
+/** How the hint over the photo shows each slider's value, as the sliders do. */
+const SPEED_FORMATS: Partial<Record<SpeedCode, (v: number) => string>> = {
+  KeyQ: signed(2, ' EV'),
+  KeyW: (v) => v.toFixed(2),
+  KeyE: percent,
+  KeyR: (t) => `${t.toFixed(0)} K`,
+  KeyS: (v) => `${v.toFixed(1)} %`,
+  KeyD: (v) => `${v.toFixed(1)} %`,
+};
 
 function instanceOf<K extends ModuleKind>(recipe: EditParams, kind: K): ModuleInstance<K> | undefined {
   return recipe.modules.find((m) => m.kind === kind) as ModuleInstance<K> | undefined;
@@ -113,6 +154,9 @@ export function Demo() {
   }, []);
   const [comparing, setComparing] = useState(false);
   const [autoTuning, setAutoTuning] = useState(false);
+  /** How many frames of the sample as it came in have been rendered again (`WARM_FRAMES`). */
+  const [warm, setWarm] = useState(0);
+  const [tab, setTab] = useState('light');
 
   useEffect(() => {
     const b = new LocalRenderBackend();
@@ -127,6 +171,7 @@ export function Demo() {
     const abort = new AbortController();
     setStage({ step: 'downloading', progress: 0 });
     setRecipe(null);
+    setWarm(0);
     setMixer(IDENTITY_WHITE_PRESERVING);
     (async () => {
       const bytes = await fetchBytes(
@@ -170,7 +215,8 @@ export function Demo() {
             overlays: NO_OVERLAYS,
           }
         : null,
-    [shown, stageSize.width, stageSize.height, dpr],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `warm`: a new job while warming up, the same recipe rendered again.
+    [shown, stageSize.width, stageSize.height, dpr, warm],
   );
   const { frame, error: renderError, ms, engine } = useRenderLoop(ready ? backend : null, job);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -189,6 +235,13 @@ export function Demo() {
     if (current.current.ready) setFramedSample(current.current.sample);
   }, [frame, dpr]);
   const showsFrame = framedSample === sample.id && !!frameSize;
+  // Warming up: each frame of the ready sample asks for the next, up to `WARM_FRAMES`.
+  const counted = useRef<Frame | null>(null);
+  useEffect(() => {
+    if (!frame || frame === counted.current || !ready || !showsFrame || warm >= WARM_FRAMES) return;
+    counted.current = frame;
+    setWarm(warm + 1);
+  }, [frame, ready, showsFrame, warm]);
 
   // ── Edits (handlers read the recipe when called: sliders keep their first ones) ──
   const edit = useCallback((f: (r: EditParams) => EditParams) => setRecipe((r) => r && f(r)), []);
@@ -242,12 +295,78 @@ export function Demo() {
   };
   const edited = !!recipe && !!start && recipe !== start;
 
+  // ── Speed edit: a key takes a slider, the mouse drives it (`demoSpeedEdit.ts`) ──
+  const [layout, setLayout] = useSpeedLayout();
+  const root = useRef<HTMLDivElement>(null);
+  const [inView, setInView] = useState(false);
+  useEffect(() => {
+    const el = root.current;
+    if (!el || !matchMedia(FINE_POINTER).matches) return;
+    const io = new IntersectionObserver(([entry]) => setInView(!!entry?.isIntersecting), { threshold: 0.3 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  const targets: Partial<Record<SpeedCode, DemoSpeedTarget>> = ready
+    ? {
+        KeyQ: {
+          ...SPEED_SLIDERS.exposure,
+          value: exposure?.ev ?? 0,
+          set: (ev) => edit((r) => patch(r, 'exposure', { ev })),
+        },
+        KeyW: {
+          ...SPEED_SLIDERS.contrast,
+          value: filmic?.contrast ?? 1.18,
+          set: (contrast) => edit((r) => patch(r, 'filmic', { contrast })),
+        },
+        KeyE: {
+          ...SPEED_SLIDERS.saturation,
+          value: saturation,
+          set: (v) => edit((r) => patch(r, 'colorBalance', { saturation: startSaturation.map((x) => x + v) })),
+        },
+        KeyR: {
+          ...SPEED_SLIDERS.temperature,
+          value: temperature,
+          set: (t) =>
+            edit((r) => {
+              const cal = instanceOf(r, 'colorCalibration')?.params;
+              return cal ? patch(r, 'colorCalibration', setTemperature(cal, t, asShot)) : r;
+            }),
+        },
+        KeyA: { run: () => void autoTune() },
+        KeyS: {
+          ...SPEED_SLIDERS.toe,
+          value: filmic?.toe ?? 10,
+          set: (toe) => edit((r) => patch(r, 'filmic', { toe })),
+        },
+        KeyD: {
+          ...SPEED_SLIDERS.shoulder,
+          value: filmic?.shoulder ?? 10,
+          set: (shoulder) => edit((r) => patch(r, 'filmic', { shoulder })),
+        },
+      }
+    : {};
+  const speed = useDemoSpeedEdit(targets, inView && !!ready);
+  // A key opens its slider's tab, so the slider shows it moving.
+  useEffect(() => {
+    const t = speed && SPEED_TABS[speed.code];
+    if (t) setTab(t);
+  }, [speed]);
+  /** What the hint over the photo says of the slider a key drives. */
+  const speedShown = (code: SpeedCode) => {
+    const t = targets[code];
+    const name = SPEED_KEYS.find((k) => k.code === code)!.name;
+    if (!t || !('set' in t)) return name;
+    return `${name} ${SPEED_FORMATS[code]!(t.value)}`;
+  };
+  /** A slider's key, beside its name (`DemoSlider`'s `speedKey`), as the developer shows it. */
+  const keyOf = (code: SpeedCode) => keyLabel(code, layout);
+
   const loading = !showsFrame && stage.step !== 'failed';
   const disabled = !ready;
   const failure = stage.step === 'failed' ? stage.message : renderError;
 
   return (
-    <Stack gap="4">
+    <Stack gap="4" ref={root}>
       {/* The samples */}
       {/* Padded: a scrolling row clips on every side, and the ring reaches 4px out. */}
       <HStack gap="2" overflowX="auto" p="1" m="-1" role="group" aria-label="Sample photos">
@@ -353,7 +472,9 @@ export function Demo() {
               </Center>
             )}
             {/* Once edited: the first frame also makes what a drag reuses, and isn't what the corner is for. */}
-            {showsFrame && edited && ms !== null && <FrameTime ms={ms} engine={engine} />}
+            {/* Once warmed up (or edited): a frame as a drag's are. */}
+            {showsFrame && (warm >= WARM_FRAMES || edited) && ms !== null && <FrameTime ms={ms} engine={engine} />}
+            {speed && <SpeedHint keyName={keyOf(speed.code)} text={speedShown(speed.code)} held={speed.held} />}
             {comparing && showsFrame && (
               <Text
                 position="absolute"
@@ -419,7 +540,7 @@ export function Demo() {
           borderColor="border.muted"
           p="4"
         >
-          <Tabs.Root defaultValue="light" variant="subtle" size="sm" fitted>
+          <Tabs.Root value={tab} onValueChange={(e) => setTab(e.value)} variant="subtle" size="sm" fitted>
             <Tabs.List mb="3">
               <Tabs.Trigger value="light">Light</Tabs.Trigger>
               <Tabs.Trigger value="tone">Tone</Tabs.Trigger>
@@ -430,6 +551,7 @@ export function Demo() {
               <Stack gap="3">
                 <DemoSlider
                   label="Exposure"
+                  speedKey={keyOf('KeyQ')}
                   min={-3}
                   max={4}
                   step={0.05}
@@ -442,6 +564,7 @@ export function Demo() {
                 />
                 <DemoSlider
                   label="White balance"
+                  speedKey={keyOf('KeyR')}
                   min={TEMPERATURE_SOFT[0]}
                   max={TEMPERATURE_SOFT[1]}
                   step={10}
@@ -471,9 +594,11 @@ export function Demo() {
                   mb="2"
                 >
                   <WandSparkles /> Auto-tune filmic
+                  <SpeedKbd>{keyOf('KeyA')}</SpeedKbd>
                 </Button>
                 <DemoSlider
                   label="Contrast"
+                  speedKey={keyOf('KeyW')}
                   min={0.5}
                   max={3}
                   step={0.01}
@@ -485,6 +610,7 @@ export function Demo() {
                 />
                 <DemoSlider
                   label="Toe"
+                  speedKey={keyOf('KeyS')}
                   min={0}
                   max={60}
                   step={0.5}
@@ -497,6 +623,7 @@ export function Demo() {
                 />
                 <DemoSlider
                   label="Shoulder"
+                  speedKey={keyOf('KeyD')}
                   min={0}
                   max={60}
                   step={0.5}
@@ -524,6 +651,7 @@ export function Demo() {
                 />
                 <DemoSlider
                   label="Saturation"
+                  speedKey={keyOf('KeyE')}
                   min={-1}
                   max={1}
                   step={0.01}
@@ -582,6 +710,7 @@ export function Demo() {
               </Stack>
             </Tabs.Content>
           </Tabs.Root>
+          <SpeedLegend layout={layout} onLayout={setLayout} />
         </Box>
       </Flex>
       <Continue
@@ -590,6 +719,83 @@ export function Demo() {
         display={{ base: 'flex', md: 'none' }}
         alignSelf="start"
       />
+    </Stack>
+  );
+}
+
+/** A key, as the sliders show theirs: on computers only (there's no speed edit on touch screens). */
+function SpeedKbd({ children }: { children: string }) {
+  return (
+    <Kbd size="sm" fontFamily="numeric" css={{ [TOUCH_ONLY]: { display: 'none' } }}>
+      {children}
+    </Kbd>
+  );
+}
+
+/** Over the photo while a key drives a slider: which, its value, and how to finish. */
+function SpeedHint({ keyName, text, held }: { keyName: string; text: string; held: boolean }) {
+  return (
+    <HStack
+      data-testid="speed-hint"
+      position="absolute"
+      bottom="3"
+      left="3"
+      gap="2"
+      px="3"
+      py="1.5"
+      borderRadius="full"
+      bg="blackAlpha.700"
+      color="white"
+      backdropFilter="blur(6px)"
+      textStyle="sm"
+      pointerEvents="none"
+    >
+      <Kbd size="sm" fontFamily="numeric" bg="orange.solid" color="orange.contrast" borderColor="transparent">
+        {keyName}
+      </Kbd>
+      <Text as="span" fontFamily="numeric">
+        {text}
+      </Text>
+      <Text as="span" color="whiteAlpha.700" textStyle="xs" display={{ base: 'none', md: 'inline' }}>
+        {held ? 'move or scroll · let go to apply' : 'move or scroll · click to apply'} · Esc puts it back
+      </Text>
+    </HStack>
+  );
+}
+
+/** Under the controls, with a mouse: how speed edit goes, and the keyboard's layout. */
+function SpeedLegend({ layout, onLayout }: { layout: DemoLayout; onLayout: (layout: DemoLayout) => void }) {
+  return (
+    <Stack
+      gap="2"
+      mt="4"
+      pt="3"
+      borderTopWidth="1px"
+      borderColor="border.muted"
+      textStyle="xs"
+      color="fg.muted"
+      css={{ [TOUCH_ONLY]: { display: 'none' } }}
+    >
+      <Text>
+        <Text as="span" color="fg" fontWeight="semibold">
+          Speed edit:
+        </Text>{' '}
+        hold a slider’s key and move the mouse, or scroll. Shift goes faster, Ctrl or ⌘ finer.
+      </Text>
+      <HStack gap="1" role="group" aria-label="Keyboard layout">
+        {(['qwerty', 'azerty'] as const).map((l) => (
+          <Button
+            key={l}
+            size="2xs"
+            variant={layout === l ? 'subtle' : 'ghost'}
+            colorPalette={layout === l ? 'orange' : 'gray'}
+            aria-pressed={layout === l}
+            onClick={() => onLayout(l)}
+          >
+            {l.toUpperCase()}
+          </Button>
+        ))}
+      </HStack>
     </Stack>
   );
 }

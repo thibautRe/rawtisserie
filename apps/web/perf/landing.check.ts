@@ -245,10 +245,6 @@ test('the landing page: its ways in, its screenshots, and its demo developing a 
     await decentralised.elementHandle(),
   );
   if (shots) await page.screenshot({ path: `${shots}/landing-decentralised.png` });
-  // Speed edit's keys, drawn.
-  const speedKeys = page.getByRole('img', { name: /^Speed edit’s keys/ });
-  await speedKeys.scrollIntoViewIfNeeded();
-  if (shots) await page.screenshot({ path: `${shots}/landing-speed-edit.png` });
 
   await page.getByRole('heading', { name: 'Develop a RAW file, right here' }).scrollIntoViewIfNeeded();
   const image = page.getByRole('img', { name: /as developed/ });
@@ -256,6 +252,8 @@ test('the landing page: its ways in, its screenshots, and its demo developing a 
   const exposure = page.getByRole('slider', { name: 'Exposure' });
   await exposure.waitFor();
   await page.waitForFunction(() => !document.querySelector('[role="slider"][aria-disabled="true"]'));
+  // Warmed up, it shows a frame's time before anything is touched.
+  await page.getByTestId('frame-time').waitFor({ timeout: 30_000 });
   await page.waitForTimeout(500);
   const before = await image.screenshot();
   await exposure.focus();
@@ -266,6 +264,45 @@ test('the landing page: its ways in, its screenshots, and its demo developing a 
   // Each frame says how long it took, and on what.
   assert.match(await page.getByTestId('frame-time').innerText(), /^(GPU|CPU)\s+\d+(\.\d)? ms$/);
   if (shots) await page.screenshot({ path: `${shots}/landing-demo.png` });
+
+  // Speed edit: Q held, the mouse moves the exposure (brighter: the handoff below checks it); released, it stays.
+  const box = (await image.boundingBox())!;
+  const ev = async () => (await exposure.getAttribute('aria-valuetext'))!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const evBefore = await ev();
+  const lit = await image.screenshot();
+  await page.keyboard.down('q');
+  await page.getByTestId('speed-hint').waitFor();
+  await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2, { steps: 10 });
+  if (shots) await page.screenshot({ path: `${shots}/landing-speed-edit-demo.png` });
+  await page.keyboard.up('q');
+  await page.getByTestId('speed-hint').waitFor({ state: 'detached' });
+  assert.notEqual(await ev(), evBefore, 'speed edit moved the exposure');
+  await page.waitForTimeout(1000);
+  assert.notDeepEqual(await image.screenshot(), lit, 'and the render followed');
+  // Tapped, R takes white balance until a click; Esc puts it back. It opens its tab.
+  const kelvin = page.getByRole('slider', { name: 'White balance' });
+  const wb = await kelvin.getAttribute('aria-valuetext');
+  await page.keyboard.press('r');
+  await page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2, { steps: 5 });
+  assert.notEqual(await kelvin.getAttribute('aria-valuetext'), wb, 'the mouse moves white balance');
+  await page.keyboard.press('Escape');
+  assert.equal(await kelvin.getAttribute('aria-valuetext'), wb, 'Esc puts it back');
+  // AZERTY labels the same keys otherwise, here and in Speed edit's section.
+  assert.equal(
+    await page.locator('[data-scope="slider"]').filter({ hasText: 'Exposure' }).locator('kbd').innerText(),
+    'Q',
+  );
+  await page.getByRole('group', { name: 'Keyboard layout' }).first().getByRole('button', { name: 'AZERTY' }).click();
+  assert.equal(
+    await page.locator('[data-scope="slider"]').filter({ hasText: 'Exposure' }).locator('kbd').innerText(),
+    'A',
+  );
+  assert.match(
+    (await page.getByRole('img', { name: /^Speed edit’s keys/ }).getAttribute('aria-label'))!,
+    /^Speed edit’s keys: A exposure, Z contrast/,
+  );
+  await page.getByRole('group', { name: 'Keyboard layout' }).first().getByRole('button', { name: 'QWERTY' }).click();
 
   // Continued in the app: the sample's version, with the demo's settings in the address,
   // its framing (a module the demo hides) with them.
@@ -320,6 +357,15 @@ test('the landing page: its ways in, its screenshots, and its demo developing a 
   await shown('block');
   await page.waitForTimeout(500);
   assert.notDeepEqual(await image.screenshot(), red, 'another photo shows');
+
+  // Speed edit's keys, drawn, and a way back up to try them.
+  await page.getByRole('img', { name: /^Speed edit’s keys/ }).scrollIntoViewIfNeeded();
+  if (shots) await page.screenshot({ path: `${shots}/landing-speed-edit.png` });
+  await page.getByRole('button', { name: 'Try it in the demo above' }).click();
+  await page.waitForFunction(
+    (el) => Math.abs(el!.getBoundingClientRect().top - 56) < 200,
+    await page.getByRole('heading', { name: 'Develop a RAW file, right here' }).elementHandle(),
+  );
 
   // Every screenshot loads once near.
   for (const name of [/^The library:/, /^The developer:/, /on a phone/]) {
@@ -499,6 +545,9 @@ test('the landing page on a phone: nothing overflows, and the demo develops', as
     `the image is at ${image.y}, the slider at ${slider.y}`,
   );
   if (shots) await page.screenshot({ path: `${shots}/landing-phone-mixer.png` });
+  // No speed edit without a mouse: neither its line nor its way back up.
+  assert.equal(await page.getByText('Speed edit:').isVisible(), false);
+  assert.equal(await page.getByRole('button', { name: 'Try it in the demo above' }).isVisible(), false);
   // Every image in, down to the footer.
   for (const image of await page.locator('img:visible').all()) {
     await image.scrollIntoViewIfNeeded();

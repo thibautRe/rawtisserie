@@ -29,6 +29,7 @@ import {
 import {
   ArrowDown,
   ArrowRight,
+  ArrowUp,
   ArrowUpDown,
   Bot,
   Cloud,
@@ -63,6 +64,7 @@ import phoneDeveloperScreen from './screens/phone-developer.avif';
 import phoneLibraryScreen from './screens/phone-library.avif';
 import { GALLERY_ROWS, GALLERY_ROWS_NARROW, type Photo, SAMPLES } from './samples.ts';
 import { ShowcaseLink } from './ShowcaseLink.tsx';
+import { SPEED_KEYS, type SpeedCode, keyLabel, useSpeedLayout } from './speedKeys.ts';
 
 const Demo = lazy(async () => ({ default: (await import('./Demo.tsx')).Demo }));
 
@@ -71,6 +73,10 @@ const REPOSITORY = 'https://github.com/thibautRe/rawtisserie';
 const FAQ = 'faq';
 /** The "Decentrawhat?" section's anchor, which the hero links to. */
 const DECENTRALISED = 'decentralised';
+/** The demo's section, which Speed edit's sends visitors back to. */
+const TRY = 'try';
+/** Speed edit needs a keyboard and a mouse: what says so is hidden elsewhere. */
+const TOUCH_ONLY = '@media not ((hover: hover) and (pointer: fine))';
 
 export function LandingPage() {
   // The app is dark; the landing page follows the system, as visitors' sites do.
@@ -83,6 +89,9 @@ export function LandingPage() {
   /** A section, scrolled to inside the page's own scroller (the address keeps no hash: the router owns it). */
   const scrollTo = (id: string) => scroller.current?.querySelector(`#${id}`)?.scrollIntoView({ behavior: 'smooth' });
   const toFaq = () => scrollTo(FAQ);
+  // Speed edit's keys, as the visitor's keyboard labels them (`speedKeys.ts`).
+  const [speedLayout] = useSpeedLayout();
+  const key = (code: SpeedCode) => keyLabel(code, speedLayout);
 
   return (
     // The app's main is the window's height: the page scrolls in it.
@@ -145,9 +154,10 @@ export function LandingPage() {
 
       {/* ── The developer, in the page ────────────────────────────────────── */}
       <Section
+        id={TRY}
         eyebrow="Try it"
         title="Develop a RAW file, right here"
-        lead="A sample RAW file, developed in this page by RAWtisserie’s own pipeline, on your graphics card. Drag a slider: the corner of the photo shows how long each frame took. Or open one of your own files: it never leaves your computer."
+        lead="A sample RAW file, developed in this page by RAWtisserie’s own pipeline, on your graphics card. The corner of the photo shows how long each frame takes: drag a slider and watch it. Or open one of your own files: it never leaves your computer."
       >
         <WhenNear root={scroller}>
           <Suspense fallback={<DemoPlaceholder />}>
@@ -252,10 +262,20 @@ export function LandingPage() {
       <Section
         eyebrow="Speed edit"
         title="Hold a key, move the mouse"
-        lead="On a computer, your eyes stay on the photo, not on the panel. Hold Q and move the mouse (or scroll) to set the exposure, W the contrast, E the saturation, R the white balance; let go, and it’s applied. Or tap the key, move, and click. Shift goes faster, Ctrl or ⌘ finer, and every key can be changed or added in Settings."
+        lead={`On a computer, your eyes stay on the photo, not on the panel. Hold ${key('KeyQ')} and move the mouse (or scroll) to set the exposure, ${key('KeyW')} the contrast, ${key('KeyE')} the saturation, ${key('KeyR')} the white balance; let go, and it’s applied. Or tap the key, move, and click. Shift goes faster, Ctrl or ⌘ finer, and every key can be changed or added in Settings.`}
         aside={<SpeedKeys />}
         flip
-      />
+      >
+        <Button
+          variant="outline"
+          borderRadius="full"
+          alignSelf="start"
+          onClick={() => scrollTo(TRY)}
+          css={{ [TOUCH_ONLY]: { display: 'none' } }}
+        >
+          <ArrowUp /> Try it in the demo above
+        </Button>
+      </Section>
 
       {/* ── Safe ──────────────────────────────────────────────────────────── */}
       <Section
@@ -655,110 +675,114 @@ function Stats() {
  * slider it drives following the mouse. Without motion, the slider stays still.
  */
 function SpeedKeys() {
-  const rows = [
-    [
-      ['Q', 'Exposure'],
-      ['W', 'Contrast'],
-      ['E', 'Saturation'],
-      ['R', 'White balance'],
-    ],
-    [
-      ['A', 'Auto-tune'],
-      ['S', 'Toe'],
-      ['D', 'Shoulder'],
-      ['F', 'Range'],
-    ],
-  ] as const;
+  const [layout, setLayout] = useSpeedLayout();
+  const rows = [SPEED_KEYS.slice(0, 4), SPEED_KEYS.slice(4)];
+  const named = SPEED_KEYS.map(({ code, name }) => `${keyLabel(code, layout)} ${name.toLowerCase()}`).join(', ');
   return (
-    <Stack
-      gap={{ base: '5', md: '6' }}
-      role="img"
-      aria-label="Speed edit’s keys: Q exposure, W contrast, E saturation, R white balance, A auto-tune, S toe, D shoulder, F dynamic range. Q is held, and the mouse moves the exposure slider."
-      maxW="md"
-      mx="auto"
-      w="full"
-      p={{ base: '5', md: '7' }}
-      borderRadius="xl"
-      borderWidth="1px"
-      borderColor="border.muted"
-      bg="bg.panel"
-    >
-      {rows.map((row, r) => (
-        // The second row sits a little to the right, as on a keyboard.
-        <SimpleGrid key={r} columns={4} gap={{ base: '2', md: '3' }} ps={r ? { base: '3', md: '5' } : undefined}>
-          {row.map(([key, label]) => {
-            const held = key === 'Q';
-            return (
-              <Stack key={key} gap="1.5" align="center">
-                <Flex
-                  boxSize={{ base: '12', md: '14' }}
-                  align="center"
-                  justify="center"
-                  borderRadius="lg"
-                  borderWidth="1px"
-                  borderColor={held ? 'orange.solid' : 'border.emphasized'}
-                  // A key's depth: its lower edge, gone while it's held.
-                  boxShadow={held ? 'none' : '0 3px 0 0 var(--chakra-colors-border-emphasized)'}
-                  transform={held ? 'translateY(3px)' : undefined}
-                  bg={held ? 'orange.solid' : 'bg'}
-                  color={held ? 'orange.contrast' : 'fg'}
-                  fontFamily="numeric"
-                  fontWeight="semibold"
-                  textStyle={{ base: 'lg', md: 'xl' }}
-                >
-                  {key}
-                </Flex>
-                <Text textStyle="xs" color={held ? 'orange.fg' : 'fg.muted'} textAlign="center" lineHeight="1.2">
-                  {label}
-                </Text>
-              </Stack>
-            );
-          })}
-        </SimpleGrid>
-      ))}
-      <Stack gap="2" pt="1">
-        <HStack justify="space-between" textStyle="sm">
-          <Text fontWeight="medium">Exposure</Text>
-          <HStack gap="1.5" color="fg.muted">
-            <Icon size="sm">
-              <MousePointer2 />
-            </Icon>
-            <Text textStyle="xs">move or scroll</Text>
+    <Stack gap="3" maxW="md" mx="auto" w="full">
+      <Stack
+        gap={{ base: '5', md: '6' }}
+        role="img"
+        aria-label={`Speed edit’s keys: ${named}. ${keyLabel('KeyQ', layout)} is held, and the mouse moves the exposure slider.`}
+        w="full"
+        p={{ base: '5', md: '7' }}
+        borderRadius="xl"
+        borderWidth="1px"
+        borderColor="border.muted"
+        bg="bg.panel"
+      >
+        {rows.map((row, r) => (
+          // The second row sits a little to the right, as on a keyboard.
+          <SimpleGrid key={r} columns={4} gap={{ base: '2', md: '3' }} ps={r ? { base: '3', md: '5' } : undefined}>
+            {row.map(({ code, name: label }) => {
+              const held = code === 'KeyQ';
+              const key = keyLabel(code, layout);
+              return (
+                <Stack key={code} gap="1.5" align="center">
+                  <Flex
+                    boxSize={{ base: '12', md: '14' }}
+                    align="center"
+                    justify="center"
+                    borderRadius="lg"
+                    borderWidth="1px"
+                    borderColor={held ? 'orange.solid' : 'border.emphasized'}
+                    // A key's depth: its lower edge, gone while it's held.
+                    boxShadow={held ? 'none' : '0 3px 0 0 var(--chakra-colors-border-emphasized)'}
+                    transform={held ? 'translateY(3px)' : undefined}
+                    bg={held ? 'orange.solid' : 'bg'}
+                    color={held ? 'orange.contrast' : 'fg'}
+                    fontFamily="numeric"
+                    fontWeight="semibold"
+                    textStyle={{ base: 'lg', md: 'xl' }}
+                  >
+                    {key}
+                  </Flex>
+                  <Text textStyle="xs" color={held ? 'orange.fg' : 'fg.muted'} textAlign="center" lineHeight="1.2">
+                    {label}
+                  </Text>
+                </Stack>
+              );
+            })}
+          </SimpleGrid>
+        ))}
+        <Stack gap="2" pt="1">
+          <HStack justify="space-between" textStyle="sm">
+            <Text fontWeight="medium">Exposure</Text>
+            <HStack gap="1.5" color="fg.muted">
+              <Icon size="sm">
+                <MousePointer2 />
+              </Icon>
+              <Text textStyle="xs">move or scroll</Text>
+            </HStack>
           </HStack>
-        </HStack>
-        <Box position="relative" h="4">
-          {/* The handle's sweep (Chakra's `css` takes no `@keyframes`). */}
-          <style>{'@keyframes speed-edit-drive { from { left: 35%; } to { left: 68%; } }'}</style>
-          <Box
-            position="absolute"
-            insetX="0"
-            top="50%"
-            h="1.5"
-            mt="-0.75"
-            borderRadius="full"
-            bgGradient="to-r"
-            gradientFrom="gray.900"
-            gradientTo="gray.100"
-            borderWidth="1px"
-            borderColor="border.muted"
-          />
-          <Box
-            position="absolute"
-            top="0"
-            boxSize="4"
-            ms="-2"
-            borderRadius="full"
-            bg="bg"
-            borderWidth="2px"
-            borderColor="orange.solid"
-            css={{
-              left: '45%',
-              animation: 'speed-edit-drive 3.2s ease-in-out infinite alternate',
-              '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
-            }}
-          />
-        </Box>
+          <Box position="relative" h="4">
+            {/* The handle's sweep (Chakra's `css` takes no `@keyframes`). */}
+            <style>{'@keyframes speed-edit-drive { from { left: 35%; } to { left: 68%; } }'}</style>
+            <Box
+              position="absolute"
+              insetX="0"
+              top="50%"
+              h="1.5"
+              mt="-0.75"
+              borderRadius="full"
+              bgGradient="to-r"
+              gradientFrom="gray.900"
+              gradientTo="gray.100"
+              borderWidth="1px"
+              borderColor="border.muted"
+            />
+            <Box
+              position="absolute"
+              top="0"
+              boxSize="4"
+              ms="-2"
+              borderRadius="full"
+              bg="bg"
+              borderWidth="2px"
+              borderColor="orange.solid"
+              css={{
+                left: '45%',
+                animation: 'speed-edit-drive 3.2s ease-in-out infinite alternate',
+                '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+              }}
+            />
+          </Box>
+        </Stack>
       </Stack>
+      <HStack gap="1" justify="center" role="group" aria-label="Keyboard layout">
+        {(['qwerty', 'azerty'] as const).map((l) => (
+          <Button
+            key={l}
+            size="xs"
+            variant={layout === l ? 'subtle' : 'ghost'}
+            colorPalette={layout === l ? 'orange' : 'gray'}
+            aria-pressed={layout === l}
+            onClick={() => setLayout(l)}
+          >
+            {l.toUpperCase()}
+          </Button>
+        ))}
+      </HStack>
     </Stack>
   );
 }

@@ -549,7 +549,11 @@ documentation site) are in docs/guide/.
   `samples.ts` with their edit (AVIF), their version's geometry and a thumbnail of the
   demo's start (the default recipe, auto-tuned, in that geometry: `scripts/landing-thumbs.ts`,
   run again when the start changes). It loads nothing of the pipeline until scrolled
-  near, and once edited shows each frame's time and engine (`FrameTime`). Its photos are
+  near. It renders a sample again `WARM_FRAMES` times once it's in, then shows each frame's
+  time and engine (`FrameTime`). It takes speed edit's keys (`demoSpeedEdit.ts`, the
+  developer's gesture over its sliders: keep its rules in step with `useSpeedEdit`'s), the
+  layout QWERTY or AZERTY as the visitor picks (`speedKeys.ts`, shared with the section's
+  drawing, which copies `DEFAULT_BINDINGS`: change it with them). Its photos are
   versions in a link share of rawtisserie.com's library (`landing/handoff.ts`, `SHOWCASE`):
   the gallery opens them in the developer, and the demo continues there with its settings
   in the address (`?demo=`, the `DEMO_KINDS` modules, applied to the version's first entry
