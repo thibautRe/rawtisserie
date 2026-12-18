@@ -239,12 +239,21 @@ test('the slider is scrolled to between its module’s header and the bar, up an
       },
       [module, label] as const,
     );
+  // Smooth scrolls take their time, more on a slow machine: what it says once settled.
+  const settled = async (module: string, label: string) => {
+    let last = await clear(module, label);
+    for (let i = 0; i < 20 && !(last.below && last.above); i++) {
+      await page.waitForTimeout(150);
+      last = await clear(module, label);
+    }
+    return last;
+  };
   // From the panel's end, up to exposure.
   await aside.evaluate((el) => (el.scrollTop = el.scrollHeight));
   await page.keyboard.press('KeyQ');
   await bar().waitFor();
   await page.waitForTimeout(800);
-  assert.deepEqual(await clear('Exposure', 'Exposure'), { below: true, above: true });
+  assert.deepEqual(await settled('Exposure', 'Exposure'), { below: true, above: true });
   await shot('scrolled-up');
   await page.keyboard.press('Escape');
   // From the top, down to filmic's dynamic range scaling.
@@ -252,7 +261,7 @@ test('the slider is scrolled to between its module’s header and the bar, up an
   await page.keyboard.press('KeyF');
   await bar().waitFor();
   await page.waitForTimeout(800);
-  assert.deepEqual(await clear('Filmic', 'Dynamic range scaling'), { below: true, above: true });
+  assert.deepEqual(await settled('Filmic', 'Dynamic range scaling'), { below: true, above: true });
   await shot('scrolled-down');
   await page.keyboard.press('Escape');
 });

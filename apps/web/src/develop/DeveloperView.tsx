@@ -1604,13 +1604,27 @@ export function DeveloperView({
     if (!box) return;
     // Clear of what covers the panel: its block's header, sticky at the top, and the mode
     // bar over the bottom (wide; on phones it has a place of its own).
-    const header = block.querySelector<HTMLElement>('[data-module-header]')?.offsetHeight ?? 0;
-    const bar = phone ? 0 : (columnBar.current?.offsetHeight ?? 0);
-    const panel = box.getBoundingClientRect();
-    const r = found.outline.getBoundingClientRect();
-    const [top, bottom] = [panel.top + header + SPEED_SCROLL_MARGIN, panel.bottom - bar - SPEED_SCROLL_MARGIN];
-    const by = r.top < top ? r.top - top : r.bottom > bottom ? r.bottom - bottom : 0;
-    if (by) box.scrollBy({ top: by, behavior: 'smooth' });
+    const clearBy = () => {
+      const header = block.querySelector<HTMLElement>('[data-module-header]')?.offsetHeight ?? 0;
+      const bar = phone ? 0 : (columnBar.current?.offsetHeight ?? 0);
+      const panel = box.getBoundingClientRect();
+      const r = found.outline.getBoundingClientRect();
+      const [top, bottom] = [panel.top + header + SPEED_SCROLL_MARGIN, panel.bottom - bar - SPEED_SCROLL_MARGIN];
+      return r.top < top ? r.top - top : r.bottom > bottom ? r.bottom - bottom : 0;
+    };
+    const by = clearBy();
+    if (!by) return;
+    // What's above it may still change height while it scrolls (the bar showing, a
+    // module's graph laid out): once there, measured again.
+    box.addEventListener(
+      'scrollend',
+      () => {
+        const again = clearBy();
+        if (again) box.scrollBy({ top: again, behavior: 'smooth' });
+      },
+      { once: true },
+    );
+    box.scrollBy({ top: by, behavior: 'smooth' });
   };
   const speed = useSpeedEdit({
     enabled: ready && !exportOpen && !copying && !spotlight.open,
