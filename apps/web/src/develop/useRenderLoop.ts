@@ -121,6 +121,7 @@ export function useRenderLoop(backend: RenderBackend | null, job: Job | null, pr
     progress: count,
     ms: last?.ms ?? null,
     engine: last?.engine ?? null,
+    timings: last?.timings ?? null,
   };
 }
 

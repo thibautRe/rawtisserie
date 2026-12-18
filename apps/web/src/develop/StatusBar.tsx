@@ -1,5 +1,6 @@
 import { Box, Button, HStack, IconButton, Menu, Portal, Separator, Stack, Text } from '@chakra-ui/react';
 import type { Engine } from './gpu/allowed.ts';
+import { type Timings, showTimings } from './timings.ts';
 import { ChevronDown, Eye, Focus, Frame, Monitor, Pipette, SunMoon, Zap, ZoomIn } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { FIGURE_SPACE, SampleValues } from './PinnedSamples.tsx';
@@ -59,6 +60,8 @@ interface Props {
   ms: number | null;
   /** What ran the last frame's point operations, if known. */
   engine?: Engine | null;
+  /** Where the last frame's time went, shown over the page with `?timings` (`timings.ts`). */
+  timings?: Timings | null;
   /** Zoom level (device pixels per full-resolution pixel), or null at fit. */
   zoom: number | null;
   /** The zoom level at fit. */
@@ -86,6 +89,30 @@ interface Props {
   gridArea?: string;
 }
 
+const SHOW_TIMINGS = showTimings();
+
+/** A frame's steps and their times (ms), over the top of the page: phones have no console at hand. */
+function TimingsReadout({ timings }: { timings: Timings }) {
+  const steps = Object.entries(timings).filter(([, ms]) => ms >= 0.05);
+  return (
+    <Box
+      as="span"
+      position="fixed"
+      top="0"
+      left="0"
+      zIndex="max"
+      pointerEvents="none"
+      bg="bg"
+      color="fg"
+      px="1"
+      whiteSpace="pre-wrap"
+      data-timings
+    >
+      {steps.map(([name, ms]) => `${name} ${ms.toFixed(1)}`).join(' · ')}
+    </Box>
+  );
+}
+
 /** What ran a frame's point operations, after its time. */
 const ENGINE_LABELS: Record<Engine, string> = { gpu: 'GPU', pool: 'pool', cpu: 'CPU' };
 const ENGINE_TITLES: Record<Engine, string> = {
@@ -101,6 +128,7 @@ export function StatusBar({
   zoomedPast,
   ms,
   engine = null,
+  timings = null,
   zoom,
   fitScale,
   onZoom,
@@ -134,6 +162,7 @@ export function StatusBar({
       {` ${engine ? ENGINE_LABELS[engine] : ''}`.padEnd(5, FIGURE_SPACE)}
     </Text>
   );
+  const readout = timings && SHOW_TIMINGS && <TimingsReadout timings={timings} />;
   if (compact)
     return (
       <HStack
@@ -148,6 +177,7 @@ export function StatusBar({
       >
         <PhotoStatus save={save} fast={fast} zoomedPast={zoomedPast} />
         {time}
+        {readout}
         <Box flex="1" />
         <ZoomMenu zoom={zoom} fitScale={fitScale} onZoom={onZoom} size="sm" />
         <ViewMenu
@@ -178,6 +208,7 @@ export function StatusBar({
     >
       <PhotoStatus save={save} fast={fast} zoomedPast={zoomedPast} />
       {time}
+      {readout}
       {onPipette && (
         <IconButton
           size="2xs"

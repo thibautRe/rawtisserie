@@ -767,6 +767,7 @@ export function DeveloperView({
     progress: frameProgress,
     ms: frameMs,
     engine: frameEngine,
+    timings: frameTimings,
   } = useRenderLoop(renderer, job, presentMain);
   // On the image's frame: again only when the geometry changes, not with every frame.
   const focus = useFocusView(
@@ -891,6 +892,7 @@ export function DeveloperView({
     progress: regionProgress,
     ms: regionMs,
     engine: regionEngine,
+    timings: regionTimings,
   } = useRenderLoop(renderer, regionJob, (f) => drawBitmap(regionCanvas.current, f.image, f.space));
   const compareRegionJob = useMemo(() => {
     const visible = layout && visibleRegion(layout, zoom);
@@ -2392,6 +2394,7 @@ export function DeveloperView({
               zoomedPast={fastShown && !!zoom && zoom.scale * (fast?.block ?? 1) > ZOOMED_PAST}
               ms={region ? regionMs : frameMs}
               engine={region ? regionEngine : frameEngine}
+              timings={region ? regionTimings : frameTimings}
               zoom={zoom ? zoom.scale : null}
               fitScale={layout?.fitScale ?? 1}
               onZoom={cropDraft ? undefined : zoomTo}

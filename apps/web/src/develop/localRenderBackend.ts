@@ -292,6 +292,7 @@ export class LocalRenderBackend implements RenderBackend {
       scope: r.scope && { mode: r.scope.mode, image: r.scope.bitmap },
       engine: r.engine,
       ms: r.ms,
+      timings: r.timings,
     };
   }
 

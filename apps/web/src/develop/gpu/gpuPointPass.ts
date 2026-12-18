@@ -10,6 +10,7 @@
  * shaders don't cover yet (`GpuPass.refusal`), no WebGL 2, a lost context. Anything
  * that throws turns it off for good.
  */
+import { mark } from '../timings.ts';
 import type { Developer, GpuPass } from '@rawtisserie/pipeline/wasm';
 import type { Description, OverlayDescription, TableRef } from './description.ts';
 import { PRESENT, SAMPLES, STRIPE_ROW, bindPresent, stripeTable, type ClippingParts } from './present.ts';
@@ -218,9 +219,12 @@ export class GpuPointPass {
         number,
         number,
       ];
+      mark('pass');
       this.uploadSpatial(dev, params, maxWidth, maxHeight, region, id, imageId, width, height);
+      mark('upload');
       if (!this.paint('main', pass, describe(pass), width, height)) return null;
       const overlay = overlays ? this.paintOverlay(dev, params, overlays, width, height) : 'refused';
+      mark('draw');
       const source = overlay === 'painted' ? 'overlay' : 'main';
       const overlaid = overlay !== 'refused';
       // Drawn into a bitmap when the GPU paints every overlay asked for: else the caller
@@ -229,12 +233,16 @@ export class GpuPointPass {
         const json = present.clipping && dev.clippingGpu(params, maxWidth, maxHeight, present.clipping, region);
         const clipping = json ? (JSON.parse(json) as ClippingParts) : null;
         if (clipping?.sensor) this.uploadSensor(dev, params, maxWidth, maxHeight, region, imageId, width, height);
+        mark('clipping');
         const samples = present.scope ? this.readSamples(width, height, sampleStep(width, height)) : undefined;
         if (present.scope && !samples) return null;
+        mark('samples');
         const bitmap = this.present(source, clipping, width, height, present.space);
+        mark('present');
         return bitmap && { width, height, bitmap, samples, overlaid };
       }
       const data = this.readBack(source, width, height);
+      mark('readBack');
       return data && { width, height, data, overlaid };
     } catch (err) {
       if (err instanceof TooManyTables) {

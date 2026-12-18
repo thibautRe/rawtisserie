@@ -1,3 +1,4 @@
+import type { Timings } from './timings.ts';
 import type { Engine } from './gpu/allowed.ts';
 import type {
   EditParams,
@@ -221,6 +222,8 @@ export type WorkerResponse =
       /** What ran the point operations. */
       engine: Engine;
       ms: number;
+      /** Where `ms` went, step by step (`timings.ts`). */
+      timings: Timings | null;
     }
   | { type: 'thumbnail'; id: number; bitmap: ImageBitmap; ms: number }
   | { type: 'exported'; id: number; file: ArrayBuffer; ms: number }

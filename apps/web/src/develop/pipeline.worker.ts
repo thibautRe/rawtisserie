@@ -36,6 +36,7 @@ import type {
 } from './protocol.ts';
 import { computeScope, srgbSamples } from './scopes.ts';
 import { type DisplaySpace, imageColorSpace } from './displaySpace.ts';
+import { mark, startTimings, takeTimings } from './timings.ts';
 import type { Engine } from './gpu/allowed.ts';
 import { GpuPointPass } from './gpu/gpuPointPass.ts';
 import { GpuDiffuser, type GpuDiffuseStep } from './gpu/diffuse.ts';
@@ -606,8 +607,10 @@ async function handle(msg: WorkerRequest) {
   if (msg.type === 'denoiseModel' || msg.type === 'setOriginal') return receive(msg);
   if (msg.type === 'pointer' || msg.type === 'pins') return;
   const started = performance.now();
+  if (msg.type === 'render') startTimings(started);
   try {
     await ready;
+    mark('wait');
     if (msg.type === 'lut') {
       lutBytes.set(msg.lutId, new Uint8Array(msg.bytes));
       post({ type: 'lutLoaded', id: msg.id });
@@ -688,6 +691,7 @@ async function handle(msg: WorkerRequest) {
       const sensor = sensorMapping(developer, msg.params, params);
       const focus = toSensor(sensor, (x! + fullWidth! / 2) / frameWidth!, (y! + fullHeight! / 2) / frameHeight!);
       if (isDraft) denoise.pausedUntil = performance.now() + DRAG_PAUSE_MS;
+      mark('setup');
       // The mask and tone overlays of another recipe (a compared render shows the edited
       // image's): painted from it, before the clipping indicators painted from this one.
       const { recipe, ...own } = msg.overlays;
@@ -740,6 +744,7 @@ async function handle(msg: WorkerRequest) {
             ? image
             : await toBitmap(image, width, height, msg.untagged ? 'srgb' : msg.display);
         const scopeBitmap = scope && (await scope.image);
+        mark('bitmaps');
         post(
           {
             type: 'rendered',
@@ -756,6 +761,7 @@ async function handle(msg: WorkerRequest) {
             scope: scope && { mode: scope.mode, bitmap: scopeBitmap! },
             engine,
             ms: performance.now() - started,
+            timings: takeTimings(),
           },
           scopeBitmap ? [bitmap, scopeBitmap] : [bitmap],
         );
@@ -789,6 +795,7 @@ async function handle(msg: WorkerRequest) {
         (pool || gpu) && (!isDraft || upgrade)
           ? await (async () => {
               await offloadDetail(developer!, params, full.width, full.height, full.region, msg.gpu);
+              mark('detail');
               // The overlays that read an instance's input: the GPU paints them over its
               // frame when it can. Unless another recipe's overlays go on it (a compared
               // render), it draws the frame into a bitmap, clipping and all: it never
@@ -813,12 +820,14 @@ async function handle(msg: WorkerRequest) {
               );
               if (onGpu) return { ...onGpu, engine: 'gpu' as const };
               const onPool = await pool?.render(developer!, params, msg.display, full.width, full.height, full.region);
+              mark('pool');
               return onPool && { ...onPool, overlaid: false, bitmap: undefined, engine: 'pool' as const };
             })()
           : null;
       if (frame?.bitmap) {
         const { width, height, bitmap, samples, engine } = frame;
         const scope = samples ? drawScope(samples.data, samples.width, samples.height) : null;
+        mark('scope');
         await rendered(bitmap, width, height, scope, engine);
         return;
       }
@@ -843,7 +852,9 @@ async function handle(msg: WorkerRequest) {
       const split = (painted && !!msg.scope) || !!fromRecipe;
       const overlays = split ? '{}' : JSON.stringify(o);
       await offloadDetail(developer, params, msg.maxWidth, msg.maxHeight, region, msg.gpu);
+      mark('detail');
       const img = developer.render(params, msg.maxWidth, msg.maxHeight, overlays, region);
+      mark('render');
       const { width, height } = img;
       const data = img.takeData();
       img.free();
