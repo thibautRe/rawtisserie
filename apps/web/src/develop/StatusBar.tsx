@@ -1,6 +1,6 @@
-import { Box, Button, HStack, IconButton, Menu, Portal, Separator, Stack, Text } from '@chakra-ui/react';
+import { Box, Button, HStack, IconButton, Menu, Popover, Portal, Separator, Stack, Text } from '@chakra-ui/react';
 import type { Engine } from './gpu/allowed.ts';
-import { type FrameTimings, copyText, showTimings, timingsReport } from './timings.ts';
+import { copyText, timingsReport } from './timings.ts';
 import { ChevronDown, Eye, Focus, Frame, Monitor, Pipette, SunMoon, Zap, ZoomIn } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { FIGURE_SPACE, SampleValues } from './PinnedSamples.tsx';
@@ -60,8 +60,6 @@ interface Props {
   ms: number | null;
   /** What ran the last frame's point operations, if known. */
   engine?: Engine | null;
-  /** Where the last frame's time went, shown over the page with `?timings` (`timings.ts`). */
-  timings?: FrameTimings | null;
   /** Zoom level (device pixels per full-resolution pixel), or null at fit. */
   zoom: number | null;
   /** The zoom level at fit. */
@@ -89,53 +87,58 @@ interface Props {
   gridArea?: string;
 }
 
-const SHOW_TIMINGS = showTimings();
-
 /**
- * A frame's steps and their times (ms), over the top of the page (phones have no console
- * at hand), and a button copying a report of the last frames (`timingsReport`).
+ * Where the last frames' time went (`timingsReport`): opened from the render time, for
+ * measuring a browser or a device, and copied to be sent.
  */
-function TimingsReadout({ timings }: { timings: FrameTimings }) {
+function TimingsPanel({ engine }: { engine: Engine | null }) {
   const space = useDisplaySpace();
   const [copied, setCopied] = useState<string | null>(null);
-  const steps = Object.entries(timings.steps).filter(([, ms]) => ms >= 0.05);
+  const report = timingsReport(DISPLAY_SPACE_NAMES[space]);
   return (
-    <HStack
-      position="fixed"
-      top="0"
-      left="0"
-      zIndex="max"
-      bg="bg"
-      color="fg"
-      px="1"
-      gap="2"
-      textStyle="xs"
-      data-timings
-    >
+    <Stack gap="2">
+      {engine && (
+        <Text textStyle="sm">
+          Last frame: {ENGINE_LABELS[engine]}{' '}
+          <Text as="span" color="fg.muted">
+            ({ENGINE_TITLES[engine]})
+          </Text>
+        </Text>
+      )}
+      <Text textStyle="xs" color="fg.muted">
+        Where the last frames' time went, in ms: each step's median and slowest.
+      </Text>
+      <Box
+        as="pre"
+        textStyle="2xs"
+        fontFamily="mono"
+        whiteSpace="pre-wrap"
+        wordBreak="break-word"
+        userSelect="text"
+        maxH="60vh"
+        overflowY="auto"
+        data-timings
+      >
+        {report}
+      </Box>
       <Button
-        size="2xs"
+        size="xs"
         variant="outline"
-        onClick={() =>
-          void copyText(timingsReport(DISPLAY_SPACE_NAMES[space])).then((ok) =>
-            setCopied(ok ? 'Copied' : 'Copy failed'),
-          )
-        }
+        alignSelf="start"
+        onClick={() => void copyText(report).then((ok) => setCopied(ok ? 'Copied' : 'Copy failed'))}
       >
         {copied ?? 'Copy info'}
       </Button>
-      <Text userSelect="text" whiteSpace="pre-wrap">
-        {steps.map(([name, ms]) => `${name} ${ms.toFixed(1)}`).join(' · ')}
-      </Text>
-    </HStack>
+    </Stack>
   );
 }
 
-/** What ran a frame's point operations, after its time. */
+/** What ran a frame's point operations, said in the timings. */
 const ENGINE_LABELS: Record<Engine, string> = { gpu: 'GPU', pool: 'pool', cpu: 'CPU' };
 const ENGINE_TITLES: Record<Engine, string> = {
-  gpu: 'Colours and tones on the GPU',
-  pool: 'Colours and tones on the processor, in parallel',
-  cpu: 'Rendered on the processor',
+  gpu: 'colours and tones on the GPU',
+  pool: 'colours and tones on the processor, in parallel',
+  cpu: 'rendered on the processor',
 };
 
 /** A slim bar under the image: save state, render time and view toggles. */
@@ -145,7 +148,6 @@ export function StatusBar({
   zoomedPast,
   ms,
   engine = null,
-  timings = null,
   zoom,
   fitScale,
   onZoom,
@@ -162,24 +164,39 @@ export function StatusBar({
   gridArea,
 }: Props) {
   const time = (
-    <Text
-      textStyle="2xs"
-      color="fg.subtle"
-      fontFamily="numeric"
-      fontVariantNumeric="tabular-nums"
-      px="1"
-      title={engine ? ENGINE_TITLES[engine] : undefined}
-      data-engine={engine ?? undefined}
-      // The pixel readout goes first when the bar is narrow.
-      css={compact ? undefined : { [`@container status-bar (width < ${TIME_FROM_PX}px)`]: { display: 'none' } }}
-    >
-      {/* Room for 5 digits, kept without a time: the readout after it doesn't move. */}
-      {ms === null ? FIGURE_SPACE.repeat(8) : `${String(Math.round(ms)).padStart(5, FIGURE_SPACE)} ms`}
-      {/* Kept the same width, as the time. */}
-      {` ${engine ? ENGINE_LABELS[engine] : ''}`.padEnd(5, FIGURE_SPACE)}
-    </Text>
+    <Popover.Root lazyMount unmountOnExit positioning={{ placement: 'top-start' }}>
+      <Popover.Trigger asChild>
+        <Button
+          variant="ghost"
+          size="2xs"
+          h="auto"
+          minW="0"
+          px="1"
+          textStyle="2xs"
+          fontWeight="normal"
+          color="fg.subtle"
+          fontFamily="numeric"
+          fontVariantNumeric="tabular-nums"
+          title="Render time: where it went"
+          data-engine={engine ?? undefined}
+          // The pixel readout goes first when the bar is narrow.
+          css={compact ? undefined : { [`@container status-bar (width < ${TIME_FROM_PX}px)`]: { display: 'none' } }}
+        >
+          {/* Room for 5 digits, kept without a time: the readout after it doesn't move. */}
+          {ms === null ? FIGURE_SPACE.repeat(8) : `${String(Math.round(ms)).padStart(5, FIGURE_SPACE)} ms`}
+        </Button>
+      </Popover.Trigger>
+      <Portal>
+        <Popover.Positioner>
+          <Popover.Content w="sm" maxW="calc(100vw - 1rem)" borderWidth="1px">
+            <Popover.Body p="3">
+              <TimingsPanel engine={engine} />
+            </Popover.Body>
+          </Popover.Content>
+        </Popover.Positioner>
+      </Portal>
+    </Popover.Root>
   );
-  const readout = timings && SHOW_TIMINGS && <TimingsReadout timings={timings} />;
   if (compact)
     return (
       <HStack
@@ -194,7 +211,6 @@ export function StatusBar({
       >
         <PhotoStatus save={save} fast={fast} zoomedPast={zoomedPast} />
         {time}
-        {readout}
         <Box flex="1" />
         <ZoomMenu zoom={zoom} fitScale={fitScale} onZoom={onZoom} size="sm" />
         <ViewMenu
@@ -225,7 +241,6 @@ export function StatusBar({
     >
       <PhotoStatus save={save} fast={fast} zoomedPast={zoomedPast} />
       {time}
-      {readout}
       {onPipette && (
         <IconButton
           size="2xs"

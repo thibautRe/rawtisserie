@@ -29,12 +29,9 @@ import type {
 import type { DenoiseSource, ExposureSource, Frame, LutSource, RenderBackend } from './renderBackend.ts';
 import { displaySpace } from './displaySpace.ts';
 import { presentsWithWebgl } from './presentCanvas.ts';
-import { recordFrame, showTimings } from './timings.ts';
+import { recordFrame } from './timings.ts';
 import { startWorker } from './startWorker.ts';
 import type { ScopeRequest } from './scopes.ts';
-
-/** Whether frames are kept for the timings report (`?timings`). */
-const SHOW_TIMINGS = showTimings();
 
 type Pending = { resolve: (r: WorkerResponse) => void; reject: (e: Error) => void };
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never;
@@ -286,7 +283,7 @@ export class LocalRenderBackend implements RenderBackend {
     });
     const timings = r.timings && { steps: r.timings, width: r.width, height: r.height, engine: r.engine, ms: r.ms };
     // Every frame, also those presented without a React render (drags), but compared ones.
-    if (timings && !compare && SHOW_TIMINGS) recordFrame(timings);
+    if (timings && !compare) recordFrame(timings);
     return {
       image: r.bitmap,
       space: display,

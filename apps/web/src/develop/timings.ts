@@ -1,8 +1,9 @@
 /**
  * Where a frame's time goes, step by step, in the pipeline worker (roadmap 2.8 step 3:
  * measuring browsers and devices). Steps mark their end; each gets the time since the
- * last mark. The developer shows them when its address has `timings` (`showTimings`),
- * phones included, where there's no console at hand.
+ * last mark. Cheap enough to be always on: a dozen clock reads and a small object a
+ * frame. The status bar's render time opens a report of the last frames
+ * (`timingsReport`), phones included, where there's no console at hand.
  */
 export type Timings = Record<string, number>;
 
@@ -30,9 +31,6 @@ export function takeTimings(): Timings | null {
   return t;
 }
 
-/** Whether the developer shows each frame's steps (`?timings` in its address). */
-export const showTimings = () => typeof location !== 'undefined' && new URLSearchParams(location.search).has('timings');
-
 /** A frame's steps, with what the page knows of it. */
 export interface FrameTimings {
   steps: Timings;
@@ -42,7 +40,7 @@ export interface FrameTimings {
   ms: number;
 }
 
-/** The last frames shown with `?timings`, for `timingsReport`. */
+/** The last frames rendered for the edited image, for `timingsReport`. */
 const recent: FrameTimings[] = [];
 const KEPT = 120;
 
@@ -101,6 +99,7 @@ export function timingsReport(display: string): string {
   const names = [...new Set(frames.flatMap((f) => Object.keys(f.steps)))];
   for (const name of names) {
     const v = frames.map((f) => f.steps[name] ?? 0);
+    if (Math.max(...v) < 0.05) continue;
     lines.push(`  ${name}: median ${median(v).toFixed(1)}, max ${Math.max(...v).toFixed(1)}`);
   }
   return lines.join('\n');

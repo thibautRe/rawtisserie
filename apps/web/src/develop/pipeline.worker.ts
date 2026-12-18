@@ -118,6 +118,7 @@ async function offloadDetail(
   for (let i = 0; i < 16; i++) {
     const usable = stages?.diffuser.usable ? stages : null;
     const job = dev.nextDetailJob(params, maxWidth, maxHeight, region, !!(usable?.equalizer && usable.glow));
+    mark('detail job');
     if (!job) return;
     try {
       if (job.kind === 'equalizer' || job.kind === 'glow') {
@@ -137,9 +138,12 @@ async function offloadDetail(
         if (diffuser?.fits(diffuse.width * diffuse.height)) {
           const step = JSON.parse(diffuse.gpu) as GpuDiffuseStep;
           const planes = [0, 1, 2].map((c) => diffuse.takePlane(c));
+          mark('detail take');
           try {
             const [red, green, blue] = await diffuser.run(step, diffuse.width, diffuse.height, planes, diffuse.mask);
+            mark('detail gpu');
             dev.provideDiffuse(diffuse.key, diffuse.width, diffuse.height, red!, green!, blue!);
+            mark('detail provide');
             continue;
           } catch (err) {
             // Not again: the pool (or the developer) takes diffuse steps from now on.
@@ -170,16 +174,24 @@ async function runOnGpu(dev: Developer, stages: GpuStages, job: DetailJob): Prom
     const equalizer = stages.equalizer!;
     if (!equalizer.fits(job.width * job.height)) return false;
     const step = JSON.parse(job.gpu) as GpuEqualizerStep;
-    const values = await equalizer.run(step, job.width, job.height, job.takeValues());
+    const input = job.takeValues();
+    mark('detail take');
+    const values = await equalizer.run(step, job.width, job.height, input);
+    mark('detail gpu');
     dev.provideEqualizer(job.key, job.width, job.height, values);
+    mark('detail provide');
     return true;
   }
   const glow = stages.glow!;
   const step = JSON.parse(job.gpu) as GpuGlowStep;
   if (!glow.fits(step.width * step.height)) return false;
   const bright = job.takeBright();
-  const patch = await glow.run(step, bright, job.takeValues());
+  const input = job.takeValues();
+  mark('detail take');
+  const patch = await glow.run(step, bright, input);
+  mark('detail gpu');
   dev.provideGlow(job.key, Uint32Array.from(step.patch), patch);
+  mark('detail provide');
   return true;
 }
 

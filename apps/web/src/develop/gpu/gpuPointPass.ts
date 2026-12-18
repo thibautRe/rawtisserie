@@ -209,6 +209,7 @@ export class GpuPointPass {
   ): GpuFrame | null {
     if (!this.usable) return null;
     const pass = dev.gpuPass(params);
+    mark('point ops');
     try {
       const refusal = pass.refusal;
       this.lastRefusal = refusal ?? null;
@@ -219,7 +220,7 @@ export class GpuPointPass {
         number,
         number,
       ];
-      mark('pass');
+      mark('spatial image');
       this.uploadSpatial(dev, params, maxWidth, maxHeight, region, id, imageId, width, height);
       mark('upload');
       if (!this.paint('main', pass, describe(pass), width, height)) return null;
