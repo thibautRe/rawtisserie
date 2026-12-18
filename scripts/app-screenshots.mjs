@@ -11,6 +11,9 @@
  * `MODULE`), and writes:
  *
  * - apps/web/src/landing/screens/library.avif and developer.avif (1600 px wide);
+ * - apps/web/src/landing/screens/phone-library.avif and phone-developer.avif: the same on a
+ *   390 × 844 phone (3×, resized to 780 px wide), in a second browser that gets the session
+ *   in memory (`storageState`), never written;
  * - docs/images/developer.avif, the developer in a window frame (`frame-screenshot.mjs`).
  *
  * Nothing of the session is kept: the browser's profile is a temporary folder, deleted when
@@ -35,6 +38,12 @@ const SHOTS = {
   developer: `/versions/${VERSION}/develop`,
 };
 const VIEWPORT = { width: 1512, height: 865 };
+/** The phone's shots: the library (nothing selected, which would open the photo) and the developer. */
+const PHONE_SHOTS = {
+  'phone-library': '/?tag=Socials',
+  'phone-developer': `/versions/${VERSION}/develop`,
+};
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true };
 /**
  * Display preferences the app keeps in localStorage, set before each page loads (the
  * profile starts empty): the vectorscope at 2× and the history open in the developer, five
@@ -85,14 +94,13 @@ try {
     await page.waitForTimeout(1000);
   }
 
-  const shots = {};
-  for (const [name, path] of Object.entries(SHOTS)) {
-    await page.goto(`${base}${path}`);
-    if (name === 'library') {
+  /** Waits for a page to be ready: its photos in, or the developer's photo and panels (scrolled to `MODULE`). */
+  const ready = async (page, developer, scroll) => {
+    if (!developer) {
       await page.locator('[data-photo-id], img').first().waitFor({ timeout: 60_000 });
       await page.waitForFunction(() => [...document.images].every((i) => i.complete), null, { timeout: 60_000 });
     } else {
-      await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+      await page.locator('canvas[data-image="edited"]').first().waitFor({ timeout: 120_000 });
       // Its panels are inert until the photo is in.
       await page.waitForFunction(() => !document.querySelector('aside[inert], aside > [inert]'), null, {
         timeout: 120_000,
@@ -100,8 +108,14 @@ try {
       // The module's block (`data-instance`), found by its switch, scrolled to the panel's top.
       const module = page.locator(`[data-instance]:has([aria-label="Enable ${MODULE}"])`).first();
       await module.waitFor({ timeout: 30_000 });
-      await module.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      if (scroll) await module.evaluate((el) => el.scrollIntoView({ block: 'start' }));
     }
+  };
+
+  const shots = {};
+  for (const [name, path] of Object.entries(SHOTS)) {
+    await page.goto(`${base}${path}`);
+    await ready(page, name === 'developer', true);
     // No pointer over anything, no focus ring.
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
@@ -109,13 +123,33 @@ try {
     shots[name] = await page.screenshot();
     console.log(`Captured the ${name}.`);
   }
+
+  // The phone's, signed in as the same user: the session handed over in memory.
+  const phoneBrowser = await chromium.launch();
+  try {
+    const phone = await phoneBrowser.newContext({
+      ...PHONE,
+      colorScheme: 'dark',
+      storageState: await context.storageState(),
+    });
+    const phonePage = await phone.newPage();
+    for (const [name, path] of Object.entries(PHONE_SHOTS)) {
+      await phonePage.goto(`${base}${path}`);
+      await ready(phonePage, name === 'phone-developer', false);
+      await phonePage.waitForTimeout(SETTLE_MS);
+      shots[name] = await phonePage.screenshot();
+      console.log(`Captured the ${name}.`);
+    }
+  } finally {
+    await phoneBrowser.close();
+  }
   await context.close();
   context = undefined;
 
   for (const [name, png] of Object.entries(shots)) {
     const out = join(root, 'apps/web/src/landing/screens', `${name}.avif`);
     const { width, height, size } = await sharp(png)
-      .resize({ width: 1600 })
+      .resize({ width: name.startsWith('phone-') ? 780 : 1600 })
       .avif({ quality: 60, effort: 6 })
       .toFile(out);
     console.log(`${out}: ${width} × ${height}, ${Math.round(size / 1024)} KB`);

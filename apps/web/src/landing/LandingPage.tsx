@@ -28,6 +28,14 @@ import {
 } from '@chakra-ui/react';
 import {
   ArrowDown,
+  Contrast,
+  Cpu,
+  Film,
+  Focus,
+  Frame,
+  Layers,
+  Palette,
+  Sparkles,
   ArrowRight,
   ArrowUp,
   ArrowUpDown,
@@ -36,13 +44,9 @@ import {
   ExternalLink,
   Laptop,
   LockKeyhole,
-  MousePointer2,
-  Search,
   Server,
   SlidersHorizontal,
-  Smartphone,
   Users,
-  Zap,
 } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -54,12 +58,10 @@ import { APP_TITLE, HEADLINE, INVITATION_FORM, LANDING_TITLE, SUBHEAD } from './
 import { showcasePath } from './handoff.ts';
 // Screenshots of rawtisserie.com, signed in: the library at
 // https://rawtisserie.com/?tag=Socials&selected=052225a6-9c60-41ce-b8ed-09a44b2c2e06 and the
-// developer at https://rawtisserie.com/versions/052225a6-9c60-41ce-b8ed-09a44b2c2e06/develop
-// (a Retina capture of the whole window, 3024 px wide, resized to 1600 and encoded as AVIF).
-// `node scripts/app-screenshots.mjs` takes them again, and the README's.
+// developer at https://rawtisserie.com/versions/052225a6-9c60-41ce-b8ed-09a44b2c2e06/develop,
+// on a 14" window and on a phone. `node scripts/app-screenshots.mjs` takes them again.
 import developerScreen from './screens/developer.avif';
 import libraryScreen from './screens/library.avif';
-// And signed out, through the showcase's share: the library and the developer on a phone. `node scripts/landing-screenshots.mjs` takes them again.
 import phoneDeveloperScreen from './screens/phone-developer.avif';
 import phoneLibraryScreen from './screens/phone-library.avif';
 import { GALLERY_ROWS, GALLERY_ROWS_NARROW, type Photo, SAMPLES } from './samples.ts';
@@ -71,8 +73,6 @@ const Demo = lazy(async () => ({ default: (await import('./Demo.tsx')).Demo }));
 const REPOSITORY = 'https://github.com/thibautRe/rawtisserie';
 /** The FAQ's anchor, which the Safe section and the footer link to. */
 const FAQ = 'faq';
-/** The "Decentrawhat?" section's anchor, which the hero links to. */
-const DECENTRALISED = 'decentralised';
 /** The demo's section, which Speed edit's sends visitors back to. */
 const TRY = 'try';
 /** Speed edit needs a keyboard and a mouse: what says so is hidden elsewhere. */
@@ -115,16 +115,7 @@ export function LandingPage() {
             </Box>
           </Heading>
           <Text textStyle={{ base: 'md', md: 'lg' }} color="fg.muted" maxW="2xl" lineHeight="1.6">
-            {SUBHEAD}{' '}
-            <ChakraLink
-              as="button"
-              onClick={() => scrollTo(DECENTRALISED)}
-              color="orange.fg"
-              fontWeight="medium"
-              whiteSpace="nowrap"
-            >
-              Decentrawhat? <ArrowDown size="0.9em" />
-            </ChakraLink>
+            {SUBHEAD}
           </Text>
           <Stack direction={{ base: 'column', sm: 'row' }} gap="3" pt="2">
             <Button size="lg" colorPalette="orange" borderRadius="full" px="7" asChild>
@@ -176,7 +167,6 @@ export function LandingPage() {
 
       {/* ── Decentralised ─────────────────────────────────────────────────── */}
       <Section
-        id={DECENTRALISED}
         band
         eyebrow="Decentralised"
         title="Decentrawhat?"
@@ -218,40 +208,24 @@ export function LandingPage() {
       <Section
         eyebrow="Everywhere"
         title="Your library goes where you go"
-        lead="Open any photo from any screen, without waiting for it."
+        lead="Browse, cull and develop on your phone, with layouts made for it rather than a shrunken desktop. On airport wifi, run RAWtisserie on your laptop, then send what you did to the cloud once you’re back online. And find any photo by what’s in it (“red boat at sunset”), by camera, lens or date, or by where it’s in focus."
         aside={<Phones />}
-      >
-        <Points
-          items={[
-            {
-              icon: <Zap />,
-              title: 'Fast mode',
-              text: 'A RAW file opens from a light copy of a few MB in about 3 seconds, even on a slow connection. The full file follows when you need it.',
-            },
-            {
-              icon: <Smartphone />,
-              title: 'On your phone',
-              text: 'Browse, cull and develop with layouts made for a phone, not a shrunken desktop. Try it: tap a photo of the gallery above on your phone.',
-            },
-            {
-              icon: <Laptop />,
-              title: 'Offline, on your laptop',
-              text: 'On airport wifi, run RAWtisserie locally: import your SD card, cull and develop, then send it all to the cloud once you’re back online.',
-            },
-            {
-              icon: <Search />,
-              title: 'Find anything',
-              text: 'Search by what’s in a photo (“red boat at sunset”), by camera, lens or date, or by where it’s in focus.',
-            },
-          ]}
-        />
-      </Section>
+      />
+
+      {/* ── Fast mode ─────────────────────────────────────────────────────── */}
+      <Section
+        eyebrow="Fast mode"
+        title="A RAW file in seconds, on any connection"
+        lead="RAW files are big, and connections aren’t always. Fast mode opens a photo from a light copy of its RAW file, a few MB made once on the server, in about 3 seconds. It develops exactly as the original does, at the same size, so nothing changes when the full file arrives: behind it on a computer, or when you ask on a phone, to export or to denoise."
+        aside={<FastTimeline />}
+        flip
+      />
 
       {/* ── Serious processing ────────────────────────────────────────────── */}
       <Section
         eyebrow="Processing"
         title="Serious processing, easy to start"
-        lead="The developer works on the light itself, from the sensor to the screen. Its processing comes from Ansel and darktable, ported module by module, alongside modules of its own: filmic tone mapping, colour calibration and colour balance, raw denoise, lens correction, and masks that follow edges. Every photo starts auto-toned. When you want more, nothing is hidden or simplified."
+        lead="The developer works on the light itself: a linear Rec. 2020 pipeline, scene-referred from the sensor until filmic tone mapping brings it to the screen, so exposure and colour behave as light does and highlights roll off instead of clipping. Every photo starts auto-toned. When you want more, nothing is hidden or simplified."
         aside={
           <Shot
             src={developerScreen}
@@ -259,6 +233,49 @@ export function LandingPage() {
           />
         }
       />
+
+      {/* ── Modules ───────────────────────────────────────────────────────── */}
+      <Section
+        eyebrow="Modules"
+        title="Room for the look you’re after"
+        lead="Past exposure and white balance, modules for creative work. Any of them can be masked, by shapes or by ranges of light and colour, and used more than once."
+      >
+        <Points
+          columns={3}
+          items={[
+            {
+              icon: <Sparkles />,
+              title: 'Glow',
+              text: 'Bloom, halation and diffusion-filter looks. Mask its source instead, and the light spreads from your subject alone, past its edges.',
+            },
+            {
+              icon: <Layers />,
+              title: 'Multiple exposure',
+              text: 'Blend another photo into this one, added, averaged, or the lighter or darker of the two. Balance their exposures, turn or mirror it, and keep it to part of the frame with a mask.',
+            },
+            {
+              icon: <Palette />,
+              title: 'Colour primaries',
+              text: 'Move the hue, saturation and brightness of up to twelve control colours, picked from the photo if you like. Hue contrast pushes the hues around a colour away from it, or pulls them in; its split parts them.',
+            },
+            {
+              icon: <Contrast />,
+              title: 'Colour balance',
+              text: 'Chroma, saturation and brilliance by tonal range, split-toning, and film looks (Portrait 400, Slide, Faded print…) that change colour without touching contrast.',
+            },
+            {
+              icon: <Film />,
+              title: 'Film grain',
+              text: 'Grain grown from the size, number and layers of the film’s crystals, in black and white or colour, sized against the photo or against the export.',
+            },
+            {
+              icon: <Cpu />,
+              title: 'Raw denoise',
+              text: 'A neural network that cleans the sensor’s noise before demosaicing, on your graphics card where the browser allows it.',
+            },
+          ]}
+        />
+      </Section>
       <Section
         eyebrow="Speed edit"
         title="Hold a key, move the mouse"
@@ -294,8 +311,8 @@ export function LandingPage() {
         </ChakraLink>
       </Section>
 
-      {/* ── Sharing and agents ────────────────────────────────────────────── */}
-      <Section eyebrow="Together" title="Share it, and hand off the chores">
+      {/* ── Other goodies ─────────────────────────────────────────────────── */}
+      <Section eyebrow="And more" title="Other goodies">
         <Points
           items={[
             {
@@ -306,7 +323,17 @@ export function LandingPage() {
             {
               icon: <Bot />,
               title: 'Let an assistant do the chores, safely',
-              text: 'Connect Claude or another AI assistant through the built-in MCP connector. Ask it to tag a trip by place, cull the blurry shots, or try a new look on a copy. Every edit it makes lands in the history, photos it deletes go to the trash, and only you can empty it.',
+              text: 'Connect Claude or another AI assistant through the built-in MCP connector. Ask it to tag a trip by place, cull the blurry shots, or try a new look on a copy. Every edit it makes lands in the history, and photos it deletes go to the trash, which only you can empty.',
+            },
+            {
+              icon: <Focus />,
+              title: 'Did the focus land?',
+              text: 'Where each photo is sharp is measured when it comes in. Press F while culling, and its edges light up in green, the sharper the brighter: you see at a glance whether the eye is in focus, up to 10 photos side by side.',
+            },
+            {
+              icon: <Frame />,
+              title: 'Exports ready to post',
+              text: 'Presets for Instagram’s portrait, square and story, the web, A4 print and a 16-bit archive, with a border or a frame to a chosen aspect ratio, and your tags written into the file.',
             },
           ]}
         />
@@ -670,22 +697,20 @@ function Stats() {
 }
 
 /**
- * Speed edit drawn: the default keys (`DEFAULT_BINDINGS` in `develop/speedEdit.ts`, as on
- * a QWERTY keyboard: copied, so the page loads nothing of the developer), Q held, and the
- * slider it drives following the mouse. Without motion, the slider stays still.
+ * Speed edit drawn: the default keys (`SPEED_KEYS`, as the visitor's layout labels them)
+ * with what each drives, and the layout to label them in, shared with the demo.
  */
 function SpeedKeys() {
   const [layout, setLayout] = useSpeedLayout();
   const rows = [SPEED_KEYS.slice(0, 4), SPEED_KEYS.slice(4)];
   const named = SPEED_KEYS.map(({ code, name }) => `${keyLabel(code, layout)} ${name.toLowerCase()}`).join(', ');
   return (
-    <Stack gap="3" maxW="md" mx="auto" w="full">
+    <Stack gap="3" align="center" w="full">
       <Stack
-        gap={{ base: '5', md: '6' }}
+        gap="3"
         role="img"
-        aria-label={`Speed edit’s keys: ${named}. ${keyLabel('KeyQ', layout)} is held, and the mouse moves the exposure slider.`}
-        w="full"
-        p={{ base: '5', md: '7' }}
+        aria-label={`Speed edit’s keys: ${named}.`}
+        p={{ base: '5', md: '6' }}
         borderRadius="xl"
         borderWidth="1px"
         borderColor="border.muted"
@@ -693,83 +718,34 @@ function SpeedKeys() {
       >
         {rows.map((row, r) => (
           // The second row sits a little to the right, as on a keyboard.
-          <SimpleGrid key={r} columns={4} gap={{ base: '2', md: '3' }} ps={r ? { base: '3', md: '5' } : undefined}>
-            {row.map(({ code, name: label }) => {
-              const held = code === 'KeyQ';
-              const key = keyLabel(code, layout);
-              return (
-                <Stack key={code} gap="1.5" align="center">
-                  <Flex
-                    boxSize={{ base: '12', md: '14' }}
-                    align="center"
-                    justify="center"
-                    borderRadius="lg"
-                    borderWidth="1px"
-                    borderColor={held ? 'orange.solid' : 'border.emphasized'}
-                    // A key's depth: its lower edge, gone while it's held.
-                    boxShadow={held ? 'none' : '0 3px 0 0 var(--chakra-colors-border-emphasized)'}
-                    transform={held ? 'translateY(3px)' : undefined}
-                    bg={held ? 'orange.solid' : 'bg'}
-                    color={held ? 'orange.contrast' : 'fg'}
-                    fontFamily="numeric"
-                    fontWeight="semibold"
-                    textStyle={{ base: 'lg', md: 'xl' }}
-                  >
-                    {key}
-                  </Flex>
-                  <Text textStyle="xs" color={held ? 'orange.fg' : 'fg.muted'} textAlign="center" lineHeight="1.2">
-                    {label}
-                  </Text>
-                </Stack>
-              );
-            })}
-          </SimpleGrid>
-        ))}
-        <Stack gap="2" pt="1">
-          <HStack justify="space-between" textStyle="sm">
-            <Text fontWeight="medium">Exposure</Text>
-            <HStack gap="1.5" color="fg.muted">
-              <Icon size="sm">
-                <MousePointer2 />
-              </Icon>
-              <Text textStyle="xs">move or scroll</Text>
-            </HStack>
+          <HStack key={r} gap="1" align="start" ps={r ? '5' : undefined}>
+            {row.map(({ code, name }) => (
+              <Stack key={code} gap="1.5" align="center" w="4.5rem">
+                <Flex
+                  boxSize="12"
+                  align="center"
+                  justify="center"
+                  borderRadius="lg"
+                  borderWidth="1px"
+                  borderColor="border.emphasized"
+                  // A key's depth: its lower edge.
+                  boxShadow="0 3px 0 0 var(--chakra-colors-border-emphasized)"
+                  bg="bg"
+                  fontFamily="numeric"
+                  fontWeight="semibold"
+                  textStyle="lg"
+                >
+                  {keyLabel(code, layout)}
+                </Flex>
+                <Text textStyle="xs" color="fg.muted" textAlign="center" lineHeight="1.2">
+                  {name}
+                </Text>
+              </Stack>
+            ))}
           </HStack>
-          <Box position="relative" h="4">
-            {/* The handle's sweep (Chakra's `css` takes no `@keyframes`). */}
-            <style>{'@keyframes speed-edit-drive { from { left: 35%; } to { left: 68%; } }'}</style>
-            <Box
-              position="absolute"
-              insetX="0"
-              top="50%"
-              h="1.5"
-              mt="-0.75"
-              borderRadius="full"
-              bgGradient="to-r"
-              gradientFrom="gray.900"
-              gradientTo="gray.100"
-              borderWidth="1px"
-              borderColor="border.muted"
-            />
-            <Box
-              position="absolute"
-              top="0"
-              boxSize="4"
-              ms="-2"
-              borderRadius="full"
-              bg="bg"
-              borderWidth="2px"
-              borderColor="orange.solid"
-              css={{
-                left: '45%',
-                animation: 'speed-edit-drive 3.2s ease-in-out infinite alternate',
-                '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
-              }}
-            />
-          </Box>
-        </Stack>
+        ))}
       </Stack>
-      <HStack gap="1" justify="center" role="group" aria-label="Keyboard layout">
+      <HStack gap="1" role="group" aria-label="Keyboard layout">
         {(['qwerty', 'azerty'] as const).map((l) => (
           <Button
             key={l}
@@ -783,6 +759,62 @@ function SpeedKeys() {
           </Button>
         ))}
       </HStack>
+    </Stack>
+  );
+}
+
+/**
+ * Fast mode drawn: what happens from the tap (`photos/fast.ts`, `develop/fastMode.ts`): the
+ * copy, a few MB, in about 3 seconds, then the original, behind it on a computer or when
+ * asked on a phone.
+ */
+function FastTimeline() {
+  const steps = [
+    { when: '0 s', title: 'Tap a photo', text: 'From the library, on any screen' },
+    { when: '~3 s', title: 'Develop it', text: 'From a fast copy of a few MB, at full size', now: true },
+    { when: 'Later', title: 'The original follows', text: 'Behind it on a computer, when you ask on a phone' },
+  ];
+  return (
+    <Stack
+      gap="0"
+      role="img"
+      aria-label="Fast mode: tap a photo; about 3 seconds later, develop it from a fast copy of a few MB; the original follows."
+      maxW="md"
+      mx="auto"
+      w="full"
+      p={{ base: '5', md: '7' }}
+      borderRadius="xl"
+      borderWidth="1px"
+      borderColor="border.muted"
+      bg="bg.panel"
+    >
+      {steps.map(({ when, title, text, now }, i) => (
+        <HStack key={when} gap="4" align="stretch">
+          {/* The line, and its point. */}
+          <Stack gap="0" align="center" w="3" flexShrink={0}>
+            <Box
+              boxSize="3"
+              mt="1.5"
+              borderRadius="full"
+              borderWidth="2px"
+              borderColor={now ? 'orange.solid' : 'border.emphasized'}
+              bg={now ? 'orange.solid' : 'bg.panel'}
+            />
+            {i < steps.length - 1 && <Box flex="1" w="2px" bg="border.muted" my="1" />}
+          </Stack>
+          <Stack gap="0.5" pb={i < steps.length - 1 ? '5' : '0'}>
+            <HStack gap="2" align="baseline">
+              <Text fontFamily="numeric" fontWeight="semibold" color={now ? 'orange.fg' : 'fg.muted'} minW="10">
+                {when}
+              </Text>
+              <Text fontWeight="semibold">{title}</Text>
+            </HStack>
+            <Text textStyle="sm" color="fg.muted" ps="12">
+              {text}
+            </Text>
+          </Stack>
+        </HStack>
+      ))}
     </Stack>
   );
 }
@@ -844,7 +876,7 @@ function Instances() {
       {link(<ArrowDown />, 'Back online: send what you shot')}
       {node(<Cloud />, 'rawtisserie.com', 'Ours: hosted in France, kept up to date', true)}
       {link(<ArrowUpDown />, 'Move a selection, or everything')}
-      {node(<Server />, 'Your own server', 'At home or rented, with Docker')}
+      {node(<Server />, 'Your own server', 'Runs in Docker, with disk or S3 storage')}
     </Stack>
   );
 }
@@ -871,7 +903,7 @@ function Phones() {
   );
   return (
     <SimpleGrid columns={2} gap={{ base: '3', md: '4' }} maxW={{ base: 'sm', lg: 'none' }} mx="auto" w="full">
-      {phone(phoneLibraryScreen, 'A shared library on a phone: two photos a row', '0')}
+      {phone(phoneLibraryScreen, 'The library on a phone: two photos a row', '0')}
       {phone(phoneDeveloperScreen, 'The developer on a phone: the photo above its modules', '10')}
     </SimpleGrid>
   );

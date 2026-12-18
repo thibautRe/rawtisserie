@@ -559,8 +559,8 @@ documentation site) are in docs/guide/.
   in the address (`?demo=`, the `DEMO_KINDS` modules, applied to the version's first entry
   by `withDemo`). A photo added there needs its version in that share (`showcase.ts`), and
   its photo as shot (`.before.avif`, the gallery's wipe: its recipe's framing alone, by
-  `scripts/landing-befores.ts`). Its screenshots are taken from rawtisserie.com: signed in
-  by `scripts/app-screenshots.mjs`, through that share by `scripts/landing-screenshots.mjs`.
+  `scripts/landing-befores.ts`). Its screenshots are taken from rawtisserie.com, signed in, by
+  `scripts/app-screenshots.mjs` (the phone's too): run it again when the app's look changes.
   What it says is checked against what production does: the FAQ's safety answers follow
   `docs/DISASTER-RECOVERY.md`, the speed figures `docs/PERFORMANCE.md` (`Stats`), and
   "Decentrawhat?" what transfers do today (8.10: a push to an instance one can reach, not

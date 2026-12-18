@@ -9,7 +9,7 @@ export const HEADLINE = { lead: 'Decentralised tools for photographers', accent:
  * previews read it (the landing check compares them).
  */
 export const SUBHEAD =
-  'A RAW developer and photo library that run in your browser, on your graphics card, as fast as a native app. Nothing to install, and your photos live on the server you choose: ours, or yours.';
+  'A RAW developer and photo library that run in your browser, on your graphics card, as fast as a native app. Nothing to install, and your photos live on the server you choose, including your own laptop.';
 
 /** The landing page's title (the headline, without its full stop). */
 export const LANDING_TITLE = `RAWtisserie — ${HEADLINE.lead} ${HEADLINE.accent.replace(/\.$/, '')}`;

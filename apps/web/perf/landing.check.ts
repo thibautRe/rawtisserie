@@ -237,13 +237,8 @@ test('the landing page: its ways in, its screenshots, and its demo developing a 
   if (shots) await stockholm.screenshot({ path: `${shots}/landing-gallery-hover.png` });
   await page.mouse.move(0, 0);
 
-  // The hero's "Decentrawhat?" reaches its section.
-  const decentralised = page.getByRole('heading', { name: 'Decentrawhat?' });
-  await page.getByRole('button', { name: /Decentrawhat\?/ }).click();
-  await page.waitForFunction(
-    (el) => Math.abs(el!.getBoundingClientRect().top - 56) < 200,
-    await decentralised.elementHandle(),
-  );
+  // "Decentrawhat?", explained.
+  await page.getByRole('heading', { name: 'Decentrawhat?' }).scrollIntoViewIfNeeded();
   if (shots) await page.screenshot({ path: `${shots}/landing-decentralised.png` });
 
   await page.getByRole('heading', { name: 'Develop a RAW file, right here' }).scrollIntoViewIfNeeded();

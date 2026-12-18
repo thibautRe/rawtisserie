@@ -1166,7 +1166,7 @@ once (a zip, or one link each).
   the real developer (the showcase's, opening it) and a button for one's own file; three
   promises (safe, fast with phones and the spotlight, serious processing), sharing,
   agents, who's behind it and an FAQ (safety, cameras, leaving, darktable, cost,
-  offline). Screenshots through the showcase's share by `scripts/landing-screenshots.mjs`.
+  offline). Screenshots by `scripts/app-screenshots.mjs`, signed in (the phone's too since 2026-12-18).
   Repositioned 2026-12-18 around what sets it apart: decentralised ("Decentralised
   tools for photographers with better things to do", and a "Decentrawhat?" section:
   instances, ours or one's own, and moving between them) and native speed in a browser
@@ -1175,6 +1175,9 @@ once (a zip, or one link each).
   one layout (`Section`, `Points`). Two FAQ answers added (decentralised, native speed).
   Speed edit's section replaced the spotlight's, drawn as its keys (`SpeedKeys`), and the
   demo takes its keys (QWERTY or AZERTY), warming up to show a frame's time from the start.
+  Fast mode got a section of its own, and a Modules section (glow, multiple exposure,
+  colour primaries, colour balance, grain, raw denoise) follows Processing; "Other goodies"
+  (sharing, agents, focus areas, export presets) replaced Sharing and agents.
   Still to do there: a visual of fast mode (a timed recording), a description search's
   screenshot from a signed-in library, the gallery's before/after on hover, the author's
   photo, HEIC files (the FAQ names it once they open). Still to do: hosted plans or sign-up when they exist,
