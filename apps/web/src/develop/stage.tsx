@@ -22,17 +22,26 @@ export function assessmentLayout(size: { width: number; height: number }, on: bo
   return { margin: Math.max(32, Math.round(short * 0.06)), frameWidth: Math.max(12, Math.round(short * 0.03)) };
 }
 
-/** Where a region render goes over the fitted image (hidden without one). */
+/**
+ * Where a region render goes over the fitted image (hidden without one). Placed by a
+ * transform of a box the size of the image, not by a box of its own: the stage is laid
+ * out at fit size and enlarged by the zoom's transform, and a small box's edges are
+ * snapped to pixels before that enlarges them, so each region (each zoom step) would
+ * sit a pixel or more off, shifted or scaled. Transforms aren't snapped.
+ */
 export function regionStyle(region: Placement | null, frame: Frame | null): React.CSSProperties {
   if (!region || !frame) return { display: 'none' };
+  const { x, y, width, height, frameWidth, frameHeight } = region;
   return {
     position: 'absolute',
-    left: `${(100 * region.x) / region.frameWidth}%`,
-    top: `${(100 * region.y) / region.frameHeight}%`,
-    width: `${(100 * region.width) / region.frameWidth}%`,
-    height: `${(100 * region.height) / region.frameHeight}%`,
+    left: 0,
+    top: 0,
+    width: '100%',
+    height: '100%',
+    transformOrigin: '0 0',
+    transform: `translate(${(100 * x) / frameWidth}%, ${(100 * y) / frameHeight}%) scale(${width / frameWidth}, ${height / frameHeight})`,
     // Rendered at 100 %: larger zoom levels enlarge its pixels.
-    imageRendering: region.frameWidth >= frame.sourceWidth ? 'pixelated' : 'auto',
+    imageRendering: frameWidth >= frame.sourceWidth ? 'pixelated' : 'auto',
   };
 }
 
