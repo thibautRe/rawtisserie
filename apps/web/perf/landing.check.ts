@@ -1,8 +1,8 @@
 /**
  * The landing page (roadmap M9): signed out, `/` shows it where the instance has it on
- * (`LANDING_PAGE`), the sign-in page otherwise; its photos and its developer's still open
- * the developer, a file of one's own the public one; it fits a phone and follows the
- * system's light mode. API mocked. With `LANDING_SHOTS=dir`, saves
+ * (`LANDING_PAGE`), the sign-in page otherwise; its photos open the developer, its demo
+ * develops a sample (with each frame's time) and continues there, a file of one's own
+ * opens in the public one; it fits a phone and follows the system's light mode. API mocked. With `LANDING_SHOTS=dir`, saves
  * screenshots.
  *
  *   npm run test:landing -w @rawtisserie/web
@@ -172,7 +172,7 @@ test('signed out, a library address signs in first, landing page or not', async 
   await page.close();
 });
 
-test('the landing page: its ways in, its screenshots, and the developer its photos open', async () => {
+test('the landing page: its ways in, its screenshots, and its demo developing a sample and following a slider', async () => {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -237,9 +237,85 @@ test('the landing page: its ways in, its screenshots, and the developer its phot
   if (shots) await stockholm.screenshot({ path: `${shots}/landing-gallery-hover.png` });
   await page.mouse.move(0, 0);
 
-  // The developer's still opens the same developer.
-  const live = page.getByRole('link', { name: 'Open the developer on A blue car in Stockholm' });
-  assert.equal(await live.getAttribute('href'), stockholmDeveloper);
+  // The hero's "Decentrawhat?" reaches its section.
+  const decentralised = page.getByRole('heading', { name: 'Decentrawhat?' });
+  await page.getByRole('button', { name: /Decentrawhat\?/ }).click();
+  await page.waitForFunction(
+    (el) => Math.abs(el!.getBoundingClientRect().top - 56) < 200,
+    await decentralised.elementHandle(),
+  );
+  if (shots) await page.screenshot({ path: `${shots}/landing-decentralised.png` });
+
+  await page.getByRole('heading', { name: 'Develop a RAW file, right here' }).scrollIntoViewIfNeeded();
+  const image = page.getByRole('img', { name: /as developed/ });
+  await image.waitFor({ timeout: 60_000 });
+  const exposure = page.getByRole('slider', { name: 'Exposure' });
+  await exposure.waitFor();
+  await page.waitForFunction(() => !document.querySelector('[role="slider"][aria-disabled="true"]'));
+  await page.waitForTimeout(500);
+  const before = await image.screenshot();
+  await exposure.focus();
+  for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(1500);
+  const brighter = await image.screenshot();
+  assert.notDeepEqual(brighter, before, 'the render follows the exposure slider');
+  // Each frame says how long it took, and on what.
+  assert.match(await page.getByTestId('frame-time').innerText(), /^(GPU|CPU)\s+\d+(\.\d)? ms$/);
+  if (shots) await page.screenshot({ path: `${shots}/landing-demo.png` });
+
+  // Continued in the app: the sample's version, with the demo's settings in the address,
+  // its framing (a module the demo hides) with them.
+  const go = page.getByRole('link', { name: /Continue editing in RAWtisserie/ }).first();
+  const address = new URL((await go.getAttribute('href'))!);
+  assert.equal(address.pathname, new URL(`${developIn}/052225a6-9c60-41ce-b8ed-09a44b2c2e06/develop`).pathname);
+  const handed = JSON.parse(Buffer.from(address.searchParams.get('demo')!, 'base64url').toString()) as {
+    version: string;
+    modules: Record<string, Record<string, unknown>>;
+  };
+  assert.equal(handed.version, '052225a6-9c60-41ce-b8ed-09a44b2c2e06');
+  assert.ok(typeof handed.modules.exposure?.ev === 'number' && handed.modules.exposure.ev > 0, 'the brighter exposure');
+  // (Its `autoCrop: 'aspect'` is the default: not sent.)
+  assert.deepEqual(handed.modules.geometry, { angle: 0.67, vertical: 4.69 });
+  assert.ok(handed.modules.filmic && handed.modules.colorCalibration, 'and the rest of what the demo set');
+
+  // The mixer's hues are fine around 0, as in the developer: an arrow is a tenth of a
+  // degree, and 60 % of the track is about 2°.
+  await page.getByRole('tab', { name: 'Mixer' }).click();
+  const hue = page.getByRole('group', { name: 'Red channel' }).getByRole('slider', { name: 'Hue' });
+  await hue.focus();
+  // (Signed with a minus sign, '−'.)
+  const degreesOf = async () =>
+    parseFloat((await hue.getAttribute('aria-valuetext'))!.replace('−', '-').replace('±', ''));
+  const from = await degreesOf();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(Math.round(((await degreesOf()) - from) * 10) / 10, 0.1);
+  const track = (await page
+    .getByRole('group', { name: 'Red channel' })
+    .locator('[data-part="control"]')
+    .first()
+    .boundingBox())!;
+  await page.mouse.click(track.x + track.width * 0.6, track.y + track.height / 2);
+  const degrees = await degreesOf();
+  assert.ok(degrees > 1 && degrees < 3, `60 % of the hue track is ${degrees}°`);
+  // Capped before a primary passes its neighbour.
+  await hue.focus();
+  await page.keyboard.press('End');
+  assert.equal(await hue.getAttribute('aria-valuetext'), '+55.0°');
+  if (shots) await page.screenshot({ path: `${shots}/landing-mixer.png` });
+
+  // Another sample replaces it.
+  const red = await image.screenshot();
+  await page.getByRole('button', { name: 'Sunset over Brooklyn' }).click();
+  // The placeholder while it loads, then its first frame.
+  const shown = (display: string) =>
+    page.waitForFunction(
+      (d) => document.querySelector<HTMLCanvasElement>('canvas[role="img"]')?.style.display === d,
+      display,
+    );
+  await shown('none');
+  await shown('block');
+  await page.waitForTimeout(500);
+  assert.notDeepEqual(await image.screenshot(), red, 'another photo shows');
 
   // Every screenshot loads once near.
   for (const name of [/^The library:/, /^The developer:/, /^The spotlight/, /on a phone/]) {
@@ -251,13 +327,6 @@ test('the landing page: its ways in, its screenshots, and the developer its phot
       );
     }
   }
-  const liveImage = live.locator('img');
-  await liveImage.scrollIntoViewIfNeeded();
-  await page.waitForFunction(
-    (el) => el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0,
-    await liveImage.elementHandle(),
-  );
-  if (shots) await page.screenshot({ path: `${shots}/landing-live.png` });
 
   // The safe section's link and the footer's reach the FAQ.
   const faq = page.getByRole('heading', { name: 'Questions' });
@@ -372,11 +441,13 @@ test('the gallery develops as the page scrolls, pinned, and stays developed with
       continue;
     }
     assert.deepEqual(await state(0), { developed: 'false', wipe: '0.00%' }, name);
-    const partly = await state(viewport.height * 0.7);
+    // Where it's pinned (`PIN_TOP`, under the header) from: however tall the hero is.
+    const pinnedFrom = (await gallery.boundingBox())!.y - 72;
+    const partly = await state(pinnedFrom + viewport.height * 0.1);
     assert.equal(partly.developed, 'partly', `${name}: ${partly.wipe}`);
     // Pinned meanwhile: the gallery doesn't move as the page scrolls on.
     const y = (await gallery.boundingBox())!.y;
-    await state(viewport.height * 0.8);
+    await state(pinnedFrom + viewport.height * 0.3);
     assert.equal((await gallery.boundingBox())!.y, y, `${name}: the gallery moved`);
     // The photos' links answer through the photos as shot.
     const link = page.getByRole('link', { name: /: edit it in RAWtisserie/ }).first();
@@ -394,7 +465,7 @@ test('the gallery develops as the page scrolls, pinned, and stays developed with
   }
 });
 
-test('the landing page on a phone: nothing overflows', async () => {
+test('the landing page on a phone: nothing overflows, and the demo develops', async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -411,6 +482,19 @@ test('the landing page on a phone: nothing overflows', async () => {
   );
   assert.ok(shown.length > 3, `${shown.length} tiles`);
   assert.deepEqual(shown, ['1', ...shown.slice(1).map(() => '0')]);
+  await page.getByRole('heading', { name: 'Develop a RAW file, right here' }).scrollIntoViewIfNeeded();
+  await page.getByRole('img', { name: /as developed/ }).waitFor({ timeout: 60_000 });
+  // The last of the mixer's sliders in view, the image is still on screen, whole.
+  await page.getByRole('tab', { name: 'Mixer' }).tap();
+  const blue = page.getByRole('group', { name: 'Blue channel' }).getByRole('slider', { name: 'Saturation' });
+  await blue.scrollIntoViewIfNeeded();
+  const slider = (await blue.boundingBox())!;
+  const image = (await page.getByRole('img', { name: /as developed/ }).boundingBox())!;
+  assert.ok(
+    image.y >= 0 && image.y + image.height <= slider.y,
+    `the image is at ${image.y}, the slider at ${slider.y}`,
+  );
+  if (shots) await page.screenshot({ path: `${shots}/landing-phone-mixer.png` });
   // Every image in, down to the footer.
   for (const image of await page.locator('img:visible').all()) {
     await image.scrollIntoViewIfNeeded();
@@ -436,7 +520,7 @@ test('the landing page follows the system to light mode, and the sign-in page to
   await page.getByRole('heading', { level: 1 }).waitFor();
   const look = () => page.evaluate(() => document.documentElement.className);
   assert.match(await look(), /\blight\b/);
-  await page.getByRole('heading', { name: 'Fast, wherever you are' }).scrollIntoViewIfNeeded();
+  await page.getByRole('heading', { name: 'Your library goes where you go' }).scrollIntoViewIfNeeded();
   await page.waitForTimeout(500);
   if (shots) await page.screenshot({ path: `${shots}/landing-light-fast.png` });
   await page.emulateMedia({ colorScheme: 'dark' });

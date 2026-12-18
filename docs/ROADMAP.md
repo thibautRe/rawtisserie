@@ -1167,6 +1167,12 @@ once (a zip, or one link each).
   promises (safe, fast with phones and the spotlight, serious processing), sharing,
   agents, who's behind it and an FAQ (safety, cameras, leaving, darktable, cost,
   offline). Screenshots through the showcase's share by `scripts/landing-screenshots.mjs`.
+  Repositioned 2026-12-18 around what sets it apart: decentralised ("Decentralised
+  tools for photographers with better things to do", and a "Decentrawhat?" section:
+  instances, ours or one's own, and moving between them) and native speed in a browser
+  (the GPU work, with figures from `docs/PERFORMANCE.md`). The demo is back after the
+  gallery, restyled, with each frame's time and engine once edited; every section shares
+  one layout (`Section`, `Points`). Two FAQ answers added (decentralised, native speed).
   Still to do there: a visual of fast mode (a timed recording), a description search's
   screenshot from a signed-in library, the gallery's before/after on hover, the author's
   photo, HEIC files (the FAQ names it once they open). Still to do: hosted plans or sign-up when they exist,

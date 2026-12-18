@@ -8,9 +8,8 @@
  *
  * It writes, in apps/web/src/landing/screens/:
  *
- * - developer-live.avif: the developer on the showcase's Stockholm photo, as a visitor
- *   opens it (1512 × 865 at 2×, resized to 1600 px wide), the live developer's still;
- * - spotlight.avif: the developer's panel with the spotlight open on "sat" (cropped);
+ * - spotlight.avif: the developer's panel, on the showcase's Stockholm photo as a visitor
+ *   opens it (1512 × 865 at 2×), with the spotlight open on "sat" (cropped);
  * - phone-developer.avif and phone-library.avif: the developer and the shared library on
  *   a 390 × 844 phone (3×, resized to 780 px wide).
  *
@@ -73,8 +72,6 @@ async function write(name, png, { width, crop } = {}) {
 }
 
 try {
-  await write('developer-live', await shoot(DESKTOP, DEVELOPER, developed), { width: 1600 });
-
   const scale = DESKTOP.deviceScaleFactor;
   const spotlight = await shoot(DESKTOP, DEVELOPER, developed, async (page) => {
     await page.keyboard.press('Control+KeyK');

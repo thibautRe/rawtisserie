@@ -1,15 +1,19 @@
 /**
  * The landing page (roadmap M9): what signed-out visitors see at `/` where the instance
- * shows it (`LANDING_PAGE`, `HomePage`). What RAWtisserie is, the library's photos, the
- * real developer on one of them (a still, opening the showcase's developer: the visitor
- * waits for nothing until they ask), its three promises (safe, fast, serious processing),
- * sharing and agents, the plan, who makes it, and an FAQ. Roomier than the app (a page to
- * read, not a tool), in the app's fonts and colours.
+ * shows it (`LANDING_PAGE`, `HomePage`). One argument, told in one layout: what
+ * RAWtisserie is (decentralised, in the browser, on the GPU), the library's photos
+ * developing as the page scrolls, the developer itself on a sample RAW file (`Demo`,
+ * with each frame's time), then why: native speed without an install, "Decentrawhat?"
+ * (instances, and moving between them), everywhere, serious processing, safety, sharing
+ * and agents, the plan, who makes it, and an FAQ.
+ *
+ * Every section is a `Section` (a label, a heading, a lead, and what it shows beside or
+ * under them) and lists are `Points`: a new section uses them rather than a layout of
+ * its own. Roomier than the app (a page to read, not a tool), in the app's fonts and colours.
  */
 import {
   Box,
   Button,
-  Center,
   Container,
   Flex,
   Grid,
@@ -23,30 +27,29 @@ import {
   Text,
 } from '@chakra-ui/react';
 import {
-  Aperture,
+  ArrowDown,
   ArrowRight,
+  ArrowUpDown,
   Bot,
-  Command,
+  Cloud,
   ExternalLink,
-  FolderOpen,
   Laptop,
   LockKeyhole,
   Search,
-  ShieldCheck,
+  Server,
   SlidersHorizontal,
   Smartphone,
   Users,
   Zap,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { LogoMark, Tagline, Wordmark } from '../components/Logo.tsx';
 import { useMe } from '../api/hooks.ts';
 import { useDocumentLook, useEntryLook } from '../lib/documentLook.ts';
 import { useHomePath } from '../lib/homePath.ts';
-import { PHOTO_ACCEPT } from '../lib/format.ts';
 import { APP_TITLE, HEADLINE, INVITATION_FORM, LANDING_TITLE, SUBHEAD } from './copy.ts';
-import { pickFile, showcasePath } from './handoff.ts';
+import { showcasePath } from './handoff.ts';
 // Screenshots of rawtisserie.com, signed in: the library at
 // https://rawtisserie.com/?tag=Socials&selected=052225a6-9c60-41ce-b8ed-09a44b2c2e06 and the
 // developer at https://rawtisserie.com/versions/052225a6-9c60-41ce-b8ed-09a44b2c2e06/develop
@@ -54,18 +57,21 @@ import { pickFile, showcasePath } from './handoff.ts';
 // `node scripts/app-screenshots.mjs` takes them again, and the README's.
 import developerScreen from './screens/developer.avif';
 import libraryScreen from './screens/library.avif';
-// And signed out, through the showcase's share: the developer as a visitor opens it, the
-// spotlight, and both on a phone. `node scripts/landing-screenshots.mjs` takes them again.
-import liveScreen from './screens/developer-live.avif';
+// And signed out, through the showcase's share: the spotlight, and the library and the
+// developer on a phone. `node scripts/landing-screenshots.mjs` takes them again.
 import phoneDeveloperScreen from './screens/phone-developer.avif';
 import phoneLibraryScreen from './screens/phone-library.avif';
 import spotlightScreen from './screens/spotlight.avif';
 import { GALLERY_ROWS, GALLERY_ROWS_NARROW, type Photo, SAMPLES } from './samples.ts';
 import { ShowcaseLink } from './ShowcaseLink.tsx';
 
+const Demo = lazy(async () => ({ default: (await import('./Demo.tsx')).Demo }));
+
 const REPOSITORY = 'https://github.com/thibautRe/rawtisserie';
 /** The FAQ's anchor, which the Safe section and the footer link to. */
 const FAQ = 'faq';
+/** The "Decentrawhat?" section's anchor, which the hero links to. */
+const DECENTRALISED = 'decentralised';
 
 export function LandingPage() {
   // The app is dark; the landing page follows the system, as visitors' sites do.
@@ -75,8 +81,9 @@ export function LandingPage() {
     return () => void (document.title = APP_TITLE);
   }, []);
   const scroller = useRef<HTMLDivElement>(null);
-  /** The FAQ, scrolled to inside the page's own scroller (the address keeps no hash: the router owns it). */
-  const toFaq = () => scroller.current?.querySelector(`#${FAQ}`)?.scrollIntoView({ behavior: 'smooth' });
+  /** A section, scrolled to inside the page's own scroller (the address keeps no hash: the router owns it). */
+  const scrollTo = (id: string) => scroller.current?.querySelector(`#${id}`)?.scrollIntoView({ behavior: 'smooth' });
+  const toFaq = () => scrollTo(FAQ);
 
   return (
     // The app's main is the window's height: the page scrolls in it.
@@ -86,16 +93,7 @@ export function LandingPage() {
       {/* ── Hero ───────────────────────────────────────────────────────────── */}
       <Container maxW="6xl" pt={{ base: '10', md: '20' }} pb={{ base: '8', md: '12' }}>
         <Stack gap={{ base: '5', md: '6' }} maxW="3xl">
-          <Text
-            fontFamily="label"
-            textStyle="xs"
-            textTransform="uppercase"
-            letterSpacing="widest"
-            color="orange.fg"
-            fontWeight="semibold"
-          >
-            Photo library · RAW developer
-          </Text>
+          <Eyebrow>RAW developer · Photo library</Eyebrow>
           <Heading
             as="h1"
             fontSize={{ base: '4xl', sm: '5xl', md: '6xl' }}
@@ -109,7 +107,16 @@ export function LandingPage() {
             </Box>
           </Heading>
           <Text textStyle={{ base: 'md', md: 'lg' }} color="fg.muted" maxW="2xl" lineHeight="1.6">
-            {SUBHEAD}
+            {SUBHEAD}{' '}
+            <ChakraLink
+              as="button"
+              onClick={() => scrollTo(DECENTRALISED)}
+              color="orange.fg"
+              fontWeight="medium"
+              whiteSpace="nowrap"
+            >
+              Decentrawhat? <ArrowDown size="0.9em" />
+            </ChakraLink>
           </Text>
           <Stack direction={{ base: 'column', sm: 'row' }} gap="3" pt="2">
             <Button size="lg" colorPalette="orange" borderRadius="full" px="7" asChild>
@@ -137,163 +144,216 @@ export function LandingPage() {
       {/* ── The library's photos, developed as the page scrolls ────────────── */}
       <Gallery scroller={scroller} />
 
-      {/* ── The real developer ────────────────────────────────────────────── */}
-      <Container maxW="6xl" pt={{ base: '16', md: '24' }}>
-        <SectionHeading
-          title="The real developer, no download needed"
-          text="Don’t just watch a demo video: use the developer right now, on a sample RAW file. Or open one of your own. Nothing leaves your computer."
+      {/* ── The developer, in the page ────────────────────────────────────── */}
+      <Section
+        eyebrow="Try it"
+        title="Develop a RAW file, right here"
+        lead="A sample RAW file, developed in this page by RAWtisserie’s own pipeline, on your graphics card. Drag a slider: the corner of the photo shows how long each frame took. Or open one of your own files: it never leaves your computer."
+      >
+        <WhenNear root={scroller}>
+          <Suspense fallback={<DemoPlaceholder />}>
+            <Demo />
+          </Suspense>
+        </WhenNear>
+      </Section>
+
+      {/* ── Speed ─────────────────────────────────────────────────────────── */}
+      <Section
+        eyebrow="Native speed"
+        title="As fast as native. Nothing to install."
+        lead="The developer is written in Rust and compiled for the browser, and its heavy lifting runs on your graphics card: tone and colour, but also diffuse, local contrast, glow and film grain. Sliders move the full-size photo at your screen’s frame rate. Nothing to download or update, and the same app on macOS, Windows, Linux and your phone."
+        aside={<Stats />}
+      />
+
+      {/* ── Decentralised ─────────────────────────────────────────────────── */}
+      <Section
+        id={DECENTRALISED}
+        band
+        eyebrow="Decentralised"
+        title="Decentrawhat?"
+        lead={
+          <>
+            <Text as="span" color="fg" fontWeight="semibold">
+              It means nobody can hold your photos hostage. Not even us.
+            </Text>{' '}
+            RAWtisserie isn’t one website: it’s software anyone can run, a bit like email. rawtisserie.com is one
+            instance of it. You can run another, and instances send photos to each other.
+          </>
+        }
+        aside={<Instances />}
+        flip
+      >
+        <Points
+          columns={1}
+          items={[
+            {
+              icon: <Cloud />,
+              title: 'Use ours',
+              text: 'Sign in to rawtisserie.com and that’s it: your photos are stored in France, backed up, and the app is kept up to date for you.',
+            },
+            {
+              icon: <Server />,
+              title: 'Or run your own',
+              text: 'RAWtisserie is open source (AGPL). Run it with Docker on a server of your own, or on your laptop for a trip with bad wifi.',
+            },
+            {
+              icon: <ArrowUpDown />,
+              title: 'Move whenever you like',
+              text: 'Send a selection or your whole library to another instance: originals, edits and their history, tags, presets and LUTs. Nothing to export first, nothing left behind.',
+            },
+          ]}
         />
-        <LiveDeveloper />
-      </Container>
+      </Section>
 
-      <Container maxW="6xl" py={{ base: '16', md: '24' }}>
-        <Stack gap={{ base: '16', md: '24' }}>
-          {/* ── Safe ──────────────────────────────────────────────────────── */}
-          <Screen
-            icon={<ShieldCheck />}
-            title="Your photos are safe here"
-            text="Your original files are never changed: every edit is a recipe beside them, with its whole history, so you can step back to any point. They’re stored with OVHcloud in France, under European law, with an archive kept elsewhere. You never manage updates either, and there’s no “back up first!” before an upgrade: you always have the latest version, and the project takes full ownership of every update. And you can leave whenever you want: move your whole library, edits and all, to another instance, including one you run yourself, on your own computer or server."
-            src={libraryScreen}
-            alt="The library: filters on the left, the grid of photos, the selected photo’s details on the right"
-          >
-            <ChakraLink as="button" onClick={toFaq} color="orange.fg" fontWeight="medium" alignSelf="start">
-              How we keep your photos safe <ArrowRight size="1em" />
-            </ChakraLink>
-          </Screen>
+      {/* ── Everywhere ────────────────────────────────────────────────────── */}
+      <Section
+        eyebrow="Everywhere"
+        title="Your library goes where you go"
+        lead="Open any photo from any screen, without waiting for it."
+        aside={<Phones />}
+      >
+        <Points
+          items={[
+            {
+              icon: <Zap />,
+              title: 'Fast mode',
+              text: 'A RAW file opens from a light copy of a few MB in about 3 seconds, even on a slow connection. The full file follows when you need it.',
+            },
+            {
+              icon: <Smartphone />,
+              title: 'On your phone',
+              text: 'Browse, cull and develop with layouts made for a phone, not a shrunken desktop. Try it: tap a photo of the gallery above on your phone.',
+            },
+            {
+              icon: <Laptop />,
+              title: 'Offline, on your laptop',
+              text: 'On airport wifi, run RAWtisserie locally: import your SD card, cull and develop, then send it all to the cloud once you’re back online.',
+            },
+            {
+              icon: <Search />,
+              title: 'Find anything',
+              text: 'Search by what’s in a photo (“red boat at sunset”), by camera, lens or date, or by where it’s in focus.',
+            },
+          ]}
+        />
+      </Section>
 
-          {/* ── Fast ──────────────────────────────────────────────────────── */}
-          <Stack gap={{ base: '8', md: '10' }}>
-            <SectionHeading
-              icon={<Zap />}
-              title="Fast, wherever you are"
-              text="Your library is wherever you are, and it doesn’t make you wait."
-            />
-            <Grid templateColumns={{ base: '1fr', lg: '3fr 2fr' }} gap={{ base: '8', lg: '12' }} alignItems="center">
-              <SimpleGrid columns={{ base: 1, sm: 2 }} gap={{ base: '6', md: '8' }}>
-                <Point
-                  icon={<Zap />}
-                  title="Fast mode"
-                  text="A RAW file opens from a light copy of a few MB in about 3 seconds, even on a slow connection. The full file follows when you need it."
-                />
-                <Point
-                  icon={<Smartphone />}
-                  title="On your phone"
-                  text="Browse, cull and develop from your phone, with layouts made for it: not a shrunken desktop, and not a watered-down version of the desktop experience. Try it: tap any photo of the gallery above on your phone, and its RAW file opens in the developer in seconds, no account needed."
-                />
-                <Point
-                  icon={<Laptop />}
-                  title="On your own computer, too"
-                  text="On a poor connection, like airport wifi, run RAWtisserie locally: import your SD card, cull and develop, then push the result to the cloud when you’re back online."
-                />
-                <Point
-                  icon={<Search />}
-                  title="Find anything"
-                  text="Search by what’s in a photo (“red boat at sunset”), by camera, lens or date, or by where it’s in focus."
-                />
-              </SimpleGrid>
-              <Phones />
-            </Grid>
-          </Stack>
-          <Screen
-            icon={<Command />}
-            title="Every control, one keystroke away"
-            text="On a computer, press ⌘K in the developer and type: any slider, preset or style comes up, and the panel opens right at it. No hunting through modules."
+      {/* ── Serious processing ────────────────────────────────────────────── */}
+      <Section
+        eyebrow="Processing"
+        title="Serious processing, easy to start"
+        lead="The developer works on the light itself, from the sensor to the screen. Its processing comes from Ansel and darktable, ported module by module, alongside modules of its own: filmic tone mapping, colour calibration and colour balance, raw denoise, lens correction, and masks that follow edges. Every photo starts auto-toned. When you want more, nothing is hidden or simplified."
+        aside={
+          <Shot
+            src={developerScreen}
+            alt="The developer: the scopes and the history on the left, the photo in the middle, color balance’s controls on the right"
+          />
+        }
+      />
+      <Section
+        eyebrow="Spotlight"
+        title="Every control, one keystroke away"
+        lead="On a computer, press ⌘K in the developer and type: any slider, preset or style comes up, and the panel opens right at it. No hunting through modules."
+        aside={
+          <Shot
             src={spotlightScreen}
             alt="The spotlight in the developer: “sat” typed, Color balance’s global saturation first, its slider shown in place in the panel"
             width={1024}
             height={1040}
             narrow
-            flip
           />
+        }
+        flip
+        narrow
+      />
 
-          {/* ── Serious processing ────────────────────────────────────────── */}
-          <Screen
-            icon={<Aperture />}
-            title="Serious processing, easy to start"
-            text="The developer works on the light itself, from the sensor to the screen. Its processing comes from Ansel and darktable, ported module by module, alongside modules of its own: filmic tone mapping, colour calibration and colour balance, raw denoise, lens correction, and masks that follow edges. Every photo starts auto-toned. When you want more, nothing is hidden or simplified."
-            src={developerScreen}
-            alt="The developer: the scopes and the history on the left, the photo in the middle, color balance’s controls on the right"
+      {/* ── Safe ──────────────────────────────────────────────────────────── */}
+      <Section
+        eyebrow="Safe"
+        title="Your photos are safe here"
+        lead="Your original files are never changed: every edit is a recipe beside them, with its whole history. On rawtisserie.com they’re stored with OVHcloud in France, under European law, and copied within minutes to an archive in another region that the server itself can’t delete from. You never manage updates or back up before one: the project takes ownership of every update."
+        aside={
+          <Shot
+            src={libraryScreen}
+            alt="The library: filters on the left, the grid of photos, the selected photo’s details on the right"
           />
-        </Stack>
-      </Container>
+        }
+      >
+        <ChakraLink as="button" onClick={toFaq} color="orange.fg" fontWeight="medium" alignSelf="start">
+          How we keep your photos safe <ArrowRight size="1em" />
+        </ChakraLink>
+      </Section>
 
       {/* ── Sharing and agents ────────────────────────────────────────────── */}
-      <Container maxW="6xl" pb={{ base: '16', md: '24' }}>
-        <SimpleGrid columns={{ base: 1, md: 2 }} gap={{ base: '4', md: '5' }}>
-          <Feature
-            icon={<Users />}
-            title="Share with the people that matter"
-            text="Share 1 or a billion pictures with a link: a selection, a collection or a search. You control how other people see your shared photos, and whether they can download the originals."
-          />
-          <Feature
-            icon={<Bot />}
-            title="Let an assistant do the chores, safely"
-            text="Connect Claude or another AI assistant to your library through the built-in MCP connector. Ask it to tag a trip by place, cull the blurry shots, or try a new look on a copy. It works through the same safeguards as you: every edit lands in the history, where you can undo it. Photos it deletes go to the trash, and only you can empty it. Your originals are never changed."
-          />
-        </SimpleGrid>
-      </Container>
+      <Section eyebrow="Together" title="Share it, and hand off the chores">
+        <Points
+          items={[
+            {
+              icon: <Users />,
+              title: 'Share with the people that matter',
+              text: 'Share 1 or a billion pictures with a link: a selection, a collection or a search. You decide what other people see, and whether they can download the originals.',
+            },
+            {
+              icon: <Bot />,
+              title: 'Let an assistant do the chores, safely',
+              text: 'Connect Claude or another AI assistant through the built-in MCP connector. Ask it to tag a trip by place, cull the blurry shots, or try a new look on a copy. Every edit it makes lands in the history, photos it deletes go to the trash, and only you can empty it.',
+            },
+          ]}
+        />
+      </Section>
 
       {/* ── Where it's going: what's open now, and what comes next ───────── */}
-      <Box bg="bg.subtle" borderTopWidth="1px" borderBottomWidth="1px" borderColor="border.muted">
-        <Container maxW="6xl" py={{ base: '16', md: '24' }}>
-          <SectionHeading
-            title="Open now, and what comes next"
-            text="The developer is here for everyone, today. The cloud library is being tested in a private beta before it opens."
-          />
-          <SimpleGrid columns={{ base: 1, md: 3 }} gap={{ base: '4', md: '5' }}>
-            <Step
-              when="Now · free"
-              title="The developer"
-              text="Open to everyone, without an account. Your RAW files are developed and exported in your browser."
-              current
-            />
-            <Step
-              when="Now · private beta"
-              title="The library"
-              text="Storage, fast mode, culling, sharing and agents, tested by invitation while it’s polished."
-              current
-            />
-            <Step
-              when="Next · paid"
-              title="The library, for everyone"
-              text="You pay for what you store, not for features or per seat. Heavier processing in the cloud, like denoising in the background, comes with the storage plans."
-            />
-          </SimpleGrid>
-        </Container>
-      </Box>
+      <Section
+        band
+        eyebrow="The plan"
+        title="Open now, and what comes next"
+        lead="The developer is here for everyone, today. The cloud library is being tested in a private beta before it opens."
+      >
+        <Points
+          columns={3}
+          items={[
+            {
+              tag: 'Now · free',
+              title: 'The developer',
+              text: 'Open to everyone, without an account. Your RAW files are developed and exported in your browser.',
+            },
+            {
+              tag: 'Now · private beta',
+              title: 'The library',
+              text: 'Storage, fast mode, culling, sharing and agents, tested by invitation while it’s polished.',
+            },
+            {
+              tag: 'Next · paid',
+              title: 'The library, for everyone',
+              text: 'You pay for what you store, not for features or per seat. Heavier processing in the cloud, like denoising in the background, comes with the storage plans.',
+              later: true,
+            },
+          ]}
+        />
+      </Section>
 
       {/* ── Who makes it ──────────────────────────────────────────────────── */}
-      <Container maxW="6xl" py={{ base: '16', md: '24' }}>
-        <Stack gap="4" maxW="3xl">
-          <Heading as="h2" fontSize={{ base: '2xl', md: '3xl' }} letterSpacing="-0.02em" lineHeight="1.15">
-            Who’s behind it
-          </Heading>
-          <Text color="fg.muted" textStyle={{ base: 'md', md: 'lg' }} lineHeight="1.7">
-            This project is driven by Thibaut, a photographer and software engineer who wanted his loved ones to see his
-            photo collection in full resolution with zero setup, and a way to reach and edit his whole archive without
-            carrying hard drives around, or worrying about backing them up somewhere else.
-          </Text>
-        </Stack>
-      </Container>
+      <Section
+        eyebrow="Who"
+        title="Who’s behind it"
+        lead="This project is driven by Thibaut, a photographer and software engineer who wanted his loved ones to see his photo collection in full resolution with zero setup, and a way to reach and edit his whole archive without carrying hard drives around, or worrying about backing them up somewhere else."
+      />
 
       {/* ── FAQ ───────────────────────────────────────────────────────────── */}
-      <Box id={FAQ} scrollMarginTop="14" borderTopWidth="1px" borderColor="border.muted">
-        <Container maxW="6xl" py={{ base: '16', md: '24' }}>
-          <SectionHeading title="Questions" />
-          <SimpleGrid columns={{ base: 1, md: 2 }} columnGap="12" rowGap={{ base: '8', md: '10' }}>
-            {QUESTIONS.map(({ question, answer }) => (
-              <Stack key={question} gap="2">
-                <Heading as="h3" fontSize={{ base: 'md', md: 'lg' }} letterSpacing="-0.01em">
-                  {question}
-                </Heading>
-                <Text color="fg.muted" lineHeight="1.6">
-                  {answer}
-                </Text>
-              </Stack>
-            ))}
-          </SimpleGrid>
-        </Container>
-      </Box>
+      <Section id={FAQ} band eyebrow="FAQ" title="Questions">
+        <SimpleGrid columns={{ base: 1, md: 2 }} columnGap="12" rowGap={{ base: '8', md: '10' }}>
+          {QUESTIONS.map(({ question, answer }) => (
+            <Stack key={question} gap="2">
+              <Heading as="h3" fontSize={{ base: 'md', md: 'lg' }} letterSpacing="-0.01em">
+                {question}
+              </Heading>
+              <Text color="fg.muted" lineHeight="1.6">
+                {answer}
+              </Text>
+            </Stack>
+          ))}
+        </SimpleGrid>
+      </Section>
 
       <Footer onFaq={toFaq} />
     </Box>
@@ -316,6 +376,16 @@ const QUESTIONS: readonly { question: string; answer: ReactNode }[] = [
     question: 'Why should I trust you with them?',
     answer:
       'Because mine are there too. I built RAWtisserie for my own photos, and my most important memories live in it. Keeping them safe isn’t a line in a policy for me: it’s the reason the project exists.',
+  },
+  {
+    question: 'What does “decentralised” mean here?',
+    answer:
+      'That rawtisserie.com is one place to keep your library, not the only one. RAWtisserie is open source, so anyone can run an instance of it, and instances send photos to each other: a selection, or a whole library with its edits, history, tags, presets and LUTs. If you ever want to leave, you take everything with you, to a server of your own or someone else’s.',
+  },
+  {
+    question: 'Is it really as fast as a native app?',
+    answer:
+      'The developer’s pipeline is Rust, compiled to WebAssembly, and what moves as you drag a slider runs on your graphics card through WebGL and WebGPU. On a recent laptop, a frame of tone and colour takes a couple of milliseconds, so sliders follow at your screen’s frame rate. The demo above shows each frame’s time on your own machine.',
   },
   {
     question: 'Are my original files ever changed?',
@@ -342,11 +412,6 @@ const QUESTIONS: readonly { question: string; answer: ReactNode }[] = [
       'Once, at import, and uploads resume if they’re interrupted. After that, fast mode opens a light copy of a few MB in about 3 seconds, from any device. The full file is fetched only when you need it, for exports or raw denoise.',
   },
   {
-    question: 'Can I leave, and take everything with me?',
-    answer:
-      'Yes. Move your whole library, with all your tags, edits and history, to another RAWtisserie instance, including one you run yourself. RAWtisserie is open source under the AGPL.',
-  },
-  {
     question: 'I edit in darktable or Ansel. Can I bring my edits?',
     answer:
       'Your darktable and Ansel sidecars are read at import, and their edits come along as a starting point. Each photo gets a report of the modules that came along, fully or approximately, and of those that were dropped. The programs differ, so it’s never the exact same image.',
@@ -359,53 +424,299 @@ const QUESTIONS: readonly { question: string; answer: ReactNode }[] = [
   {
     question: 'How much will it cost?',
     answer:
-      'The developer is free. The library will be priced by the storage you use, not by features or seats. Prices aren’t set yet: beta testers will hear first.',
+      'The developer is free. The library will be priced by the storage you use, not by features or seats. Prices aren’t set yet: beta testers will hear first. Running your own instance is free.',
   },
   {
     question: 'Does it work offline?',
     answer:
-      'Yes, if you run RAWtisserie on your own computer. On a poor connection, like airport wifi, run it locally: import your SD card, cull and develop your photos, then push the result to the cloud when you’re back online.',
+      'Yes, if you run RAWtisserie on your own computer. On a poor connection, like airport wifi, run it locally: import your SD card, cull and develop your photos, then send them to the cloud when you’re back online.',
   },
 ];
 
-/** A section's title and lead, above what it shows. */
-function SectionHeading({ icon, title, text }: { icon?: ReactNode; title: string; text?: string }) {
+/** A small uppercase label: a section's, or the hero's. */
+function Eyebrow({ children }: { children: ReactNode }) {
   return (
-    <Stack gap="3" mb={{ base: '6', md: '8' }} maxW="2xl">
-      {icon && <IconTile>{icon}</IconTile>}
+    <Text
+      fontFamily="label"
+      textStyle="xs"
+      textTransform="uppercase"
+      letterSpacing="widest"
+      color="orange.fg"
+      fontWeight="semibold"
+    >
+      {children}
+    </Text>
+  );
+}
+
+/**
+ * The page's one section layout: a label, a heading and a lead, then `children` under
+ * them. With `aside`, what it shows sits beside them (on their left with `flip`; given
+ * less of the row with `narrow`), under them on phones; without, `children` take the
+ * whole width. `band`: on the subtle background, to set a section apart.
+ */
+function Section({
+  id,
+  eyebrow,
+  title,
+  lead,
+  aside,
+  flip,
+  narrow,
+  band,
+  children,
+}: {
+  id?: string;
+  eyebrow: string;
+  title: string;
+  lead?: ReactNode;
+  aside?: ReactNode;
+  flip?: boolean;
+  narrow?: boolean;
+  band?: boolean;
+  children?: ReactNode;
+}) {
+  const heading = (
+    <Stack gap="3" maxW="2xl">
+      <Eyebrow>{eyebrow}</Eyebrow>
       <Heading as="h2" fontSize={{ base: '2xl', md: '4xl' }} letterSpacing="-0.02em" lineHeight="1.15">
         {title}
       </Heading>
-      {text && (
-        <Text color="fg.muted" lineHeight="1.6">
-          {text}
+      {lead && (
+        <Text color="fg.muted" textStyle={{ base: 'md', md: 'lg' }} lineHeight="1.6">
+          {lead}
         </Text>
       )}
     </Stack>
   );
-}
-
-function IconTile({ children }: { children: ReactNode }) {
+  const [text, shown] = narrow ? ['3fr', '2fr'] : ['2fr', '3fr'];
   return (
-    <Flex boxSize="10" align="center" justify="center" borderRadius="lg" bg="orange.subtle" color="orange.fg">
-      <Icon size="md">{children}</Icon>
-    </Flex>
+    <Box
+      as="section"
+      id={id}
+      scrollMarginTop="14"
+      bg={band ? 'bg.subtle' : undefined}
+      borderTopWidth={band ? '1px' : undefined}
+      borderBottomWidth={band ? '1px' : undefined}
+      borderColor="border.muted"
+    >
+      <Container maxW="6xl" py={{ base: '14', md: '20' }}>
+        {aside ? (
+          <Grid
+            templateColumns={{ base: '1fr', lg: flip ? `${shown} ${text}` : `${text} ${shown}` }}
+            gap={{ base: '8', lg: '14' }}
+            alignItems="center"
+          >
+            <Stack gap={{ base: '6', md: '8' }} order={{ lg: flip ? 2 : 1 }}>
+              {heading}
+              {children}
+            </Stack>
+            <Box order={{ lg: flip ? 1 : 2 }} minW="0">
+              {aside}
+            </Box>
+          </Grid>
+        ) : (
+          <Stack gap={{ base: '8', md: '10' }}>
+            {heading}
+            {children}
+          </Stack>
+        )}
+      </Container>
+    </Box>
   );
 }
 
-/** One of a section's points: an icon, a few words and a sentence or two. */
-function Point({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
+interface PointItem {
+  icon?: ReactNode;
+  /** A label above the title, in place of an icon (the plan's stages). */
+  tag?: string;
+  title: string;
+  text: string;
+  /** What's to come: its label quieter. */
+  later?: boolean;
+}
+
+/** The page's one list: points in a grid of `columns` (two by default), one a row on phones. */
+function Points({ items, columns = 2 }: { items: readonly PointItem[]; columns?: 1 | 2 | 3 }) {
   return (
-    <Stack gap="2">
-      <HStack gap="2" color="orange.fg">
-        <Icon size="sm">{icon}</Icon>
-        <Heading as="h3" fontSize="md" color="fg">
-          {title}
-        </Heading>
-      </HStack>
-      <Text color="fg.muted" textStyle="sm" lineHeight="1.6">
-        {text}
-      </Text>
+    <SimpleGrid
+      columns={{ base: 1, sm: Math.min(columns, 2), md: columns }}
+      columnGap={{ base: '6', md: '10' }}
+      rowGap={{ base: '6', md: '8' }}
+    >
+      {items.map(({ icon, tag, title, text, later }) => (
+        <Stack key={title} gap="2" borderTopWidth="1px" borderColor="border.muted" pt="4">
+          {tag && (
+            <Text
+              fontFamily="label"
+              textStyle="xs"
+              textTransform="uppercase"
+              letterSpacing="wider"
+              fontWeight="semibold"
+              color={later ? 'fg.subtle' : 'orange.fg'}
+            >
+              {tag}
+            </Text>
+          )}
+          <HStack gap="2">
+            {icon && (
+              <Icon size="sm" color="orange.fg">
+                {icon}
+              </Icon>
+            )}
+            <Heading as="h3" fontSize={{ base: 'md', md: 'lg' }} letterSpacing="-0.01em">
+              {title}
+            </Heading>
+          </HStack>
+          <Text color="fg.muted" lineHeight="1.6">
+            {text}
+          </Text>
+        </Stack>
+      ))}
+    </SimpleGrid>
+  );
+}
+
+/** A screenshot. `width` × `height`: its size (a window's by default); `narrow`: capped on small screens. */
+function Shot({
+  src,
+  alt,
+  width = 1600,
+  height = 915,
+  narrow,
+}: {
+  src: string;
+  alt: string;
+  width?: number;
+  height?: number;
+  narrow?: boolean;
+}) {
+  return (
+    <Image
+      src={src}
+      alt={alt}
+      // The screenshot's size, so the page doesn't move as it loads.
+      width={width}
+      height={height}
+      loading="lazy"
+      decoding="async"
+      w="full"
+      maxW={narrow ? { base: 'md', lg: 'none' } : undefined}
+      mx="auto"
+      h="auto"
+      borderRadius="lg"
+      borderWidth="1px"
+      borderColor="border.muted"
+      boxShadow="lg"
+    />
+  );
+}
+
+/**
+ * The speed section's figures. Measured (docs/PERFORMANCE.md): the GPU's point pass on an
+ * M3 Max, 2 ms a frame at 1344×896; drags at the screen's rate, `useRenderLoop` capping
+ * at 60 a second. Change them with the measures.
+ */
+function Stats() {
+  const stats = [
+    { value: '60', unit: 'fps', text: 'Slider drags on the full-size photo, at a 60 Hz screen’s rate' },
+    { value: '~2', unit: 'ms', text: 'A frame of tone and colour on a recent laptop’s graphics card' },
+    { value: '0', unit: 'installs', text: 'Nothing to download, update or keep in sync between computers' },
+  ];
+  return (
+    <Stack gap="0" borderRadius="xl" borderWidth="1px" borderColor="border.muted" bg="bg.panel" overflow="hidden">
+      {stats.map(({ value, unit, text }, i) => (
+        <Flex
+          key={unit}
+          gap={{ base: '4', md: '6' }}
+          align="center"
+          px={{ base: '5', md: '7' }}
+          py={{ base: '4', md: '5' }}
+          borderTopWidth={i ? '1px' : undefined}
+          borderColor="border.muted"
+        >
+          <HStack gap="1.5" align="baseline" minW={{ base: '28', md: '36' }} flexShrink={0}>
+            <Text
+              fontFamily="numeric"
+              fontSize={{ base: '3xl', md: '5xl' }}
+              fontWeight="700"
+              letterSpacing="-0.03em"
+              lineHeight="1"
+              color="orange.fg"
+            >
+              {value}
+            </Text>
+            <Text fontFamily="label" textStyle="xs" textTransform="uppercase" letterSpacing="wider" color="fg.muted">
+              {unit}
+            </Text>
+          </HStack>
+          <Text color="fg.muted" textStyle="sm" lineHeight="1.5">
+            {text}
+          </Text>
+        </Flex>
+      ))}
+    </Stack>
+  );
+}
+
+/**
+ * "Decentrawhat?" drawn: three instances and what goes between them, as it works today
+ * (roadmap 8.10: a server sends to another one it can reach, so a laptop sends to the
+ * cloud, and the cloud to a server of one's own; not yet to a laptop).
+ */
+function Instances() {
+  const node = (icon: ReactNode, name: string, text: string, ours?: boolean) => (
+    <HStack
+      gap="4"
+      p={{ base: '4', md: '5' }}
+      borderRadius="xl"
+      borderWidth="1px"
+      borderColor={ours ? 'orange.solid' : 'border.emphasized'}
+      bg="bg.panel"
+      boxShadow={ours ? 'md' : undefined}
+    >
+      <Flex
+        boxSize="10"
+        flexShrink={0}
+        align="center"
+        justify="center"
+        borderRadius="lg"
+        bg={ours ? 'orange.subtle' : 'bg.muted'}
+        color={ours ? 'orange.fg' : 'fg.muted'}
+      >
+        <Icon size="md">{icon}</Icon>
+      </Flex>
+      <Stack gap="0.5">
+        <Text fontWeight="semibold">{name}</Text>
+        <Text textStyle="sm" color="fg.muted">
+          {text}
+        </Text>
+      </Stack>
+    </HStack>
+  );
+  const link = (icon: ReactNode, text: string) => (
+    <HStack gap="3" ps={{ base: '7', md: '8' }} py="3" color="fg.muted">
+      <Box alignSelf="stretch" borderLeftWidth="2px" borderStyle="dashed" borderColor="orange.solid" />
+      <Icon size="sm" color="orange.fg">
+        {icon}
+      </Icon>
+      <Text textStyle="sm">{text}</Text>
+    </HStack>
+  );
+  return (
+    <Stack
+      gap="0"
+      role="img"
+      aria-label="Three RAWtisserie instances: your laptop sends to rawtisserie.com, which sends to and from a server of your own"
+      maxW="md"
+      mx="auto"
+      w="full"
+    >
+      {node(<Laptop />, 'Your laptop', 'For the trip with bad wifi')}
+      {link(<ArrowDown />, 'Back online: send what you shot')}
+      {node(<Cloud />, 'rawtisserie.com', 'Ours: hosted in France, kept up to date', true)}
+      {link(<ArrowUpDown />, 'Move a selection, or everything')}
+      {node(<Server />, 'Your own server', 'At home or rented, with Docker')}
     </Stack>
   );
 }
@@ -438,88 +749,30 @@ function Phones() {
   );
 }
 
+/** The demo's room while its code loads. */
+function DemoPlaceholder() {
+  return <Box style={{ aspectRatio: SAMPLES[0]!.rawAspect }} maxH="min(72vh, 620px)" borderRadius="xl" bg="bg.muted" />;
+}
+
 /**
- * The real developer, as a still: the showcase's first sample as a visitor opens it. It
- * opens there, in the app (`showcasePath`), the whole developer with the photo's history;
- * a file of one's own opens in the public developer, without leaving the browser.
+ * Its children once the visitor scrolls near (`root` is what scrolls): the demo starts
+ * a worker and fetches the wasm module and a RAW file, which visitors who only read the
+ * top shouldn't pay for.
  */
-function LiveDeveloper() {
-  const navigate = useNavigate();
-  const input = useRef<HTMLInputElement>(null);
-  const sample = SAMPLES[0]!;
-  return (
-    <Stack gap="4">
-      <Box
-        asChild
-        className="group"
-        position="relative"
-        display="block"
-        borderRadius="xl"
-        overflow="hidden"
-        borderWidth="1px"
-        borderColor="border.muted"
-        boxShadow="xl"
-        outline="none"
-        _focusVisible={{ outline: '2px solid', outlineColor: 'orange.focusRing', outlineOffset: '3px' }}
-      >
-        <ShowcaseLink path={showcasePath(sample.version)} aria-label={`Open the developer on ${sample.title}`}>
-          <Image
-            src={liveScreen}
-            alt=""
-            width={1600}
-            height={915}
-            loading="lazy"
-            decoding="async"
-            w="full"
-            h="auto"
-            transition="filter 0.3s"
-            css={{ '.group:is(:hover, :focus-visible) &': { filter: 'brightness(0.75)' } }}
-          />
-          <Center position="absolute" inset="0">
-            <HStack
-              gap="2"
-              px={{ base: '5', md: '7' }}
-              py={{ base: '2.5', md: '3.5' }}
-              borderRadius="full"
-              bg="orange.solid"
-              color="orange.contrast"
-              boxShadow="lg"
-              fontWeight="semibold"
-              textStyle={{ base: 'md', md: 'lg' }}
-              transition="transform 0.2s"
-              css={{ '.group:hover &': { transform: 'scale(1.05)' } }}
-            >
-              <Icon size={{ base: 'sm', md: 'md' }}>
-                <SlidersHorizontal />
-              </Icon>
-              Start developing
-            </HStack>
-          </Center>
-        </ShowcaseLink>
-      </Box>
-      <Stack direction={{ base: 'column', sm: 'row' }} gap={{ base: '2', sm: '4' }} align={{ sm: 'center' }}>
-        <Button variant="outline" borderRadius="full" onClick={() => input.current?.click()} alignSelf="start">
-          <FolderOpen /> Open your own RAW file
-        </Button>
-        <Text color="fg.muted" textStyle="sm">
-          It opens in your browser: nothing is uploaded, and no account is needed.
-        </Text>
-      </Stack>
-      <input
-        ref={input}
-        type="file"
-        accept={PHOTO_ACCEPT}
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = '';
-          if (!file) return;
-          pickFile(file);
-          void navigate('/develop');
-        }}
-      />
-    </Stack>
-  );
+function WhenNear({ root, children }: { root: React.RefObject<HTMLElement | null>; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || near) return;
+    const io = new IntersectionObserver(([entry]) => entry?.isIntersecting && setNear(true), {
+      root: root.current,
+      rootMargin: '600px 0px',
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [root, near]);
+  return <div ref={ref}>{near ? children : <DemoPlaceholder />}</div>;
 }
 
 /** How far the page scrolls before the header's tagline goes. */
@@ -841,126 +1094,6 @@ function ShowcaseTile({ photo: p, first }: { photo: Photo; first: boolean }) {
         </ShowcaseLink>
       </Box>
     </Box>
-  );
-}
-
-function Feature({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
-  return (
-    <Stack
-      gap="3"
-      p={{ base: '5', md: '7' }}
-      borderRadius="xl"
-      bg="bg.panel"
-      borderWidth="1px"
-      borderColor="border.muted"
-    >
-      <IconTile>{icon}</IconTile>
-      <Heading as="h2" fontSize={{ base: 'lg', md: 'xl' }} letterSpacing="-0.01em">
-        {title}
-      </Heading>
-      <Text color="fg.muted" lineHeight="1.6">
-        {text}
-      </Text>
-    </Stack>
-  );
-}
-
-/**
- * A feature beside a screenshot of it (on its left with `flip`), above it on phones.
- * `width` × `height`: the screenshot's size (a window's by default). `narrow`: a crop,
- * given less of the row. `children`: under the text.
- */
-function Screen({
-  icon,
-  title,
-  text,
-  src,
-  alt,
-  width = 1600,
-  height = 915,
-  narrow,
-  flip,
-  children,
-}: {
-  icon: ReactNode;
-  title: string;
-  text: string;
-  src: string;
-  alt: string;
-  width?: number;
-  height?: number;
-  narrow?: boolean;
-  flip?: boolean;
-  children?: ReactNode;
-}) {
-  const [text_, image] = narrow ? ['3fr', '2fr'] : ['2fr', '3fr'];
-  return (
-    <Grid
-      templateColumns={{ base: '1fr', lg: flip ? `${image} ${text_}` : `${text_} ${image}` }}
-      gap={{ base: '6', lg: '12' }}
-      alignItems="center"
-    >
-      <Stack gap="3" order={{ lg: flip ? 2 : 1 }}>
-        <IconTile>{icon}</IconTile>
-        <Heading as="h2" fontSize={{ base: 'xl', md: '2xl' }} letterSpacing="-0.01em">
-          {title}
-        </Heading>
-        <Text color="fg.muted" lineHeight="1.6">
-          {text}
-        </Text>
-        {children}
-      </Stack>
-      <Image
-        src={src}
-        alt={alt}
-        // The screenshot's size, so the page doesn't move as it loads.
-        width={width}
-        height={height}
-        loading="lazy"
-        decoding="async"
-        order={{ lg: flip ? 1 : 2 }}
-        w="full"
-        maxW={narrow ? { base: 'md', lg: 'none' } : undefined}
-        mx="auto"
-        h="auto"
-        borderRadius="lg"
-        borderWidth="1px"
-        borderColor="border.muted"
-        boxShadow="lg"
-      />
-    </Grid>
-  );
-}
-
-/** A stage of the plan: what's open now (`current`), and what comes later. */
-function Step({ when, title, text, current }: { when: string; title: string; text: string; current?: boolean }) {
-  return (
-    <Stack
-      gap="2"
-      p={{ base: '5', md: '6' }}
-      borderRadius="xl"
-      borderWidth="1px"
-      borderColor={current ? 'border.muted' : 'border.emphasized'}
-      borderStyle={current ? 'solid' : 'dashed'}
-      bg={current ? 'bg.panel' : 'transparent'}
-    >
-      <Text
-        fontFamily="label"
-        textStyle="xs"
-        textTransform="uppercase"
-        letterSpacing="wider"
-        fontWeight="semibold"
-        color={current ? 'orange.fg' : 'fg.subtle'}
-      >
-        {when}
-      </Text>
-      <Heading as="h3" fontSize={{ base: 'lg', md: 'xl' }} letterSpacing="-0.01em">
-        {title}
-      </Heading>
-      <Text color="fg.muted" lineHeight="1.6">
-        {text}
-      </Text>
-    </Stack>
   );
 }
 

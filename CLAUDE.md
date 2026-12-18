@@ -542,21 +542,28 @@ documentation site) are in docs/guide/.
   page; an address with a search (the library's filters, `selected`) always signs in first.
   Signed in, it's at `/home` (`LandingRoute`; nothing in the app links there), where the
   entry pages' logo leads (`useHomePath`).
-  Its photos are versions in a link share of rawtisserie.com's library (`landing/handoff.ts`,
-  `SHOWCASE`): the gallery opens them in the developer, and so does the developer's still
-  (`LiveDeveloper`; it loads nothing of the pipeline). A photo added there needs its version
-  in that share (`showcase.ts`), and its photo as shot (`.before.avif`, the gallery's wipe:
-  its recipe's framing alone, by `scripts/landing-befores.ts`). Its screenshots are taken from rawtisserie.com: signed in by
-  `scripts/app-screenshots.mjs`, through that share by `scripts/landing-screenshots.mjs`.
-  What it says is checked against what production does (the FAQ's safety answers follow
-  `docs/DISASTER-RECOVERY.md`): change it with the facts. The public developer (`/develop`)
-  offers samples by address (`/develop?sample=`, `landing/sampleFile.ts`): their originals
-  through that share on rawtisserie.com, elsewhere DNGs binned down by `cargo run --release
---example demo_raw -- photo.ARW out.dng 1800` (`landing/samples/`, listed in `samples.ts`
-  with their version's geometry and a thumbnail of their start: the default recipe,
-  auto-tuned, in that geometry, by `scripts/landing-thumbs.ts`, run again when the start
-  changes). The developer still reads the old demo's settings from the address (`?demo=`,
-  `withDemo`). Unlike the app (dark), the landing page follows the
+  Its sections are `Section`s (a label, a heading, a lead, a visual beside or under them)
+  and its lists `Points`: a new section uses them, not a layout of its own. Its demo
+  (`Demo.tsx`) develops sample RAW files bundled from `landing/samples/`: DNGs binned down by
+  `cargo run --release --example demo_raw -- photo.ARW out.dng 1800`, listed in
+  `samples.ts` with their edit (AVIF), their version's geometry and a thumbnail of the
+  demo's start (the default recipe, auto-tuned, in that geometry: `scripts/landing-thumbs.ts`,
+  run again when the start changes). It loads nothing of the pipeline until scrolled
+  near, and once edited shows each frame's time and engine (`FrameTime`). Its photos are
+  versions in a link share of rawtisserie.com's library (`landing/handoff.ts`, `SHOWCASE`):
+  the gallery opens them in the developer, and the demo continues there with its settings
+  in the address (`?demo=`, the `DEMO_KINDS` modules, applied to the version's first entry
+  by `withDemo`). A photo added there needs its version in that share (`showcase.ts`), and
+  its photo as shot (`.before.avif`, the gallery's wipe: its recipe's framing alone, by
+  `scripts/landing-befores.ts`). Its screenshots are taken from rawtisserie.com: signed in
+  by `scripts/app-screenshots.mjs`, through that share by `scripts/landing-screenshots.mjs`.
+  What it says is checked against what production does: the FAQ's safety answers follow
+  `docs/DISASTER-RECOVERY.md`, the speed figures `docs/PERFORMANCE.md` (`Stats`), and
+  "Decentrawhat?" what transfers do today (8.10: a push to an instance one can reach, not
+  yet a pull to a laptop, nor shares between instances): change it with the facts. The
+  public developer (`/develop`) offers the samples too, by address (`/develop?sample=`,
+  `landing/sampleFile.ts`): their originals through that share on rawtisserie.com, the
+  binned DNGs elsewhere, with the demo's start. Unlike the app (dark), the landing page follows the
   system's light or dark mode (`lib/documentLook.ts`), so use semantic tokens there. The
   server sends a signed-out visit to `/` the page marked `data-landing`, in the system's
   mode (`apps/server/src/landingPage.ts`), and `HomePage` then shows it without asking
