@@ -1,6 +1,6 @@
 import { Box, Button, HStack, IconButton, Menu, Portal, Separator, Stack, Text } from '@chakra-ui/react';
 import type { Engine } from './gpu/allowed.ts';
-import { type Timings, showTimings } from './timings.ts';
+import { type FrameTimings, copyText, showTimings, timingsReport } from './timings.ts';
 import { ChevronDown, Eye, Focus, Frame, Monitor, Pipette, SunMoon, Zap, ZoomIn } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { FIGURE_SPACE, SampleValues } from './PinnedSamples.tsx';
@@ -61,7 +61,7 @@ interface Props {
   /** What ran the last frame's point operations, if known. */
   engine?: Engine | null;
   /** Where the last frame's time went, shown over the page with `?timings` (`timings.ts`). */
-  timings?: Timings | null;
+  timings?: FrameTimings | null;
   /** Zoom level (device pixels per full-resolution pixel), or null at fit. */
   zoom: number | null;
   /** The zoom level at fit. */
@@ -91,25 +91,42 @@ interface Props {
 
 const SHOW_TIMINGS = showTimings();
 
-/** A frame's steps and their times (ms), over the top of the page: phones have no console at hand. */
-function TimingsReadout({ timings }: { timings: Timings }) {
-  const steps = Object.entries(timings).filter(([, ms]) => ms >= 0.05);
+/**
+ * A frame's steps and their times (ms), over the top of the page (phones have no console
+ * at hand), and a button copying a report of the last frames (`timingsReport`).
+ */
+function TimingsReadout({ timings }: { timings: FrameTimings }) {
+  const space = useDisplaySpace();
+  const [copied, setCopied] = useState<string | null>(null);
+  const steps = Object.entries(timings.steps).filter(([, ms]) => ms >= 0.05);
   return (
-    <Box
-      as="span"
+    <HStack
       position="fixed"
       top="0"
       left="0"
       zIndex="max"
-      pointerEvents="none"
       bg="bg"
       color="fg"
       px="1"
-      whiteSpace="pre-wrap"
+      gap="2"
+      textStyle="xs"
       data-timings
     >
-      {steps.map(([name, ms]) => `${name} ${ms.toFixed(1)}`).join(' · ')}
-    </Box>
+      <Button
+        size="2xs"
+        variant="outline"
+        onClick={() =>
+          void copyText(timingsReport(DISPLAY_SPACE_NAMES[space])).then((ok) =>
+            setCopied(ok ? 'Copied' : 'Copy failed'),
+          )
+        }
+      >
+        {copied ?? 'Copy info'}
+      </Button>
+      <Text userSelect="text" whiteSpace="pre-wrap">
+        {steps.map(([name, ms]) => `${name} ${ms.toFixed(1)}`).join(' · ')}
+      </Text>
+    </HStack>
   );
 }
 

@@ -1,6 +1,6 @@
 import type { DisplaySpace } from './displaySpace.ts';
 import type { Engine } from './gpu/allowed.ts';
-import type { Timings } from './timings.ts';
+import type { FrameTimings } from './timings.ts';
 import type {
   EditParams,
   ExportMetadata,
@@ -46,7 +46,7 @@ export interface Frame {
   engine?: Engine;
   ms: number;
   /** Where `ms` went, step by step (`timings.ts`), when a worker rendered it. */
-  timings?: Timings | null;
+  timings?: FrameTimings | null;
 }
 
 /**
