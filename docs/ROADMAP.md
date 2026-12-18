@@ -188,10 +188,15 @@ since 2026-12-06 (`develop/modulePanel/modules/`).
 
 > **Display P3** done 2026-12-16: on a wide-gamut screen the developer renders for P3
 > and tags its bitmaps `display-p3` (`develop/displaySpace.ts`), in Chrome, Edge and
-> Safari. Not in Firefox: its 2D canvas can't hold P3 (`ImageData`'s `colorSpace` is
-> behind `gfx.canvas.colorspace.enabled`, off by default as of Firefox 160, and without
-> conversions), so it gets sRGB. `displaySpace.ts` tests for support, not for the
-> browser: Firefox switches to P3 by itself once it ships.
+> Safari. **In Firefox** 2026-12-18: checked by eye on a P3 screen (Firefox 162), it
+> shows a bitmap tagged P3 as sRGB on a `bitmaprenderer` canvas, whatever made it, and
+> says no screen is P3 (`color-gamut`, CSS colours clamped); only a WebGL canvas of the
+> page tagged `display-p3` shows P3. So there the developer's frames are uploaded to one
+> and drawn (`develop/presentCanvas.ts`: one upload and one draw a frame, the worker
+> leaving CPU frames untagged), and P3 is offered in the status bar, not chosen by
+> default. `npm run test:present` forces it on in Chromium and requires the same
+> pixels as handing bitmaps over. Firefox drops the test of the browser once its
+> bitmaps keep their space.
 
 Draw the image with WebGL (or WebGPU) instead of a `bitmaprenderer` canvas. Two reasons:
 
@@ -243,9 +248,8 @@ The plan:
 > included, into its own canvas and hands the page an `ImageBitmap` of it
 > (`transferToImageBitmap`); the scope reads back only its samples. The page's canvases
 > stay as they are: there are four, remounted per photo, and exports and the library
-> read bitmaps. Worker time per exposure frame 7.6 → 4.8 ms. P3 in Firefox follows once
-> `displaySpace.ts` lets it choose P3 there (the GPU tags its canvas
-> `drawingBufferColorSpace`), not checked yet.
+> read bitmaps. Worker time per exposure frame 7.6 → 4.8 ms. P3 in Firefox needed more
+> (see Display P3 above).
 
 1. The pipeline worker owns the canvas (`transferControlToOffscreen`) and a WebGL 2
    context; it uploads the spatial image when its id changes (2–10 ms at screen sizes),

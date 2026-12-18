@@ -735,7 +735,10 @@ async function handle(msg: WorkerRequest) {
         scope: ReturnType<typeof drawScope>,
         engine: Engine,
       ) => {
-        const bitmap = image instanceof ImageBitmap ? image : await toBitmap(image, width, height, msg.display);
+        const bitmap =
+          image instanceof ImageBitmap
+            ? image
+            : await toBitmap(image, width, height, msg.untagged ? 'srgb' : msg.display);
         const scopeBitmap = scope && (await scope.image);
         post(
           {

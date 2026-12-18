@@ -57,6 +57,11 @@ export type WorkerRequest =
       compare: boolean;
       /** The screen's space, which the image is for (`displaySpace.ts`). */
       display: DisplaySpace;
+      /**
+       * Whether the page shows the bitmap's bytes as they are, in `display`
+       * (`presentCanvas.ts`): then made from untagged pixels, which nothing converts.
+       */
+      untagged: boolean;
       /** Whether the point operations may run on the GPU (`gpu/allowed.ts`). */
       gpu: boolean;
     }

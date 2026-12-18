@@ -28,6 +28,7 @@ import type {
 } from './protocol.ts';
 import type { DenoiseSource, ExposureSource, Frame, LutSource, RenderBackend } from './renderBackend.ts';
 import { displaySpace } from './displaySpace.ts';
+import { presentsWithWebgl } from './presentCanvas.ts';
 import { startWorker } from './startWorker.ts';
 import type { ScopeRequest } from './scopes.ts';
 
@@ -262,6 +263,7 @@ export class LocalRenderBackend implements RenderBackend {
   ): Promise<Frame> {
     full ??= { width: maxWidth, height: maxHeight, region };
     await this.prepare(params);
+    const display = displaySpace();
     const r = await this.call<Extract<WorkerResponse, { type: 'rendered' }>>({
       type: 'render',
       params,
@@ -274,11 +276,13 @@ export class LocalRenderBackend implements RenderBackend {
       overlays,
       scope,
       compare,
-      display: displaySpace(),
+      display,
+      untagged: presentsWithWebgl(),
       gpu: gpuAllowed(),
     });
     return {
       image: r.bitmap,
+      space: display,
       fullWidth: r.fullWidth,
       fullHeight: r.fullHeight,
       placement: r.placement,

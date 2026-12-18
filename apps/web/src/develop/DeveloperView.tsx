@@ -127,6 +127,7 @@ import { useZoom } from './useZoom.ts';
 import { ImportNotice } from './ImportNotice.tsx';
 import { ZEN_HIDE, ZenButton, useZen } from './zen.tsx';
 import { useDisplaySpace } from './displaySpace.ts';
+import { drawBitmap } from './presentCanvas.ts';
 import { commandLabel } from '../lib/keys.ts';
 import { Toolbar } from './DeveloperToolbar.tsx';
 import { SpeedEditBar } from './SpeedEdit.tsx';
@@ -213,16 +214,6 @@ const NO_VERSIONS: readonly CompareVersion[] = [];
 const COMPARE_GAP = 8;
 
 /** The other photos `params` blends in (multiple exposure) that `backend` can't have. */
-/**
- * Hands a bitmap over to its canvas without copying: the canvas takes its size, and the
- * main thread never touches the pixels. One already handed over has no size left
- * (effects can run twice in development).
- */
-function drawBitmap(c: HTMLCanvasElement | null, image: ImageBitmap) {
-  if (!c || image.width === 0) return;
-  c.getContext('bitmaprenderer')!.transferFromImageBitmap(image);
-}
-
 function useMissingExposures(backend: RenderBackend, params: EditParams): ReadonlySet<string> {
   const shas = exposurePhotos(params).join(' ');
   const [missing, setMissing] = useState(NO_MISSING);
@@ -761,7 +752,7 @@ export function DeveloperView({
   const scopeMode = useRef(scopes.mode);
   scopeMode.current = scopes.mode;
   const presentMain = (f: Frame) => {
-    drawBitmap(canvas.current, f.image);
+    drawBitmap(canvas.current, f.image, f.space);
     const scope = f.scope;
     if (!scope || scope.image.width === 0) return;
     const c = scopeCanvas.current;
@@ -812,7 +803,7 @@ export function DeveloperView({
     [compareParams, job.width, job.height, clipping, dpr, denoisedRenders, fastShown, comparedOverlays, displaySpace],
   );
   const { frame: compareFrame, pending: comparePending } = useRenderLoop(renderer, compareJob, (f) =>
-    drawBitmap(compareCanvas.current, f.image),
+    drawBitmap(compareCanvas.current, f.image, f.space),
   );
   // The pins' places in the frame, where the worker reads them.
   // Every frame brings a new mapping object: the same one while it says the same, so
@@ -892,7 +883,7 @@ export function DeveloperView({
     pending: regionPending,
     progress: regionProgress,
     ms: regionMs,
-  } = useRenderLoop(renderer, regionJob, (f) => drawBitmap(regionCanvas.current, f.image));
+  } = useRenderLoop(renderer, regionJob, (f) => drawBitmap(regionCanvas.current, f.image, f.space));
   const compareRegionJob = useMemo(() => {
     const visible = layout && visibleRegion(layout, zoom);
     if (!compareParams || !zoom || !visible) return null;
@@ -907,7 +898,7 @@ export function DeveloperView({
     return { params: compareParams, width, height, region, scale: 1, overlays, compare: true };
   }, [zoom, JSON.stringify(layout), compareParams, dpr, clipping, comparedOverlays, fastShown, displaySpace]); // eslint-disable-line react-hooks/exhaustive-deps
   const { frame: compareRegionFrame, pending: compareRegionPending } = useRenderLoop(renderer, compareRegionJob, (f) =>
-    drawBitmap(compareRegionCanvas.current, f.image),
+    drawBitmap(compareRegionCanvas.current, f.image, f.space),
   );
   // A frame of the same image (not of another crop, or of the unedited image).
   const sameImage = (f: Frame | null) =>
@@ -934,13 +925,13 @@ export function DeveloperView({
     if (frame) presentMain(frame);
   }, [frame]);
   useLayoutEffect(() => {
-    if (regionFrame) drawBitmap(regionCanvas.current, regionFrame.image);
+    if (regionFrame) drawBitmap(regionCanvas.current, regionFrame.image, regionFrame.space);
   }, [regionFrame]);
   useLayoutEffect(() => {
-    if (compareFrame) drawBitmap(compareCanvas.current, compareFrame.image);
+    if (compareFrame) drawBitmap(compareCanvas.current, compareFrame.image, compareFrame.space);
   }, [compareFrame]);
   useLayoutEffect(() => {
-    if (compareRegionFrame) drawBitmap(compareRegionCanvas.current, compareRegionFrame.image);
+    if (compareRegionFrame) drawBitmap(compareRegionCanvas.current, compareRegionFrame.image, compareRegionFrame.space);
   }, [compareRegionFrame]);
 
   // ── History ──

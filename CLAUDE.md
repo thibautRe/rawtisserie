@@ -338,8 +338,11 @@ documentation site) are in docs/guide/.
   developer (`develop/displaySpace.ts`: Display P3 on a wide-gamut screen, when the
   browser can tag an image P3, unless sRGB is chosen in the status bar). It's set on the developer and the pool's renderers
   (`set_display`, kept by `PointOpsCache::emptied`) and sent with each render; its
-  bitmaps are tagged with it. The picker's values (`PixelSample::display`) and the
-  scopes (`srgbSamples`) stay sRGB. The server never sets it.
+  bitmaps are tagged with it. Firefox drops a bitmap's colour space and calls no screen
+  P3: there frames are shown through WebGL (`develop/presentCanvas.ts`, chosen by
+  browser, forced on by `test:present`), P3 offered but not the default; a new canvas
+  showing the developer's frames goes through its `drawBitmap`. The picker's values
+  (`PixelSample::display`) and the scopes (`srgbSamples`) stay sRGB. The server never sets it.
 - Retouch runs on the base (or region patch) in place: `Retouched` keeps what each spot
   overwrote and restores it when the spots change, and `GeometryKey::retouch` is the
   spots' hash. A region's patch must cover what the spots touching it read

@@ -1,7 +1,10 @@
 /**
  * The colour space the developer renders for: Display P3 on a wide-gamut screen, when
- * the browser can show a P3 image (Chrome, Edge, Safari), sRGB otherwise (Firefox), or
- * sRGB when chosen so (the status bar's menu, kept on this device: `setDisplayChoice`).
+ * the browser can show a P3 image (Chrome, Edge, Safari), sRGB otherwise, or the space
+ * chosen in the status bar's menu (kept on this device: `setDisplayChoice`). Firefox
+ * shows P3 only through WebGL (`presentCanvas.ts`) and says no screen is P3
+ * (`color-gamut`, and CSS colours clamped to sRGB, as of Firefox 162): there P3 is
+ * offered but sRGB is the default.
  * Filmic then maps the image into P3 rather than sRGB, so colours past sRGB that an
  * export to a wide space keeps show too. Library renders and loupe tiles stay sRGB, as
  * do the picker's values and the scopes.
@@ -10,6 +13,7 @@
  * takes; images are tagged with the canvas name (`imageColorSpace`).
  */
 import { useSyncExternalStore } from 'react';
+import { presentsWithWebgl } from './presentCanvas.ts';
 
 export type DisplaySpace = 'srgb' | 'displayP3';
 
@@ -29,8 +33,11 @@ function canShowP3(): boolean {
   return canTag;
 }
 
-/** Whether this screen and browser can show the developer's image in P3. */
-export const p3Available = () => !!gamut?.matches && canShowP3();
+/** Whether the developer's image can be shown in P3: on a P3 screen, or where the screen can't be known. */
+export const p3Available = () => (!!gamut?.matches && canShowP3()) || presentsWithWebgl();
+
+/** Whether P3 is the default: the screen says it's one, and the browser can show it. */
+const p3ByDefault = () => !!gamut?.matches && p3Available();
 
 const CHOICE_KEY = 'developer.displaySpace';
 
@@ -59,9 +66,9 @@ export function setDisplayChoice(space: DisplaySpace) {
 
 let fallback: DisplaySpace | null = null;
 
-/** The space renders are for now: the one chosen, P3 by default, sRGB where P3 isn't available. */
+/** The space renders are for now: the one chosen, P3 by default on a P3 screen, sRGB where P3 isn't available. */
 export function displaySpace(): DisplaySpace {
-  const choice = displayChoice() ?? fallback ?? 'displayP3';
+  const choice = displayChoice() ?? fallback ?? (p3ByDefault() ? 'displayP3' : 'srgb');
   return choice === 'displayP3' && p3Available() ? 'displayP3' : 'srgb';
 }
 

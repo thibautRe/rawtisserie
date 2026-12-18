@@ -1,3 +1,4 @@
+import type { DisplaySpace } from './displaySpace.ts';
 import type { Engine } from './gpu/allowed.ts';
 import type {
   EditParams,
@@ -24,8 +25,10 @@ import type {
 import type { ScopeMode, ScopeRequest } from './scopes.ts';
 
 export interface Frame {
-  /** Transferred to the canvas when shown (`transferFromImageBitmap`), so shown once. */
+  /** Transferred to the canvas when shown (`drawBitmap`), so shown once. */
   image: ImageBitmap;
+  /** The space the image is encoded for (`displaySpace`, when it was asked for). */
+  space: DisplaySpace;
   /** Size of the full-size render, in device pixels; drafts are stretched to it. */
   fullWidth: number;
   fullHeight: number;
