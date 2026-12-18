@@ -19,7 +19,7 @@ export const SPEED_KEYS = [
   { code: 'KeyA', name: 'Auto-tune' },
   { code: 'KeyS', name: 'Toe' },
   { code: 'KeyD', name: 'Shoulder' },
-  { code: 'KeyF', name: 'Range' },
+  { code: 'KeyF', name: 'Dynamic range' },
 ] as const;
 
 export type SpeedCode = (typeof SPEED_KEYS)[number]['code'];

@@ -262,7 +262,7 @@ test('the landing page: its ways in, its screenshots, and its demo developing a 
   const brighter = await image.screenshot();
   assert.notDeepEqual(brighter, before, 'the render follows the exposure slider');
   // Each frame says how long it took, and on what.
-  assert.match(await page.getByTestId('frame-time').innerText(), /^(GPU|CPU)\s+\d+(\.\d)? ms$/);
+  assert.match(await page.getByTestId('frame-time').innerText(), /^(GPU|CPU)\s+\d+(\.\d)?\s+ms$/);
   if (shots) await page.screenshot({ path: `${shots}/landing-demo.png` });
 
   // Speed edit: Q held, the mouse moves the exposure (brighter: the handoff below checks it); released, it stays.
@@ -288,6 +288,14 @@ test('the landing page: its ways in, its screenshots, and its demo developing a 
   assert.notEqual(await kelvin.getAttribute('aria-valuetext'), wb, 'the mouse moves white balance');
   await page.keyboard.press('Escape');
   assert.equal(await kelvin.getAttribute('aria-valuetext'), wb, 'Esc puts it back');
+  // F, dynamic range scaling, on the Tone tab: all the default keys have their slider.
+  // (Its tab opens with the key: the slider is read once it's there.)
+  const range = page.getByRole('slider', { name: 'Dynamic range' });
+  await page.keyboard.down('f');
+  const scaling = await range.getAttribute('aria-valuetext');
+  await page.mouse.move(box.x + box.width / 2 + 160, box.y + box.height / 2, { steps: 5 });
+  await page.keyboard.up('f');
+  assert.notEqual(await range.getAttribute('aria-valuetext'), scaling, 'F moves the dynamic range');
   // AZERTY labels the same keys otherwise, here and in Speed edit's section.
   assert.equal(
     await page.locator('[data-scope="slider"]').filter({ hasText: 'Exposure' }).locator('kbd').innerText(),
@@ -545,8 +553,7 @@ test('the landing page on a phone: nothing overflows, and the demo develops', as
     `the image is at ${image.y}, the slider at ${slider.y}`,
   );
   if (shots) await page.screenshot({ path: `${shots}/landing-phone-mixer.png` });
-  // No speed edit without a mouse: neither its line nor its way back up.
-  assert.equal(await page.getByText('Speed edit:').isVisible(), false);
+  // No speed edit without a mouse: no way back up to it.
   assert.equal(await page.getByRole('button', { name: 'Try it in the demo above' }).isVisible(), false);
   // Every image in, down to the footer.
   for (const image of await page.locator('img:visible').all()) {

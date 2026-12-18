@@ -85,6 +85,8 @@ export const DemoSlider = memo(
             {speedKey && (
               <Kbd
                 size="sm"
+                variant="plain"
+                color="fg.subtle"
                 fontFamily="numeric"
                 title={`Speed edit: hold ${speedKey} and move the mouse`}
                 css={{ '@media not ((hover: hover) and (pointer: fine))': { display: 'none' } }}

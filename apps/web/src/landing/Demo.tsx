@@ -46,7 +46,9 @@ import { useNavigate } from 'react-router';
 import { fetchBytes } from '../api/client.ts';
 import { backendMeasures } from '../develop/autoTune.ts';
 import { LocalRenderBackend } from '../develop/localRenderBackend.ts';
+import { moveRange, pickRange } from '../develop/filmicRange.ts';
 import { TEMPERATURE_SOFT, TEMPERATURE_TRACK } from '../develop/modulePanel/calibration.ts';
+import { FILMIC_RANGE_SCALING } from '../develop/modulePanel/sliderSpecs.ts';
 import { sinhCurve, tracks } from '../develop/slider.ts';
 import type { Engine } from '../develop/gpu/allowed.ts';
 import type { Frame } from '../develop/renderBackend.ts';
@@ -55,7 +57,7 @@ import { PHOTO_ACCEPT } from '../lib/format.ts';
 import { useElementSize } from '../lib/useElementSize.ts';
 import { DemoSlider } from './DemoSlider.tsx';
 import { type DemoSpeedTarget, useDemoSpeedEdit } from './demoSpeedEdit.ts';
-import { type DemoLayout, type SpeedCode, SPEED_KEYS, keyLabel, useSpeedLayout } from './speedKeys.ts';
+import { type SpeedCode, SPEED_KEYS, keyLabel, useSpeedLayout } from './speedKeys.ts';
 import { demoSearch, pickFile, showcasePath } from './handoff.ts';
 import { SAMPLES, type Sample } from './samples.ts';
 import { ShowcaseLink } from './ShowcaseLink.tsx';
@@ -76,13 +78,14 @@ const MAX_RENDER = 2400;
  * makes what later ones reuse, as a drag's frames do, so the time shown is the last of these.
  */
 const WARM_FRAMES = 3;
-/** Speed edit's sliders in the demo: which tab each is on (A auto-tunes; F has no slider here). */
+/** Speed edit's sliders in the demo: which tab each is on (A auto-tunes). */
 const SPEED_TABS: Partial<Record<SpeedCode, string>> = {
   KeyQ: 'light',
   KeyR: 'light',
   KeyW: 'tone',
   KeyS: 'tone',
   KeyD: 'tone',
+  KeyF: 'tone',
   KeyE: 'color',
 };
 /** Only with a mouse: there's no speed edit without a keyboard and a pointer that hovers. */
@@ -112,6 +115,7 @@ const SPEED_SLIDERS = {
   temperature: { min: TEMPERATURE_SOFT[0], max: TEMPERATURE_SOFT[1], step: 10 },
   toe: { min: 0, max: 60, step: 0.5 },
   shoulder: { min: 0, max: 60, step: 0.5 },
+  range: { min: FILMIC_RANGE_SCALING.min, max: FILMIC_RANGE_SCALING.max, step: FILMIC_RANGE_SCALING.step },
 } as const;
 
 const signed =
@@ -128,6 +132,7 @@ const SPEED_FORMATS: Partial<Record<SpeedCode, (v: number) => string>> = {
   KeyR: (t) => `${t.toFixed(0)} K`,
   KeyS: (v) => `${v.toFixed(1)} %`,
   KeyD: (v) => `${v.toFixed(1)} %`,
+  KeyF: FILMIC_RANGE_SCALING.format,
 };
 
 function instanceOf<K extends ModuleKind>(recipe: EditParams, kind: K): ModuleInstance<K> | undefined {
@@ -294,9 +299,15 @@ export function Demo() {
     setMixer(IDENTITY_WHITE_PRESERVING);
   };
   const edited = !!recipe && !!start && recipe !== start;
+  // Dynamic range scaling moves white and black with it, from where they are (`filmicRange.ts`).
+  const setRange = (v: number) =>
+    edit((r) => {
+      const f = instanceOf(r, 'filmic')?.params;
+      return f ? patch(r, 'filmic', moveRange(pickRange(f), 'dynamicRangeScaling', v)) : r;
+    });
 
   // ── Speed edit: a key takes a slider, the mouse drives it (`demoSpeedEdit.ts`) ──
-  const [layout, setLayout] = useSpeedLayout();
+  const [layout] = useSpeedLayout();
   const root = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(false);
   useEffect(() => {
@@ -343,6 +354,7 @@ export function Demo() {
           value: filmic?.shoulder ?? 10,
           set: (shoulder) => edit((r) => patch(r, 'filmic', { shoulder })),
         },
+        KeyF: { ...SPEED_SLIDERS.range, value: filmic?.dynamicRangeScaling ?? 0, set: setRange },
       }
     : {};
   const speed = useDemoSpeedEdit(targets, inView && !!ready);
@@ -634,6 +646,19 @@ export function Demo() {
                   disabled={disabled}
                   onChange={(shoulder) => edit((r) => patch(r, 'filmic', { shoulder }))}
                 />
+                <DemoSlider
+                  label="Dynamic range"
+                  speedKey={keyOf('KeyF')}
+                  min={FILMIC_RANGE_SCALING.min}
+                  max={FILMIC_RANGE_SCALING.max}
+                  step={FILMIC_RANGE_SCALING.step}
+                  value={filmic?.dynamicRangeScaling ?? 0}
+                  defaultValue={startOf('filmic')?.dynamicRangeScaling ?? 0}
+                  format={FILMIC_RANGE_SCALING.format!}
+                  info="How much wider or narrower than measured the range between black and white is: more keeps the highlights and shadows, less makes the photo punchier."
+                  disabled={disabled}
+                  onChange={setRange}
+                />
               </Stack>
             </Tabs.Content>
             <Tabs.Content value="color" p="0">
@@ -710,7 +735,6 @@ export function Demo() {
               </Stack>
             </Tabs.Content>
           </Tabs.Root>
-          <SpeedLegend layout={layout} onLayout={setLayout} />
         </Box>
       </Flex>
       <Continue
@@ -726,7 +750,7 @@ export function Demo() {
 /** A key, as the sliders show theirs: on computers only (there's no speed edit on touch screens). */
 function SpeedKbd({ children }: { children: string }) {
   return (
-    <Kbd size="sm" fontFamily="numeric" css={{ [TOUCH_ONLY]: { display: 'none' } }}>
+    <Kbd size="sm" variant="plain" fontFamily="numeric" color="fg.subtle" css={{ [TOUCH_ONLY]: { display: 'none' } }}>
       {children}
     </Kbd>
   );
@@ -757,46 +781,9 @@ function SpeedHint({ keyName, text, held }: { keyName: string; text: string; hel
         {text}
       </Text>
       <Text as="span" color="whiteAlpha.700" textStyle="xs" display={{ base: 'none', md: 'inline' }}>
-        {held ? 'move or scroll · let go to apply' : 'move or scroll · click to apply'} · Esc puts it back
+        {held ? 'move or scroll · let go to apply' : 'move or scroll · click to apply'}
       </Text>
     </HStack>
-  );
-}
-
-/** Under the controls, with a mouse: how speed edit goes, and the keyboard's layout. */
-function SpeedLegend({ layout, onLayout }: { layout: DemoLayout; onLayout: (layout: DemoLayout) => void }) {
-  return (
-    <Stack
-      gap="2"
-      mt="4"
-      pt="3"
-      borderTopWidth="1px"
-      borderColor="border.muted"
-      textStyle="xs"
-      color="fg.muted"
-      css={{ [TOUCH_ONLY]: { display: 'none' } }}
-    >
-      <Text>
-        <Text as="span" color="fg" fontWeight="semibold">
-          Speed edit:
-        </Text>{' '}
-        hold a slider’s key and move the mouse, or scroll. Shift goes faster, Ctrl or ⌘ finer.
-      </Text>
-      <HStack gap="1" role="group" aria-label="Keyboard layout">
-        {(['qwerty', 'azerty'] as const).map((l) => (
-          <Button
-            key={l}
-            size="2xs"
-            variant={layout === l ? 'subtle' : 'ghost'}
-            colorPalette={layout === l ? 'orange' : 'gray'}
-            aria-pressed={layout === l}
-            onClick={() => onLayout(l)}
-          >
-            {l.toUpperCase()}
-          </Button>
-        ))}
-      </HStack>
-    </Stack>
   );
 }
 
@@ -830,8 +817,12 @@ function FrameTime({ ms, engine }: { ms: number; engine: Engine | null }) {
           {ENGINE_LABELS[engine]}
         </Text>
       )}
-      <Text as="span" fontFamily="numeric">
-        {ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms
+      {/* As wide whatever the number (9.0, 10, 120): nothing moves as it changes. */}
+      <Text as="span" fontFamily="numeric" fontVariantNumeric="tabular-nums">
+        <Box as="span" display="inline-block" minW="3ch" textAlign="end">
+          {ms < 10 ? ms.toFixed(1) : Math.round(ms)}
+        </Box>{' '}
+        ms
       </Text>
     </HStack>
   );
