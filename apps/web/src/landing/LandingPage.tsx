@@ -171,8 +171,8 @@ export function LandingPage() {
             <Text as="span" color="fg" fontWeight="semibold">
               It means nobody can hold your photos hostage. Not even us.
             </Text>{' '}
-            RAWtisserie isn’t one website: it’s software anyone can run, a bit like email. rawtisserie.com is one
-            instance of it. You can run another, and instances send photos to each other.
+            RAWtisserie isn’t one website: it’s software anyone can run. rawtisserie.com is one instance of it. You can
+            run another, and instances send photos to each other.
           </>
         }
         aside={<Instances />}

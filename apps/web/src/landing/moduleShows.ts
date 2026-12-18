@@ -224,7 +224,7 @@ export const MODULE_SHOWS: readonly ModuleShow[] = [
     // Deblurred hard (diffuse), which the noise doesn't survive without raw denoise.
     modules: DENOISE_EDIT,
     title: 'Raw denoise',
-    text: 'A neural network cleans the sensor’s noise before demosaicing, so you can sharpen hard: here a strong deblur, without and with it, at 200 %.',
+    text: 'A neural network cleans the sensor’s noise before demosaicing, so you can sharpen hard.',
   },
   {
     id: 'lut',
