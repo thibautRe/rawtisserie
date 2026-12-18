@@ -493,6 +493,48 @@ worker renders it full size: steps on the GPU, then the point pass there. The sa
 runs at 1196×797, 41 ms a frame (23 frames a second). `npm run test:perf` takes
 `WEBGPU=gpu` for this; without it headless Chromium has no WebGPU.
 
+### Measuring other browsers, and spatial drags (2026-12-18)
+
+The worker times each step of a frame (`develop/timings.ts`); clicking the render time
+in the status bar shows each step's median and slowest over the last 120 frames, with
+the browser, screen and GPU, and copies it (phones included). `test:perf` reports the
+same steps per scenario, and the sizes of the drag's renders (drafts are the smaller).
+
+**Firefox 162 on the M3 Max** (it reports an "M1, or similar"; its timers are rounded to
+1 ms), exposure drag at 1656×1104, medians in ms:
+
+| step                    | waveform | vectorscope | no scope |
+| ----------------------- | -------- | ----------- | -------- |
+| pass, draw              | 1        | 1           | 1        |
+| samples (sync readback) | 5        | 5           | –        |
+| scope                   | 2        | 4           | –        |
+| present                 | 6        | 6           | 9        |
+| total                   | 15       | 16          | 10       |
+
+Issuing the work is ~1 ms: the GPU's time lands on whatever waits for it first (the
+scope's samples, else `present`). `present` costs Firefox ~6 ms of its own, likely
+`transferToImageBitmap` going through memory (not confirmed), and the page then
+uploads the bitmap again for P3 (`presentCanvas.ts`, not timed). The Motorola edge 50
+Neo (Firefox): 15–30 ms for the same drag.
+
+**Spatial drags**, `WEBGPU=gpu npm run test:perf` (Chromium, M3 Max, 1920×1080 window):
+
+| drag                       | frames/s | worker ms | renders          |
+| -------------------------- | -------- | --------- | ---------------- |
+| glow softness, fit         | 22       | 43        | full, 1196×797   |
+| diffuse 1st order, fit     | 16.5     | 56        | full             |
+| glow softness, 100 %       | 4        | 253       | full, 1196×799   |
+| diffuse 1st order, 100 %   | 3.5      | 266       | full             |
+| grain filling, 100 %       | 2.3      | 450       | drafts (866×579) |
+| diffuse under grain, 100 % | 3        | 322       | drafts           |
+| straighten, fit            | 4        | 255       | drafts (854×569) |
+
+At 100 % a frame is ~95 ms on the GPU (`detail gpu`) and ~150 ms on the CPU around it:
+`spatial image` 76 (the developer building the spatial image from the steps' outputs),
+`detail job` 37–41 (preparing each step's input), `detail provide` 23, `detail take` 16. At fit the same steps are 4–7× cheaper: a region at 100 % reads full-resolution
+pixels with its steps' margin, where radii are full size too. Grain, still on the CPU,
+keeps every spatial drag to drafts while it's on (`is_detail_offloadable`).
+
 ## How to measure
 
 - Native: `cargo run --release --example bench -- photo.ARW 2400`. It's noisy on a

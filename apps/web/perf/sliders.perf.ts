@@ -72,8 +72,27 @@ const SCENARIOS: Scenario[] = [
   { name: 'primaries hue (3D table)', slider: /^Hue[^ ]/, minImageFps: 7, module: 'Color primaries' },
   { name: 'glow softness (spatial)', slider: /^Threshold softness/, minImageFps: 8, module: 'Glow' },
   { name: 'equalizer mix (spatial)', slider: /^Mix/, minImageFps: 8, module: 'Contrast equalizer' },
-  { name: 'straighten (geometry)', slider: /^Straighten/, minImageFps: 4, module: 'Geometry' },
+  { name: 'diffuse 1st order (spatial)', slider: /^1st order/, minImageFps: 4, module: 'Diffuse or sharpen' },
+  // Zoomed in, where sharpening is judged: renders of the region shown.
+  { name: '100 %: glow softness', slider: /^Threshold softness/, minImageFps: 4, module: 'Glow', setup: zoomIn },
+  { name: '100 %: diffuse 1st order', slider: /^1st order/, minImageFps: 2, module: 'Diffuse or sharpen' },
+  // Grain stays on the CPU: on, it keeps every spatial drag after it to drafts.
+  { name: '100 %: grain filling (CPU)', slider: /^Filling/, minImageFps: 1, module: 'Film grain' },
+  { name: '100 %: diffuse, under grain', slider: /^1st order/, minImageFps: 1, module: 'Diffuse or sharpen' },
+  { name: 'straighten (geometry)', slider: /^Straighten/, minImageFps: 4, module: 'Geometry', setup: zoomOut },
 ];
+
+/** 100 % on the image's centre (a double click), and its render settled. */
+async function zoomIn(page: Page) {
+  const box = (await page.locator('canvas[data-image="edited"]').boundingBox())!;
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(3000);
+}
+
+/** Back to fit (a double click again). */
+async function zoomOut(page: Page) {
+  await zoomIn(page);
+}
 
 /** Runs in the page before any app code, so the app itself needs no instrumentation. */
 function instrument() {
@@ -81,7 +100,13 @@ function instrument() {
     frames: [] as number[],
     longTasks: [] as number[],
     inputLatency: [] as number[],
-    renders: [] as { rtt: number; workerMs: number; width: number; height: number }[],
+    renders: [] as {
+      rtt: number;
+      workerMs: number;
+      width: number;
+      height: number;
+      timings: Record<string, number> | null;
+    }[],
     paints: 0,
   };
   (window as unknown as { __perf: typeof log }).__perf = log;
@@ -110,6 +135,7 @@ function instrument() {
             workerMs: e.data.ms,
             width: e.data.width,
             height: e.data.height,
+            timings: e.data.timings,
           });
         sent.delete(e.data.id);
       });
@@ -295,7 +321,13 @@ async function drag(page: Page, cdp: CDPSession, scenario: Scenario) {
     frames: number[];
     longTasks: number[];
     inputLatency: number[];
-    renders: { rtt: number; workerMs: number; width: number; height: number }[];
+    renders: {
+      rtt: number;
+      workerMs: number;
+      width: number;
+      height: number;
+      timings: Record<string, number> | null;
+    }[];
     paints: number;
   };
   await page.mouse.up();
@@ -333,8 +365,46 @@ async function drag(page: Page, cdp: CDPSession, scenario: Scenario) {
       ),
     ),
     minImageFps: scenario.minImageFps,
-    renderSize: log.renders[0] ? `${log.renders[0].width}×${log.renders[0].height}` : '-',
+    // The drag's renders by size: drafts are the smaller ones.
+    sizes: sizes(log.renders),
+    // The worker's slowest steps (`develop/timings.ts`), medians in ms.
+    steps: slowestSteps(log.renders.map((r) => r.timings ?? {})),
   };
+}
+
+/** The steps by their median time, the slowest first (those over 0.5 ms). */
+function slowestSteps(timings: Record<string, number>[]) {
+  const names = [...new Set(timings.flatMap((t) => Object.keys(t)))];
+  return names
+    .map(
+      (name) =>
+        [
+          name,
+          quantile(
+            timings.map((t) => t[name] ?? 0),
+            0.5,
+          ),
+        ] as const,
+    )
+    .filter(([, ms]) => ms > 0.5)
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, ms]) => `${name} ${round(ms)}`)
+    .join(', ');
+}
+
+/** How many renders were of each size, largest first. */
+function sizes(renders: { width: number; height: number }[]) {
+  const counts = new Map<string, { n: number; area: number }>();
+  for (const r of renders) {
+    const key = `${r.width}×${r.height}`;
+    const c = counts.get(key) ?? { n: 0, area: r.width * r.height };
+    c.n++;
+    counts.set(key, c);
+  }
+  return [...counts]
+    .sort((a, b) => b[1].area - a[1].area)
+    .map(([k, c]) => `${k} ${c.n}`)
+    .join(', ');
 }
 
 if (!existsSync(raw)) {
