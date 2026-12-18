@@ -96,6 +96,8 @@ fn check(base: &Developer, recipe: &EditParams, edited: &EditParams, unedited: &
     let size = RenderSize::fit(SIZE, SIZE);
     let run = || {
         let mut warm = base.sibling();
+        // As the interactive developer does: an edit of a later step starts from earlier ones'.
+        warm.keep_detail_steps(true);
         warm.render(recipe, size, Quality::Final);
         let spatial = warm.spatial_image(edited, size).pixels.clone();
         let image = warm.render(edited, size, Quality::Final);

@@ -383,7 +383,9 @@ documentation site) are in docs/guide/.
   hands back their outputs (`provide_diffuse`, `provide_equalizer`, `provide_glow`),
   which the render then uses. They're matched by `step_key` (geometry key, frame, padded
   region, steps up to it): it must cover everything a step's input depends on, or a
-  render picks up a stale one. Diffuse steps go to the pool split by channel without a
+  render picks up a stale one. The interactive developer also keeps each pass's step
+  outputs but the last by it (`keep_detail_steps`, off for exports and the server), so a
+  drag of a later step starts from them. Diffuse steps go to the pool split by channel without a
   GPU (`tests/diffuse_jobs.rs` checks it's the same render). With `gpu`, the GPU takes
   them first (WebGPU compute, roadmap 2.8: `develop/gpu/diffuse.ts`), and the contrast
   equalizer's, round glows' and film grain's too (`gpu/equalizer.ts`, `gpu/glow.ts`,

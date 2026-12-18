@@ -547,6 +547,42 @@ the GPU since, they render full size. A grain drag itself still spends ~160 ms i
 A drag that switches a spatial module on while zoomed in stays a draft until released:
 the step's margin changes the padded region, so the geometry for it isn't cached.
 
+### The CPU around the GPU's steps at 100 % (2026-12-18)
+
+`examples/detail_overhead.rs` replays the pipeline worker's loop natively (each job
+handed back unchanged, so the GPU's time is left out); a Node script calling the wasm
+build the same way, under `node --cpu-prof`, names the wasm functions (the worker isn't
+in `test:perf`'s profiles). At 100 % with a glow, diffuse and the equalizer, the view is
+1196×799 but every step ran over the padded region, 2604×2207, and:
+
+- **Every frame ran every step**: an offloaded output was dropped once used, and the CPU
+  kept none either, so a glow drag (the last step) made the diffuse and equalizer jobs
+  again, copied them in and out of wasm and ran them on the GPU. Now the interactive
+  developer keeps the outputs of each pass's steps but the last, by `step_key`
+  (`keep_detail_steps`; exports and the server don't, at 24 MP a step is ~300 MB), and a
+  pass whose steps up to a kept one have no mask starts from it. Natively a glow drag's
+  CPU went from 68 to 36 ms a frame.
+- **Copies**: the padded image was cloned to keep beside the cropped view (now moved),
+  and an offloaded output cloned before use (now taken).
+- **`spatial image` was tones' planes** (71 ms in the browser, 4 natively without
+  them): `test:perf` leaves tones preserving detail on, and their statistics, measured on
+  samples run through colour balance, were made over the whole padded region and cropped.
+  The last planes made are now made over the view and the tone curve's reach (the same
+  values there, `tests/regions.rs`): 68 → 36 ms in wasm.
+
+| drag at 100 % (`test:perf`, GPU) | before                | after        |
+| -------------------------------- | --------------------- | ------------ |
+| glow softness                    | 253 ms (3.8 frames/s) | 145 ms (6.8) |
+| diffuse 1st order                | 258 ms (3.8)          | 223 ms (4.2) |
+| grain filling                    | 438 ms (2.3)          | 215 ms (4.8) |
+| diffuse under grain              | 320 ms (3.3)          | 280 ms (3.8) |
+
+Diffuse is the first step, so everything after it runs again. What's left is mostly
+size: the glow's bright pass and patch (~70 ms in wasm) cover the padded region where
+the view and the later steps' reach would do, the GPU runs each step over it too, and a
+grain drag simulates a tile per setting (~120 ms). Next: each step computed only over
+what the steps after it read.
+
 ## How to measure
 
 - Native: `cargo run --release --example bench -- photo.ARW 2400`. It's noisy on a

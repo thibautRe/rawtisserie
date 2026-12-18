@@ -329,9 +329,12 @@ Next, decided so far:
   dragged instead of drafts~~ done 2026-12-18 for detail steps: when the geometry is
   cached and the GPU takes every detail step left (`is_detail_offloadable`), a drag renders
   full size, its steps and then its point pass on the GPU (a glow drag: 9 → 23 frames a
-  second, at 1196 px instead of 854). Next: the CPU's part of a frame there (a glow's
-  bright pass and patch, the copies in and out), and geometry drags (straighten: 230 ms a
-  draft).
+  second, at 1196 px instead of 854). The CPU's part at 100 % cut 2026-12-18
+  ([PERFORMANCE.md](PERFORMANCE.md#the-cpu-around-the-gpus-steps-at-100--2026-12-18)): steps
+  before the one dragged are kept, not run again (a glow drag 253 → 145 ms a frame), and
+  tones' statistics are made over the view and their reach. Next (M–L): **each step over
+  what the steps after it read**, not the whole padded region (6× the view at 100 % with
+  a wide glow); then geometry drags (straighten: 230 ms a draft).
 
 Still open: what a tagged `<img>` of still frames (PNG with a P3 profile) would give
 Firefox meanwhile (decided against for now: encoding is slow).

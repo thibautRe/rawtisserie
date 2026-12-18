@@ -818,6 +818,13 @@ impl Developer {
             .map(|inner| DetailJob { inner: Some(inner) }))
     }
 
+    /// Keep the outputs of the detail steps before the last (`Developer::keep_detail_steps`):
+    /// the interactive developer's, so dragging a later step's slider starts from them.
+    #[wasm_bindgen(js_name = keepDetailSteps)]
+    pub fn keep_detail_steps(&mut self, keep: bool) {
+        self.inner.keep_detail_steps(keep);
+    }
+
     /// An equalizer `DetailJob`'s values, equalized (4 a pixel), for the next render.
     #[wasm_bindgen(js_name = provideEqualizer)]
     pub fn provide_equalizer(&mut self, key: &str, width: u32, height: u32, values: Vec<f32>) -> Result<(), JsError> {

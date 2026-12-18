@@ -676,6 +676,8 @@ async function handle(msg: WorkerRequest) {
       loadedExposures = [];
       const bytes = new Uint8Array(msg.bytes);
       developer = msg.type === 'load' ? new Developer(bytes) : Developer.fromDenoisedFile(bytes);
+      // Dragging a later detail step's slider starts from the earlier steps' outputs.
+      developer.keepDetailSteps(self.name !== 'export');
       // Its models are loaded again as recipes ask for them (from `denoise.models`).
       mapping = null;
       focusMap = null;
@@ -950,9 +952,12 @@ async function handle(msg: WorkerRequest) {
       post({ type: 'fittedPerspective', id: msg.id, fit, ms: performance.now() - started });
     } else if (msg.type === 'export') {
       await finishDenoise(developer, msg.params, params);
+      // Not a full-resolution copy of each step's output.
+      developer.keepDetailSteps(false);
       const file = developer.renderExport(params, JSON.stringify(msg.options), JSON.stringify(msg.metadata));
       // Full-resolution renders are large: drop the cache so the next preview rebuilds a small one.
       developer.releaseCache();
+      developer.keepDetailSteps(self.name !== 'export');
       post({ type: 'exported', id: msg.id, file: file.buffer as ArrayBuffer, ms: performance.now() - started }, [
         file.buffer as ArrayBuffer,
       ]);

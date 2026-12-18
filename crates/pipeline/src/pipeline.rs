@@ -147,6 +147,10 @@ pub struct Developer {
     /// Outputs of detail steps computed elsewhere (see [`next_detail_job`](Self::next_detail_job)),
     /// by [`step_key`], until a render uses them; most recent last.
     offloaded: Vec<(u64, Offloaded)>,
+    /// Whether to keep detail steps' outputs ([`keep_detail_steps`](Self::keep_detail_steps)),
+    /// and those of the last pass, by [`step_key`]: all but its last active step's.
+    keep_steps: bool,
+    kept_steps: Vec<(u64, Image)>,
     /// Raw denoise: models, tiles, and the denoised photo (see `denoising.rs`).
     denoising: denoising::Denoising,
     /// Multiple exposure's input and mask over the last render asked for them (see
@@ -174,23 +178,43 @@ enum Offloaded {
 }
 
 impl Offloaded {
-    fn output(&self, input: &Image) -> Image {
+    /// The step's output from its input, this kept.
+    fn output(&self, mut input: Image) -> Image {
         match self {
             Offloaded::Image(img) => img.clone(),
             Offloaded::Patch(patch, values) => {
-                let mut out = input.clone();
-                GlowOp::finish(&mut out, *patch, values);
-                out
+                GlowOp::finish(&mut input, *patch, values);
+                input
             }
         }
     }
+
+    /// The same, using this up.
+    fn into_output(self, mut input: Image) -> Image {
+        match self {
+            Offloaded::Image(img) => img,
+            Offloaded::Patch(patch, values) => {
+                GlowOp::finish(&mut input, patch, &values);
+                input
+            }
+        }
+    }
+}
+
+/// Where a detail pass over `steps` may start (the index of the step after which it
+/// does): after the last step whose output is kept (`kept`, by `keys`), if no step up to
+/// it has a mask or is a raster source, which the pass would have to measure.
+fn kept_start(steps: &[DetailStep], keys: &[u64], kept: &[(u64, Image)]) -> Option<usize> {
+    let clear = steps.iter().take_while(|s| s.mask.is_none() && !s.source).count();
+    (0..clear).rev().find(|&i| steps[i].active && kept.iter().any(|(k, _)| *k == keys[i]))
 }
 
 /// What [`detail_pass`] does with a step: its output (computed elsewhere), computed
 /// here, or stop there.
 enum Offload {
     Done(Image),
-    Here,
+    /// Computed here, from its input (given back).
+    Here(Image),
     Stop,
 }
 
@@ -668,7 +692,20 @@ impl Developer {
             input: None,
             sensor_clip: None,
             offloaded: Vec::new(),
+            keep_steps: false,
+            kept_steps: Vec::new(),
             on_base: None,
+        }
+    }
+
+    /// Keep the outputs of the detail steps before the last, so that a render changing
+    /// only later steps (dragging the last one's slider) starts from them: on in the
+    /// interactive developer, where a step at 100 % reads millions of pixels. Each is the
+    /// padded region's size, so it's off by default (exports, the server).
+    pub fn keep_detail_steps(&mut self, keep: bool) {
+        self.keep_steps = keep;
+        if !keep {
+            self.kept_steps = Vec::new();
         }
     }
 
@@ -697,6 +734,7 @@ impl Developer {
     #[doc(hidden)]
     pub fn release_all_but_base(&mut self) {
         self.slots.clear();
+        self.kept_steps.clear();
         self.point_ops = self.point_ops.emptied();
         self.offloaded.clear();
         self.on_base = None;
@@ -708,6 +746,7 @@ impl Developer {
         self.base_retouch = Retouched::default();
         self.patch = None;
         self.slots.clear();
+        self.kept_steps.clear();
         self.point_ops = self.point_ops.emptied();
         self.input = None;
         self.sensor_clip = None;
@@ -1263,24 +1302,49 @@ impl Developer {
             let dkey = DetailKey { geometry: gkey.clone(), steps: plan.steps.clone() };
             if slot.detail.as_ref().map(|d| &d.key) != Some(&dkey) {
                 let guide = &slot.geometry.as_ref().expect("geometry was just built").1;
-                let img = guide.clone();
                 let drawn = slot.masks.as_ref().expect("masks were just built");
-                // Steps computed elsewhere are used (and dropped), the rest computed here.
-                let offload = |i: usize, input: &Image, _: Option<&[f32]>| {
-                    if offloaded.is_empty() {
-                        return Offload::Here;
+                let keys: Vec<u64> = (0..plan.steps.len()).map(|i| step_key(&gkey, &plan, i)).collect();
+                let kept = &self.kept_steps;
+                let start = kept_start(&plan.steps, &keys, kept);
+                let img = match start {
+                    Some(i) => kept.iter().find(|(k, _)| *k == keys[i]).expect("kept").1.clone(),
+                    None => guide.clone(),
+                };
+                // Steps computed elsewhere are used (and dropped), kept ones copied, the
+                // rest computed here.
+                let offload = |i: usize, input: Image, _: Option<&[f32]>| {
+                    if let Some(at) = offloaded.iter().position(|(k, _)| *k == keys[i]) {
+                        return Offload::Done(offloaded.remove(at).1.into_output(input));
                     }
-                    let key = step_key(&gkey, &plan, i);
-                    match offloaded.iter().position(|(k, _)| *k == key) {
-                        Some(at) => Offload::Done(offloaded.remove(at).1.output(input)),
-                        None => Offload::Here,
+                    match kept.iter().find(|(k, _)| *k == keys[i]) {
+                        Some((_, out)) => Offload::Done(out.clone()),
+                        None => Offload::Here(input),
                     }
                 };
-                let pass =
-                    detail_pass(img, &dkey.steps, &plan, drawn, guide, inner, offload).expect("every step is computed");
+                let last = plan.steps.iter().rposition(|s| s.active);
+                let keep_steps = self.keep_steps;
+                let mut fresh = Vec::new();
+                let keep = |i: usize, out: &Image| {
+                    if keep_steps && Some(i) != last && !kept.iter().any(|(k, _)| *k == keys[i]) {
+                        fresh.push((keys[i], out.clone()));
+                    }
+                };
+                let from = start.map_or(0, |i| i + 1);
+                let pass = detail_pass(img, &dkey.steps, &plan, drawn, guide, inner, from, offload, keep)
+                    .expect("every step is computed");
+                if keep_steps {
+                    let mut kept = std::mem::take(&mut self.kept_steps);
+                    kept.retain(|(k, _)| keys[..last.unwrap_or(0)].contains(k));
+                    kept.extend(fresh);
+                    self.kept_steps = kept;
+                }
                 let img = pass.image;
-                let (padded, image) =
-                    if plan.padded != plan.region { (Some(img.clone()), img.crop(inner)) } else { (None, img) };
+                let (padded, image) = if plan.padded != plan.region {
+                    let image = img.crop(inner);
+                    (Some(img), image)
+                } else {
+                    (None, img)
+                };
                 slot.detail =
                     Some(Detail { key: dkey, padded, image, step_masks: pass.step_masks, sources: pass.sources });
                 changed = true;
@@ -1476,28 +1540,48 @@ impl Developer {
             return None;
         }
         let (plan, gkey, inner, _) = self.prepare_slot(params, size);
+        let keys: Vec<u64> = (0..plan.steps.len()).map(|i| step_key(&gkey, &plan, i)).collect();
+        let kept = &self.kept_steps;
         let missing = (0..=last).find(|&i| {
             plan.steps[i].active
                 && offloadable(&plan.steps[i].op)
-                && !self.offloaded.iter().any(|(k, _)| *k == step_key(&gkey, &plan, i))
+                && !self.offloaded.iter().any(|(k, _)| *k == keys[i])
+                && !kept.iter().any(|(k, _)| *k == keys[i])
         })?;
         let slot = &self.slots[0];
         let guide = &slot.geometry.as_ref().expect("geometry was just built").1;
         let drawn = slot.masks.as_ref().expect("masks were just built");
         let origin = (plan.padded.x, plan.padded.y);
         let step = &plan.steps[missing];
-        let key = step_key(&gkey, &plan, missing);
+        let key = keys[missing];
         let mut job = None;
-        // Run the steps before it (provided, or computed here) to get its input.
+        // Run the steps before it (provided, kept, or computed here) to get its input.
+        let steps = &plan.steps[..=missing];
+        let start = kept_start(steps, &keys, kept);
+        let img = match start {
+            Some(i) => kept.iter().find(|(k, _)| *k == keys[i]).expect("kept").1.clone(),
+            None => guide.clone(),
+        };
         let offloaded = &self.offloaded;
-        detail_pass(guide.clone(), &plan.steps[..=missing], &plan, drawn, guide, inner, |i, input, source| {
+        let keep_steps = self.keep_steps;
+        let mut fresh = Vec::new();
+        let keep = |i: usize, out: &Image| {
+            if keep_steps && !kept.iter().any(|(k, _)| *k == keys[i]) {
+                fresh.push((keys[i], out.clone()));
+            }
+        };
+        let from = start.map_or(0, |i| i + 1);
+        let offload = |i: usize, input: Image, source: Option<&[f32]>| {
             if i != missing {
-                let key = step_key(&gkey, &plan, i);
-                return match offloaded.iter().find(|(k, _)| *k == key) {
-                    Some((_, o)) => Offload::Done(o.output(input)),
-                    None => Offload::Here,
+                if let Some((_, o)) = offloaded.iter().find(|(k, _)| *k == keys[i]) {
+                    return Offload::Done(o.output(input));
+                }
+                return match kept.iter().find(|(k, _)| *k == keys[i]) {
+                    Some((_, out)) => Offload::Done(out.clone()),
+                    None => Offload::Here(input),
                 };
             }
+            let input = &input;
             let (width, height) = (input.width, input.height);
             job = Some(match step.op {
                 DetailOp::Diffuse { params, scale } => {
@@ -1524,7 +1608,14 @@ impl Developer {
                 },
             });
             Offload::Stop
-        });
+        };
+        detail_pass(img, steps, &plan, drawn, guide, inner, from, offload, keep);
+        if !fresh.is_empty() {
+            let mut kept = std::mem::take(&mut self.kept_steps);
+            kept.retain(|(k, _)| keys.contains(k));
+            kept.extend(fresh);
+            self.kept_steps = kept;
+        }
         match job? {
             Ok(job) => Some(job),
             // Nothing to do: its output is its input.
@@ -1599,7 +1690,9 @@ impl Developer {
         // The masks raster shapes read: the spatial steps', then the point modules' (in order).
         let mut sources: Vec<(String, SourceMask)> =
             slot.detail.as_ref().map(|d| d.sources.clone()).unwrap_or_default();
-        for (id, before, m) in &key.masks {
+        // Planes already over `inner` (cropped below with the others).
+        let mut over_inner = Vec::new();
+        for (n, (id, before, m)) in key.masks.iter().enumerate() {
             let mut input_ops = || {
                 let before = EditParams {
                     version: params.version,
@@ -1640,15 +1733,25 @@ impl Developer {
                 }
                 PointMask::Whole(m) => m,
                 PointMask::Tones(local) => {
-                    // Its statistics read the input at samples only.
-                    let (origin, size) = ((plan.padded.x, plan.padded.y), (img.width, img.height));
+                    // Its statistics read the input at samples only. The last planes made
+                    // (no later mask reads them over the padded region) are made over
+                    // `inner` and as far around as they read: the same values there, from
+                    // fewer samples and pixels when the detail steps' margin is wide.
+                    let (w, h) = (img.width, img.height);
+                    let area = if n + 1 == key.masks.len() {
+                        let reach = local.reach(plan.frame);
+                        let (x0, y0) = (inner.x.saturating_sub(reach), inner.y.saturating_sub(reach));
+                        let (x1, y1) =
+                            ((inner.x + inner.width + reach).min(w), (inner.y + inner.height + reach).min(h));
+                        Region { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+                    } else {
+                        Region::full(w, h)
+                    };
+                    let (origin, size) = ((plan.padded.x + area.x, plan.padded.y + area.y), (area.width, area.height));
                     let Some(samples) = local.samples(origin, size, plan.frame) else { continue };
+                    let at = |x: usize, y: usize| (area.y + y) * w + area.x + x;
                     let pick = |v: &[f32]| {
-                        samples
-                            .rows
-                            .iter()
-                            .flat_map(|&y| samples.cols.iter().map(move |&x| v[y * img.width + x]))
-                            .collect()
+                        samples.rows.iter().flat_map(|&y| samples.cols.iter().map(move |&x| v[at(x, y)])).collect()
                     };
                     let sampled = Image {
                         width: samples.cols.len(),
@@ -1656,7 +1759,7 @@ impl Developer {
                         pixels: samples
                             .rows
                             .iter()
-                            .flat_map(|&y| samples.cols.iter().map(move |&x| img.pixels[y * img.width + x]))
+                            .flat_map(|&y| samples.cols.iter().map(move |&x| img.pixels[at(x, y)]))
                             .collect(),
                     };
                     let sampled_planes: Vec<MaskPlane> =
@@ -1664,7 +1767,13 @@ impl Developer {
                     let input = input_ops().adjust_image(&sampled, &sampled_planes);
                     let stats = local.stats(&samples, &input, origin, size);
                     for (id, alpha) in tone_curve::plane_ids(id).into_iter().zip(stats) {
-                        planes.push(MaskPlane { id, alpha });
+                        let plane = MaskPlane { id, alpha };
+                        if area == Region::full(w, h) {
+                            planes.push(plane);
+                        } else {
+                            let within = Region { x: inner.x - area.x, y: inner.y - area.y, ..inner };
+                            over_inner.push(plane.crop(area.width, within));
+                        }
                     }
                     continue;
                 }
@@ -1686,7 +1795,10 @@ impl Developer {
             }
         }
         let (w, h) = (img.width, img.height);
-        if inner == Region::full(w, h) { planes } else { planes.iter().map(|q| q.crop(w, inner)).collect() }
+        let mut planes =
+            if inner == Region::full(w, h) { planes } else { planes.iter().map(|q| q.crop(w, inner)).collect() };
+        planes.extend(over_inner);
+        planes
     }
 
     /// A drawn mask over `plan`'s padded region: rasterised in the sensor frame at the
@@ -2195,6 +2307,7 @@ fn complete_raster(
 /// `drawn`), and the masks' values over the region (`inner` within the padded render).
 /// A diffuse step's output comes from `diffuse` (its index in `steps`, parameters, scale
 /// and input), which may stop the pass (`None`).
+#[allow(clippy::too_many_arguments)] // the pass's inputs, where it starts and its two hooks
 fn detail_pass(
     mut img: Image,
     steps: &[DetailStep],
@@ -2202,12 +2315,16 @@ fn detail_pass(
     drawn: &DrawnMasks,
     guide: &Image,
     inner: Region,
-    mut offload: impl FnMut(usize, &Image, Option<&[f32]>) -> Offload,
+    start: usize,
+    mut offload: impl FnMut(usize, Image, Option<&[f32]>) -> Offload,
+    mut keep: impl FnMut(usize, &Image),
 ) -> Option<DetailPass> {
     let mut step_masks = Vec::new();
     let mut sources: Vec<(String, SourceMask)> = Vec::new();
     let origin = (plan.padded.x, plan.padded.y);
-    for (i, step) in steps.iter().enumerate() {
+    // `img` is what the steps before `start` give (none of which may have a mask or be a
+    // raster source: `kept_start`).
+    for (i, step) in steps.iter().enumerate().skip(start) {
         // The mask, measured on the step's input.
         let values = step.mask.as_ref().map(|m| {
             let completed = match (m.drawn.as_ref(), drawn.raster(&m.id)) {
@@ -2233,16 +2350,18 @@ fn detail_pass(
         if step.active {
             let before = values.as_ref().filter(|_| source.is_none()).map(|_| img.clone());
             // The step's output: computed elsewhere, or here by `here`.
-            let mut run =
-                |input: Image, source: Option<&[f32]>, here: &dyn Fn(&mut Image)| match offload(i, &input, source) {
-                    Offload::Done(out) => Some(out),
-                    Offload::Here => {
-                        let mut out = input;
+            let mut run = |input: Image, source: Option<&[f32]>, here: &dyn Fn(&mut Image)| {
+                let out = match offload(i, input, source) {
+                    Offload::Done(out) => out,
+                    Offload::Here(mut out) => {
                         here(&mut out);
-                        Some(out)
+                        out
                     }
-                    Offload::Stop => None,
+                    Offload::Stop => return None,
                 };
+                keep(i, &out);
+                Some(out)
+            };
             match step.op {
                 DetailOp::Equalizer { params, scale } => {
                     img = run(img, None, &|img| equalizer::apply_in_frame(img, &params, scale, plan.frame))?;

@@ -417,6 +417,39 @@ fn grain_jobs_give_the_developers_render() {
     assert!(blurs.iter().any(|&k| k > 1 && k < 1000), "an exact kernel: {blurs:?}");
 }
 
+/// A developer keeping its steps' outputs (`keep_detail_steps`, the interactive one's)
+/// computes only the steps from the one changed: dragging the last step's slider gives
+/// its job alone, and the same render as a fresh developer's, on the GPU and off it.
+#[test]
+fn kept_steps_leave_only_the_changed_ones() {
+    let mut p = EditParams::default_for(developer().metadata());
+    p.add(Diffuse { iterations: 1.0, radius: 8.0, ..Diffuse::default() });
+    p.get_mut::<ContrastEqualizer>().luma = [0.7, 0.6, 0.55, 0.5, 0.65, 0.7];
+    p.add(Glow { strength: 0.6, threshold: -1.0, radius: 60.0, ..Glow::default() });
+    let size = RenderSize::fit(3000, 3000).with_region(Region { x: 900, y: 500, width: 500, height: 400 });
+    let mut dev = developer();
+    dev.keep_detail_steps(true);
+    let (_, kinds) = render_with_jobs(&mut dev, &p, size);
+    assert_eq!(kinds, ["diffuse", "equalizer", "glow"]);
+    for softness in [0.4, 0.6] {
+        p.get_mut::<Glow>().softness = softness;
+        let (got, kinds) = render_with_jobs(&mut dev, &p, size);
+        assert_eq!(kinds, ["glow"], "the steps before it are kept");
+        assert!(got == developer().render(&p, size, Quality::Final).data, "differs from a fresh render");
+    }
+    // An earlier step changed: it and those after it.
+    p.get_mut::<ContrastEqualizer>().mix = 0.8;
+    let (got, kinds) = render_with_jobs(&mut dev, &p, size);
+    assert_eq!(kinds, ["equalizer", "glow"]);
+    assert!(got == developer().render(&p, size, Quality::Final).data, "differs from a fresh render");
+    // On the CPU alone (a draft), the same.
+    let draft = RenderSize::fit(900, 900);
+    dev.render(&p, draft, Quality::Interactive);
+    p.get_mut::<Glow>().softness = 0.5;
+    let got = dev.render(&p, draft, Quality::Interactive).data;
+    assert!(got == developer().render(&p, draft, Quality::Interactive).data, "CPU: differs from a fresh render");
+}
+
 /// A drag of a detail step renders full size when the GPU can take every step left
 /// (`is_detail_offloadable`): only once the geometry is cached, and not with a step it
 /// doesn't take.
