@@ -760,7 +760,14 @@ export function DeveloperView({
     if (c && scope.mode === scopeMode.current) c.getContext('bitmaprenderer')!.transferFromImageBitmap(scope.image);
     else scope.image.close();
   };
-  const { frame, error, pending, progress: frameProgress, ms: frameMs } = useRenderLoop(renderer, job, presentMain);
+  const {
+    frame,
+    error,
+    pending,
+    progress: frameProgress,
+    ms: frameMs,
+    engine: frameEngine,
+  } = useRenderLoop(renderer, job, presentMain);
   // On the image's frame: again only when the geometry changes, not with every frame.
   const focus = useFocusView(
     showFocus ? focusMap : null,
@@ -883,6 +890,7 @@ export function DeveloperView({
     pending: regionPending,
     progress: regionProgress,
     ms: regionMs,
+    engine: regionEngine,
   } = useRenderLoop(renderer, regionJob, (f) => drawBitmap(regionCanvas.current, f.image, f.space));
   const compareRegionJob = useMemo(() => {
     const visible = layout && visibleRegion(layout, zoom);
@@ -2383,6 +2391,7 @@ export function DeveloperView({
               // Past what a sample of the copy stands for, with some leeway: it shows less detail there.
               zoomedPast={fastShown && !!zoom && zoom.scale * (fast?.block ?? 1) > ZOOMED_PAST}
               ms={region ? regionMs : frameMs}
+              engine={region ? regionEngine : frameEngine}
               zoom={zoom ? zoom.scale : null}
               fitScale={layout?.fitScale ?? 1}
               onZoom={cropDraft ? undefined : zoomTo}

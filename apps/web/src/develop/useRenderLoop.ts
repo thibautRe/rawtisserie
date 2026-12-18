@@ -114,7 +114,14 @@ export function useRenderLoop(backend: RenderBackend | null, job: Job | null, pr
   const { job: shownJob, count, frame: last } = latest.current;
   // Whether the frame doesn't show the latest job yet (rendering, or queued).
   const pending = !!job && shownJob !== job;
-  return { frame: shown?.frame ?? null, error, pending, progress: count, ms: last?.ms ?? null };
+  return {
+    frame: shown?.frame ?? null,
+    error,
+    pending,
+    progress: count,
+    ms: last?.ms ?? null,
+    engine: last?.engine ?? null,
+  };
 }
 
 /** `r` of a render, in a render `scale` times its size (rounded outwards). */

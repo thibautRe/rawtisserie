@@ -1,4 +1,5 @@
 import { Box, Button, HStack, IconButton, Menu, Portal, Separator, Stack, Text } from '@chakra-ui/react';
+import type { Engine } from './gpu/allowed.ts';
 import { ChevronDown, Eye, Focus, Frame, Monitor, Pipette, SunMoon, Zap, ZoomIn } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { FIGURE_SPACE, SampleValues } from './PinnedSamples.tsx';
@@ -56,6 +57,8 @@ interface Props {
   zoomedPast?: boolean;
   /** Render time of the last frame, if any. */
   ms: number | null;
+  /** What ran the last frame's point operations, if known. */
+  engine?: Engine | null;
   /** Zoom level (device pixels per full-resolution pixel), or null at fit. */
   zoom: number | null;
   /** The zoom level at fit. */
@@ -83,12 +86,21 @@ interface Props {
   gridArea?: string;
 }
 
+/** What ran a frame's point operations, after its time. */
+const ENGINE_LABELS: Record<Engine, string> = { gpu: 'GPU', pool: 'pool', cpu: 'CPU' };
+const ENGINE_TITLES: Record<Engine, string> = {
+  gpu: 'Colours and tones on the GPU',
+  pool: 'Colours and tones on the processor, in parallel',
+  cpu: 'Rendered on the processor',
+};
+
 /** A slim bar under the image: save state, render time and view toggles. */
 export function StatusBar({
   save,
   fast,
   zoomedPast,
   ms,
+  engine = null,
   zoom,
   fitScale,
   onZoom,
@@ -111,11 +123,15 @@ export function StatusBar({
       fontFamily="numeric"
       fontVariantNumeric="tabular-nums"
       px="1"
+      title={engine ? ENGINE_TITLES[engine] : undefined}
+      data-engine={engine ?? undefined}
       // The pixel readout goes first when the bar is narrow.
       css={compact ? undefined : { [`@container status-bar (width < ${TIME_FROM_PX}px)`]: { display: 'none' } }}
     >
       {/* Room for 5 digits, kept without a time: the readout after it doesn't move. */}
       {ms === null ? FIGURE_SPACE.repeat(8) : `${String(Math.round(ms)).padStart(5, FIGURE_SPACE)} ms`}
+      {/* Kept the same width, as the time. */}
+      {` ${engine ? ENGINE_LABELS[engine] : ''}`.padEnd(5, FIGURE_SPACE)}
     </Text>
   );
   if (compact)
