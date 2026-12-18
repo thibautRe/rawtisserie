@@ -1,3 +1,4 @@
+import { presentsWithWebgl } from './presentCanvas.ts';
 import { Box, Center, Progress, Spinner, Stack, Text } from '@chakra-ui/react';
 import { type SensorMapping } from '@rawtisserie/pipeline';
 import { ChevronsLeftRight } from 'lucide-react';
@@ -40,8 +41,10 @@ export function regionStyle(region: Placement | null, frame: Frame | null): Reac
     height: '100%',
     transformOrigin: '0 0',
     transform: `translate(${(100 * x) / frameWidth}%, ${(100 * y) / frameHeight}%) scale(${width / frameWidth}, ${height / frameHeight})`,
-    // Rendered at 100 %: larger zoom levels enlarge its pixels.
-    imageRendering: frameWidth >= frame.sourceWidth ? 'pixelated' : 'auto',
+    // Rendered at 100 %: larger zoom levels enlarge its pixels. Not where frames are shown
+    // tagged P3 through WebGL (Firefox): it shows such a canvas pixelated as sRGB, washed out.
+    imageRendering:
+      frameWidth >= frame.sourceWidth && !(frame.space === 'displayP3' && presentsWithWebgl()) ? 'pixelated' : 'auto',
   };
 }
 
