@@ -28,14 +28,9 @@ import {
 } from '@chakra-ui/react';
 import {
   ArrowDown,
-  Contrast,
-  Cpu,
-  Film,
   Focus,
+  Zap,
   Frame,
-  Layers,
-  Palette,
-  Sparkles,
   ArrowRight,
   ArrowUp,
   ArrowUpDown,
@@ -66,6 +61,7 @@ import phoneDeveloperScreen from './screens/phone-developer.avif';
 import phoneLibraryScreen from './screens/phone-library.avif';
 import { GALLERY_ROWS, GALLERY_ROWS_NARROW, type Photo, SAMPLES } from './samples.ts';
 import { ShowcaseLink } from './ShowcaseLink.tsx';
+import { MODULE_SHOWS } from './moduleShows.ts';
 import { SPEED_KEYS, type SpeedCode, keyLabel, useSpeedLayout } from './speedKeys.ts';
 
 const Demo = lazy(async () => ({ default: (await import('./Demo.tsx')).Demo }));
@@ -148,7 +144,7 @@ export function LandingPage() {
         id={TRY}
         eyebrow="Try it"
         title="Develop a RAW file, right here"
-        lead="A sample RAW file, developed in this page by RAWtisserie’s own pipeline, on your graphics card. The corner of the photo shows how long each frame takes: drag a slider and watch it. Or open one of your own files: it never leaves your computer."
+        lead="A sample RAW file, developed in this page by RAWtisserie’s own pipeline, on your graphics card."
       >
         <WhenNear root={scroller}>
           <Suspense fallback={<DemoPlaceholder />}>
@@ -212,15 +208,6 @@ export function LandingPage() {
         aside={<Phones />}
       />
 
-      {/* ── Fast mode ─────────────────────────────────────────────────────── */}
-      <Section
-        eyebrow="Fast mode"
-        title="A RAW file in seconds, on any connection"
-        lead="RAW files are big, and connections aren’t always. Fast mode opens a photo from a light copy of its RAW file, a few MB made once on the server, in about 3 seconds. It develops exactly as the original does, at the same size, so nothing changes when the full file arrives: behind it on a computer, or when you ask on a phone, to export or to denoise."
-        aside={<FastTimeline />}
-        flip
-      />
-
       {/* ── Serious processing ────────────────────────────────────────────── */}
       <Section
         eyebrow="Processing"
@@ -238,43 +225,39 @@ export function LandingPage() {
       <Section
         eyebrow="Modules"
         title="Room for the look you’re after"
-        lead="Past exposure and white balance, modules for creative work. Any of them can be masked, by shapes or by ranges of light and colour, and used more than once."
+        lead="Past exposure and white balance, modules for creative work, shown here on photos from the gallery: move across one to compare. Any module can be masked, by shapes or by ranges of light and colour, and used more than once."
       >
-        <Points
-          columns={3}
-          items={[
-            {
-              icon: <Sparkles />,
-              title: 'Glow',
-              text: 'Bloom, halation and diffusion-filter looks. Mask its source instead, and the light spreads from your subject alone, past its edges.',
-            },
-            {
-              icon: <Layers />,
-              title: 'Multiple exposure',
-              text: 'Blend another photo into this one, added, averaged, or the lighter or darker of the two. Balance their exposures, turn or mirror it, and keep it to part of the frame with a mask.',
-            },
-            {
-              icon: <Palette />,
-              title: 'Colour primaries',
-              text: 'Move the hue, saturation and brightness of up to twelve control colours, picked from the photo if you like. Hue contrast pushes the hues around a colour away from it, or pulls them in; its split parts them.',
-            },
-            {
-              icon: <Contrast />,
-              title: 'Colour balance',
-              text: 'Chroma, saturation and brilliance by tonal range, split-toning, and film looks (Portrait 400, Slide, Faded print…) that change colour without touching contrast.',
-            },
-            {
-              icon: <Film />,
-              title: 'Film grain',
-              text: 'Grain grown from the size, number and layers of the film’s crystals, in black and white or colour, sized against the photo or against the export.',
-            },
-            {
-              icon: <Cpu />,
-              title: 'Raw denoise',
-              text: 'A neural network that cleans the sensor’s noise before demosaicing, on your graphics card where the browser allows it.',
-            },
-          ]}
-        />
+        <SimpleGrid columns={{ base: 1, sm: 2, lg: 3 }} gap={{ base: '8', md: '10' }}>
+          {MODULE_SHOWS.map((show) => (
+            <Stack key={show.id} gap="3">
+              <BeforeAfter
+                before={moduleImage(show.id, 'before')}
+                after={moduleImage(show.id, 'after')}
+                position={show.position}
+                label={`${show.title}: the photo without it and with it`}
+              />
+              <Stack gap="1">
+                <Heading as="h3" textStyle="md" fontWeight="semibold">
+                  {show.title}
+                </Heading>
+                <Text textStyle="sm" color="fg.muted">
+                  {show.text}
+                </Text>
+              </Stack>
+            </Stack>
+          ))}
+          <Stack gap="3" justify="center" p="6" borderRadius="lg" bg="bg.subtle">
+            <Heading as="h3" textStyle="md" fontWeight="semibold">
+              And more
+            </Heading>
+            <Text textStyle="sm" color="fg.muted">
+              Multiple exposure blends another photo into this one, film grain grows from the size and number of the
+              film’s crystals, and the contrast equalizer sets contrast by the size of detail. Diffuse or sharpen,
+              retouch, lens correction and perspective, the tone equalizer, and a colour calibration that matches any
+              light.
+            </Text>
+          </Stack>
+        </SimpleGrid>
       </Section>
       <Section
         eyebrow="Speed edit"
@@ -324,6 +307,11 @@ export function LandingPage() {
               icon: <Bot />,
               title: 'Let an assistant do the chores, safely',
               text: 'Connect Claude or another AI assistant through the built-in MCP connector. Ask it to tag a trip by place, cull the blurry shots, or try a new look on a copy. Every edit it makes lands in the history, and photos it deletes go to the trash, which only you can empty.',
+            },
+            {
+              icon: <Zap />,
+              title: 'Fast mode, on any connection',
+              text: 'A RAW file opens in about 3 seconds from a light copy of a few MB, made once on the server. It develops exactly as the original, which follows behind it on a computer, or when you ask on a phone, to export or to denoise.',
             },
             {
               icon: <Focus />,
@@ -696,6 +684,102 @@ function Stats() {
   );
 }
 
+const MODULE_IMAGES = import.meta.glob<string>('./modules/*.avif', { eager: true, import: 'default', query: '?url' });
+
+/** A module showcase's image (`moduleShows.ts`), as bundled. */
+function moduleImage(id: string, side: 'before' | 'after'): string {
+  const url = MODULE_IMAGES[`./modules/${id}.${side}.avif`];
+  if (!url) throw new Error(`No ${side} image for the ${id} module: run scripts/landing-modules.ts`);
+  return url;
+}
+
+/**
+ * A before/after pair the pointer wipes across: the "before" on the left of the line, which
+ * follows a fine pointer's moves or a finger's drags (vertical drags still scroll), and goes
+ * back to the middle when it leaves.
+ */
+function BeforeAfter({
+  before,
+  after,
+  position,
+  label,
+}: {
+  before: string;
+  after: string;
+  position?: string;
+  label: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const split = (at: number) => box.current?.style.setProperty('--split', `${at.toFixed(2)}%`);
+  const follow = (e: React.PointerEvent) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    split(Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100)));
+  };
+  const image = {
+    w: 'full',
+    h: 'full',
+    objectFit: 'cover',
+    objectPosition: position,
+    loading: 'lazy',
+    decoding: 'async',
+  } as const;
+  const tag = {
+    position: 'absolute',
+    top: '2',
+    px: '2',
+    py: '0.5',
+    borderRadius: 'sm',
+    bg: 'blackAlpha.600',
+    color: 'white',
+    textStyle: 'xs',
+    fontFamily: 'label',
+    textTransform: 'uppercase',
+    letterSpacing: 'wider',
+    pointerEvents: 'none',
+  } as const;
+  return (
+    <Box
+      ref={box}
+      role="img"
+      aria-label={label}
+      data-testid="before-after"
+      position="relative"
+      aspectRatio="3 / 2"
+      overflow="hidden"
+      borderRadius="lg"
+      bg="bg.muted"
+      cursor="ew-resize"
+      css={{ '--split': '50%', touchAction: 'pan-y' }}
+      onPointerMove={follow}
+      onPointerDown={follow}
+      onPointerLeave={() => split(50)}
+    >
+      <Image src={after} alt="" {...image} />
+      <Box position="absolute" inset="0" css={{ clipPath: 'inset(0 calc(100% - var(--split)) 0 0)' }}>
+        <Image src={before} alt="" {...image} />
+      </Box>
+      {/* Over the photo: white, whatever the look. */}
+      <Box
+        position="absolute"
+        top="0"
+        bottom="0"
+        left="var(--split)"
+        w="2px"
+        ms="-1px"
+        bg="white"
+        opacity={0.85}
+        pointerEvents="none"
+      />
+      <Text {...tag} left="2">
+        Before
+      </Text>
+      <Text {...tag} right="2">
+        After
+      </Text>
+    </Box>
+  );
+}
+
 /**
  * Speed edit drawn: the default keys (`SPEED_KEYS`, as the visitor's layout labels them)
  * with what each drives, and the layout to label them in, shared with the demo.
@@ -759,62 +843,6 @@ function SpeedKeys() {
           </Button>
         ))}
       </HStack>
-    </Stack>
-  );
-}
-
-/**
- * Fast mode drawn: what happens from the tap (`photos/fast.ts`, `develop/fastMode.ts`): the
- * copy, a few MB, in about 3 seconds, then the original, behind it on a computer or when
- * asked on a phone.
- */
-function FastTimeline() {
-  const steps = [
-    { when: '0 s', title: 'Tap a photo', text: 'From the library, on any screen' },
-    { when: '~3 s', title: 'Develop it', text: 'From a fast copy of a few MB, at full size', now: true },
-    { when: 'Later', title: 'The original follows', text: 'Behind it on a computer, when you ask on a phone' },
-  ];
-  return (
-    <Stack
-      gap="0"
-      role="img"
-      aria-label="Fast mode: tap a photo; about 3 seconds later, develop it from a fast copy of a few MB; the original follows."
-      maxW="md"
-      mx="auto"
-      w="full"
-      p={{ base: '5', md: '7' }}
-      borderRadius="xl"
-      borderWidth="1px"
-      borderColor="border.muted"
-      bg="bg.panel"
-    >
-      {steps.map(({ when, title, text, now }, i) => (
-        <HStack key={when} gap="4" align="stretch">
-          {/* The line, and its point. */}
-          <Stack gap="0" align="center" w="3" flexShrink={0}>
-            <Box
-              boxSize="3"
-              mt="1.5"
-              borderRadius="full"
-              borderWidth="2px"
-              borderColor={now ? 'orange.solid' : 'border.emphasized'}
-              bg={now ? 'orange.solid' : 'bg.panel'}
-            />
-            {i < steps.length - 1 && <Box flex="1" w="2px" bg="border.muted" my="1" />}
-          </Stack>
-          <Stack gap="0.5" pb={i < steps.length - 1 ? '5' : '0'}>
-            <HStack gap="2" align="baseline">
-              <Text fontFamily="numeric" fontWeight="semibold" color={now ? 'orange.fg' : 'fg.muted'} minW="10">
-                {when}
-              </Text>
-              <Text fontWeight="semibold">{title}</Text>
-            </HStack>
-            <Text textStyle="sm" color="fg.muted" ps="12">
-              {text}
-            </Text>
-          </Stack>
-        </HStack>
-      ))}
     </Stack>
   );
 }

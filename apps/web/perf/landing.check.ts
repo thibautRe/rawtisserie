@@ -361,6 +361,23 @@ test('the landing page: its ways in, its screenshots, and its demo developing a 
   await page.waitForTimeout(500);
   assert.notDeepEqual(await image.screenshot(), red, 'another photo shows');
 
+  // The modules, each a before and after that the pointer wipes across.
+  const pairs = page.getByTestId('before-after');
+  assert.equal(await pairs.count(), 5);
+  const pair = pairs.first();
+  await pair.scrollIntoViewIfNeeded();
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('[data-testid="before-after"] img')].every(
+      (i) => (i as HTMLImageElement).naturalWidth > 0,
+    ),
+  );
+  const tile = (await pair.boundingBox())!;
+  await page.mouse.move(tile.x + tile.width * 0.2, tile.y + tile.height / 2);
+  assert.equal(await pair.evaluate((el) => el.style.getPropertyValue('--split')), '20.00%');
+  if (shots) await page.screenshot({ path: `${shots}/landing-modules.png` });
+  await page.mouse.move(0, 0);
+  assert.equal(await pair.evaluate((el) => el.style.getPropertyValue('--split')), '50.00%');
+
   // Speed edit's keys, drawn, and a way back up to try them.
   await page.getByRole('img', { name: /^Speed edit’s keys/ }).scrollIntoViewIfNeeded();
   if (shots) await page.screenshot({ path: `${shots}/landing-speed-edit.png` });
