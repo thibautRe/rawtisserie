@@ -245,6 +245,10 @@ test('the landing page: its ways in, its screenshots, and its demo developing a 
     await decentralised.elementHandle(),
   );
   if (shots) await page.screenshot({ path: `${shots}/landing-decentralised.png` });
+  // Speed edit's keys, drawn.
+  const speedKeys = page.getByRole('img', { name: /^Speed edit’s keys/ });
+  await speedKeys.scrollIntoViewIfNeeded();
+  if (shots) await page.screenshot({ path: `${shots}/landing-speed-edit.png` });
 
   await page.getByRole('heading', { name: 'Develop a RAW file, right here' }).scrollIntoViewIfNeeded();
   const image = page.getByRole('img', { name: /as developed/ });
@@ -318,7 +322,7 @@ test('the landing page: its ways in, its screenshots, and its demo developing a 
   assert.notDeepEqual(await image.screenshot(), red, 'another photo shows');
 
   // Every screenshot loads once near.
-  for (const name of [/^The library:/, /^The developer:/, /^The spotlight/, /on a phone/]) {
+  for (const name of [/^The library:/, /^The developer:/, /on a phone/]) {
     for (const screen of await page.getByRole('img', { name }).all()) {
       await screen.scrollIntoViewIfNeeded();
       await page.waitForFunction(

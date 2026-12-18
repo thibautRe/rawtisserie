@@ -1173,6 +1173,7 @@ once (a zip, or one link each).
   (the GPU work, with figures from `docs/PERFORMANCE.md`). The demo is back after the
   gallery, restyled, with each frame's time and engine once edited; every section shares
   one layout (`Section`, `Points`). Two FAQ answers added (decentralised, native speed).
+  Speed edit's section replaced the spotlight's, drawn as its keys (`SpeedKeys`).
   Still to do there: a visual of fast mode (a timed recording), a description search's
   screenshot from a signed-in library, the gallery's before/after on hover, the author's
   photo, HEIC files (the FAQ names it once they open). Still to do: hosted plans or sign-up when they exist,

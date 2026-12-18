@@ -35,6 +35,7 @@ import {
   ExternalLink,
   Laptop,
   LockKeyhole,
+  MousePointer2,
   Search,
   Server,
   SlidersHorizontal,
@@ -57,11 +58,9 @@ import { showcasePath } from './handoff.ts';
 // `node scripts/app-screenshots.mjs` takes them again, and the README's.
 import developerScreen from './screens/developer.avif';
 import libraryScreen from './screens/library.avif';
-// And signed out, through the showcase's share: the spotlight, and the library and the
-// developer on a phone. `node scripts/landing-screenshots.mjs` takes them again.
+// And signed out, through the showcase's share: the library and the developer on a phone. `node scripts/landing-screenshots.mjs` takes them again.
 import phoneDeveloperScreen from './screens/phone-developer.avif';
 import phoneLibraryScreen from './screens/phone-library.avif';
-import spotlightScreen from './screens/spotlight.avif';
 import { GALLERY_ROWS, GALLERY_ROWS_NARROW, type Photo, SAMPLES } from './samples.ts';
 import { ShowcaseLink } from './ShowcaseLink.tsx';
 
@@ -251,20 +250,11 @@ export function LandingPage() {
         }
       />
       <Section
-        eyebrow="Spotlight"
-        title="Every control, one keystroke away"
-        lead="On a computer, press ⌘K in the developer and type: any slider, preset or style comes up, and the panel opens right at it. No hunting through modules."
-        aside={
-          <Shot
-            src={spotlightScreen}
-            alt="The spotlight in the developer: “sat” typed, Color balance’s global saturation first, its slider shown in place in the panel"
-            width={1024}
-            height={1040}
-            narrow
-          />
-        }
+        eyebrow="Speed edit"
+        title="Hold a key, move the mouse"
+        lead="On a computer, your eyes stay on the photo, not on the panel. Hold Q and move the mouse (or scroll) to set the exposure, W the contrast, E the saturation, R the white balance; let go, and it’s applied. Or tap the key, move, and click. Shift goes faster, Ctrl or ⌘ finer, and every key can be changed or added in Settings."
+        aside={<SpeedKeys />}
         flip
-        narrow
       />
 
       {/* ── Safe ──────────────────────────────────────────────────────────── */}
@@ -655,6 +645,120 @@ function Stats() {
           </Text>
         </Flex>
       ))}
+    </Stack>
+  );
+}
+
+/**
+ * Speed edit drawn: the default keys (`DEFAULT_BINDINGS` in `develop/speedEdit.ts`, as on
+ * a QWERTY keyboard: copied, so the page loads nothing of the developer), Q held, and the
+ * slider it drives following the mouse. Without motion, the slider stays still.
+ */
+function SpeedKeys() {
+  const rows = [
+    [
+      ['Q', 'Exposure'],
+      ['W', 'Contrast'],
+      ['E', 'Saturation'],
+      ['R', 'White balance'],
+    ],
+    [
+      ['A', 'Auto-tune'],
+      ['S', 'Toe'],
+      ['D', 'Shoulder'],
+      ['F', 'Range'],
+    ],
+  ] as const;
+  return (
+    <Stack
+      gap={{ base: '5', md: '6' }}
+      role="img"
+      aria-label="Speed edit’s keys: Q exposure, W contrast, E saturation, R white balance, A auto-tune, S toe, D shoulder, F dynamic range. Q is held, and the mouse moves the exposure slider."
+      maxW="md"
+      mx="auto"
+      w="full"
+      p={{ base: '5', md: '7' }}
+      borderRadius="xl"
+      borderWidth="1px"
+      borderColor="border.muted"
+      bg="bg.panel"
+    >
+      {rows.map((row, r) => (
+        // The second row sits a little to the right, as on a keyboard.
+        <SimpleGrid key={r} columns={4} gap={{ base: '2', md: '3' }} ps={r ? { base: '3', md: '5' } : undefined}>
+          {row.map(([key, label]) => {
+            const held = key === 'Q';
+            return (
+              <Stack key={key} gap="1.5" align="center">
+                <Flex
+                  boxSize={{ base: '12', md: '14' }}
+                  align="center"
+                  justify="center"
+                  borderRadius="lg"
+                  borderWidth="1px"
+                  borderColor={held ? 'orange.solid' : 'border.emphasized'}
+                  // A key's depth: its lower edge, gone while it's held.
+                  boxShadow={held ? 'none' : '0 3px 0 0 var(--chakra-colors-border-emphasized)'}
+                  transform={held ? 'translateY(3px)' : undefined}
+                  bg={held ? 'orange.solid' : 'bg'}
+                  color={held ? 'orange.contrast' : 'fg'}
+                  fontFamily="numeric"
+                  fontWeight="semibold"
+                  textStyle={{ base: 'lg', md: 'xl' }}
+                >
+                  {key}
+                </Flex>
+                <Text textStyle="xs" color={held ? 'orange.fg' : 'fg.muted'} textAlign="center" lineHeight="1.2">
+                  {label}
+                </Text>
+              </Stack>
+            );
+          })}
+        </SimpleGrid>
+      ))}
+      <Stack gap="2" pt="1">
+        <HStack justify="space-between" textStyle="sm">
+          <Text fontWeight="medium">Exposure</Text>
+          <HStack gap="1.5" color="fg.muted">
+            <Icon size="sm">
+              <MousePointer2 />
+            </Icon>
+            <Text textStyle="xs">move or scroll</Text>
+          </HStack>
+        </HStack>
+        <Box position="relative" h="4">
+          {/* The handle's sweep (Chakra's `css` takes no `@keyframes`). */}
+          <style>{'@keyframes speed-edit-drive { from { left: 35%; } to { left: 68%; } }'}</style>
+          <Box
+            position="absolute"
+            insetX="0"
+            top="50%"
+            h="1.5"
+            mt="-0.75"
+            borderRadius="full"
+            bgGradient="to-r"
+            gradientFrom="gray.900"
+            gradientTo="gray.100"
+            borderWidth="1px"
+            borderColor="border.muted"
+          />
+          <Box
+            position="absolute"
+            top="0"
+            boxSize="4"
+            ms="-2"
+            borderRadius="full"
+            bg="bg"
+            borderWidth="2px"
+            borderColor="orange.solid"
+            css={{
+              left: '45%',
+              animation: 'speed-edit-drive 3.2s ease-in-out infinite alternate',
+              '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+            }}
+          />
+        </Box>
+      </Stack>
     </Stack>
   );
 }
