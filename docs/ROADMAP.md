@@ -314,10 +314,15 @@ Next, decided so far:
   sums (`develop/gpu/glow.ts`), the per-pixel log and exp staying in Rust. Identical on
   SwiftShader, within a level (two where steps stack) on Metal; `npm run test:gpu-detail`.
   Zoomed in, the equalizer's margin no longer costs seconds (3.1 → 0.7 s).
-- **Streaks, motion glows and grain** (S–M): the last detail steps on the CPU. Streaks sum
+- ~~**Grain** (S–M)~~ done 2026-12-18 ([PERFORMANCE.md](PERFORMANCE.md#contrast-equalizer-and-glow-on-the-gpu-2026-12-18)):
+  the tile is simulated on the CPU (cached per setting) and the GPU blurs the image and
+  samples the tile (`develop/gpu/grain.ts`, `GrainOp::gpu`), so grain no longer keeps
+  every spatial drag under it to drafts (diffuse under grain at 100 %: full size).
+  Identical on SwiftShader; `npm run test:gpu-detail`. A grain drag still simulates a
+  tile per setting on the CPU (~160 ms at 100 %).
+- **Streaks and motion glows** (S–M): the last detail steps on the CPU. Streaks sum
   their turned grid in f64 (no f64 in WGSL): sums in f32 from fixed points of the grid
-  (blocks), or a direct box sum per pixel, would do, a level off. Grain's tile simulation
-  is cached per setting; only its application per pixel would move.
+  (blocks), or a direct box sum per pixel, would do, a level off.
 - **Demosaic** (L): RCD and Markesteijn keep upstream's index arithmetic, and the base
   feeds every cache; least gain per work while bases are binned for the screen. Last.
 - ~~With spatial stages at tens of ms, spatial sliders can render at full size while

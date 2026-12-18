@@ -386,11 +386,12 @@ documentation site) are in docs/guide/.
   render picks up a stale one. Diffuse steps go to the pool split by channel without a
   GPU (`tests/diffuse_jobs.rs` checks it's the same render). With `gpu`, the GPU takes
   them first (WebGPU compute, roadmap 2.8: `develop/gpu/diffuse.ts`), and the contrast
-  equalizer's and round glows' too (`gpu/equalizer.ts`, `gpu/glow.ts`; streaks and motion
-  glows sum in f64 and stay on the CPU, as grain does). Their shaders mirror only the
+  equalizer's, round glows' and film grain's too (`gpu/equalizer.ts`, `gpu/glow.ts`,
+  `gpu/grain.ts`; streaks and motion glows sum in f64 and stay on the CPU; grain's tile is
+  simulated on the CPU, the GPU blurs and samples it). Their shaders mirror only the
   per-pixel arithmetic, from what Rust compiles (`DiffuseOp::gpu`, `equalizer::gpu`,
-  `GlowOp::gpu`): a change to that arithmetic changes them too.
-  `tests/gpu_detail_jobs.rs` runs the equalizer's and glow's shaders written in Rust and
+  `GlowOp::gpu`, `GrainOp::gpu`): a change to that arithmetic changes them too.
+  `tests/gpu_detail_jobs.rs` runs the equalizer's, glow's and grain's shaders written in Rust and
   requires the developer's render; `test:gpu-diffuse` and `test:gpu-detail` in
   `apps/web` require the CPU's bytes on SwiftShader. Their outputs are used as they are,
   exports included: a level off at most on a GPU that fuses multiply-adds (two where

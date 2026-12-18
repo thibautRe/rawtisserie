@@ -1,7 +1,7 @@
 //! The GPU's detail steps (roadmap 2.8, `Developer::next_detail_job` with `gpu`): the
-//! contrast equalizer's and glow's jobs, run here as their shaders do
-//! (`develop/gpu/equalizer.ts`, `develop/gpu/glow.ts`), must give the developer's own
-//! render bit for bit. So their descriptions (`equalizer::gpu`, `GlowOp::gpu`) hold
+//! contrast equalizer's, glow's and film grain's jobs, run here as their shaders do
+//! (`develop/gpu/equalizer.ts`, `develop/gpu/glow.ts`, `develop/gpu/grain.ts`), must give the developer's own
+//! render bit for bit. So their descriptions (`equalizer::gpu`, `GlowOp::gpu`, `GrainOp::gpu`) hold
 //! everything, and these functions are the shaders' reference: the same arithmetic, in
 //! the same order.
 //!
@@ -13,7 +13,10 @@ use rawtisserie_pipeline::image::Rgb;
 use rawtisserie_pipeline::ops::diffuse::DiffuseOp;
 use rawtisserie_pipeline::ops::equalizer::GpuEqualizer;
 use rawtisserie_pipeline::ops::glow::GlowJob;
-use rawtisserie_pipeline::params::{ContrastEqualizer, Diffuse, DrawnShape, Glow, GlowShape, Grain, Mask, Shape};
+use rawtisserie_pipeline::ops::grain::{GrainJob, NO_CELL};
+use rawtisserie_pipeline::params::{
+    ContrastEqualizer, Diffuse, DrawnShape, Glow, GlowShape, Grain, GrainMode, GrainRelativeTo, Mask, Shape,
+};
 use rawtisserie_pipeline::{DetailJob, Developer, EditParams, Quality, Region, RenderSize};
 
 fn developer() -> Developer {
@@ -174,6 +177,128 @@ fn run_glow(job: &GlowJob) -> Vec<Rgb> {
     patch
 }
 
+thread_local! {
+    /// The grain jobs' blurs: their kernel's length, or 1000 for box passes.
+    static BLURS: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The grain shaders: the blur (an exact kernel along rows then columns, or box passes'
+/// running sums), then per pixel and plane the tile sampled under each cell reaching it,
+/// cross-faded ([`GpuGrain`]'s tables), times the blurred pixel.
+fn run_grain(job: &GrainJob) -> Vec<Rgb> {
+    let g = &job.gpu;
+    BLURS.with(|b| b.borrow_mut().push(if g.radii.is_empty() { g.kernel.len() } else { 1000 }));
+    let (w, h) = (g.width, g.height);
+    let mut img = job.values.clone();
+    let mut tmp = vec![[0.0f32; 3]; w * h];
+    let clamp = |i: isize, n: usize| i.clamp(0, n as isize - 1) as usize;
+    if !g.kernel.is_empty() {
+        let r = (g.kernel.len() / 2) as isize;
+        for y in 0..h {
+            for x in 0..w {
+                let mut acc = [0.0f32; 3];
+                for (k, kv) in g.kernel.iter().enumerate() {
+                    let p = img[y * w + clamp(x as isize + k as isize - r, w)];
+                    (0..3).for_each(|c| acc[c] += p[c] * kv);
+                }
+                tmp[y * w + x] = acc;
+            }
+        }
+        for y in 0..h {
+            for x in 0..w {
+                let mut acc = [0.0f32; 3];
+                for (k, kv) in g.kernel.iter().enumerate() {
+                    let p = tmp[clamp(y as isize + k as isize - r, h) * w + x];
+                    (0..3).for_each(|c| acc[c] += p[c] * kv);
+                }
+                img[y * w + x] = acc;
+            }
+        }
+    }
+    for (&radius, &norm) in g.radii.iter().zip(&g.norms) {
+        let r = radius as isize;
+        for y in 0..h {
+            let mut acc = [0.0f32; 3];
+            for i in -r..=r {
+                let p = img[y * w + clamp(i, w)];
+                (0..3).for_each(|c| acc[c] += p[c]);
+            }
+            for x in 0..w as isize {
+                tmp[y * w + x as usize] = acc.map(|a| a * norm);
+                let (add, sub) = (img[y * w + clamp(x + r + 1, w)], img[y * w + clamp(x - r, w)]);
+                (0..3).for_each(|c| acc[c] += add[c] - sub[c]);
+            }
+        }
+        for x in 0..w {
+            let mut acc = [0.0f32; 3];
+            for i in -r..=r {
+                let p = tmp[clamp(i, h) * w + x];
+                (0..3).for_each(|c| acc[c] += p[c]);
+            }
+            for y in 0..h as isize {
+                img[y as usize * w + x] = acc.map(|a| a * norm);
+                let (add, sub) = (tmp[clamp(y + r + 1, h) * w + x], tmp[clamp(y - r, h) * w + x]);
+                (0..3).for_each(|c| acc[c] += add[c] - sub[c]);
+            }
+        }
+    }
+    let n = g.tile;
+    let mask = n - 1;
+    let taps = g.taps;
+    for y in 0..h {
+        for x in 0..w {
+            let mut grain = [1.0f32; 3];
+            for (plane, out) in grain.iter_mut().enumerate().take(g.planes) {
+                let tile = &job.tiles[plane * n * n..][..n * n];
+                let (mut sum, mut squares) = (0.0f32, 0.0f32);
+                for jy in 0..2 {
+                    let cy = g.cell_y[2 * y + jy];
+                    if cy == NO_CELL {
+                        continue;
+                    }
+                    for jx in 0..2 {
+                        let cx = g.cell_x[2 * x + jx];
+                        if cx == NO_CELL {
+                            continue;
+                        }
+                        let at = 2 * (cy as usize * g.cells_x + cx as usize);
+                        let (ox, oy) = (g.offsets[at] as usize, g.offsets[at + 1] as usize);
+                        let mut v = 0.0f32;
+                        for ky in 0..taps {
+                            let weight = g.wy[y * taps + ky];
+                            if weight == 0.0 {
+                                continue;
+                            }
+                            let row = ((g.ys[y] as usize + oy + ky) & mask) * n;
+                            let mut reduced = 0.0f32;
+                            for kx in 0..taps {
+                                reduced += g.wx[x * taps + kx] * tile[row + ((g.xs[x] as usize + ox + kx) & mask)];
+                            }
+                            v += weight * reduced;
+                        }
+                        let weight = g.cell_wx[2 * x + jx] * g.cell_wy[2 * y + jy];
+                        sum += weight * (v - 1.0);
+                        squares += weight * weight;
+                    }
+                }
+                *out = (1.0 + sum / squares.max(1e-12).sqrt()).max(0.0);
+            }
+            let p = &mut img[y * w + x];
+            if g.planes == 1 {
+                *p = p.map(|c| c * grain[0]);
+            } else {
+                let k = g.colorfulness;
+                let d = [grain[0] - 1.0, grain[1] - 1.0, grain[2] - 1.0];
+                let mean = (d[0] + d[1] + d[2]) / 3.0;
+                for c in 0..3 {
+                    p[c] *= (1.0 + mean + (d[c] - mean) * k).max(0.0);
+                }
+            }
+        }
+    }
+    img
+}
+
 /// Render through jobs (`gpu`: the GPU's kinds too), each computed as above.
 fn render_with_jobs(dev: &mut Developer, p: &EditParams, size: RenderSize) -> (Vec<u8>, Vec<&'static str>) {
     let mut kinds = Vec::new();
@@ -196,6 +321,11 @@ fn render_with_jobs(dev: &mut Developer, p: &EditParams, size: RenderSize) -> (V
                 kinds.push("glow");
                 let values = run_glow(&job.job);
                 dev.provide_glow(job.key, job.job.gpu.patch, values);
+            }
+            DetailJob::Grain(job) => {
+                kinds.push("grain");
+                let values = run_grain(&job.job);
+                dev.provide_grain(job.key, job.job.gpu.width, job.job.gpu.height, values);
             }
         }
         assert!(kinds.len() < 10, "jobs never run out");
@@ -254,6 +384,39 @@ fn gpu_jobs_give_the_developers_render() {
     assert!(matches!(dev.next_detail_job(&p, size, false), Some(DetailJob::Diffuse(_))));
 }
 
+/// Film grain's jobs, run as `develop/gpu/grain.ts` does, give the developer's render: mono
+/// and colour, small grain (the exact blur) and large (box passes), relative to the photo
+/// (reduced renders sample a reduction of the tile) and to the output, fit and a region.
+#[test]
+fn grain_jobs_give_the_developers_render() {
+    let base = EditParams::default_for(developer().metadata());
+    let cases = [
+        ("mono", Grain { filling: 0.5, ..Grain::default() }),
+        ("colour", Grain { mode: GrainMode::Color, filling: 0.4, size: 2.0, ..Grain::default() }),
+        ("large", Grain { filling: 0.6, size: 24.0, ..Grain::default() }),
+        ("output", Grain { filling: 0.6, size: 3.0, relative_to: GrainRelativeTo::Output, ..Grain::default() }),
+    ];
+    for (case, grain) in cases {
+        let mut p = base.clone();
+        p.add(grain);
+        p.get_mut::<ContrastEqualizer>().luma = [0.6; 6];
+        for (name, size) in [
+            ("fit", RenderSize::fit(900, 900)),
+            ("region", RenderSize::fit(6000, 6000).with_region(Region { x: 2100, y: 1300, width: 700, height: 500 })),
+        ] {
+            let want = developer().render(&p, size, Quality::Final).data;
+            let mut dev = developer();
+            let (got, kinds) = render_with_jobs(&mut dev, &p, size);
+            assert_eq!(kinds, ["equalizer", "grain"], "{case} {name}");
+            assert!(got == want, "{case} {name}: differs from the developer's own render");
+            assert!(dev.next_detail_job(&p, size, true).is_none(), "{case} {name}: cached");
+        }
+    }
+    let blurs = BLURS.with(|b| b.borrow().clone());
+    assert!(blurs.contains(&1000), "box passes: {blurs:?}");
+    assert!(blurs.iter().any(|&k| k > 1 && k < 1000), "an exact kernel: {blurs:?}");
+}
+
 /// A drag of a detail step renders full size when the GPU can take every step left
 /// (`is_detail_offloadable`): only once the geometry is cached, and not with a step it
 /// doesn't take.
@@ -274,5 +437,13 @@ fn detail_drags_go_to_the_gpu_when_it_takes_every_step() {
     assert!(!dev.is_detail_offloadable(&streak, size), "a streak stays on the CPU");
     let mut grain = p.clone();
     grain.add(Grain { filling: 0.5, ..Grain::default() });
-    assert!(!dev.is_detail_offloadable(&grain, size), "grain stays on the CPU");
+    dev.render(&grain, size, Quality::Interactive);
+    grain.get_mut::<Glow>().softness = 0.5;
+    assert!(dev.is_detail_offloadable(&grain, size), "grain goes to the GPU too");
+    grain.get_mut::<Grain>().filling = 0.6;
+    assert!(dev.is_detail_offloadable(&grain, size), "a grain drag too");
+    let region = RenderSize::fit(6000, 6000).with_region(Region { x: 2100, y: 1300, width: 1200, height: 800 });
+    dev.render(&grain, region, Quality::Interactive);
+    grain.get_mut::<Grain>().filling = 0.7;
+    assert!(dev.is_detail_offloadable(&grain, region), "a grain drag zoomed in");
 }

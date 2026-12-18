@@ -76,8 +76,16 @@ const SCENARIOS: Scenario[] = [
   // Zoomed in, where sharpening is judged: renders of the region shown.
   { name: '100 %: glow softness', slider: /^Threshold softness/, minImageFps: 4, module: 'Glow', setup: zoomIn },
   { name: '100 %: diffuse 1st order', slider: /^1st order/, minImageFps: 2, module: 'Diffuse or sharpen' },
-  // Grain stays on the CPU: on, it keeps every spatial drag after it to drafts.
-  { name: '100 %: grain filling (CPU)', slider: /^Filling/, minImageFps: 1, module: 'Film grain' },
+  // Grain switched on first (and left on): with a GPU, spatial drags under it still
+  // render full size. (A drag that switches a spatial module on zoomed in changes the
+  // padded region: it stays a draft until released.)
+  {
+    name: '100 %: grain filling',
+    slider: /^Filling/,
+    minImageFps: 1,
+    module: 'Film grain',
+    setup: switchOn('Film grain'),
+  },
   { name: '100 %: diffuse, under grain', slider: /^1st order/, minImageFps: 1, module: 'Diffuse or sharpen' },
   { name: 'straighten (geometry)', slider: /^Straighten/, minImageFps: 4, module: 'Geometry', setup: zoomOut },
 ];
@@ -87,6 +95,14 @@ async function zoomIn(page: Page) {
   const box = (await page.locator('canvas[data-image="edited"]').boundingBox())!;
   await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
   await page.waitForTimeout(3000);
+}
+
+/** Switches a module on by its header's switch, and lets the render settle. */
+function switchOn(title: string) {
+  return async (page: Page) => {
+    await page.getByRole('checkbox', { name: `Enable ${title}` }).check({ force: true });
+    await page.waitForTimeout(3000);
+  };
 }
 
 /** Back to fit (a double click again). */

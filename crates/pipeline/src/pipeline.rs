@@ -20,7 +20,7 @@ use crate::ops::clut::ClutStore;
 use crate::ops::color_balance;
 use crate::ops::diffuse::{DiffuseOp, Planes};
 use crate::ops::glow::{self, GlowOp};
-use crate::ops::grain::GrainOp;
+use crate::ops::grain::{self, GrainOp};
 use crate::ops::lines::{self, GuideLine, Segment};
 use crate::ops::mask::{self, Drawn, MaskPlane, MaskStage, RasterParts, SourceMask};
 use crate::ops::multiple_exposure::{ExposureStore, Layer, LayerMask};
@@ -200,6 +200,7 @@ pub enum DetailJob {
     Diffuse(DiffuseJob),
     Equalizer(EqualizerJob),
     Glow(GlowStepJob),
+    Grain(GrainStepJob),
 }
 
 impl DetailJob {
@@ -209,8 +210,17 @@ impl DetailJob {
             DetailJob::Diffuse(j) => j.key,
             DetailJob::Equalizer(j) => j.key,
             DetailJob::Glow(j) => j.key,
+            DetailJob::Grain(j) => j.key,
         }
     }
+}
+
+/// A film grain step for the GPU ([`GrainOp::gpu`]), handed back with
+/// [`Developer::provide_grain`].
+#[derive(Clone, Debug)]
+pub struct GrainStepJob {
+    pub key: u64,
+    pub job: Box<grain::GrainJob>,
 }
 
 /// A contrast equalizer step for the GPU: its bands ([`equalizer::gpu`]) over its
@@ -1183,7 +1193,7 @@ impl Developer {
                 || match s.op {
                     DetailOp::Diffuse { .. } | DetailOp::Equalizer { .. } => true,
                     DetailOp::Glow { params, scale } => GlowOp::new(&params, scale).gpu_supported(),
-                    DetailOp::Grain { .. } => false,
+                    DetailOp::Grain { .. } => true,
                 }
         })
     }
@@ -1459,7 +1469,7 @@ impl Developer {
             DetailOp::Diffuse { .. } => true,
             DetailOp::Equalizer { .. } => gpu,
             DetailOp::Glow { params, scale } => gpu && GlowOp::new(&params, scale).gpu_supported(),
-            DetailOp::Grain { .. } => false,
+            DetailOp::Grain { .. } => gpu,
         };
         let last = plan.steps.iter().rposition(|s| s.active && offloadable(&s.op))?;
         if self.is_spatial_cached(params, size) {
@@ -1508,7 +1518,10 @@ impl Developer {
                     Some(job) => Ok(DetailJob::Glow(GlowStepJob { key, job })),
                     None => Err(input.clone()),
                 },
-                DetailOp::Grain { .. } => unreachable!("grain isn't offloaded"),
+                DetailOp::Grain { params, scale } => match GrainOp::new(&params, scale).gpu(input, origin) {
+                    Some(job) => Ok(DetailJob::Grain(GrainStepJob { key, job: Box::new(job) })),
+                    None => Err(input.clone()),
+                },
             });
             Offload::Stop
         });
@@ -1549,6 +1562,11 @@ impl Developer {
     /// render to use.
     pub fn provide_glow(&mut self, key: u64, patch: [usize; 4], values: Vec<Rgb>) {
         self.keep_offloaded(key, Offloaded::Patch(patch, values));
+    }
+
+    /// A [`GrainStepJob`]'s values, grainy (`width × height`), for the next render to use.
+    pub fn provide_grain(&mut self, key: u64, width: usize, height: usize, values: Vec<Rgb>) {
+        self.keep_offloaded(key, Offloaded::Image(Image { width, height, pixels: values }));
     }
 
     /// The most recent slot's spatial image and the planes the point operations read.
@@ -2233,7 +2251,10 @@ fn detail_pass(
                     let op = GlowOp::new(&params, scale);
                     img = run(img, source, &|img| op.apply_from(img, origin, source))?;
                 }
-                DetailOp::Grain { params, scale } => GrainOp::new(&params, scale).apply(&mut img, origin),
+                DetailOp::Grain { params, scale } => {
+                    let op = GrainOp::new(&params, scale);
+                    img = run(img, None, &|img| op.apply(img, origin))?;
+                }
                 DetailOp::Diffuse { params, scale } => {
                     let op = DiffuseOp::new(&params, scale);
                     let diffuse = |img: &mut Image| op.apply(img, origin);

@@ -1,5 +1,5 @@
 /**
- * The contrast equalizer and glow on the GPU against the CPU (`perf/gpuDetail.check.ts`):
+ * The contrast equalizer, glow and film grain on the GPU against the CPU (`perf/gpuDetail.check.ts`):
  * each case (built-in presets, and a few settings of our own) rendered by a developer
  * alone and by one whose detail steps run on the GPU (`nextDetailJob` with `gpu`).
  */
@@ -15,6 +15,7 @@ import {
 import { GpuDiffuser } from '../../src/develop/gpu/diffuse.ts';
 import { GpuEqualizer, type GpuEqualizerStep } from '../../src/develop/gpu/equalizer.ts';
 import { GpuGlow, type GpuGlowStep } from '../../src/develop/gpu/glow.ts';
+import { GpuGrain, type GpuGrainStep } from '../../src/develop/gpu/grain.ts';
 
 export interface DetailOutcome {
   name: string;
@@ -24,6 +25,8 @@ export interface DetailOutcome {
   differing: number;
   pixels: number;
   max: number;
+  /** Levels a GPU that fuses multiply-adds may be off here, if more than the usual. */
+  levels?: number;
   /** The developer's render, alone and with the GPU's jobs (warm, both). */
   cpuMs: number;
   gpuMs: number;
@@ -42,7 +45,7 @@ interface Added {
 }
 
 /** The cases: each a module instance (or two) added to the default recipe. */
-function cases(): { name: string; modules: Added[]; region?: boolean }[] {
+function cases(): { name: string; modules: Added[]; region?: boolean; levels?: number }[] {
   const preset = (kind: ModuleKind) =>
     BUILTIN_PRESETS.filter((p) => p.type === 'module' && p.moduleKind === kind).map((p) => ({
       name: p.name,
@@ -69,6 +72,24 @@ function cases(): { name: string; modules: Added[]; region?: boolean }[] {
         { kind: 'glow', params: { strength: 0.5, threshold: 0, radius: 20 } },
       ],
     },
+    { name: 'Grain: fine', modules: [{ kind: 'grain', params: { filling: 0.5 } }] },
+    { name: 'Grain: colour', modules: [{ kind: 'grain', params: { mode: 'color', filling: 0.4, size: 2 } }] },
+    { name: 'Grain: large (box blur)', modules: [{ kind: 'grain', params: { filling: 0.6, size: 24 } }] },
+    {
+      name: 'Grain: relative to the output',
+      modules: [{ kind: 'grain', params: { filling: 0.6, size: 3, relativeTo: 'output' } }],
+    },
+    {
+      name: 'Grain over a glow, zoomed in',
+      modules: [
+        { kind: 'grain', params: { mode: 'color', filling: 0.5 } },
+        { kind: 'glow', params: glow },
+      ],
+      region: true,
+      // Strong grain multiplies pixels several times over: the level the glow may be off
+      // by too.
+      levels: 6,
+    },
     {
       name: 'Equalizer and glow, zoomed in',
       modules: [
@@ -91,7 +112,8 @@ window.detailParity = async (rawUrl, size) => {
   if (!diffuser) return { gpu, outcomes: [] };
   const equalizer = await GpuEqualizer.create(diffuser.device);
   const glow = await GpuGlow.create(diffuser.device);
-  if (!equalizer || !glow) throw new Error('The shaders don’t compile');
+  const grain = await GpuGrain.create(diffuser.device);
+  if (!equalizer || !glow || !grain) throw new Error('The shaders don’t compile');
   const outcomes: DetailOutcome[] = [];
   for (const c of cases()) {
     const added = c.modules.map((m, i) => ({
@@ -109,7 +131,12 @@ window.detailParity = async (rawUrl, size) => {
         const p = m.params;
         return {
           ...m,
-          params: m.kind === 'glow' ? { ...p, strength: p.strength! * nudge } : { ...p, mix: p.mix! * nudge },
+          params:
+            m.kind === 'glow'
+              ? { ...p, strength: p.strength! * nudge }
+              : m.kind === 'grain'
+                ? { ...p, filling: p.filling! * nudge }
+                : { ...p, mix: p.mix! * nudge },
         };
       });
       const modules = [...start.modules.filter((m) => !kinds.has(m.kind)), ...(nudged as ModuleInstance[])];
@@ -139,13 +166,18 @@ window.detailParity = async (rawUrl, size) => {
           const bright = job.takeBright();
           const patch = await glow.run(step, bright, job.takeValues());
           gpuDev.provideGlow(job.key, Uint32Array.from(step.patch), patch);
+        } else if (job.kind === 'grain') {
+          const step = JSON.parse(job.gpu) as GpuGrainStep;
+          const tiles = job.takeTiles();
+          const values = await grain.run(step, tiles, job.takeValues());
+          gpuDev.provideGrain(job.key, step.width, step.height, values);
         } else throw new Error(`a ${job.kind} job: the default recipe has no diffuse step`);
         job.free();
         job = gpuDev.nextDetailJob(json, w, h, region, true);
       }
     };
     // Each once to warm up (compiling pipelines, the geometry cached), then timed on a
-    // recipe nudged (the equalizer's mix, the glow's strength), so the detail pass runs.
+    // recipe nudged (the equalizer's mix, the glow's strength, grain's filling), so the detail pass runs.
     render(cpuDev, recipe(1));
     await runJobs(recipe(1));
     render(gpuDev, recipe(1));
@@ -165,7 +197,8 @@ window.detailParity = async (rawUrl, size) => {
       if (d) differing++;
       max = Math.max(max, d);
     }
-    outcomes.push({ name: c.name, jobs: [...jobs], differing, pixels: (want.length / 4) * 3, max, cpuMs, gpuMs });
+    const pixels = (want.length / 4) * 3;
+    outcomes.push({ name: c.name, jobs: [...jobs], differing, pixels, max, levels: c.levels, cpuMs, gpuMs });
   }
   cpuDev.free();
   gpuDev.free();

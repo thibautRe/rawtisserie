@@ -63,7 +63,7 @@ use std::cell::RefCell;
 use std::f32::consts::PI;
 use std::rc::Rc;
 
-use crate::image::Image;
+use crate::image::{Image, Rgb};
 use crate::ops::filters;
 use crate::params::{Grain, GrainMode, GrainRelativeTo};
 
@@ -156,7 +156,7 @@ impl GrainOp {
             return;
         }
         let field = field(&self.emulsion);
-        filters::blur(img, (field.sigma * self.scale).min(self.max_sigma()));
+        filters::blur(img, self.sigma(&field));
         let (w, h) = (img.width, img.height);
         let planes: Vec<Vec<f32>> =
             field.tiles.iter().map(|levels| detiled(levels, field.resolution, self.scale, origin, w, h)).collect();
@@ -175,6 +175,129 @@ impl GrainOp {
             _ => unreachable!("one or three planes"),
         }
     }
+
+    /// The blur's width at this scale.
+    fn sigma(&self, field: &Field) -> f32 {
+        (field.sigma * self.scale).min(self.max_sigma())
+    }
+
+    /// [`apply`](Self::apply) for the GPU (roadmap 2.8, `develop/gpu/grain.ts`): `img`
+    /// (whose top left pixel is at `origin` in the frame), the tile's planes and
+    /// everything the shaders read compiled here, so they mirror only the blur's sums,
+    /// [`sample`]'s and [`detiled`]'s, and the product. None when it changes nothing.
+    pub fn gpu(&self, img: &Image, origin: (usize, usize)) -> Option<GrainJob> {
+        if !self.active() {
+            return None;
+        }
+        let field = field(&self.emulsion);
+        let (w, h) = (img.width, img.height);
+        let sigma = self.sigma(&field);
+        let (kernel, radii) = if !filters::blur_active(sigma) {
+            (Vec::new(), Vec::new())
+        } else if sigma <= 4.0 {
+            (filters::gaussian_kernel(sigma), Vec::new())
+        } else {
+            // Every pass, a radius of 0 too: its running sum isn't quite the identity.
+            (Vec::new(), filters::box_radii(sigma).iter().map(|&r| r as u32).collect())
+        };
+        let (level, reduced) = tile_level(field.tiles[0].len(), field.resolution, self.scale);
+        let cell = cell_size(field.resolution, self.scale);
+        let (cells_x, cells_y) = (cell_axis(origin.0, w, cell), cell_axis(origin.1, h, cell));
+        let (xs, wx) = sample_weights(reduced, self.scale, origin.0, w, 0);
+        let (ys, wy) = sample_weights(reduced, self.scale, origin.1, h, 0);
+        let offsets = cells_y
+            .iter()
+            .flat_map(|(ay, ..)| cells_x.iter().map(move |(ax, ..)| cell_offset(*ax, *ay, level)))
+            .flat_map(|(x, y)| [x as u32, y as u32])
+            .collect();
+        let gpu = GpuGrain {
+            width: w,
+            height: h,
+            norms: radii.iter().map(|&r| 1.0 / (2 * r + 1) as f32).collect(),
+            kernel,
+            radii,
+            tile: TILE >> level,
+            planes: field.tiles.len(),
+            taps: sample_taps(reduced, self.scale),
+            xs: xs.iter().map(|&v| v as u32).collect(),
+            wx,
+            ys: ys.iter().map(|&v| v as u32).collect(),
+            wy,
+            cells_x: cells_x.len(),
+            cell_x: pixel_cells(&cells_x, w).0,
+            cell_wx: pixel_cells(&cells_x, w).1,
+            cell_y: pixel_cells(&cells_y, h).0,
+            cell_wy: pixel_cells(&cells_y, h).1,
+            offsets,
+            colorfulness: self.colorfulness,
+        };
+        let tiles = field.tiles.iter().flat_map(|levels| levels[level].iter().copied()).collect();
+        Some(GrainJob { gpu, tiles, values: img.pixels.clone() })
+    }
+}
+
+/// Per pixel along an axis, the (at most two) cells of `anchors` reaching it, by their
+/// index there in order ([`NO_CELL`] for none), and their weights.
+fn pixel_cells(anchors: &Anchors, count: usize) -> (Vec<u32>, Vec<f32>) {
+    let mut cells = vec![NO_CELL; 2 * count];
+    let mut weights = vec![0.0f32; 2 * count];
+    for (index, (_, lo, _, ws)) in anchors.iter().enumerate() {
+        for (i, &weight) in ws.iter().enumerate() {
+            let at = 2 * (lo + i);
+            let slot = if cells[at] == NO_CELL { at } else { at + 1 };
+            assert!(cells[slot] == NO_CELL, "a pixel is in two cells at most");
+            cells[slot] = index as u32;
+            weights[slot] = weight;
+        }
+    }
+    (cells, weights)
+}
+
+/// No cell in [`GpuGrain`]'s per-pixel cells.
+pub const NO_CELL: u32 = u32::MAX;
+
+/// A grain step to run on the GPU ([`GrainOp::gpu`]).
+#[derive(Clone, Debug)]
+pub struct GrainJob {
+    pub gpu: GpuGrain,
+    /// The tile's planes (one or three), `gpu.tile` pixels square each, one after the other.
+    pub tiles: Vec<f32>,
+    /// The step's input, `gpu.width × gpu.height`: blurred, then made grainy.
+    pub values: Vec<Rgb>,
+}
+
+/// What the shaders run ([`GrainOp::gpu`]).
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuGrain {
+    pub width: usize,
+    pub height: usize,
+    /// The blur: an exact kernel (rows, then columns), or box passes' radii and their
+    /// `1 / (2r + 1)` (each a row then a column running sum); neither without one.
+    pub kernel: Vec<f32>,
+    pub radii: Vec<u32>,
+    pub norms: Vec<f32>,
+    /// The tile's side, and how many planes it has (one: mono; three: colour).
+    pub tile: usize,
+    pub planes: usize,
+    /// [`sample`]: tile pixels read under an output pixel per axis, and per column (row)
+    /// the first one (before a cell's offset) and their weights, `taps` a pixel.
+    pub taps: usize,
+    pub xs: Vec<u32>,
+    pub wx: Vec<f32>,
+    pub ys: Vec<u32>,
+    pub wy: Vec<f32>,
+    /// [`detiled`]: per column (row), the two cells reaching it ([`NO_CELL`] for none) by
+    /// index, the first the leftmost (topmost), and their weights.
+    pub cells_x: usize,
+    pub cell_x: Vec<u32>,
+    pub cell_wx: Vec<f32>,
+    pub cell_y: Vec<u32>,
+    pub cell_wy: Vec<f32>,
+    /// Each cell's offset into the tile (x, y), cells row by row (`cells_x` a row).
+    pub offsets: Vec<u32>,
+    /// Colour grain's colourfulness.
+    pub colorfulness: f32,
 }
 
 /// A simulated tile and what's measured on it.
@@ -509,42 +632,15 @@ const BAND: f64 = 0.2;
 /// (box-averaging its pixels under each output pixel, as from the tile itself, give or
 /// take a reduced pixel at the edges).
 fn detiled(levels: &[Vec<f32>], resolution: f32, scale: f32, origin: (usize, usize), w: usize, h: usize) -> Vec<f32> {
-    let step = resolution / scale;
-    let level = if step >= 2.0 { (step.log2().floor() as usize).min(levels.len() - 1) } else { 0 };
+    let (level, reduced) = tile_level(levels.len(), resolution, scale);
     let tile = &levels[level];
-    let reduced = resolution / (1 << level) as f32;
-    // Output pixels' centres in cells, per axis, and the anchors (cells) reaching them
-    // with their weights.
-    let cell = CELL as f64 / resolution as f64 * scale as f64; // output pixels per cell
-    let axis = |o: usize, count: usize| -> Vec<(i64, usize, usize, Vec<f32>)> {
-        let at = |i: usize| (o + i) as f64 + 0.5;
-        let first = ((at(0) / cell) - 0.5 - BAND).floor() as i64;
-        let last = ((at(count - 1) / cell) - 0.5 + BAND).floor() as i64 + 1;
-        (first..=last)
-            .filter_map(|a| {
-                // Where anchor `a`'s weight isn't 0: its cell widened by the band.
-                let lo = ((a as f64 - BAND) * cell - o as f64 - 0.5).ceil().max(0.0) as usize;
-                let hi = (((a as f64 + 1.0 + BAND) * cell - o as f64 - 0.5).ceil().max(0.0) as usize).min(count);
-                (lo < hi).then(|| {
-                    let weights = (lo..hi)
-                        .map(|i| {
-                            let d = (at(i) / cell - (a as f64 + 0.5)).abs();
-                            ((0.5 + BAND - d) / (2.0 * BAND)).clamp(0.0, 1.0) as f32
-                        })
-                        .collect();
-                    (a, lo, hi, weights)
-                })
-            })
-            .collect()
-    };
-    let (xs, ys) = (axis(origin.0, w), axis(origin.1, h));
+    let cell = cell_size(resolution, scale);
+    let (xs, ys) = (cell_axis(origin.0, w, cell), cell_axis(origin.1, h, cell));
     let mut sum = vec![0.0f32; w * h];
     let mut squares = vec![0.0f32; w * h];
     for (ay, y0, y1, wy) in &ys {
         for (ax, x0, x1, wx) in &xs {
-            let hash =
-                mix64(SEED ^ (*ax as u64).wrapping_mul(GOLDEN) ^ (*ay as u64).wrapping_mul(0xd134_2543_de82_ef95));
-            let offset = (((hash as usize) & (TILE - 1)) >> level, (((hash >> 32) as usize) & (TILE - 1)) >> level);
+            let offset = cell_offset(*ax, *ay, level);
             let patch = sample(tile, reduced, scale, (origin.0 + x0, origin.1 + y0), x1 - x0, y1 - y0, offset);
             let pw = x1 - x0;
             for (j, &vy) in wy.iter().enumerate() {
@@ -558,6 +654,78 @@ fn detiled(levels: &[Vec<f32>], resolution: f32, scale: f32, origin: (usize, usi
         }
     }
     sum.iter().zip(&squares).map(|(s, q)| (1.0 + s / q.max(1e-12).sqrt()).max(0.0)).collect()
+}
+
+/// The reduction of the tile a render at `scale` reads ([`detiled`]), and its tile
+/// pixels per full-resolution pixel.
+fn tile_level(levels: usize, resolution: f32, scale: f32) -> (usize, f32) {
+    let step = resolution / scale;
+    let level = if step >= 2.0 { (step.log2().floor() as usize).min(levels - 1) } else { 0 };
+    (level, resolution / (1 << level) as f32)
+}
+
+/// Output pixels per cell ([`detiled`]).
+fn cell_size(resolution: f32, scale: f32) -> f64 {
+    CELL as f64 / resolution as f64 * scale as f64
+}
+
+/// The cells (anchors) reaching the output pixels `o..o + count` along an axis, each with
+/// the pixels it reaches (`lo..hi`, from `o`) and its weights there.
+type Anchors = Vec<(i64, usize, usize, Vec<f32>)>;
+
+fn cell_axis(o: usize, count: usize, cell: f64) -> Anchors {
+    let at = |i: usize| (o + i) as f64 + 0.5;
+    let first = ((at(0) / cell) - 0.5 - BAND).floor() as i64;
+    let last = ((at(count - 1) / cell) - 0.5 + BAND).floor() as i64 + 1;
+    (first..=last)
+        .filter_map(|a| {
+            // Where anchor `a`'s weight isn't 0: its cell widened by the band.
+            let lo = ((a as f64 - BAND) * cell - o as f64 - 0.5).ceil().max(0.0) as usize;
+            let hi = (((a as f64 + 1.0 + BAND) * cell - o as f64 - 0.5).ceil().max(0.0) as usize).min(count);
+            (lo < hi).then(|| {
+                let weights = (lo..hi)
+                    .map(|i| {
+                        let d = (at(i) / cell - (a as f64 + 0.5)).abs();
+                        ((0.5 + BAND - d) / (2.0 * BAND)).clamp(0.0, 1.0) as f32
+                    })
+                    .collect();
+                (a, lo, hi, weights)
+            })
+        })
+        .collect()
+}
+
+/// Where the cell at anchors `(ax, ay)` shows the tile from, in the reduction `level`'s pixels.
+fn cell_offset(ax: i64, ay: i64, level: usize) -> (usize, usize) {
+    let hash = mix64(SEED ^ (ax as u64).wrapping_mul(GOLDEN) ^ (ay as u64).wrapping_mul(0xd134_2543_de82_ef95));
+    (((hash as usize) & (TILE - 1)) >> level, (((hash >> 32) as usize) & (TILE - 1)) >> level)
+}
+
+/// How many tile pixels [`sample`] reads under an output pixel, along an axis.
+fn sample_taps(resolution: f32, scale: f32) -> usize {
+    let step = resolution as f64 / scale as f64;
+    if step == 1.0 { 1 } else { step.ceil() as usize + 1 }
+}
+
+/// [`sample`]'s tile pixels under the output pixels `o..o + count` along an axis: each
+/// one's first (unwrapped, plus `shift`) and its `taps` weights.
+fn sample_weights(resolution: f32, scale: f32, o: usize, count: usize, shift: usize) -> (Vec<usize>, Vec<f32>) {
+    let step = resolution as f64 / scale as f64;
+    let taps = sample_taps(resolution, scale);
+    let mut starts = Vec::with_capacity(count);
+    let mut weights = vec![0.0f32; count * taps];
+    for i in 0..count {
+        let a = (o + i) as f64 * step;
+        let b = a + step;
+        let start = a.floor();
+        starts.push(start as usize + shift);
+        for k in 0..taps {
+            let cell = start + k as f64;
+            let overlap = (b.min(cell + 1.0) - a.max(cell)).max(0.0);
+            weights[i * taps + k] = (overlap / step) as f32;
+        }
+    }
+    (starts, weights)
 }
 
 /// A tile (square, wrapping, `resolution` of its pixels per full-resolution pixel)
@@ -575,28 +743,11 @@ fn sample(
 ) -> Vec<f32> {
     let n = tile.len().isqrt();
     let mask = n - 1;
-    let step = resolution as f64 / scale as f64;
     // Each output pixel's first tile pixel (unwrapped) and its weights, `taps` of them
     // (output pixels on whole tile pixels, at full size, read one).
-    let taps = if step == 1.0 { 1 } else { step.ceil() as usize + 1 };
-    let weights = |o: usize, count: usize, shift: usize| -> (Vec<usize>, Vec<f32>) {
-        let mut starts = Vec::with_capacity(count);
-        let mut weights = vec![0.0f32; count * taps];
-        for i in 0..count {
-            let a = (o + i) as f64 * step;
-            let b = a + step;
-            let start = a.floor();
-            starts.push(start as usize + shift);
-            for k in 0..taps {
-                let cell = start + k as f64;
-                let overlap = (b.min(cell + 1.0) - a.max(cell)).max(0.0);
-                weights[i * taps + k] = (overlap / step) as f32;
-            }
-        }
-        (starts, weights)
-    };
-    let (xs, wx) = weights(origin.0, w, offset.0);
-    let (ys, wy) = weights(origin.1, h, offset.1);
+    let taps = sample_taps(resolution, scale);
+    let (xs, wx) = sample_weights(resolution, scale, origin.0, w, offset.0);
+    let (ys, wy) = sample_weights(resolution, scale, origin.1, h, offset.1);
     // Rows of the tile the output reads, reduced horizontally.
     let mut rows: Vec<Option<Vec<f32>>> = vec![None; n];
     for (y, &start) in ys.iter().enumerate() {

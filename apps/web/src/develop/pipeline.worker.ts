@@ -42,6 +42,7 @@ import { GpuPointPass } from './gpu/gpuPointPass.ts';
 import { GpuDiffuser, type GpuDiffuseStep } from './gpu/diffuse.ts';
 import { GpuEqualizer, type GpuEqualizerStep } from './gpu/equalizer.ts';
 import { GpuGlow, type GpuGlowStep } from './gpu/glow.ts';
+import { GpuGrain, type GpuGrainStep } from './gpu/grain.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -70,6 +71,7 @@ interface GpuStages {
   diffuser: GpuDiffuser;
   equalizer: GpuEqualizer | null;
   glow: GpuGlow | null;
+  grain: GpuGrain | null;
 }
 let gpuStages: Promise<GpuStages | null> =
   self.name === 'export'
@@ -77,11 +79,12 @@ let gpuStages: Promise<GpuStages | null> =
     : GpuDiffuser.create()
         .then(async (diffuser) => {
           if (!diffuser) return null;
-          const [equalizer, glow] = await Promise.all([
+          const [equalizer, glow, grain] = await Promise.all([
             GpuEqualizer.create(diffuser.device),
             GpuGlow.create(diffuser.device),
+            GpuGrain.create(diffuser.device),
           ]);
-          return { diffuser, equalizer, glow };
+          return { diffuser, equalizer, glow, grain };
         })
         .catch(() => null);
 
@@ -100,7 +103,7 @@ const toBitmap = (data: Uint8Array, width: number, height: number, space: Displa
 
 /**
  * Before a render, have the GPU compute its uncached detail steps (`allowGpu`: diffuse,
- * contrast equalizer, glow), or else the pool the channels of its diffuse steps in
+ * contrast equalizer, glow, film grain), or else the pool the channels of its diffuse steps in
  * parallel (the developer would do them one after the other): the render then uses them.
  */
 async function offloadDetail(
@@ -117,11 +120,17 @@ async function offloadDetail(
   // Each job is one step; a recipe rarely has more than a few.
   for (let i = 0; i < 16; i++) {
     const usable = stages?.diffuser.usable ? stages : null;
-    const job = dev.nextDetailJob(params, maxWidth, maxHeight, region, !!(usable?.equalizer && usable.glow));
+    const job = dev.nextDetailJob(
+      params,
+      maxWidth,
+      maxHeight,
+      region,
+      !!(usable?.equalizer && usable.glow && usable.grain),
+    );
     mark('detail job');
     if (!job) return;
     try {
-      if (job.kind === 'equalizer' || job.kind === 'glow') {
+      if (job.kind === 'equalizer' || job.kind === 'glow' || job.kind === 'grain') {
         try {
           if (!(await runOnGpu(dev, usable!, job))) return;
           continue;
@@ -168,7 +177,7 @@ async function offloadDetail(
   }
 }
 
-/** An equalizer's or a glow's job run on the GPU and handed back; false if it doesn't fit. */
+/** An equalizer's, a glow's or film grain's job run on the GPU and handed back; false if it doesn't fit. */
 async function runOnGpu(dev: Developer, stages: GpuStages, job: DetailJob): Promise<boolean> {
   if (job.kind === 'equalizer') {
     const equalizer = stages.equalizer!;
@@ -179,6 +188,19 @@ async function runOnGpu(dev: Developer, stages: GpuStages, job: DetailJob): Prom
     const values = await equalizer.run(step, job.width, job.height, input);
     mark('detail gpu');
     dev.provideEqualizer(job.key, job.width, job.height, values);
+    mark('detail provide');
+    return true;
+  }
+  if (job.kind === 'grain') {
+    const grain = stages.grain!;
+    const step = JSON.parse(job.gpu) as GpuGrainStep;
+    if (!grain.fits(step.width * step.height)) return false;
+    const tiles = job.takeTiles();
+    const input = job.takeValues();
+    mark('detail take');
+    const values = await grain.run(step, tiles, input);
+    mark('detail gpu');
+    dev.provideGrain(job.key, step.width, step.height, values);
     mark('detail provide');
     return true;
   }
@@ -795,7 +817,7 @@ async function handle(msg: WorkerRequest) {
       // one whose detail steps it computes itself (diffuse, equalizer, glow): only the
       // geometry needs to be cached.
       const stages = gpu ? await gpuStages : null;
-      const detailOnGpu = !!(stages?.diffuser.usable && stages.equalizer && stages.glow);
+      const detailOnGpu = !!(stages?.diffuser.usable && stages.equalizer && stages.glow && stages.grain);
       const upgrade =
         isDraft &&
         !!(pool || gpu) &&

@@ -465,7 +465,12 @@ equalizer: `tap5`'s edge-aware weights, the bands' soft threshold) and, for glow
 halved levels, the box blurs' running sums (one invocation a row, then a column,
 summing in order: slow for a GPU, but on levels a few hundred pixels wide) and the
 bilinear sums, octave after octave. Streaks and motion glows sum their turned grid in
-f64, which WGSL lacks: they stay on the CPU, as grain does.
+f64, which WGSL lacks: they stay on the CPU. Film grain (2026-12-18, `gpu/grain.ts`)
+gets its tile from the CPU (simulated once per setting, cached) and the tables of where
+each output pixel reads it (`GrainOp::gpu`): the GPU blurs (an exact kernel, or box
+running sums for wide grain) and samples the tile under each cell, in Rust's order.
+Strong grain multiplies pixels several times over, so on Metal a glow's level off under
+it can become up to 5 (in 0.02 % of values; exact on SwiftShader).
 
 Before any WGSL, `tests/gpu_detail_jobs.rs` runs the jobs through the shaders' arithmetic
 written in Rust and requires the developer's render bit for bit (fitted, a region, a
@@ -527,13 +532,20 @@ Neo (Firefox): 15–30 ms for the same drag.
 | diffuse 1st order, 100 %   | 3.5      | 266       | full             |
 | grain filling, 100 %       | 2.3      | 450       | drafts (866×579) |
 | diffuse under grain, 100 % | 3        | 322       | drafts           |
+| _grain on the GPU:_        |          |           |                  |
+| grain filling, 100 %       | 2.3      | 438       | full, 1196×799   |
+| diffuse under grain, 100 % | 3.3      | 320       | full             |
 | straighten, fit            | 4        | 255       | drafts (854×569) |
 
 At 100 % a frame is ~95 ms on the GPU (`detail gpu`) and ~150 ms on the CPU around it:
 `spatial image` 76 (the developer building the spatial image from the steps' outputs),
 `detail job` 37–41 (preparing each step's input), `detail provide` 23, `detail take` 16. At fit the same steps are 4–7× cheaper: a region at 100 % reads full-resolution
-pixels with its steps' margin, where radii are full size too. Grain, still on the CPU,
-keeps every spatial drag to drafts while it's on (`is_detail_offloadable`).
+pixels with its steps' margin, where radii are full size too. Grain, on the CPU at
+first, kept every spatial drag to drafts while it was on (`is_detail_offloadable`); on
+the GPU since, they render full size. A grain drag itself still spends ~160 ms in
+`detail job`: each filling or size is a new tile, simulated on the CPU (Ansel's model).
+A drag that switches a spatial module on while zoomed in stays a draft until released:
+the step's margin changes the padded region, so the geometry for it isn't cached.
 
 ## How to measure
 

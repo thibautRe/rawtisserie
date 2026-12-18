@@ -52,7 +52,7 @@ pub(crate) fn blur_plane(plane: &mut [f32], w: usize, h: usize, sigma: f32) {
     }
 }
 
-fn gaussian_kernel(sigma: f32) -> Vec<f32> {
+pub(crate) fn gaussian_kernel(sigma: f32) -> Vec<f32> {
     let radius = (sigma * 3.0).ceil() as i32;
     let mut k: Vec<f32> = (-radius..=radius).map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp()).collect();
     let sum: f32 = k.iter().sum();
@@ -202,7 +202,7 @@ pub(crate) fn box_passes(sigma: f32) -> Vec<usize> {
 }
 
 /// Radii of three box filters approximating a gaussian (Kovesi / "boxes for gauss").
-fn box_radii(sigma: f32) -> [usize; 3] {
+pub(crate) fn box_radii(sigma: f32) -> [usize; 3] {
     let n = 3.0;
     let w_ideal = (12.0 * sigma * sigma / n + 1.0).sqrt();
     let mut wl = w_ideal.floor() as i32;

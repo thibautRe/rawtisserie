@@ -106,8 +106,8 @@ impl DiffuseJob {
 }
 
 /// A detail step to compute elsewhere (`Developer.nextDetailJob`): a diffuse step
-/// (`takeDiffuse`), or for the GPU a contrast equalizer's (`develop/gpu/equalizer.ts`)
-/// or a glow's (`develop/gpu/glow.ts`).
+/// (`takeDiffuse`), or for the GPU a contrast equalizer's (`develop/gpu/equalizer.ts`),
+/// a glow's (`develop/gpu/glow.ts`) or film grain's (`develop/gpu/grain.ts`).
 #[wasm_bindgen]
 pub struct DetailJob {
     inner: Option<pipeline::DetailJob>,
@@ -115,13 +115,14 @@ pub struct DetailJob {
 
 #[wasm_bindgen]
 impl DetailJob {
-    /// `diffuse`, `equalizer` or `glow` (empty once the diffuse step was taken).
+    /// `diffuse`, `equalizer`, `glow` or `grain` (empty once the diffuse step was taken).
     #[wasm_bindgen(getter)]
     pub fn kind(&self) -> String {
         match &self.inner {
             Some(pipeline::DetailJob::Diffuse(_)) => "diffuse",
             Some(pipeline::DetailJob::Equalizer(_)) => "equalizer",
             Some(pipeline::DetailJob::Glow(_)) => "glow",
+            Some(pipeline::DetailJob::Grain(_)) => "grain",
             None => "",
         }
         .into()
@@ -145,13 +146,14 @@ impl DetailJob {
         }
     }
 
-    /// The step's input size (an equalizer's), or its patch's (a glow's).
+    /// The step's input size (an equalizer's, grain's), or its patch's (a glow's).
     #[wasm_bindgen(getter)]
     pub fn width(&self) -> u32 {
         match &self.inner {
             Some(pipeline::DetailJob::Diffuse(j)) => j.width as u32,
             Some(pipeline::DetailJob::Equalizer(j)) => j.width as u32,
             Some(pipeline::DetailJob::Glow(j)) => (j.job.gpu.patch[2] - j.job.gpu.patch[0]) as u32,
+            Some(pipeline::DetailJob::Grain(j)) => j.job.gpu.width as u32,
             None => 0,
         }
     }
@@ -162,28 +164,40 @@ impl DetailJob {
             Some(pipeline::DetailJob::Diffuse(j)) => j.height as u32,
             Some(pipeline::DetailJob::Equalizer(j)) => j.height as u32,
             Some(pipeline::DetailJob::Glow(j)) => (j.job.gpu.patch[3] - j.job.gpu.patch[1]) as u32,
+            Some(pipeline::DetailJob::Grain(j)) => j.job.gpu.height as u32,
             None => 0,
         }
     }
 
-    /// The step compiled for the GPU, as JSON: `GpuEqualizer` or `GpuGlow`.
+    /// The step compiled for the GPU, as JSON: `GpuEqualizer`, `GpuGlow` or `GpuGrain`.
     #[wasm_bindgen(getter)]
     pub fn gpu(&self) -> String {
         match &self.inner {
             Some(pipeline::DetailJob::Equalizer(j)) => serde_json::to_string(&j.gpu),
             Some(pipeline::DetailJob::Glow(j)) => serde_json::to_string(&j.job.gpu),
+            Some(pipeline::DetailJob::Grain(j)) => serde_json::to_string(&j.job.gpu),
             _ => Ok(String::new()),
         }
         .expect("serialises")
     }
 
-    /// An equalizer's values (4 a pixel: log₂ luminance, then colour), or a glow's patch
-    /// (3 a pixel, RGB), taken out of the job.
+    /// An equalizer's values (4 a pixel: log₂ luminance, then colour), a glow's patch or
+    /// grain's input (3 a pixel, RGB), taken out of the job.
     #[wasm_bindgen(js_name = takeValues)]
     pub fn take_values(&mut self) -> Vec<f32> {
         match &mut self.inner {
             Some(pipeline::DetailJob::Equalizer(j)) => std::mem::take(&mut j.values).into_flattened(),
             Some(pipeline::DetailJob::Glow(j)) => std::mem::take(&mut j.job.patch).into_flattened(),
+            Some(pipeline::DetailJob::Grain(j)) => std::mem::take(&mut j.job.values).into_flattened(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Film grain's tile planes (`gpu.planes` of them, `gpu.tile` square), taken out of the job.
+    #[wasm_bindgen(js_name = takeTiles)]
+    pub fn take_tiles(&mut self) -> Vec<f32> {
+        match &mut self.inner {
+            Some(pipeline::DetailJob::Grain(j)) => std::mem::take(&mut j.job.tiles),
             _ => Vec::new(),
         }
     }
@@ -787,7 +801,7 @@ impl Developer {
     /// would compute, to diffuse its channels on other workers (`diffusePlane`) and hand
     /// back with `provideDiffuse`; undefined when there's none left to compute.
     /// The next detail step a render would compute (`Developer::next_detail_job`): with
-    /// `gpu`, the contrast equalizer's and glows too.
+    /// `gpu`, the contrast equalizer's, glows and film grain too.
     #[wasm_bindgen(js_name = nextDetailJob)]
     pub fn next_detail_job(
         &mut self,
@@ -813,6 +827,18 @@ impl Developer {
         }
         let values = values.as_chunks::<4>().0;
         self.inner.provide_equalizer(key, width as usize, height as usize, values);
+        Ok(())
+    }
+
+    /// A grain `DetailJob`'s values, grainy (3 a pixel), for the next render.
+    #[wasm_bindgen(js_name = provideGrain)]
+    pub fn provide_grain(&mut self, key: &str, width: u32, height: u32, values: Vec<f32>) -> Result<(), JsError> {
+        let key: u64 = key.parse().map_err(js_err)?;
+        if values.len() != width as usize * height as usize * 3 {
+            return Err(JsError::new("3 values a pixel"));
+        }
+        let values = values.as_chunks::<3>().0.to_vec();
+        self.inner.provide_grain(key, width as usize, height as usize, values);
         Ok(())
     }
 

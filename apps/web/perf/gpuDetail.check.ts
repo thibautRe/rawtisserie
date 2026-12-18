@@ -1,6 +1,6 @@
 /**
- * The contrast equalizer and glow on the GPU (roadmap 2.8, `src/develop/gpu/equalizer.ts`
- * and `glow.ts`) against the CPU: their built-in presets and a few settings of our own
+ * The contrast equalizer, glow and film grain on the GPU (roadmap 2.8,
+ * `src/develop/gpu/equalizer.ts`, `glow.ts` and `grain.ts`) against the CPU: their built-in presets and a few settings of our own
  * on the golden Sony ARW, at a fitted render's size and zoomed in.
  *
  *   npm run test:gpu-detail -w @rawtisserie/web
@@ -8,7 +8,7 @@
  * On SwiftShader (Chromium's software Vulkan, what CI gets) renders must be the CPU's,
  * byte for byte. WEBGPU=gpu checks the machine's GPU instead, which may fuse
  * multiply-adds: there, a level off at most (two where steps stack: an equalizer and two
- * glows) in 0.1 % of the values. PERF_RAW picks the
+ * glows; more under strong grain, which multiplies what's before it) in 0.1 % of the values. PERF_RAW picks the
  * file; DETAIL_SIZE the render's long side (smaller on SwiftShader, which is slow).
  */
 import assert from 'node:assert/strict';
@@ -62,7 +62,7 @@ after(async () => {
   await server?.close();
 });
 
-test('the equalizer and glow on the GPU render what the CPU does', (t) => {
+test('the equalizer, glow and grain on the GPU render what the CPU does', (t) => {
   t.diagnostic(`GPU: ${gpu}`);
   assert.ok(outcomes.length, 'no WebGPU');
   const failures: string[] = [];
@@ -71,7 +71,7 @@ test('the equalizer and glow on the GPU render what the CPU does', (t) => {
       `${o.name} (${o.jobs.join(', ') || 'no job'}): ${o.differing} of ${o.pixels} values differ (by ${o.max} at most); ` +
         `render ${o.gpuMs.toFixed(0)} ms with the GPU, ${o.cpuMs.toFixed(0)} ms without`,
     );
-    if (swiftshader ? o.max !== 0 : o.max > 2 || o.differing > o.pixels / 1000)
+    if (swiftshader ? o.max !== 0 : o.max > (o.levels ?? 2) || o.differing > o.pixels / 1000)
       failures.push(`${o.name}: ${o.differing} values differ, by ${o.max} at most`);
   }
   // Streaks and motion glows stay on the CPU; everything else ran on the GPU.
