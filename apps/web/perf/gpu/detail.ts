@@ -1,7 +1,8 @@
 /**
  * The contrast equalizer, glow and film grain on the GPU against the CPU (`perf/gpuDetail.check.ts`):
  * each case (built-in presets, and a few settings of our own) rendered by a developer
- * alone and by one whose detail steps run on the GPU (`nextDetailJob` with `gpu`).
+ * alone and by one whose detail steps run on the GPU (`nextDetailJob` with `gpu`), and
+ * whose masks feathered whole are measured there (`nextMaskJob`, WebGL).
  */
 import init, { Developer } from '@rawtisserie/pipeline/wasm';
 import {
@@ -16,6 +17,7 @@ import { GpuDiffuser } from '../../src/develop/gpu/diffuse.ts';
 import { GpuEqualizer, type GpuEqualizerStep } from '../../src/develop/gpu/equalizer.ts';
 import { GpuGlow, type GpuGlowStep } from '../../src/develop/gpu/glow.ts';
 import { GpuGrain, type GpuGrainStep } from '../../src/develop/gpu/grain.ts';
+import { GpuPointPass } from '../../src/develop/gpu/gpuPointPass.ts';
 
 export interface DetailOutcome {
   name: string;
@@ -27,6 +29,10 @@ export interface DetailOutcome {
   max: number;
   /** Levels a GPU that fuses multiply-adds may be off here, if more than the usual. */
   levels?: number;
+  /** Levels SwiftShader may be off here (none but for masks feathered whole). */
+  swiftshaderLevels?: number;
+  /** Masks feathered whole: values the GPU measured unlike the CPU, of how many, by how much at most. */
+  masks?: { differing: number; values: number; max: number };
   /** The developer's render, alone and with the GPU's jobs (warm, both). */
   cpuMs: number;
   gpuMs: number;
@@ -42,10 +48,37 @@ declare global {
 interface Added {
   kind: ModuleKind;
   params: Record<string, unknown>;
+  /** Its mask's settings, if it has one (the rest as `mask`'s). */
+  mask?: Record<string, unknown>;
 }
 
+/** A mask with nothing set: no shape, no range, no feather. */
+const mask = {
+  enabled: true,
+  drawn: [],
+  luminance: null,
+  saturation: null,
+  hue: null,
+  red: null,
+  green: null,
+  blue: null,
+  feather: 0,
+  edgeAware: true,
+  invert: false,
+  opacity: 1,
+  blend: 'normal',
+  blendFulcrum: 0,
+  source: false,
+};
+
 /** The cases: each a module instance (or two) added to the default recipe. */
-function cases(): { name: string; modules: Added[]; region?: boolean; levels?: number }[] {
+function cases(): {
+  name: string;
+  modules: Added[];
+  region?: boolean;
+  levels?: number;
+  swiftshaderLevels?: number;
+}[] {
   const preset = (kind: ModuleKind) =>
     BUILTIN_PRESETS.filter((p) => p.type === 'module' && p.moduleKind === kind).map((p) => ({
       name: p.name,
@@ -90,6 +123,38 @@ function cases(): { name: string; modules: Added[]; region?: boolean; levels?: n
       // by too.
       levels: 6,
     },
+    // Masks feathered whole: measured on the GPU on the point modules before them (the
+    // first module, exposure, is what's nudged), feathered by the CPU. Those modules give
+    // the CPU's bytes, not quite its floats: at a few pixels a range's table gives the
+    // entry beside the CPU's, and a value may end a level off, even on SwiftShader.
+    {
+      name: 'Mask: blue range, feathered along edges, after a colour balance',
+      modules: [
+        { kind: 'exposure', params: { ev: 0.5 } },
+        { kind: 'colorBalance', params: { saturation: [0.6, 0.35, 0.35] } },
+        {
+          kind: 'colorBalance',
+          params: { brilliance: [-0.5, 0, 0] },
+          mask: { blue: [-2, -1, 3, 4], feather: 60 },
+        },
+      ],
+      swiftshaderLevels: 1,
+    },
+    {
+      name: 'Masks: two feathered, the second over the first, under a glow, zoomed in',
+      modules: [
+        { kind: 'exposure', params: { ev: 0.5 } },
+        { kind: 'glow', params: { strength: 0.5, threshold: 0, radius: 20 } },
+        {
+          kind: 'colorBalance',
+          params: { vibrance: 0.5 },
+          mask: { luminance: [-4, -2, 1, 3], feather: 20, edgeAware: false, invert: true },
+        },
+        { kind: 'colorBalance', params: { chroma: [0.3, 0, 0] }, mask: { red: [-3, -1, 2, 4], feather: 30 } },
+      ],
+      region: true,
+      swiftshaderLevels: 1,
+    },
     {
       name: 'Equalizer and glow, zoomed in',
       modules: [
@@ -114,6 +179,8 @@ window.detailParity = async (rawUrl, size) => {
   const glow = await GpuGlow.create(diffuser.device);
   const grain = await GpuGrain.create(diffuser.device);
   if (!equalizer || !glow || !grain) throw new Error('The shaders don’t compile');
+  const pointPass = GpuPointPass.create();
+  if (!pointPass) throw new Error('No WebGL 2');
   const outcomes: DetailOutcome[] = [];
   for (const c of cases()) {
     const added = c.modules.map((m, i) => ({
@@ -122,6 +189,7 @@ window.detailParity = async (rawUrl, size) => {
       enabled: true,
       kind: m.kind,
       params: { ...defaultModuleParams[m.kind], ...m.params } as Record<string, number>,
+      ...(m.mask ? { mask: { ...mask, ...m.mask } } : {}),
     }));
     const kinds = new Set(added.map((m) => m.kind));
     const recipe = (nudge: number): string => {
@@ -136,7 +204,9 @@ window.detailParity = async (rawUrl, size) => {
               ? { ...p, strength: p.strength! * nudge }
               : m.kind === 'grain'
                 ? { ...p, filling: p.filling! * nudge }
-                : { ...p, mix: p.mix! * nudge },
+                : m.kind === 'exposure'
+                  ? { ...p, ev: p.ev! * nudge }
+                  : { ...p, mix: p.mix! * nudge },
         };
       });
       const modules = [...start.modules.filter((m) => !kinds.has(m.kind)), ...(nudged as ModuleInstance[])];
@@ -153,8 +223,10 @@ window.detailParity = async (rawUrl, size) => {
       return data;
     };
     const jobs: string[] = [];
+    let masks: DetailOutcome['masks'];
     const runJobs = async (json: string) => {
       jobs.length = 0;
+      masks = undefined;
       for (let job = gpuDev.nextDetailJob(json, w, h, region, true); job;) {
         jobs.push(job.kind);
         if (job.kind === 'equalizer') {
@@ -174,6 +246,23 @@ window.detailParity = async (rawUrl, size) => {
         } else throw new Error(`a ${job.kind} job: the default recipe has no diffuse step`);
         job.free();
         job = gpuDev.nextDetailJob(json, w, h, region, true);
+      }
+      for (let job = gpuDev.nextMaskJob(json, w, h, region); job; job = gpuDev.nextMaskJob(json, w, h, region)) {
+        jobs.push('mask');
+        const measured = pointPass.measureMask(gpuDev, job);
+        if (!measured) throw new Error('The GPU didn’t measure a mask');
+        // The values against the CPU's (`MaskJob::measure_on_cpu`), the guide too.
+        const cpu = job.measureOnCpu(gpuDev);
+        const got = [...measured.values, ...measured.guide];
+        masks ??= { differing: 0, values: 0, max: 0 };
+        masks.values += got.length;
+        for (let k = 0; k < got.length; k++) {
+          const d = Math.abs(cpu[k]! - got[k]!);
+          if (d > 1e-5) masks.differing++;
+          masks.max = Math.max(masks.max, d);
+        }
+        gpuDev.provideMask(job.key, measured.values, measured.guide);
+        job.free();
       }
     };
     // Each once to warm up (compiling pipelines, the geometry cached), then timed on a
@@ -198,7 +287,18 @@ window.detailParity = async (rawUrl, size) => {
       max = Math.max(max, d);
     }
     const pixels = (want.length / 4) * 3;
-    outcomes.push({ name: c.name, jobs: [...jobs], differing, pixels, max, levels: c.levels, cpuMs, gpuMs });
+    outcomes.push({
+      name: c.name,
+      jobs: [...jobs],
+      differing,
+      pixels,
+      max,
+      levels: c.levels,
+      swiftshaderLevels: c.swiftshaderLevels,
+      masks,
+      cpuMs,
+      gpuMs,
+    });
   }
   cpuDev.free();
   gpuDev.free();

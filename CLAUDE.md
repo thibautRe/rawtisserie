@@ -38,7 +38,10 @@ documentation site) are in docs/guide/.
   module's input (`PointMasksKey`: the point modules before it). Both keys must stay in
   `is_spatial_cached`, or the pool renders stale planes. The planes travel with the
   spatial image (`Developer::spatial`, wasm `spatialMaskIds`/`spatialMaskRows`). Other
-  ranges, invert and opacity are per pixel (`MaskStage`, in the point pass). A masked
+  ranges, invert and opacity are per pixel (`MaskStage`, in the point pass). With a GPU,
+  a mask feathered whole is measured there (`next_mask_job` → `GpuPointPass.measureMask`
+  → `provide_mask`, matched by `mask_key`, which must cover what its input depends on;
+  `MaskJob::measure_on_cpu` is the reference) and feathered on the CPU. A masked
   step leaves the fixed chain for `Chain::Steps`; keep both fast (`examples/bench.rs`
   has mask cases). A mask also carries the blend mode (`ops/blend.rs`): scene-referred
   before filmic (fulcrum = the neutral value), on encoded sRGB for LUTs. LUT masks are

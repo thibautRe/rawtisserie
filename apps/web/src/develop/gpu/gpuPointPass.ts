@@ -11,8 +11,8 @@
  * that throws turns it off for good.
  */
 import { mark } from '../timings.ts';
-import type { Developer, GpuPass } from '@rawtisserie/pipeline/wasm';
-import type { Description, OverlayDescription, TableRef } from './description.ts';
+import type { Developer, GpuPass, MaskJob } from '@rawtisserie/pipeline/wasm';
+import type { Description, MaskInputDescription, OverlayDescription, TableRef } from './description.ts';
 import { PRESENT, SAMPLES, STRIPE_ROW, bindPresent, stripeTable, type ClippingParts } from './present.ts';
 import { sampleStep } from '../scopes.ts';
 import {
@@ -24,8 +24,11 @@ import {
   UNUSED_UINT3D_UNIT,
   VERTEX,
   bind,
+  bindMaskInput,
   bindOverlay,
   fragmentSource,
+  maskInputFragmentSource,
+  maskInputProgramKey,
   overlayFragmentSource,
   overlayProgramKey,
   programKey,
@@ -72,8 +75,11 @@ const TARGET_UNIT = 15;
 /** The main frame, under the overlay's draw (`u_frame`). */
 const FRAME_UNIT = 12;
 
-/** What draws: the frame, or its overlay over it. Each keeps its tables and target. */
-type Slot = 'main' | 'overlay';
+/**
+ * What draws: the frame, its overlay over it, or a mask feathered whole's measure. Each
+ * keeps its tables and target.
+ */
+type Slot = 'main' | 'overlay' | 'mask';
 /** Render targets: the slots', and the scope's samples. */
 type TargetSlot = Slot | 'samples';
 
@@ -94,7 +100,22 @@ type RowTextures = Record<RowsKind, { texture: WebGLTexture; content: string } |
 const emptyRowTextures = (): Record<Slot, RowTextures> => ({
   main: { r32f: null, rgb32fRows: null },
   overlay: { r32f: null, rgb32fRows: null },
+  mask: { r32f: null, rgb32fRows: null },
 });
+
+const emptyTargets = (): Record<TargetSlot, Target | null> => ({
+  main: null,
+  overlay: null,
+  samples: null,
+  mask: null,
+});
+
+/** A mask feathered whole, measured (`MaskJob`): what `Developer.provideMask` takes. */
+export interface MeasuredMask {
+  values: Float32Array;
+  /** Empty when feathering reads no guide. */
+  guide: Float32Array;
+}
 
 /** More tables than units for them: this frame renders on the CPU, the next may not. */
 class TooManyTables extends Error {}
@@ -114,7 +135,13 @@ export class GpuPointPass {
   /** The masks' planes that came with the spatial image (`PLANES_UNIT`): their layers by id. */
   private planes: { texture: WebGLTexture; layers: Map<string, number> } | null = null;
   /** Where each slot draws: the frame, and the frame with its overlay. */
-  private targets: Record<TargetSlot, Target | null> = { main: null, overlay: null, samples: null };
+  private targets: Record<TargetSlot, Target | null> = emptyTargets();
+  /** What masks feathered whole are measured from (`measureMask`), by its key and size. */
+  private maskImage: { key: string; texture: WebGLTexture } | null = null;
+  /** The planes their input reads, by job. */
+  private maskPlanes: { texture: WebGLTexture; layers: Map<string, number> } | null = null;
+  /** Whether float targets can be drawn into and read (`EXT_color_buffer_float`). */
+  private floatTargets: boolean;
   /** The context's own canvas, which `present` draws into. */
   private canvas: OffscreenCanvas;
   /** Sensor clipping's mask over the spatial image, by its image id and size. */
@@ -155,13 +182,16 @@ export class GpuPointPass {
       this.rowTextures = emptyRowTextures();
       this.spatial = null;
       this.planes = null;
-      this.targets = { main: null, overlay: null, samples: null };
+      this.targets = emptyTargets();
+      this.maskImage = null;
+      this.maskPlanes = null;
       this.sensor = null;
       this.stripes = null;
       this.quad = this.makeQuad();
       this.unusedTables();
       this.lost = false;
     });
+    this.floatTargets = !!gl.getExtension('EXT_color_buffer_float');
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
     this.quad = this.makeQuad();
@@ -223,7 +253,7 @@ export class GpuPointPass {
       mark('spatial image');
       this.uploadSpatial(dev, params, maxWidth, maxHeight, region, id, imageId, width, height);
       mark('upload');
-      if (!this.paint('main', pass, describe(pass), width, height)) return null;
+      if (!this.paintPass('main', pass, describe(pass), width, height)) return null;
       const overlay = overlays ? this.paintOverlay(dev, params, overlays, width, height) : 'refused';
       mark('draw');
       const source = overlay === 'painted' ? 'overlay' : 'main';
@@ -277,8 +307,15 @@ export class GpuPointPass {
       if (!json) return 'nothing';
       const d = JSON.parse(json) as OverlayDescription;
       if (d.overlay.kind === 'none') return 'nothing';
-      const frame = this.targets.main!;
-      return this.paint('overlay', overlay, d, width, height, frame.texture) ? 'painted' : 'refused';
+      const frame = this.targets.main!.texture;
+      const program = this.program(overlayProgramKey(d), () => overlayFragmentSource(d));
+      const painted = this.paint('overlay', overlay, program, width, height, (ctx) => {
+        const gl = this.gl;
+        gl.activeTexture(gl.TEXTURE0 + FRAME_UNIT);
+        gl.bindTexture(gl.TEXTURE_2D, frame);
+        bindOverlay(ctx, d, FRAME_UNIT);
+      });
+      return painted ? 'painted' : 'refused';
     } catch (err) {
       if (err instanceof TooManyTables) return 'refused';
       throw err;
@@ -302,27 +339,90 @@ export class GpuPointPass {
     // that read one leave the pixels alone, as the CPU's render does without them.
     this.spatial = { id: Number.NaN, imageId: Number.NaN, texture, width, height };
     this.setPlanes(new Float32Array(0), [], width, height);
-    return this.paint('main', pass, describe(pass), width, height) ? this.readBack('main', width, height) : null;
+    return this.paintPass('main', pass, describe(pass), width, height) ? this.readBack('main', width, height) : null;
   }
 
   /**
-   * Draws into `slot`'s target over the spatial image bound (`width × height`): a pass's
-   * point operations, or an overlay's input and overlay over `frame` (the main target's
-   * texture), `pass` giving their tables. False when the context was lost.
+   * A mask feathered whole measured on its instance's input (`Developer.nextMaskJob`):
+   * the steps before it over `Developer.maskJobImage` (uploaded when its key changes),
+   * then its selection and the guide, read back for the CPU to feather. Null when the
+   * GPU can't (no float targets, a lost context, too many tables).
+   */
+  measureMask(dev: Developer, job: MaskJob): MeasuredMask | null {
+    if (!this.usable || !this.floatTargets) return null;
+    const gl = this.gl;
+    const { width, height } = job;
+    const d = JSON.parse(job.description()) as MaskInputDescription;
+    try {
+      // Its image and planes stand in for the spatial image's while it draws.
+      gl.activeTexture(gl.TEXTURE0);
+      const imageKey = `${job.imageKey} ${width}×${height}`;
+      const image = this.maskImage?.texture ?? newTexture(gl);
+      gl.bindTexture(gl.TEXTURE_2D, image);
+      if (this.maskImage?.key !== imageKey) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, width, height, 0, gl.RGB, gl.FLOAT, dev.maskJobImage());
+        this.maskImage = { key: imageKey, texture: image };
+      }
+      mark('mask upload');
+      const ids = JSON.parse(job.planeIds()) as string[];
+      gl.activeTexture(gl.TEXTURE0 + PLANES_UNIT);
+      const planes = this.maskPlanes?.texture ?? newTexture(gl, gl.TEXTURE_2D_ARRAY);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, planes);
+      if (ids.length)
+        gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R32F, width, height, ids.length, 0, gl.RED, gl.FLOAT, job.planes());
+      else gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R32F, 1, 1, 1, 0, gl.RED, gl.FLOAT, new Float32Array(1));
+      this.maskPlanes = { texture: planes, layers: new Map(ids.map((id, i) => [id, i])) };
+      const program = this.program(maskInputProgramKey(d), () => maskInputFragmentSource(d));
+      const tables = { table: (name: string) => job.table(name) };
+      const drawn = this.paint('mask', tables, program, width, height, (ctx) => bindMaskInput(ctx, d), this.maskPlanes);
+      if (!drawn) return null;
+      mark('mask draw');
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.targets.mask!.framebuffer);
+      const rgba = new Float32Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, rgba);
+      if (this.lost || gl.isContextLost()) return null;
+      const error = gl.getError();
+      if (error !== gl.NO_ERROR) throw new Error(`GPU mask measure: WebGL error ${error}`);
+      mark('mask readBack');
+      const n = width * height;
+      const values = new Float32Array(n);
+      const guide = new Float32Array(d.guide.read ? n : 0);
+      for (let k = 0; k < n; k++) values[k] = rgba[4 * k]!;
+      if (d.guide.read) for (let k = 0; k < n; k++) guide[k] = rgba[4 * k + 1]!;
+      return { values, guide };
+    } catch (err) {
+      if (err instanceof TooManyTables) return null;
+      throw err;
+    } finally {
+      // The frame's draws read the spatial image's again.
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.spatial?.texture ?? null);
+      gl.activeTexture(gl.TEXTURE0 + PLANES_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.planes?.texture ?? null);
+    }
+  }
+
+  /** A pass's point operations over the spatial image bound, into `slot`'s target. */
+  private paintPass(slot: Slot, pass: GpuPass, d: Description, width: number, height: number): boolean {
+    const program = this.program(programKey(d), () => fragmentSource(d));
+    return this.paint(slot, pass, program, width, height, (ctx) => bind(ctx, d));
+  }
+
+  /**
+   * Draws `program` into `slot`'s target over the image bound on unit 0 (`width ×
+   * height`), `bindAll` setting its uniforms and tables (`pass` gives them), with the
+   * planes on `PLANES_UNIT` (`planes`: their layers). False when the context was lost.
    */
   private paint(
     slot: Slot,
     pass: Tables,
-    description: Description | OverlayDescription,
+    program: Program,
     width: number,
     height: number,
-    frame?: WebGLTexture,
+    bindAll: (ctx: BindContext) => void,
+    planes = this.planes,
   ): boolean {
     const gl = this.gl;
-    const overlay = 'overlay' in description ? description : null;
-    const program = overlay
-      ? this.program(overlayProgramKey(overlay), () => overlayFragmentSource(overlay))
-      : this.program(programKey(description), () => fragmentSource(description));
     gl.useProgram(program.program);
     let nextUnit = FIRST_TABLE_UNIT;
     const rows: Record<RowsKind, { refs: TableRef[]; values: Float32Array[]; length: number }> = {
@@ -348,21 +448,17 @@ export class GpuPointPass {
         shared.length += kind === 'r32f' ? values.length : values.length / 3;
         return at;
       },
-      plane: (id) => this.planes?.layers.get(id) ?? -1,
+      plane: (id) => planes?.layers.get(id) ?? -1,
     };
     gl.uniform1i(ctx.uniform('u_spatial'), 0);
-    if (overlay) {
-      gl.activeTexture(gl.TEXTURE0 + FRAME_UNIT);
-      gl.bindTexture(gl.TEXTURE_2D, frame!);
-      bindOverlay(ctx, overlay, FRAME_UNIT);
-    } else bind(ctx, description);
+    bindAll(ctx);
     for (const kind of ['r32f', 'rgb32fRows'] as const) {
       this.uploadRows(slot, kind, rows[kind].refs, rows[kind].values);
       gl.uniform1i(ctx.uniform(kind === 'r32f' ? 'u_f32' : 'u_rgb'), ROWS_UNITS[kind]);
     }
     if (this.lost) return false;
 
-    const target = this.renderTarget(slot, width, height);
+    const target = this.renderTarget(slot, width, height, slot === 'mask' ? gl.RGBA32F : gl.RGBA8);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
     gl.viewport(0, 0, width, height);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
@@ -645,7 +741,7 @@ export class GpuPointPass {
     return unit;
   }
 
-  private renderTarget(slot: TargetSlot, width: number, height: number): Target {
+  private renderTarget(slot: TargetSlot, width: number, height: number, format: number = this.gl.RGBA8): Target {
     const gl = this.gl;
     const known = this.targets[slot];
     if (known?.width === width && known.height === height) return known;
@@ -656,7 +752,7 @@ export class GpuPointPass {
     // On a unit of its own: creating it mustn't unbind a table.
     gl.activeTexture(gl.TEXTURE0 + TARGET_UNIT);
     const texture = newTexture(gl);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, format, width, height);
     const framebuffer = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);

@@ -15,7 +15,8 @@ use rawtisserie_pipeline::ops::equalizer::GpuEqualizer;
 use rawtisserie_pipeline::ops::glow::GlowJob;
 use rawtisserie_pipeline::ops::grain::{GrainJob, NO_CELL};
 use rawtisserie_pipeline::params::{
-    ContrastEqualizer, Diffuse, DrawnShape, Glow, GlowShape, Grain, GrainMode, GrainRelativeTo, Mask, Shape,
+    ColorBalance, ColorCalibration, ContrastEqualizer, Diffuse, DrawnShape, Exposure, Glow, GlowShape, Grain,
+    GrainMode, GrainRelativeTo, Mask, Shape,
 };
 use rawtisserie_pipeline::{DetailJob, Developer, EditParams, Quality, Region, RenderSize};
 
@@ -301,6 +302,12 @@ fn run_grain(job: &GrainJob) -> Vec<Rgb> {
 
 /// Render through jobs (`gpu`: the GPU's kinds too), each computed as above.
 fn render_with_jobs(dev: &mut Developer, p: &EditParams, size: RenderSize) -> (Vec<u8>, Vec<&'static str>) {
+    let kinds = run_detail_jobs(dev, p, size);
+    (dev.render(p, size, Quality::Final).data, kinds)
+}
+
+/// Runs a render's detail jobs as the GPU would: their kinds.
+fn run_detail_jobs(dev: &mut Developer, p: &EditParams, size: RenderSize) -> Vec<&'static str> {
     let mut kinds = Vec::new();
     while let Some(job) = dev.next_detail_job(p, size, true) {
         match job {
@@ -330,7 +337,77 @@ fn render_with_jobs(dev: &mut Developer, p: &EditParams, size: RenderSize) -> (V
         }
         assert!(kinds.len() < 10, "jobs never run out");
     }
-    (dev.render(p, size, Quality::Final).data, kinds)
+    kinds
+}
+
+/// A render with its detail jobs, then its mask jobs, measured as the GPU must
+/// (`MaskJob::measure_on_cpu`): the render, and how many masks were measured.
+fn render_with_mask_jobs(dev: &mut Developer, p: &EditParams, size: RenderSize) -> (Vec<u8>, usize) {
+    run_detail_jobs(dev, p, size);
+    let mut n = 0;
+    while let Some(job) = dev.next_mask_job(p, size) {
+        let img = dev.mask_job_image();
+        assert_eq!((img.width, img.height), (job.width, job.height));
+        let measured = job.measure_on_cpu(img);
+        dev.provide_mask(job.key, measured);
+        n += 1;
+        assert!(n < 10, "mask jobs never run out");
+    }
+    (dev.render(p, size, Quality::Final).data, n)
+}
+
+/// Masks feathered whole measured by the GPU (`next_mask_job`) give the developer's own
+/// render: one after earlier point modules, one with a drawn part, a second whose input
+/// reads the first's, under detail steps (a padded region) and without, zoomed in too.
+/// Only what changes is measured again: a drag of a module before them, not of theirs.
+#[test]
+fn mask_jobs_give_the_developers_render() {
+    let mut p = EditParams::default_for(developer().metadata());
+    p.get_mut::<ColorCalibration>().green = [0.0, 0.95, 0.05];
+    p.get_mut::<ColorBalance>().saturation = [0.6, 0.35, 0.35];
+    p.shapes.insert("half".into(), Shape::Gradient { anchor: [0.5, 0.5], angle: 30.0, feather: 0.1, opacity: 1.0 });
+    let first = p.add(ColorBalance { brilliance: [-0.5, 0.0, 0.0], ..ColorBalance::default() });
+    p.modules[first].mask =
+        Some(Mask { blue: Some([-2.0, -1.0, 3.0, 4.0]), feather: 60.0, edge_aware: true, ..Default::default() });
+    let second = p.add(ColorBalance { vibrance: 0.4, ..ColorBalance::default() });
+    p.modules[second].mask = Some(Mask {
+        drawn: vec![DrawnShape { shape: "half".into(), ..Default::default() }],
+        luminance: Some([-4.0, -2.0, 1.0, 3.0]),
+        feather: 20.0,
+        edge_aware: false,
+        invert: true,
+        ..Default::default()
+    });
+    // `add` keeps pipeline order: find it by id.
+    let id = p.modules[second].id.clone();
+    let mut glowing = p.clone();
+    glowing.add(Glow { strength: 0.4, threshold: 0.5, radius: 30.0, ..Glow::default() });
+    for (name, p, size) in [
+        ("fit", &p, RenderSize::fit(900, 900)),
+        ("region", &p, RenderSize::fit(3000, 3000).with_region(Region { x: 900, y: 500, width: 500, height: 400 })),
+        (
+            "glow, region",
+            &glowing,
+            RenderSize::fit(3000, 3000).with_region(Region { x: 900, y: 500, width: 500, height: 400 }),
+        ),
+    ] {
+        let mut dev = developer();
+        let (got, n) = render_with_mask_jobs(&mut dev, p, size);
+        assert_eq!(n, 2, "{name}");
+        assert!(got == developer().render(p, size, Quality::Final).data, "{name}: differs from the developer's own");
+        assert!(dev.next_mask_job(p, size).is_none(), "{name}: cached");
+        let mut p = p.clone();
+        p.get_mut::<Exposure>().ev += 0.3;
+        let (got, n) = render_with_mask_jobs(&mut dev, &p, size);
+        assert_eq!(n, 2, "{name}: a module before both");
+        assert!(got == developer().render(&p, size, Quality::Final).data, "{name}: after a drag");
+        let mut p = p.clone();
+        let at = p.modules.iter().position(|m| m.id == id).expect("the second mask's instance");
+        p.modules[at].module = ColorBalance { vibrance: 0.6, ..ColorBalance::default() }.into();
+        let (got, n) = render_with_mask_jobs(&mut dev, &p, size);
+        assert_eq!(n, 0, "{name}: the masked module itself");
+        assert!(got == developer().render(&p, size, Quality::Final).data, "{name}: after its own drag");
+    }
 }
 
 #[test]

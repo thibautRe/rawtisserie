@@ -104,9 +104,60 @@ const toBitmap = (data: Uint8Array, width: number, height: number, space: Displa
 /**
  * Before a render, have the GPU compute its uncached detail steps (`allowGpu`: diffuse,
  * contrast equalizer, glow, film grain), or else the pool the channels of its diffuse steps in
- * parallel (the developer would do them one after the other): the render then uses them.
+ * parallel (the developer would do them one after the other), and then (`allowGpu`) measure
+ * its masks feathered whole: the render then uses them.
  */
 async function offloadDetail(
+  dev: Developer,
+  params: string,
+  maxWidth: number,
+  maxHeight: number,
+  region: Uint32Array | undefined,
+  allowGpu: boolean,
+) {
+  await offloadSteps(dev, params, maxWidth, maxHeight, region, allowGpu);
+  if (allowGpu) offloadMasks(dev, params, maxWidth, maxHeight, region);
+}
+
+/** Whether masks feathered whole are measured on the GPU: not after it failed once. */
+let masksOnGpu = true;
+
+/**
+ * Masks feathered whole measured on the GPU (WebGL, `GpuPointPass.measureMask`): on the
+ * CPU, their instance's input is the point modules before it over the whole render, on
+ * this thread, whenever one of them changes. The developer feathers what comes back.
+ */
+function offloadMasks(
+  dev: Developer,
+  params: string,
+  maxWidth: number,
+  maxHeight: number,
+  region: Uint32Array | undefined,
+) {
+  const pass = masksOnGpu ? liveGpu() : null;
+  if (!pass) return;
+  // Each job is one mask; a recipe rarely has more than a few.
+  for (let i = 0; i < 16; i++) {
+    const job = dev.nextMaskJob(params, maxWidth, maxHeight, region);
+    mark('mask job');
+    if (!job) return;
+    try {
+      const measured = pass.measureMask(dev, job);
+      if (!measured) return;
+      dev.provideMask(job.key, measured.values, measured.guide);
+      mark('mask provide');
+    } catch (err) {
+      // Not again: the render measures them itself from now on.
+      console.warn('Measuring a mask on the GPU failed', err);
+      masksOnGpu = false;
+      return;
+    } finally {
+      job.free();
+    }
+  }
+}
+
+async function offloadSteps(
   dev: Developer,
   params: string,
   maxWidth: number,

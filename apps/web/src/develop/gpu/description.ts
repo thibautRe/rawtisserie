@@ -305,3 +305,13 @@ export type OverlayParts = Tint &
 export interface OverlayDescription extends Description {
   overlay: OverlayParts;
 }
+
+/**
+ * A mask feathered whole for the GPU to measure (`MaskJob::description`): the input's
+ * steps, the mask's selection (times its drawn part), and the guide feathering follows
+ * (mask.rs `guide_values`: log₂ of the luminance from `floor`, less `grey`).
+ */
+export interface MaskInputDescription extends Description {
+  overlay: Extract<OverlayParts, { kind: 'mask' }>;
+  guide: { read: boolean; floor: number; grey: number; luma: Vec3 };
+}

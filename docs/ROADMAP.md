@@ -320,6 +320,15 @@ Next, decided so far:
   every spatial drag under it to drafts (diffuse under grain at 100 %: full size).
   Identical on SwiftShader; `npm run test:gpu-detail`. A grain drag still simulates a
   tile per setting on the CPU (~160 ms at 100 %).
+- ~~**Masks feathered whole** (M)~~ done 2026-12-18 ([PERFORMANCE.md](PERFORMANCE.md#masks-feathered-whole-on-the-gpu-2026-12-18)):
+  a range mask with a feather is measured on its instance's input, the point modules
+  before it over the whole render: on one wasm thread, whenever one of them changed (an
+  exposure drag over a feathered blue range after two colour balances with mixers: ~400
+  ms a frame). The GPU now runs those modules and the selection (`next_mask_job` →
+  `GpuPointPass.measureMask` → `provide_mask`, WebGL), the CPU feathers it: 127 → 52 ms
+  in `test:perf`. Left on the CPU (S–M each): **the feathering** (box filters, ~13 ms at
+  1196 px), and **tones' statistics**' input (its samples through the modules before it,
+  ~15 ms with two colour balances), the same way.
 - **Streaks and motion glows** (S–M): the last detail steps on the CPU. Streaks sum
   their turned grid in f64 (no f64 in WGSL): sums in f32 from fixed points of the grid
   (blocks), or a direct box sum per pixel, would do, a level off.

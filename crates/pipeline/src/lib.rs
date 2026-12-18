@@ -42,7 +42,8 @@ pub use image::{Image, Region, Rgba8};
 pub use metadata::PhotoMetadata;
 pub use params::EditParams;
 pub use pipeline::{
-    DetailJob, Developer, DiffuseJob, EqualizerJob, GlowStepJob, GrainStepJob, PICK_PIXELS, Quality, RenderSize,
+    DetailJob, Developer, DiffuseJob, EqualizerJob, GlowStepJob, GrainStepJob, MaskJob, MeasuredMask, PICK_PIXELS,
+    Quality, RenderSize,
 };
 
 #[derive(Debug, thiserror::Error)]

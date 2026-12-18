@@ -151,6 +151,9 @@ pub struct Developer {
     /// and those of the last pass, by [`step_key`]: all but its last active step's.
     keep_steps: bool,
     kept_steps: Vec<(u64, Image)>,
+    /// Masks feathered whole measured elsewhere (see [`next_mask_job`](Self::next_mask_job)),
+    /// by [`mask_key`], until a render uses them; most recent last.
+    measured: Vec<(u64, MeasuredMask)>,
     /// Raw denoise: models, tiles, and the denoised photo (see `denoising.rs`).
     denoising: denoising::Denoising,
     /// Multiple exposure's input and mask over the last render asked for them (see
@@ -168,6 +171,8 @@ pub(crate) struct OnBase {
 
 /// Most detail outputs kept for the next render.
 const MAX_OFFLOADED: usize = 8;
+/// How many measured masks are kept until used (a few planes of a render each).
+const MAX_MEASURED: usize = 4;
 
 /// A detail step's output computed elsewhere ([`Developer::next_detail_job`]).
 enum Offloaded {
@@ -264,6 +269,65 @@ pub struct EqualizerJob {
 pub struct GlowStepJob {
     pub key: u64,
     pub job: glow::GlowJob,
+}
+
+/// A point module's mask feathered whole, to measure on its input elsewhere (the GPU,
+/// [`Developer::next_mask_job`]) and hand back with [`Developer::provide_mask`]: its
+/// input is the image of [`Developer::mask_job_image`] through `input`'s steps (reading
+/// `planes`), where the mask's selection (`input`'s overlay, a `mask`) is measured.
+pub struct MaskJob {
+    /// For [`Developer::provide_mask`].
+    pub key: u64,
+    /// Changes with [`Developer::mask_job_image`] (and only then).
+    pub image_key: u64,
+    pub width: usize,
+    pub height: usize,
+    /// The steps before the instance, and its mask's selection (times its drawn part).
+    pub input: point::gpu::GpuOverlay,
+    /// The planes the input's steps and the drawn part read, over the image.
+    pub planes: Vec<MaskPlane>,
+    /// Whether feathering reads the guide ([`mask::guide_values`] of the input): with
+    /// `guide_constants`, how the GPU computes it.
+    pub guide: bool,
+    pub guide_constants: (f32, f32),
+    /// The mask (its selection) and its drawn part's plane, if it has one.
+    mask: params::Mask,
+    drawn: Option<String>,
+}
+
+impl MaskJob {
+    /// What the GPU must measure, from [`Developer::mask_job_image`]'s `img`.
+    pub fn measure_on_cpu(&self, img: &Image) -> MeasuredMask {
+        let input = self.input.input_on_cpu(img, &self.planes);
+        let stage = MaskStage::parametric(&self.mask);
+        let drawn = self.planes.iter().find(|q| Some(&q.id) == self.drawn.as_ref());
+        let values =
+            input.iter().enumerate().map(|(k, px)| stage.eval(*px, drawn.map_or(1.0, |q| q.alpha[k]))).collect();
+        let guide = if self.guide {
+            mask::guide_values(&Image { width: img.width, height: img.height, pixels: input })
+        } else {
+            Vec::new()
+        };
+        MeasuredMask { values, guide }
+    }
+}
+
+/// A mask feathered whole measured elsewhere ([`MaskJob`]), before feathering: its
+/// selection on the input times its drawn part, and the input's [`mask::guide_values`]
+/// (empty when feathering reads none).
+#[derive(Clone, Debug)]
+pub struct MeasuredMask {
+    pub values: Vec<f32>,
+    pub guide: Vec<f32>,
+}
+
+/// The first mask feathered whole that hasn't been measured ([`Developer::point_masks`]):
+/// its [`mask_key`], its place in the key's masks, and the planes made before it.
+#[derive(Debug)]
+struct PendingMask {
+    key: u64,
+    index: usize,
+    planes: Vec<MaskPlane>,
 }
 
 /// A diffuse step for the caller to compute, one channel at a time if it likes (see
@@ -692,6 +756,7 @@ impl Developer {
             input: None,
             sensor_clip: None,
             offloaded: Vec::new(),
+            measured: Vec::new(),
             keep_steps: false,
             kept_steps: Vec::new(),
             on_base: None,
@@ -1292,8 +1357,34 @@ impl Developer {
     /// operations read. The id changes whenever either does.
     pub fn spatial(&mut self, params: &EditParams, size: RenderSize) -> (u64, &Image, &[MaskPlane]) {
         self.sync_source(params);
+        let (plan, gkey, inner) = self.ensure_detail(params, size);
+        let pkey = point_masks_key(params, &plan, gkey);
+        let mut planes_changed = false;
+        if self.slots[0].point_masks.as_ref().map(|(k, _)| k) != pkey.as_ref() {
+            self.slots[0].point_masks = None;
+            if let Some(key) = pkey {
+                // Masks measured elsewhere are used (and dropped), the rest measured here.
+                let mut measured = std::mem::take(&mut self.measured);
+                let planes = self.point_masks(&key, &plan, inner, params, &mut measured, false);
+                self.measured = measured;
+                let planes = planes.expect("every mask is measured");
+                self.slots[0].point_masks = Some((key, planes));
+            }
+            planes_changed = true;
+        }
+        if planes_changed {
+            self.last_id = next_spatial_id();
+            self.slots[0].id = self.last_id;
+        }
+        let (img, masks) = self.output();
+        (self.slots[0].id, img, masks)
+    }
+
+    /// Make the most recent slot the one for `params` at `size`, with its geometry stage,
+    /// drawn mask planes and detail steps built (the slot's ids change if any was): the
+    /// plan, the geometry key and the region within the padded render.
+    fn ensure_detail(&mut self, params: &EditParams, size: RenderSize) -> (Plan, GeometryKey, Region) {
         let (plan, gkey, inner, mut changed) = self.prepare_slot(params, size);
-        let pkey = point_masks_key(params, &plan, gkey.clone());
         let offloaded = &mut self.offloaded;
         let slot = &mut self.slots[0];
         if !plan.has_detail() {
@@ -1350,25 +1441,12 @@ impl Developer {
                 changed = true;
             }
         }
-
-        let mut planes_changed = false;
-        if slot.point_masks.as_ref().map(|(k, _)| k) != pkey.as_ref() {
-            slot.point_masks = None;
-            if let Some(key) = pkey {
-                let planes = self.point_masks(&key, &plan, inner, params);
-                self.slots[0].point_masks = Some((key, planes));
-            }
-            planes_changed = true;
-        }
-        if changed || planes_changed {
+        if changed {
             self.last_id = next_spatial_id();
             self.slots[0].id = self.last_id;
-        }
-        if changed {
             self.slots[0].image_id = self.last_id;
         }
-        let (img, masks) = self.output();
-        (self.slots[0].id, img, masks)
+        (plan, gkey, inner)
     }
 
     /// Make the most recent slot the one for `params` at `size`, with its geometry stage
@@ -1660,6 +1738,93 @@ impl Developer {
         self.keep_offloaded(key, Offloaded::Image(Image { width, height, pixels: values }));
     }
 
+    /// The next mask feathered whole a render of `params` would measure, for the GPU to
+    /// measure instead ([`MaskJob`], handed back with [`provide_mask`](Self::provide_mask)):
+    /// `None` when the spatial stages are cached, every such mask has been measured, or
+    /// the GPU can't run the steps before it. Measuring one on the CPU runs the point
+    /// modules before it over the whole render, on one thread, on every frame where one
+    /// of them changes. Masks are given in order: provide each before asking for the next.
+    /// Call [`next_detail_job`](Self::next_detail_job)'s first: this computes the detail
+    /// steps left.
+    pub fn next_mask_job(&mut self, params: &EditParams, size: RenderSize) -> Option<MaskJob> {
+        if point::gpu::refusal(params).is_some() || self.is_spatial_cached(params, size) {
+            return None;
+        }
+        // As `point_masks_key`'s.
+        let whole = |m: &ModuleInstance| {
+            m.enabled && m.module.kind() >= ModuleKind::Exposure && mask::active(m).is_some_and(|k| k.feathers_whole())
+        };
+        if !params.modules.iter().any(whole) {
+            return None;
+        }
+        self.sync_source(params);
+        let (plan, gkey, inner) = self.ensure_detail(params, size);
+        let key = point_masks_key(params, &plan, gkey.clone())?;
+        let mut measured = std::mem::take(&mut self.measured);
+        let result = self.point_masks(&key, &plan, inner, params, &mut measured, true);
+        self.measured = measured;
+        let pending = match result {
+            // Every mask was measured: the render uses these planes.
+            Ok(planes) => {
+                let used: Vec<u64> = (0..key.masks.len()).map(|n| mask_key(&key, n)).collect();
+                self.measured.retain(|(k, _)| !used.contains(k));
+                self.slots[0].point_masks = Some((key, planes));
+                self.last_id = next_spatial_id();
+                self.slots[0].id = self.last_id;
+                return None;
+            }
+            Err(pending) => pending,
+        };
+        let (id, before, PointMask::Whole(m)) = &key.masks[pending.index] else {
+            unreachable!("only masks feathered whole are pending");
+        };
+        let before = EditParams {
+            version: params.version,
+            modules: before.clone(),
+            shapes: params.shapes.clone(),
+            exposure_push: key.push,
+        };
+        let ops = self.point_ops.input_ops(&before, self.photo.as_shot_illuminant);
+        let (mut json, tables) = MaskStage::parametric(m).gpu_json();
+        // As `point_masks`: the drawn part, 1 without one.
+        let drawn = pending.planes.iter().any(|q| &q.id == id);
+        json["plane"] = if drawn { id.as_str().into() } else { serde_json::Value::Null };
+        let overlay = serde_json::json!({ "kind": "mask", "mask": json });
+        let input = point::gpu::GpuOverlay::new(ops, overlay, Vec::new(), tables).ok()?;
+        let img = self.mask_job_image();
+        Some(MaskJob {
+            key: pending.key,
+            image_key: image_key(&gkey, &plan),
+            width: img.width,
+            height: img.height,
+            input,
+            planes: pending.planes,
+            guide: mask::feather_reads_guide(m.feather, m.edge_aware, plan.scale),
+            guide_constants: mask::guide_constants(),
+            mask: m.clone(),
+            drawn: drawn.then(|| id.clone()),
+        })
+    }
+
+    /// What the last [`MaskJob`]'s input is computed from: the detail steps' output over
+    /// the padded region (or the geometry stage's, without any).
+    pub fn mask_job_image(&self) -> &Image {
+        let slot = &self.slots[0];
+        match &slot.detail {
+            Some(d) => d.padded.as_ref().unwrap_or(&d.image),
+            None => &slot.geometry.as_ref().expect("geometry was built").1,
+        }
+    }
+
+    /// A [`MaskJob`]'s mask, measured, for the next render to feather and use.
+    pub fn provide_mask(&mut self, key: u64, measured: MeasuredMask) {
+        self.measured.retain(|(k, _)| *k != key);
+        self.measured.push((key, measured));
+        if self.measured.len() > MAX_MEASURED {
+            self.measured.remove(0);
+        }
+    }
+
     /// The most recent slot's spatial image and the planes the point operations read.
     fn output(&self) -> (&Image, &[MaskPlane]) {
         let slot = &self.slots[0];
@@ -1678,7 +1843,18 @@ impl Developer {
     /// detail (`key`), in pipeline order, each computed on its input (the padded spatial
     /// image through the point modules before it), the former feathered steered by it;
     /// with the other drawn planes, cropped to `inner`.
-    fn point_masks(&mut self, key: &PointMasksKey, plan: &Plan, inner: Region, params: &EditParams) -> Vec<MaskPlane> {
+    /// The planes of `key` over `inner`. Masks feathered whole come from `measured` (by
+    /// [`mask_key`]) when there: used up, or with `pending`, kept, and the first missing
+    /// one is then given back instead of measured (with the planes made before it).
+    fn point_masks(
+        &mut self,
+        key: &PointMasksKey,
+        plan: &Plan,
+        inner: Region,
+        params: &EditParams,
+        measured: &mut Vec<(u64, MeasuredMask)>,
+        pending: bool,
+    ) -> std::result::Result<Vec<MaskPlane>, PendingMask> {
         let slot = &self.slots[0];
         let img = match &slot.detail {
             Some(d) => d.padded.as_ref().unwrap_or(&d.image),
@@ -1731,7 +1907,30 @@ impl Developer {
                     sources.push((id.clone(), Some(values)));
                     continue;
                 }
-                PointMask::Whole(m) => m,
+                PointMask::Whole(m) => {
+                    let mkey = mask_key(key, n);
+                    match measured.iter().position(|(k, _)| *k == mkey) {
+                        Some(i) => {
+                            let given = if pending { measured[i].1.clone() } else { measured.remove(i).1 };
+                            let MeasuredMask { mut values, guide } = given;
+                            let size = (img.width, img.height);
+                            let reads = mask::feather_reads_guide(m.feather, m.edge_aware, plan.scale);
+                            // Anything else is measured here.
+                            if values.len() == size.0 * size.1 && (!reads || guide.len() == values.len()) {
+                                mask::feather_with(&mut values, size, || guide, m.feather, m.edge_aware, plan.scale);
+                                let plane = MaskPlane { id: id.clone(), alpha: values };
+                                match planes.iter().position(|q| &q.id == id) {
+                                    Some(i) => planes[i] = plane,
+                                    None => planes.push(plane),
+                                }
+                                continue;
+                            }
+                        }
+                        None if pending => return Err(PendingMask { key: mkey, index: n, planes }),
+                        None => {}
+                    }
+                    m
+                }
                 PointMask::Tones(local) => {
                     // Its statistics read the input at samples only. The last planes made
                     // (no later mask reads them over the padded region) are made over
@@ -1798,7 +1997,7 @@ impl Developer {
         let mut planes =
             if inner == Region::full(w, h) { planes } else { planes.iter().map(|q| q.crop(w, inner)).collect() };
         planes.extend(over_inner);
-        planes
+        Ok(planes)
     }
 
     /// A drawn mask over `plan`'s padded region: rasterised in the sensor frame at the
@@ -2415,6 +2614,22 @@ fn detail_pass(
 /// Identifies the output of `plan`'s detail step `i` (one computed elsewhere): the geometry
 /// stage's output it starts from, the render's frame and padded region, and the steps
 /// up to it (with their masks).
+/// Identifies a mask feathered whole (the `n`th of `key`'s masks) and its input.
+fn mask_key(key: &PointMasksKey, n: usize) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    format!("{:?} {:?} {:?} {:?} {}", key.geometry, key.steps, key.drawn, &key.masks[..=n], key.push).hash(&mut h);
+    h.finish()
+}
+
+/// Identifies [`Developer::mask_job_image`]'s image.
+fn image_key(gkey: &GeometryKey, plan: &Plan) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    format!("{gkey:?} {:?} {:?} {:?}", plan.frame, plan.padded, plan.steps).hash(&mut h);
+    h.finish()
+}
+
 fn step_key(gkey: &GeometryKey, plan: &Plan, i: usize) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();

@@ -578,6 +578,78 @@ impl GpuOverlay {
     }
 }
 
+/// A mask feathered whole to measure on the GPU (`Developer.nextMaskJob`,
+/// `develop/gpu/gpuPointPass.ts`'s `measureMask`): the steps before its instance over
+/// `Developer.maskJobImage`, and its selection there.
+#[wasm_bindgen]
+pub struct MaskJob {
+    inner: pipeline::MaskJob,
+}
+
+#[wasm_bindgen]
+impl MaskJob {
+    /// For `provideMask` (a u64, as a decimal string).
+    #[wasm_bindgen(getter)]
+    pub fn key(&self) -> String {
+        self.inner.key.to_string()
+    }
+
+    /// Changes with `Developer.maskJobImage` (and only then), as a decimal string.
+    #[wasm_bindgen(getter, js_name = imageKey)]
+    pub fn image_key(&self) -> String {
+        self.inner.image_key.to_string()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn width(&self) -> u32 {
+        self.inner.width as u32
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn height(&self) -> u32 {
+        self.inner.height as u32
+    }
+
+    /// The input's steps and the mask (`kind: 'mask'`), as JSON (an `OverlayDescription`),
+    /// with `guide`: whether feathering reads the guide, its `floor` and `grey`, and `luma`.
+    pub fn description(&self) -> String {
+        let mut d = self.inner.input.description();
+        let (floor, grey) = self.inner.guide_constants;
+        d["guide"] = serde_json::json!({
+            "read": self.inner.guide,
+            "floor": floor,
+            "grey": grey,
+            "luma": pipeline::color::LUMA_REC2020,
+        });
+        d.to_string()
+    }
+
+    /// A table the description names, as little-endian bytes.
+    pub fn table(&self, name: &str) -> Option<Vec<u8>> {
+        self.inner.input.table(name)
+    }
+
+    /// The ids of the planes the steps and the drawn part read, as a JSON array: the
+    /// order of `planes`.
+    #[wasm_bindgen(js_name = planeIds)]
+    pub fn plane_ids(&self) -> String {
+        serde_json::to_string(&self.inner.planes.iter().map(|q| &q.id).collect::<Vec<_>>()).expect("serialises")
+    }
+
+    /// Those planes, one after the other (`width × height` each).
+    pub fn planes(&self) -> Vec<f32> {
+        self.inner.planes.iter().flat_map(|q| q.alpha.iter().copied()).collect()
+    }
+
+    /// What the GPU must measure (`MaskJob::measure_on_cpu`): the values, then the guide
+    /// (empty when not read). For tests.
+    #[wasm_bindgen(js_name = measureOnCpu)]
+    pub fn measure_on_cpu(&self, dev: &Developer) -> Vec<f32> {
+        let measured = self.inner.measure_on_cpu(dev.inner.mask_job_image());
+        [measured.values, measured.guide].concat()
+    }
+}
+
 #[wasm_bindgen]
 pub struct RenderedImage {
     width: u32,
@@ -816,6 +888,41 @@ impl Developer {
             .inner
             .next_detail_job(&params, render_size(max_width, max_height, region)?, gpu)
             .map(|inner| DetailJob { inner: Some(inner) }))
+    }
+
+    /// The next mask feathered whole a render of these parameters (and region, as for
+    /// `render`) would measure, for the GPU (`Developer::next_mask_job`): after
+    /// `nextDetailJob`'s, which this computes the detail steps of. Undefined when there's
+    /// none left to measure, or the GPU can't run the steps before it.
+    #[wasm_bindgen(js_name = nextMaskJob)]
+    pub fn next_mask_job(
+        &mut self,
+        params_json: &str,
+        max_width: u32,
+        max_height: u32,
+        region: Option<Vec<u32>>,
+    ) -> Result<Option<MaskJob>, JsError> {
+        let params = EditParams::from_json(params_json).map_err(js_err)?;
+        let size = render_size(max_width, max_height, region)?;
+        Ok(self.inner.next_mask_job(&params, size).map(|inner| MaskJob { inner }))
+    }
+
+    /// What the last `MaskJob`'s input is computed from, interleaved linear RGB.
+    #[wasm_bindgen(js_name = maskJobImage)]
+    pub fn mask_job_image(&self) -> Vec<f32> {
+        self.inner.mask_job_image().pixels.iter().flatten().copied().collect()
+    }
+
+    /// A `MaskJob`'s mask, measured (one value a pixel), and the guide (one a pixel, or
+    /// empty when its description's `guide.read` is false), for the next render.
+    #[wasm_bindgen(js_name = provideMask)]
+    pub fn provide_mask(&mut self, key: &str, values: Vec<f32>, guide: Vec<f32>) -> Result<(), JsError> {
+        let key: u64 = key.parse().map_err(js_err)?;
+        if !guide.is_empty() && guide.len() != values.len() {
+            return Err(JsError::new("a guide value a pixel"));
+        }
+        self.inner.provide_mask(key, pipeline::MeasuredMask { values, guide });
+        Ok(())
     }
 
     /// Keep the outputs of the detail steps before the last (`Developer::keep_detail_steps`):

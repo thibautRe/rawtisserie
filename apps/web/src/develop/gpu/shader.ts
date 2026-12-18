@@ -16,6 +16,7 @@ import type {
   ColorPrimariesStep,
   ToneCurveStep,
   Description,
+  MaskInputDescription,
   MaskParts,
   BlendParts,
   OverlayDescription,
@@ -1724,4 +1725,57 @@ export function bindOverlay(ctx: BindContext, d: OverlayDescription, frame: numb
     gl.uniform1f(uniform('v_middleGrey'), o.middleGrey);
     gl.uniform3fv(uniform('v_luma'), f32(o.luma));
   }
+}
+
+// --- Masks feathered whole ---
+
+// pipeline.rs: Developer::point_masks' masks feathered whole, measured on the instance's
+// input (the steps before it, from the image of Developer::mask_job_image): the
+// selection (mask.rs MaskStage::eval, parametric) times the drawn part, and the guide
+// that feathering follows (mask.rs guide_values). The CPU feathers them.
+const MASK_INPUT = `
+uniform float g_floor;
+uniform float g_grey;
+uniform vec3 g_luma;
+`;
+
+/** What decides a mask measure's program: its input's steps. */
+export function maskInputProgramKey(d: MaskInputDescription): string {
+  return `mask input: ${programKey(d)}`;
+}
+
+/** The mask measure's fragment shader: the selection in red, the guide in green. */
+export function maskInputFragmentSource(d: MaskInputDescription): string {
+  const define = (s: Step) => (s.kind === 'toneCurve' && s.planes ? '#define $PLANES\n' : '');
+  const steps = d.steps
+    .map((s, i) => (define(s) + STEPS[s.kind].glsl + (s.mask ? MASK : '')).replaceAll('$', prefix(i)))
+    .join('');
+  const calls = d.steps.map((s, i) => `  c = ${prefix(i)}${s.mask ? 'masked' : 'apply'}(c);\n`).join('');
+  const mask = MASK_EVAL.replaceAll('$', 'v_');
+  return `${HEADER}${PLANES}${steps}${mask}${MASK_INPUT}
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  vec3 c = texelFetch(u_spatial, at, 0).rgb;
+${calls}  float drawn = v_mPlane >= 0 ? texelFetch(u_planes, ivec3(at, v_mPlane), 0).r
+    : v_mPlane == -1 ? 0.0 : 1.0;
+  float m = v_mEval(c, drawn);
+  float guide = log2_fast(max(dot3(c, g_luma), g_floor)) - g_grey;
+  outColor = vec4(m, guide, 0.0, 1.0);
+}
+`;
+}
+
+/** Set the uniforms and tables of a mask measure's program (in use). */
+export function bindMaskInput(ctx: BindContext, d: MaskInputDescription) {
+  const { gl, uniform } = ctx;
+  const masks = d.masks ? ctx.rows(d.masks, 'r32f') : 0;
+  d.steps.forEach((s, i) => {
+    (STEPS[s.kind] as StepKind<Step>).bind(ctx, prefix(i), s);
+    if (s.mask && s.blend) bindMask(ctx, prefix(i), s.mask, s.blend, masks);
+  });
+  gl.uniform1i(uniform('u_planes'), PLANES_UNIT);
+  bindMaskEval(ctx, 'v_', d.overlay.mask, d.overlay.tables ? ctx.rows(d.overlay.tables, 'r32f') : 0);
+  gl.uniform1f(uniform('g_floor'), d.guide.floor);
+  gl.uniform1f(uniform('g_grey'), d.guide.grey);
+  gl.uniform3fv(uniform('g_luma'), f32(d.guide.luma));
 }

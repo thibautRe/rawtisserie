@@ -1,12 +1,14 @@
 /**
  * The contrast equalizer, glow and film grain on the GPU (roadmap 2.8,
  * `src/develop/gpu/equalizer.ts`, `glow.ts` and `grain.ts`) against the CPU: their built-in presets and a few settings of our own
- * on the golden Sony ARW, at a fitted render's size and zoomed in.
+ * on the golden Sony ARW, at a fitted render's size and zoomed in. Masks feathered whole
+ * too, measured on the GPU (`GpuPointPass.measureMask`, WebGL) and feathered by the CPU.
  *
  *   npm run test:gpu-detail -w @rawtisserie/web
  *
  * On SwiftShader (Chromium's software Vulkan, what CI gets) renders must be the CPU's,
- * byte for byte. WEBGPU=gpu checks the machine's GPU instead, which may fuse
+ * byte for byte (masks feathered whole: a level off at most, where a mask's range reads
+ * the table entry beside the CPU's, at a few pixels in a thousand at most). WEBGPU=gpu checks the machine's GPU instead, which may fuse
  * multiply-adds: there, a level off at most (two where steps stack: an equalizer and two
  * glows; more under strong grain, which multiplies what's before it) in 0.1 % of the values. PERF_RAW picks the
  * file; DETAIL_SIZE the render's long side (smaller on SwiftShader, which is slow).
@@ -62,7 +64,7 @@ after(async () => {
   await server?.close();
 });
 
-test('the equalizer, glow and grain on the GPU render what the CPU does', (t) => {
+test('the equalizer, glow, grain and feathered masks on the GPU render what the CPU does', (t) => {
   t.diagnostic(`GPU: ${gpu}`);
   assert.ok(outcomes.length, 'no WebGPU');
   const failures: string[] = [];
@@ -71,8 +73,14 @@ test('the equalizer, glow and grain on the GPU render what the CPU does', (t) =>
       `${o.name} (${o.jobs.join(', ') || 'no job'}): ${o.differing} of ${o.pixels} values differ (by ${o.max} at most); ` +
         `render ${o.gpuMs.toFixed(0)} ms with the GPU, ${o.cpuMs.toFixed(0)} ms without`,
     );
-    if (swiftshader ? o.max !== 0 : o.max > (o.levels ?? 2) || o.differing > o.pixels / 1000)
+    if (o.masks)
+      t.diagnostic(
+        `  masks: ${o.masks.differing} of ${o.masks.values} measured values differ, by ${o.masks.max.toPrecision(2)} at most`,
+      );
+    if (swiftshader ? o.max > (o.swiftshaderLevels ?? 0) : o.max > (o.levels ?? 2) || o.differing > o.pixels / 1000)
       failures.push(`${o.name}: ${o.differing} values differ, by ${o.max} at most`);
+    if (o.masks && o.masks.differing > o.masks.values / 1000)
+      failures.push(`${o.name}: ${o.masks.differing} measured mask values differ`);
   }
   // Streaks and motion glows stay on the CPU; everything else ran on the GPU.
   for (const o of outcomes)

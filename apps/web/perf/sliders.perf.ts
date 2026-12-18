@@ -88,7 +88,35 @@ const SCENARIOS: Scenario[] = [
   },
   { name: '100 %: diffuse, under grain', slider: /^1st order/, minImageFps: 1, module: 'Diffuse or sharpen' },
   { name: 'straighten (geometry)', slider: /^Straighten/, minImageFps: 4, module: 'Geometry', setup: zoomOut },
+  // A mask feathered whole is measured on its instance's input, the point modules
+  // before it: with a GPU there, without one over the whole render on the CPU.
+  {
+    name: 'exposure over a feathered range mask',
+    slider: /^Exposure/,
+    minImageFps: 10,
+    setup: featheredRangeMask,
+  },
 ];
+
+/** A colour balance masked to a blue range, feathered along edges, pasted (appended). */
+async function featheredRangeMask(page: Page) {
+  await page.evaluate(() => {
+    const mask = { enabled: true, drawn: [], blue: [0.9, 1.4, 2.3, 2.8], feather: 60, edgeAware: true };
+    const module = {
+      label: null,
+      enabled: true,
+      kind: 'colorBalance',
+      mode: 'append',
+      params: { brilliance: [-0.5, 0, 0] },
+      mask,
+    };
+    const payload = { version: 9, modules: [module] };
+    sessionStorage.setItem('edit.clipboard', JSON.stringify({ payload, source: 'perf', copiedAt: Date.now() }));
+  });
+  await page.locator('canvas[data-image="edited"]').click();
+  await page.keyboard.press('ControlOrMeta+V');
+  await page.waitForTimeout(3000);
+}
 
 /** 100 % on the image's centre (a double click), and its render settled. */
 async function zoomIn(page: Page) {

@@ -353,6 +353,11 @@ impl GpuOverlay {
         d
     }
 
+    /// The instance's input from `img` (reading `planes`), as the shader computes it.
+    pub fn input_on_cpu(&self, img: &crate::image::Image, planes: &[crate::ops::mask::MaskPlane]) -> Vec<Rgb> {
+        self.input.ops.adjust_image(img, planes)
+    }
+
     /// A table the description names: the input's, `overlay.hues` (RGB f32, 360 rows) or
     /// `overlay.mask` (f32, `MaskStage::gpu_json`'s).
     pub fn table(&self, name: &str) -> Option<Vec<u8>> {

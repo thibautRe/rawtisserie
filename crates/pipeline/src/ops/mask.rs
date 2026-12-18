@@ -280,12 +280,28 @@ pub fn rasterize(drawn: &Drawn, frame: (usize, usize), clip: Region) -> Option<(
 /// size as `guide`, which steers edge-aware feathering), at `scale` (output pixels per
 /// full-resolution pixel), and clamp it to 0 … 1.
 pub fn feather(plane: &mut [f32], guide: &Image, feather: f32, edge_aware: bool, scale: f32) {
-    let (w, h) = (guide.width, guide.height);
+    let guide_values = || guide_values(guide);
+    feather_with(plane, (guide.width, guide.height), guide_values, feather, edge_aware, scale);
+}
+
+/// [`feather`] with the guide given as [`guide_values`] (asked for only when feathering
+/// is edge-aware), of a plane `size` big.
+pub fn feather_with(
+    plane: &mut [f32],
+    size: (usize, usize),
+    guide: impl FnOnce() -> Vec<f32>,
+    feather: f32,
+    edge_aware: bool,
+    scale: f32,
+) {
+    let (w, h) = size;
     debug_assert_eq!(plane.len(), w * h);
     let s = spread(feather, scale);
     if s > 0.0 && w > 0 && h > 0 {
         if edge_aware {
-            guided_filter(plane, guide, s.ceil() as usize);
+            let i = guide();
+            debug_assert_eq!(i.len(), w * h);
+            guided_filter(plane, &i, w, h, s.ceil() as usize);
         } else {
             filters::blur_plane(plane, w, h, s);
         }
@@ -293,16 +309,29 @@ pub fn feather(plane: &mut [f32], guide: &Image, feather: f32, edge_aware: bool,
     plane.iter_mut().for_each(|a| *a = a.clamp(0.0, 1.0));
 }
 
-/// He et al.'s guided filter of `p` (in place) by the log luminance of `guide`, with
-/// box windows of radius `r`: the output is locally an affine function of the guide,
-/// so it follows the image's edges and is smooth elsewhere.
-fn guided_filter(p: &mut [f32], guide: &Image, r: usize) {
-    let (w, h) = (guide.width, guide.height);
-    let floor = MIDDLE_GREY * (-12.0f32).exp2();
-    let grey = MIDDLE_GREY.log2();
-    // Centred on middle grey, which keeps the squares small for f32.
-    let i: Vec<f32> = guide.pixels.iter().map(|px| log2_fast(luminance(*px).max(floor)) - grey).collect();
-    let mean_i = box_mean(&i, w, h, r);
+/// Whether feathering by `feather` at `scale` reads a guide ([`guide_values`]).
+pub fn feather_reads_guide(feather: f32, edge_aware: bool, scale: f32) -> bool {
+    edge_aware && spread(feather, scale) > 0.0
+}
+
+/// What edge-aware feathering follows: the log luminance of each pixel, centred on
+/// middle grey (which keeps the squares small for f32), from below a floor:
+/// `log2_fast(max(luminance, floor)) - grey`, with `(floor, grey)` these (the GPU's too).
+pub fn guide_constants() -> (f32, f32) {
+    (MIDDLE_GREY * (-12.0f32).exp2(), MIDDLE_GREY.log2())
+}
+
+/// The guide of [`guide_constants`] for each pixel of `guide`.
+pub fn guide_values(guide: &Image) -> Vec<f32> {
+    let (floor, grey) = guide_constants();
+    guide.pixels.iter().map(|px| log2_fast(luminance(*px).max(floor)) - grey).collect()
+}
+
+/// He et al.'s guided filter of `p` (in place) by `i` (the guide's [`guide_values`]),
+/// with box windows of radius `r`: the output is locally an affine function of the
+/// guide, so it follows the image's edges and is smooth elsewhere.
+fn guided_filter(p: &mut [f32], i: &[f32], w: usize, h: usize, r: usize) {
+    let mean_i = box_mean(i, w, h, r);
     let mean_p = box_mean(p, w, h, r);
     let corr_ii = box_mean(&i.iter().map(|v| v * v).collect::<Vec<_>>(), w, h, r);
     let corr_ip = box_mean(&i.iter().zip(p.iter()).map(|(a, b)| a * b).collect::<Vec<_>>(), w, h, r);

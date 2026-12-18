@@ -583,6 +583,38 @@ the view and the later steps' reach would do, the GPU runs each step over it too
 grain drag simulates a tile per setting (~120 ms). Next: each step computed only over
 what the steps after it read.
 
+### Masks feathered whole on the GPU (2026-12-18)
+
+Reported: an exposure drag at ~400 ms a frame (Chrome; 500 in Firefox) with a colour
+balance masked to a blue range, feathered 60 px. Replaying the worker's loop on that
+photo and recipe in Node (`node --cpu-prof` on the wasm build), the frame's 209 ms were
+the mask's input: a range mask with a feather (`Mask::feathers_whole`) is measured on its
+instance's input over the whole render (`point_masks`), so the point modules before it
+ran there on one thread whenever one of them changed. Colour calibration and the first
+colour balance, each with a mixer, ~100 ms each; the feathering ~16 ms, the ranges ~3.
+Without the feather the mask is per pixel, in the point pass: on the GPU already.
+
+The GPU now measures it (`Developer::next_mask_job`, after the detail jobs): the steps
+before the instance and the selection times the drawn part (`GpuOverlay`'s description,
+as the mask overlay draws it), and the guide (`mask::guide_values`), into an RGBA32F
+target read back (`GpuPointPass.measureMask`); the CPU feathers it (`provide_mask`). The
+last call, which finds nothing left to measure, keeps the planes it made for the render.
+`MaskJob::measure_on_cpu` is the reference; `tests/gpu_detail_jobs.rs` requires the
+developer's own render from it, and `test:gpu-detail` the CPU's bytes from the GPU, but
+for a level off in a few values even on SwiftShader: the steps before give the CPU's
+bytes, not quite its floats, so at a few pixels in a thousand a range's table gives the
+entry beside the CPU's (0.008 off, before feathering).
+
+| exposure over a feathered range mask (`test:perf`, GPU, fit) | frame  | frames/s |
+| ------------------------------------------------------------ | ------ | -------- |
+| before                                                       | 127 ms | 7.5      |
+| after                                                        | 52 ms  | 18.3     |
+
+On the reported recipe the CPU's part went from 209 to ~34 ms in the Node replay. What's
+left there: the feathering's box filters (~13 ms; the guided filter's six means) and
+tones' statistics, whose samples go through both colour balances on the CPU (~15 ms).
+Both could go the same way; the readback costs ~5 ms, the copy into wasm ~2.5.
+
 ## How to measure
 
 - Native: `cargo run --release --example bench -- photo.ARW 2400`. It's noisy on a
