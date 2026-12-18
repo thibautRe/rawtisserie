@@ -398,10 +398,20 @@ test('the landing page: its ways in, its screenshots, and its demo developing a 
     }
   }
 
-  // The safe section's link and the footer's reach the FAQ.
+  // The safe section's link opens its question in the FAQ, folded until then, and scrolls to it.
   const faq = page.getByRole('heading', { name: 'Questions' });
+  const safe = page.getByRole('button', { name: 'How safe are my photos?' });
+  const answer = page.getByText('Your originals are stored with OVHcloud in Gravelines');
+  assert.equal(await safe.getAttribute('aria-expanded'), 'false');
   await page.getByRole('button', { name: 'How we keep your photos safe' }).click();
-  await page.waitForFunction((el) => Math.abs(el!.getBoundingClientRect().top - 56) < 120, await faq.elementHandle());
+  await answer.waitFor();
+  assert.equal(await safe.getAttribute('aria-expanded'), 'true');
+  await page.waitForFunction((el) => Math.abs(el!.getBoundingClientRect().top - 56) < 160, await safe.elementHandle());
+  if (shots) await page.screenshot({ path: `${shots}/landing-faq.png` });
+  // Another opens beside it, by its question.
+  await page.getByRole('button', { name: 'Does it work offline?' }).click();
+  await page.getByText('Yes, if you run RAWtisserie on your own computer').waitFor();
+  assert.equal(await safe.getAttribute('aria-expanded'), 'true');
   await page.getByRole('heading', { name: 'Who’s behind it' }).scrollIntoViewIfNeeded();
   if (shots) await page.screenshot({ path: `${shots}/landing-bottom.png` });
   await main.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));

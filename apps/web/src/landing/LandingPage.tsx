@@ -12,6 +12,7 @@
  * its own. Roomier than the app (a page to read, not a tool), in the app's fonts and colours.
  */
 import {
+  Accordion,
   Box,
   Button,
   Container,
@@ -84,7 +85,16 @@ export function LandingPage() {
   const scroller = useRef<HTMLDivElement>(null);
   /** A section, scrolled to inside the page's own scroller (the address keeps no hash: the router owns it). */
   const scrollTo = (id: string) => scroller.current?.querySelector(`#${id}`)?.scrollIntoView({ behavior: 'smooth' });
+  // The FAQ's open questions; a link to one opens it.
+  const [openFaq, setOpenFaq] = useState<string[]>([]);
   const toFaq = () => scrollTo(FAQ);
+  const toQuestion = (id: string) => {
+    setOpenFaq((open) => (open.includes(id) ? open : [...open, id]));
+    // Once it's open: where it is then.
+    requestAnimationFrame(() =>
+      scroller.current?.querySelector(`[data-faq="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    );
+  };
   // Speed edit's keys, as the visitor's keyboard labels them (`speedKeys.ts`).
   const [speedLayout] = useSpeedLayout();
   const key = (code: SpeedCode) => keyLabel(code, speedLayout);
@@ -289,7 +299,13 @@ export function LandingPage() {
           />
         }
       >
-        <ChakraLink as="button" onClick={toFaq} color="orange.fg" fontWeight="medium" alignSelf="start">
+        <ChakraLink
+          as="button"
+          onClick={() => toQuestion(SAFE_QUESTION)}
+          color="orange.fg"
+          fontWeight="medium"
+          alignSelf="start"
+        >
           How we keep your photos safe <ArrowRight size="1em" />
         </ChakraLink>
       </Section>
@@ -366,18 +382,39 @@ export function LandingPage() {
 
       {/* ── FAQ ───────────────────────────────────────────────────────────── */}
       <Section id={FAQ} band eyebrow="FAQ" title="Questions">
-        <SimpleGrid columns={{ base: 1, md: 2 }} columnGap="12" rowGap={{ base: '8', md: '10' }}>
-          {QUESTIONS.map(({ question, answer }) => (
-            <Stack key={question} gap="2">
-              <Heading as="h3" fontSize={{ base: 'md', md: 'lg' }} letterSpacing="-0.01em">
-                {question}
-              </Heading>
-              <Text color="fg.muted" lineHeight="1.6">
-                {answer}
-              </Text>
-            </Stack>
+        <Accordion.Root
+          multiple
+          variant="plain"
+          value={openFaq}
+          onValueChange={(e) => setOpenFaq(e.value)}
+          maxW="3xl"
+          borderTopWidth="1px"
+          borderColor="border.muted"
+        >
+          {QUESTIONS.map(({ id, question, answer }) => (
+            <Accordion.Item
+              key={id}
+              value={id}
+              data-faq={id}
+              borderBottomWidth="1px"
+              borderColor="border.muted"
+              // Clear of the sticky header when scrolled to.
+              scrollMarginTop="20"
+            >
+              <Accordion.ItemTrigger py="4" cursor="pointer" gap="4">
+                <Heading as="h3" flex="1" fontSize={{ base: 'md', md: 'lg' }} letterSpacing="-0.01em" textAlign="start">
+                  {question}
+                </Heading>
+                <Accordion.ItemIndicator color="fg.muted" />
+              </Accordion.ItemTrigger>
+              <Accordion.ItemContent>
+                <Accordion.ItemBody pt="0" pb="5" color="fg.muted" lineHeight="1.6">
+                  {answer}
+                </Accordion.ItemBody>
+              </Accordion.ItemContent>
+            </Accordion.Item>
           ))}
-        </SimpleGrid>
+        </Accordion.Root>
       </Section>
 
       <Footer onFaq={toFaq} />
@@ -385,40 +422,50 @@ export function LandingPage() {
   );
 }
 
-/** The FAQ: safety first. Every answer says what rawtisserie.com does today. */
-const QUESTIONS: readonly { question: string; answer: ReactNode }[] = [
+/** The FAQ question the Safe section links to. */
+const SAFE_QUESTION = 'safe';
+
+/** The FAQ: safety first. Every answer says what rawtisserie.com does today. `id`: the accordion's, and what links find it by (`data-faq`). */
+const QUESTIONS: readonly { id: string; question: string; answer: ReactNode }[] = [
   {
+    id: SAFE_QUESTION,
     question: 'How safe are my photos?',
     answer:
       'Your originals are stored with OVHcloud in Gravelines, France. Each one is also copied within minutes to an archive in Paris, in another region, which the server itself can’t write to or delete from. The database, with your edits, tags and collections, is backed up and copied to Paris too.',
   },
   {
+    id: 'what-if-ovh-catches-fire-again',
     question: 'What if OVH catches fire again?',
     answer:
       'Your photos would come back. The archive in Paris is a long way from Gravelines, and the server can’t write to it or delete from it. If the Gravelines data centre were lost, your photos, and your edits up to the last day, would come back from Paris.',
   },
   {
+    id: 'why-should-i-trust-you-with-them',
     question: 'Why should I trust you with them?',
     answer:
       'Because mine are there too. I built RAWtisserie for my own photos, and my most important memories live in it. Keeping them safe isn’t a line in a policy for me: it’s the reason the project exists.',
   },
   {
+    id: 'what-does-decentralised-mean-here',
     question: 'What does “decentralised” mean here?',
     answer:
       'That rawtisserie.com is one place to keep your library, not the only one. RAWtisserie is open source, so anyone can run an instance of it, and instances send photos to each other: a selection, or a whole library with its edits, history, tags, presets and LUTs. If you ever want to leave, you take everything with you, to a server of your own or someone else’s.',
   },
   {
+    id: 'is-it-really-as-fast-as-a-native-app',
     question: 'Is it really as fast as a native app?',
     answer:
       'The developer’s pipeline is Rust, compiled to WebAssembly, and what moves as you drag a slider runs on your graphics card through WebGL and WebGPU. On a recent laptop, a frame of tone and colour takes a couple of milliseconds, so sliders follow at your screen’s frame rate. The demo above shows each frame’s time on your own machine.',
   },
   {
+    id: 'are-my-original-files-ever-changed',
     question: 'Are my original files ever changed?',
     answer:
       'Never. Edits are recipes kept beside the original, with their whole history. You can always go back to the file as your camera wrote it.',
   },
-  { question: 'Are my photos used to train AI?', answer: 'No.' },
+  { id: 'are-my-photos-used-to-train-ai', question: 'Are my photos used to train AI?', answer: 'No.' },
   {
+    id: 'which-cameras-are-supported',
     question: 'Which cameras are supported?',
     answer: (
       <>
@@ -432,26 +479,31 @@ const QUESTIONS: readonly { question: string; answer: ReactNode }[] = [
     ),
   },
   {
+    id: 'do-i-have-to-upload-huge-raw-files-over',
     question: 'Do I have to upload huge RAW files over my connection?',
     answer:
       'Once, at import, and uploads resume if they’re interrupted. After that, fast mode opens a light copy of a few MB in about 3 seconds, from any device. The full file is fetched only when you need it, for exports or raw denoise.',
   },
   {
+    id: 'i-edit-in-darktable-or-ansel-can-i-bring',
     question: 'I edit in darktable or Ansel. Can I bring my edits?',
     answer:
       'Your darktable and Ansel sidecars are read at import, and their edits come along as a starting point. Each photo gets a report of the modules that came along, fully or approximately, and of those that were dropped. The programs differ, so it’s never the exact same image.',
   },
   {
+    id: 'is-it-safe-to-let-an-ai-assistant-into-m',
     question: 'Is it safe to let an AI assistant into my library?',
     answer:
       'It goes through the same safeguards as you. Every edit lands in the history, where you can undo it. Deleted photos go to the trash, labelled with the assistant’s name, and only you can empty it. Originals are never changed. You can disconnect it at any time from Settings.',
   },
   {
+    id: 'how-much-will-it-cost',
     question: 'How much will it cost?',
     answer:
       'The developer is free. The library will be priced by the storage you use, not by features or seats. Prices aren’t set yet: beta testers will hear first. Running your own instance is free.',
   },
   {
+    id: 'does-it-work-offline',
     question: 'Does it work offline?',
     answer:
       'Yes, if you run RAWtisserie on your own computer. On a poor connection, like airport wifi, run it locally: import your SD card, cull and develop your photos, then send them to the cloud when you’re back online.',
