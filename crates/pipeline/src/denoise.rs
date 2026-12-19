@@ -25,6 +25,8 @@ use crate::decode::{Layout, RawPhoto};
 use crate::image::Region;
 use crate::nn::{self, FUSION_COARSEST, FUSION_FINEST, Model};
 
+pub mod kept;
+
 /// Side of the grid's tiles, in photosites: a multiple of every model's alignment
 /// (192 for the multiscale ones). Each is denoised with a margin on every side
 /// ([`margin`]): 1536 makes that 1.56× the work (768 made it 2.25×), for a peak of about

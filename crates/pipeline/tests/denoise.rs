@@ -116,3 +116,83 @@ fn denoised_photo_replaces_the_original_once_every_tile_is_in() {
     reopened.load_denoise_model(MODEL, &bytes).unwrap();
     assert_eq!(reopened.denoise_status(&half), DenoiseStatus::Pending { done: 0, total });
 }
+
+#[test]
+fn kept_denoise_opens_with_the_raw_file_at_any_strength() {
+    let Some(path) = model_path() else { return eprintln!("no model (scripts/fetch-nn-fixtures.sh): skipped") };
+    let bytes = std::fs::read(path).unwrap();
+    let model = Model::from_bytes(&bytes).unwrap();
+    let raw = raw();
+    let mut dev = Developer::from_bytes(&raw).unwrap();
+    dev.load_denoise_model(MODEL, &bytes).unwrap();
+    let full = recipe(&dev, 1.0);
+    let (w, h) = (dev.photo().width as u32, dev.photo().height as u32);
+    let size =
+        RenderSize::fit(w, h).with_region(Region { x: w as usize / 2, y: h as usize / 2, width: 400, height: 300 });
+    assert!(dev.kept_denoise(&full).is_none(), "nothing denoised yet");
+    denoise_all(&mut dev, &full, &model);
+    let (key, file) = dev.kept_denoise(&full).unwrap();
+    assert!(key.starts_with(MODEL) && !key.contains("/s"), "{key}");
+    // A fraction of the 2 bytes a photosite the denoised photo is in 16-bit floats.
+    let photosites = (w * h) as f64;
+    let per = file.len() as f64 / photosites;
+    assert!(per < 0.6, "{per:.2} bytes a photosite");
+    eprintln!("Bayer: {per:.2} B/px");
+    assert_eq!(denoise::kept::key(&file).unwrap(), key);
+
+    // Opened elsewhere, with the RAW file and no model: ready at any strength, rendering
+    // as the developer that denoised it does (quantised at σ/2: a fraction of a level).
+    let mut other = Developer::from_bytes(&raw).unwrap();
+    assert_eq!(other.provide_kept_denoise(&file).unwrap(), key);
+    for strength in [1.0, 0.5] {
+        let p = recipe(&dev, strength);
+        assert_eq!(other.denoise_status(&p), DenoiseStatus::Ready, "strength {strength}");
+        let d = diff(&other.render(&p, size, Quality::Final), &dev.render(&p, size, Quality::Final));
+        eprintln!("strength {strength}: renders differ by {d:.3}");
+        assert!(d < 0.4, "strength {strength}: renders differ by {d}");
+    }
+    // Other settings are another key: denoised again.
+    let mut louder = recipe(&dev, 1.0);
+    for m in &mut louder.modules {
+        if let rawtisserie_pipeline::params::Module::RawDenoise(p) = &mut m.module {
+            p.noise_level = 1.5;
+        }
+    }
+    assert!(matches!(other.denoise_status(&louder), DenoiseStatus::NeedsModel(_)));
+
+    // Damaged, cut or another photo's: an error, never a panic.
+    let mut damaged = file.clone();
+    let at = damaged.len() / 2;
+    damaged[at] ^= 0x10;
+    assert!(Developer::from_bytes(&raw).unwrap().provide_kept_denoise(&damaged).is_err());
+    assert!(Developer::from_bytes(&raw).unwrap().provide_kept_denoise(&file[..file.len() - 1]).is_err());
+    let nikon = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/raws/nikon-z6.nef")).unwrap();
+    assert!(Developer::from_bytes(&nikon).unwrap().provide_kept_denoise(&file).is_err());
+}
+
+#[test]
+fn kept_denoise_of_an_x_trans_photo() {
+    let Some(path) = model_path() else { return eprintln!("no model (scripts/fetch-nn-fixtures.sh): skipped") };
+    let bytes = std::fs::read(path).unwrap();
+    let model = Model::from_bytes(&bytes).unwrap();
+    let raw =
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/raws/fujifilm-x-t30.raf")).unwrap();
+    let mut dev = Developer::from_bytes(&raw).unwrap();
+    dev.load_denoise_model(MODEL, &bytes).unwrap();
+    let full = recipe(&dev, 1.0);
+    denoise_all(&mut dev, &full, &model);
+    let t = std::time::Instant::now();
+    let (key, file) = dev.kept_denoise(&full).unwrap();
+    let encode = t.elapsed();
+    let (w, h) = (dev.photo().width as u32, dev.photo().height as u32);
+    let per = file.len() as f64 / (w * h) as f64;
+    assert!(per < 0.8, "{per:.2} bytes a photosite");
+    let mut other = Developer::from_bytes(&raw).unwrap();
+    let t = std::time::Instant::now();
+    assert_eq!(other.provide_kept_denoise(&file).unwrap(), key);
+    eprintln!("X-Trans: {per:.2} B/px, encoded in {encode:?}, decoded in {:?}", t.elapsed());
+    let size =
+        RenderSize::fit(w, h).with_region(Region { x: w as usize / 2, y: h as usize / 2, width: 400, height: 300 });
+    let d = diff(&other.render(&full, size, Quality::Final), &dev.render(&full, size, Quality::Final));
+    assert!(d < 0.4, "renders differ by {d}");
+}

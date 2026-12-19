@@ -51,15 +51,20 @@ impl DenoiseKey {
 
     /// A string naming the key and `strength`: what a stored denoised photo is for.
     pub fn name(&self, strength: f32) -> String {
+        format!("{}/s{}", self.stem(), strength.to_bits())
+    }
+
+    /// A string naming the key alone: what a kept file is for (roadmap 3.12), whatever
+    /// the strength.
+    pub fn stem(&self) -> String {
         let c = &self.conditioning;
         format!(
-            "{}/n{}/r{}g{}b{}/s{}",
+            "{}/n{}/r{}g{}b{}",
             self.model.id(),
             c.noise_level.to_bits(),
             c.corrections[0].to_bits(),
             c.corrections[1].to_bits(),
             c.corrections[2].to_bits(),
-            strength.to_bits()
         )
     }
 
@@ -245,6 +250,46 @@ impl Developer {
         }
     }
 
+    /// The recipe's raw denoise as a kept file (roadmap 3.12, [`denoise::kept`]), once
+    /// every tile is in and the developer has the RAW file: its key ([`DenoiseKey::stem`])
+    /// and bytes.
+    pub fn kept_denoise(&self, params: &EditParams) -> Option<(String, Vec<u8>)> {
+        let (key, _) = DenoiseKey::of(params)?;
+        let d = &self.denoising;
+        let (run, original) = (d.run.as_ref()?, d.original.as_ref()?);
+        if run.key != key || run.tiles.len() != run.total {
+            return None;
+        }
+        let tiles: Vec<(Region, &[f32])> = run.tiles.values().map(|(r, v)| (*r, v.as_slice())).collect();
+        let stem = key.stem();
+        Some((stem.clone(), denoise::kept::encode(original, &run.profile, &stem, &tiles)?))
+    }
+
+    /// Takes in a kept file of this photo (roadmap 3.12): its tiles, as if denoised here,
+    /// so a recipe with its key is ready at any strength. Needs the RAW file. Answers the
+    /// file's key ([`DenoiseKey::stem`]).
+    pub fn provide_kept_denoise(&mut self, bytes: &[u8]) -> Result<String> {
+        let bad = |why: &str| crate::Error::Decode(format!("kept denoise: {why}"));
+        let original = Rc::clone(self.denoising.original.as_ref().ok_or_else(|| bad("no RAW file"))?);
+        let kept = denoise::kept::decode(&original, bytes)?;
+        let key = parse_stem(&kept.key).ok_or_else(|| bad("no key"))?;
+        let m = &original.metadata;
+        let total = kept.tiles.len();
+        let tiles = kept.tiles.into_iter().map(|(r, v)| ((r.x, r.y), (r, v))).collect();
+        self.denoising.run = Some(Run {
+            key,
+            profile: denoise::noise_profile(m.make.as_deref(), m.model.as_deref(), m.iso),
+            total,
+            tiles,
+            in_flight: HashSet::new(),
+        });
+        // A blend of other tiles is stale now.
+        if self.denoising.ready.as_ref().is_some_and(|(k, _, _)| *k == key) {
+            self.denoising.ready = None;
+        }
+        Ok(kept.key)
+    }
+
     /// The denoised photo renders use, as a file to keep ([`from_denoised_file`](Self::from_denoised_file)),
     /// once the recipe's raw denoise is ready.
     pub fn denoised_file(&mut self, params: &EditParams) -> Option<Vec<u8>> {
@@ -319,19 +364,25 @@ fn blend(original: &RawPhoto, run: &Run, strength: f32) -> RawPhoto {
 
 /// The key and strength in a [`DenoiseKey::name`].
 fn parse_name(name: &str) -> Option<(DenoiseKey, f32)> {
-    let mut parts = name.split('/');
+    let (stem, strength) = name.rsplit_once('/')?;
+    let strength = strength.strip_prefix('s')?.parse::<u32>().ok()?;
+    Some((parse_stem(stem)?, f32::from_bits(strength)))
+}
+
+/// The key in a [`DenoiseKey::stem`].
+fn parse_stem(stem: &str) -> Option<DenoiseKey> {
+    let mut parts = stem.split('/');
     let id = parts.next()?;
     let noise = parts.next()?.strip_prefix('n')?.parse::<u32>().ok()?;
     let rgb = parts.next()?.strip_prefix('r')?;
     let (r, rest) = rgb.split_once('g')?;
     let (g, b) = rest.split_once('b')?;
-    let strength = parts.next()?.strip_prefix('s')?.parse::<u32>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
     let model = parse_model_id(id)?;
     let corrections = [r.parse::<u32>().ok()?, g.parse::<u32>().ok()?, b.parse::<u32>().ok()?].map(f32::from_bits);
-    Some((
-        DenoiseKey { model, conditioning: Conditioning { noise_level: f32::from_bits(noise), corrections } },
-        f32::from_bits(strength),
-    ))
+    Some(DenoiseKey { model, conditioning: Conditioning { noise_level: f32::from_bits(noise), corrections } })
 }
 
 fn parse_model_id(id: &str) -> Option<DenoiseModel> {

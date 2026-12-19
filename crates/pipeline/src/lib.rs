@@ -34,6 +34,7 @@ pub mod ops;
 pub mod output;
 pub mod params;
 pub mod pipeline;
+pub mod rans;
 pub mod rcd;
 pub mod shapes;
 
