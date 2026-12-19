@@ -147,14 +147,14 @@ export const originalByHashAt =
   (sha256: string): Promise<ArrayBuffer | null> =>
     fetchOriginal(`${base}/originals/${encodeURIComponent(sha256)}`).catch(() => null);
 
-/** Where a denoised photo of `url` named `key` (`denoiseKeyName`) is kept in the cache. */
+/** Where a kept raw denoise of `url` named `key` (`denoiseKeyName`) is in the cache. */
 function denoisedUrl(url: string, key: string): string {
   const u = new URL(url, location.href);
   u.searchParams.set('denoised', key);
   return u.href;
 }
 
-/** The original `url` a cache entry is for (itself, or the one it's a denoised photo of). */
+/** The original `url` a cache entry is for (itself, or the one it's a kept denoise of). */
 function originalOf(entry: string): string {
   const u = new URL(entry);
   u.searchParams.delete('denoised');
@@ -162,8 +162,8 @@ function originalOf(entry: string): string {
 }
 
 /**
- * A denoised photo of the original at `url` (roadmap 3.5), kept by `keepDenoised`,
- * or null. It opens without the RAW file.
+ * The raw denoise of the original at `url` kept by `keepDenoised` (roadmap 3.12), or
+ * null. It's read with the RAW file.
  */
 export async function fetchDenoised(url: string, key: string): Promise<ArrayBuffer | null> {
   const name = user && available() ? cacheName(user) : null;
@@ -181,9 +181,8 @@ export async function fetchDenoised(url: string, key: string): Promise<ArrayBuff
 }
 
 /**
- * Keep a denoised photo of the original at `url` in its place: the RAW file and other
- * denoised photos of it go (a recipe that needs them downloads the original again).
- * Counted in the same budget.
+ * Keep the raw denoise of the original at `url` (roadmap 3.12), beside it: others kept
+ * of it go (one per photo, as on the server). Counted in the same budget.
  */
 export function keepDenoised(url: string, key: string, file: ArrayBuffer) {
   const name = user && available() ? cacheName(user) : null;
@@ -194,7 +193,9 @@ export function keepDenoised(url: string, key: string, file: ArrayBuffer) {
     const cache = await caches.open(name);
     await cache.put(entry, new Response(file, { headers: { 'content-length': String(file.byteLength) } }));
     touch(entry);
-    const others = (await cache.keys()).filter((r) => r.url !== entry && originalOf(r.url) === original);
+    const others = (await cache.keys()).filter(
+      (r) => r.url !== entry && r.url !== original && originalOf(r.url) === original,
+    );
     await Promise.all(others.map((r) => cache.delete(r)));
     await trim(cache);
   })().catch(() => {});

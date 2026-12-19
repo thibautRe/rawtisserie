@@ -56,7 +56,7 @@ export function DenoiseState({
         status.download === undefined ? undefined : `${Math.round(status.download * 100)} %`,
       ),
     );
-  else if (status?.state === 'needsOriginal') lines.push(working('Downloading the RAW file…'));
+  else if (status?.looking) lines.push(working('Looking for a denoised copy kept from before…'));
   else if (status?.state === 'unsupported') lines.push("This photo's sensor can't be denoised (not Bayer or X-Trans).");
   else if (status?.state === 'needsHighRes')
     lines.push(

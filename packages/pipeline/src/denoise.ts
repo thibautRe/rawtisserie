@@ -31,16 +31,16 @@ const f32Bits = (v: number) => {
 };
 
 /**
- * What a denoised photo for this recipe is named by: the model, the σ map's
- * corrections and the strength, as `f32` bits. Null without raw denoise. Mirrors
- * `DenoiseKey::name`.
+ * What a kept raw denoise for this recipe is named by (roadmap 3.12): the model and the
+ * σ map's corrections, as `f32` bits; not the strength (a kept file gives any). Null
+ * without raw denoise. Mirrors `DenoiseKey::stem`.
  */
 export function denoiseKeyName(params: EditParams): string | null {
   const m = activeDenoise(params);
   if (!m) return null;
   const p = m.params;
   const [r, g, b] = p.corrections.map(f32Bits);
-  return `${denoiseModelId(p.model)}/n${f32Bits(p.noiseLevel)}/r${r}g${g}b${b}/s${f32Bits(Math.min(1, p.strength))}`;
+  return `${denoiseModelId(p.model)}/n${f32Bits(p.noiseLevel)}/r${r}g${g}b${b}`;
 }
 
 /** Whether a newer model version than `model`'s exists. */

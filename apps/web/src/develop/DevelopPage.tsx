@@ -2,7 +2,6 @@ import { Box, Button, Card, Center, Flex, Grid, Image, Progress, Spinner, Stack,
 import {
   AUTO_RECIPE_LABEL,
   type PhotoMetadata,
-  denoiseKeyName,
   normalizeEditParams,
   originalRecipe,
   startingHistory,
@@ -123,7 +122,7 @@ export function LocalDevelopPage() {
     setLoaded(null);
     setError(null);
     // Nothing kept for local files: their denoising runs again each time they're opened.
-    backend.setDenoiseSource({ model: fetchDenoiseModel, original: () => file.arrayBuffer() });
+    backend.setDenoiseSource({ model: fetchDenoiseModel });
     file
       .arrayBuffer()
       .then((bytes) => backend.load(bytes))
@@ -530,16 +529,11 @@ function LibraryDeveloper({ id }: { id: string }) {
   const fastChoice = useRef({ phone, fastUrl: photo?.fastUrl ?? null, fileSize: photo?.fileSize ?? 0 });
   fastChoice.current = { phone, fastUrl: photo?.fastUrl ?? null, fileSize: photo?.fileSize ?? 0 };
 
-  // The recipe the photo opens with: its denoised photo, if one is kept, opens instead of the RAW file.
-  const openingKey = photo?.editParams ? denoiseKeyName(normalizeEditParams(photo.editParams)) : null;
-  const opening = useRef(openingKey);
-  opening.current = openingKey;
-
   useEffect(() => {
     if (!backend || !originalUrl) return;
     backend.setDenoiseSource({
       model: fetchDenoiseModel,
-      original: () => fetchOriginal(originalUrl),
+      kept: (key) => fetchDenoised(originalUrl, key),
       keep: (key, file) => keepDenoised(originalUrl, key, file),
     });
   }, [backend, originalUrl]);
@@ -563,15 +557,9 @@ function LibraryDeveloper({ id }: { id: string }) {
     setFastLoad(null);
     const at = (loading: PhotoLoading) => !signal.aborted && setPhase({ url: originalUrl, loading });
     at({ state: 'downloading', progress: 0 });
-    const key = opening.current;
-    (key ? fetchDenoised(originalUrl, key) : Promise.resolve(null))
-      .then(async (denoised) => {
+    Promise.resolve()
+      .then(async () => {
         live();
-        if (denoised) {
-          blendFast(false);
-          at({ state: 'decoding', progress: 1 });
-          return backend.loadDenoised(denoised);
-        }
         const { phone, fastUrl, fileSize } = fastChoice.current;
         const choice = chooseOpening({
           preference: fastModePreference(),

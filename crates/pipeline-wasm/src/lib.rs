@@ -241,12 +241,13 @@ pub fn diffuse_gpu(params_json: &str, scale: f32) -> Result<String, JsError> {
     Ok(serde_json::to_string(&pipeline::ops::diffuse::DiffuseOp::new(&params, scale).gpu()).expect("serialises"))
 }
 
-/// What a stored denoised photo for this recipe is named by (`DenoiseKey::name`), or
-/// undefined without raw denoise. For the TS tests (`denoiseKeyName` mirrors it).
+/// What a kept raw denoise for this recipe is named by (`DenoiseKey::stem`: any
+/// strength), or undefined without raw denoise. For the TS tests (`denoiseKeyName`
+/// mirrors it).
 #[wasm_bindgen(js_name = denoiseKeyName)]
 pub fn denoise_key_name(params_json: &str) -> Result<Option<String>, JsError> {
     let params = EditParams::from_json(params_json).map_err(js_err)?;
-    Ok(pipeline::pipeline::DenoiseKey::of(&params).map(|(k, s)| k.name(s)))
+    Ok(pipeline::pipeline::DenoiseKey::of(&params).map(|(k, _)| k.stem()))
 }
 
 /// A raw denoise model, loaded once in a denoise worker: runs the tiles the pipeline
@@ -1352,26 +1353,6 @@ impl Developer {
         serde_json::to_string(&self.inner.fit_perspective(&params, &lines, mode)).map_err(js_err)
     }
 
-    /// Free the cached demosaiced image (it is rebuilt on the next render).
-    /// A developer for a denoised photo kept by `denoisedFile`, without its RAW file.
-    #[wasm_bindgen(js_name = fromDenoisedFile)]
-    pub fn from_denoised_file(bytes: &[u8]) -> Result<Developer, JsError> {
-        let (_, inner) = pipeline::Developer::from_denoised_file(bytes).map_err(js_err)?;
-        Ok(Self { inner, thumbnails: None, thumbnail_luts: Default::default() })
-    }
-
-    /// The RAW file, for a developer opened from a denoised file whose recipe changed.
-    #[wasm_bindgen(js_name = setOriginal)]
-    pub fn set_original(&mut self, bytes: &[u8]) -> Result<(), JsError> {
-        self.inner.set_original(bytes).map_err(js_err)
-    }
-
-    /// Whether it has the RAW file's samples (not only a denoised file's).
-    #[wasm_bindgen(js_name = hasOriginal)]
-    pub fn has_original(&self) -> bool {
-        self.inner.has_original()
-    }
-
     #[wasm_bindgen(js_name = loadDenoiseModel)]
     pub fn load_denoise_model(&mut self, id: &str, bytes: &[u8]) -> Result<(), JsError> {
         self.inner.load_denoise_model(id, bytes).map_err(js_err)
@@ -1383,7 +1364,7 @@ impl Developer {
     }
 
     /// Where the recipe's raw denoise stands, as JSON: `{ "state": "off" | "unsupported"
-    /// | "needsModel" | "needsOriginal" | "pending" | "ready", "model"?, "done"?, "total"? }`,
+    /// | "needsModel" | "pending" | "ready", "model"?, "done"?, "total"? }`,
     /// plus `profileMatched` (whether the camera has a noise profile).
     #[wasm_bindgen(js_name = denoiseStatus)]
     pub fn denoise_status(&self, params_json: &str) -> Result<String, JsError> {
@@ -1395,7 +1376,6 @@ impl Developer {
             S::Off => serde_json::json!({ "state": "off" }),
             S::Unsupported => serde_json::json!({ "state": "unsupported" }),
             S::NeedsModel(model) => serde_json::json!({ "state": "needsModel", "model": model }),
-            S::NeedsOriginal => serde_json::json!({ "state": "needsOriginal" }),
             S::Pending { done, total } => serde_json::json!({ "state": "pending", "done": done, "total": total }),
             S::Ready => serde_json::json!({ "state": "ready" }),
         };
@@ -1439,13 +1419,22 @@ impl Developer {
         Ok(())
     }
 
-    /// The denoised photo as a file to keep, once the recipe's raw denoise is ready.
-    #[wasm_bindgen(js_name = denoisedFile)]
-    pub fn denoised_file(&mut self, params_json: &str) -> Result<Option<Vec<u8>>, JsError> {
+    /// The recipe's raw denoise as a file to keep (roadmap 3.12), named by
+    /// `denoiseKeyName`, once every tile is in.
+    #[wasm_bindgen(js_name = keptDenoise)]
+    pub fn kept_denoise(&self, params_json: &str) -> Result<Option<Vec<u8>>, JsError> {
         let params = EditParams::from_json(params_json).map_err(js_err)?;
-        Ok(self.inner.denoised_file(&params))
+        Ok(self.inner.kept_denoise(&params).map(|(_, bytes)| bytes))
     }
 
+    /// Takes in a kept raw denoise of this photo (`keptDenoise`'s): a recipe with its
+    /// key is ready at any strength. Returns its key.
+    #[wasm_bindgen(js_name = provideKeptDenoise)]
+    pub fn provide_kept_denoise(&mut self, bytes: &[u8]) -> Result<String, JsError> {
+        self.inner.provide_kept_denoise(bytes).map_err(js_err)
+    }
+
+    /// Free the cached demosaiced image (it is rebuilt on the next render).
     #[wasm_bindgen(js_name = releaseCache)]
     pub fn release_cache(&mut self) {
         self.inner.release_cache();

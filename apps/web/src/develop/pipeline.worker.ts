@@ -407,7 +407,13 @@ const denoise = {
   /** Models it couldn't send. */
   unavailable: new Set<string>(),
   asked: new Set<string>(),
-  askedOriginal: false,
+  /**
+   * Kept raw denoise (roadmap 3.12): keys already asked of the page (`needKept`), and
+   * the asks it hasn't answered yet, by key: no tile or model for them meanwhile.
+   */
+  keptAsked: new Set<string>(),
+  keptWaiting: new Map<string, number>(),
+  nextAsk: 1,
   /** Bumped by every photo loaded: results for an earlier one are dropped. */
   generation: 0,
   inFlight: 0,
@@ -432,7 +438,8 @@ function resetDenoise() {
   denoise.generation++;
   denoise.results = [];
   denoise.asked.clear();
-  denoise.askedOriginal = false;
+  denoise.keptAsked.clear();
+  denoise.keptWaiting.clear();
   denoise.told = '';
   denoise.kept = null;
 }
@@ -464,7 +471,18 @@ function pumpDenoise(): DenoiseStatus | null {
     if (r.generation === denoise.generation) dev.provideDenoiseTile(r.key, r.core, r.values ?? undefined);
   }
   let status = JSON.parse(dev.denoiseStatus(json)) as DenoiseStatus;
-  if (status.state === 'needsModel' && status.model) {
+  // Not ready: the page may have it kept (roadmap 3.12). Asked first, once per key;
+  // nothing is denoised or downloaded for it until it answers.
+  const keyName = denoiseKeyName(params);
+  if (keyName && (status.state === 'needsModel' || status.state === 'pending') && !denoise.keptAsked.has(keyName)) {
+    const ask = denoise.nextAsk++;
+    denoise.keptAsked.add(keyName);
+    denoise.keptWaiting.set(keyName, ask);
+    tell({ kind: 'needKept', key: keyName, ask });
+  }
+  const waiting = !!keyName && denoise.keptWaiting.has(keyName);
+  if (waiting) status = { state: 'pending', looking: true, profileMatched: status.profileMatched };
+  else if (status.state === 'needsModel' && status.model) {
     const bytes = denoise.models.get(status.model);
     if (bytes) {
       dev.loadDenoiseModel(status.model, bytes);
@@ -476,14 +494,10 @@ function pumpDenoise(): DenoiseStatus | null {
       tell({ kind: 'needModel', model: status.model });
     }
   }
-  if (status.state === 'needsOriginal' && !denoise.askedOriginal) {
-    denoise.askedOriginal = true;
-    tell({ kind: 'needOriginal' });
-  }
   const paused = denoise.pausedUntil - performance.now();
   if (status.state === 'pending' && denoisePool && (denoisePool.gpuWorks || !denoisePool.gpu))
     status = { ...status, device: denoisePool.gpuWorks ? 'gpu' : 'cpu' };
-  const work = status.state === 'pending';
+  const work = status.state === 'pending' && !waiting;
   if (work && denoisePool && paused > 0) scheduleDenoise(paused);
   else if (work && denoisePool) {
     const pool = denoisePool;
@@ -521,16 +535,11 @@ function pumpDenoise(): DenoiseStatus | null {
     denoise.told = told;
     tell({ kind: 'status', status });
   }
-  // Computed here (not opened from a kept file): the page keeps it.
-  if (status.state === 'ready' && dev.hasOriginal()) {
-    const key = denoiseKeyName(params);
-    if (key && key !== denoise.kept) {
-      const file = dev.denoisedFile(json);
-      if (file) {
-        denoise.kept = key;
-        tell({ kind: 'denoised', key, file: file.buffer as ArrayBuffer }, [file.buffer as ArrayBuffer]);
-      }
-    }
+  // Denoised here (not taken in from a kept file): the page keeps it.
+  if (status.state === 'ready' && keyName && keyName !== denoise.kept) {
+    denoise.kept = keyName;
+    const file = dev.keptDenoise(json);
+    if (file) tell({ kind: 'denoised', key: keyName, file: file.buffer as ArrayBuffer }, [file.buffer as ArrayBuffer]);
   }
   return status;
 }
@@ -674,7 +683,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
   // Answers to what the worker asked for, which a message in progress (an export) may
   // be waiting on: taken in at once.
-  if (msg.type === 'denoiseModel' || msg.type === 'setOriginal') return void receive(msg);
+  if (msg.type === 'denoiseModel' || msg.type === 'keptDenoise') return void receive(msg);
   if (msg.type === 'pointer' || msg.type === 'pins') {
     if (msg.type === 'pointer') [picker.at, picker.zoomed] = [msg.at, msg.zoomed];
     else picker.pins = msg.pins;
@@ -684,15 +693,29 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   void run();
 };
 
-async function receive(msg: Extract<WorkerRequest, { type: 'denoiseModel' | 'setOriginal' }>) {
+async function receive(msg: Extract<WorkerRequest, { type: 'denoiseModel' | 'keptDenoise' }>) {
   try {
     await ready;
     if (msg.type === 'denoiseModel') {
       if (msg.bytes) denoise.models.set(msg.model, new Uint8Array(msg.bytes));
       else denoise.unavailable.add(msg.model);
     } else {
-      developer?.setOriginal(new Uint8Array(msg.bytes));
-      denoise.askedOriginal = false;
+      // Only the ask still waiting: an answer for another photo (since loaded) is dropped.
+      const key = [...denoise.keptWaiting].find(([, ask]) => ask === msg.ask)?.[0];
+      if (key) {
+        denoise.keptWaiting.delete(key);
+        if (msg.bytes && developer) {
+          try {
+            developer.provideKeptDenoise(new Uint8Array(msg.bytes));
+            // Not handed back to keep: it came from there.
+            denoise.kept = key;
+          } catch (err) {
+            rethrowTrap(err);
+            // Damaged, or another photo's: denoised here instead.
+            console.warn('A kept raw denoise was refused', err);
+          }
+        }
+      }
     }
     post({ type: 'done', id: msg.id });
   } catch (err) {
@@ -720,7 +743,7 @@ async function run() {
 }
 
 async function handle(msg: WorkerRequest) {
-  if (msg.type === 'denoiseModel' || msg.type === 'setOriginal') return receive(msg);
+  if (msg.type === 'denoiseModel' || msg.type === 'keptDenoise') return receive(msg);
   if (msg.type === 'pointer' || msg.type === 'pins') return;
   const started = performance.now();
   if (msg.type === 'render') startTimings(started);
@@ -730,7 +753,7 @@ async function handle(msg: WorkerRequest) {
     mark('wait');
     // Browser checks crash the pipeline on purpose (`crashNext`, set from Playwright).
     const scope = self as unknown as { crashNext?: boolean };
-    if (scope.crashNext && msg.type !== 'load' && msg.type !== 'loadDenoised') {
+    if (scope.crashNext && msg.type !== 'load') {
       scope.crashNext = false;
       throw new WebAssembly.RuntimeError('unreachable (crashNext)');
     }
@@ -754,7 +777,7 @@ async function handle(msg: WorkerRequest) {
       post({ type: 'parsedLut', id: msg.id, lutId, size, bitDepth, packed }, [packed]);
       return;
     }
-    if (msg.type === 'load' || msg.type === 'loadDenoised') {
+    if (msg.type === 'load') {
       developer?.free();
       developer = null;
       resetDenoise();
@@ -764,7 +787,7 @@ async function handle(msg: WorkerRequest) {
       thumbnailLuts = [];
       loadedExposures = [];
       const bytes = new Uint8Array(msg.bytes);
-      developer = msg.type === 'load' ? new Developer(bytes) : Developer.fromDenoisedFile(bytes);
+      developer = new Developer(bytes);
       // Dragging a later detail step's slider starts from the earlier steps' outputs.
       developer.keepDetailSteps(self.name !== 'export');
       // Its models are loaded again as recipes ask for them (from `denoise.models`).

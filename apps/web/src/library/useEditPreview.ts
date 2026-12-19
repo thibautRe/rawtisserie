@@ -3,7 +3,7 @@
  * the photo is opened in the in-browser pipeline (as in the developer), and the
  * highlighted edit is rendered on top of its current recipe.
  */
-import { type EditParams, type PhotoMetadata, denoiseKeyName, normalizeEditParams } from '@rawtisserie/pipeline';
+import type { EditParams, PhotoMetadata } from '@rawtisserie/pipeline';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchDenoised, fetchOriginal, originalByHash } from '../api/originals.ts';
 import type { PhotoDetail } from '@rawtisserie/api';
@@ -12,17 +12,17 @@ import type { BatchEdit } from './batchEdit.ts';
 import { defaultRecipeFor, preloadLensfun } from '../develop/lensfun.ts';
 
 /**
- * Open a photo for previewing. The one place that knows where the pixels come from:
- * the denoised photo kept for its recipe (raw denoise), else the original, for now; a
- * small proxy image once there are some. Previews don't denoise (no models: they're
- * small, where it shows least).
+ * Open a photo for previewing. The one place that knows where the pixels come from: the
+ * original, for now; a small proxy image once there are some. Previews don't denoise (no
+ * models: they're small, where it shows least), but they use a kept denoise of the
+ * photo (roadmap 3.12) when there's one.
  */
 async function openForPreview(backend: LocalRenderBackend, photo: Pick<PhotoDetail, 'originalUrl' | 'editParams'>) {
-  const key = photo.editParams ? denoiseKeyName(normalizeEditParams(photo.editParams)) : null;
-  const denoised = key && (await fetchDenoised(photo.originalUrl, key));
-  const metadata = denoised
-    ? await backend.loadDenoised(denoised)
-    : await backend.load(await fetchOriginal(photo.originalUrl));
+  backend.setDenoiseSource({
+    model: () => Promise.resolve(null),
+    kept: (key) => fetchDenoised(photo.originalUrl, key),
+  });
+  const metadata = await backend.load(await fetchOriginal(photo.originalUrl));
   // Without a recipe yet, previews start from the default one, which may use it.
   if (!photo.editParams) await preloadLensfun(metadata);
   return metadata;

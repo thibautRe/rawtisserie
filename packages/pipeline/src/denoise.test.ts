@@ -4,7 +4,7 @@ import { denoiseKeyName } from './denoise.ts';
 import { type ModuleParams, defaultRecipe, updateModule } from './params.ts';
 import { denoiseKeyNameWasm, initPipeline } from './node.ts';
 
-test('denoised photos are named as Rust names them', () => {
+test('kept raw denoise is named as Rust names it', () => {
   initPipeline();
   const plain = defaultRecipe({});
   assert.equal(denoiseKeyName(plain), null);
@@ -21,6 +21,11 @@ test('denoised photos are named as Rust names them', () => {
     assert.notEqual(denoiseKeyName(p), null);
     assert.equal(denoiseKeyName(p), denoiseKeyNameWasm(JSON.stringify(p)), JSON.stringify(params));
   }
+  // Any strength: one kept file gives them all.
+  assert.equal(
+    denoiseKeyName(updateModule(plain, 'rawDenoise', { params: { strength: 0.3 } })),
+    denoiseKeyName(updateModule(plain, 'rawDenoise', { params: { strength: 0.9 } })),
+  );
   assert.equal(denoiseKeyName(updateModule(plain, 'rawDenoise', { params: { strength: 0 } })), null);
   assert.equal(denoiseKeyName(updateModule(plain, 'rawDenoise', { enabled: false })), null);
 });

@@ -44,7 +44,7 @@ type Pending = { resolve: (r: WorkerResponse) => void; reject: (e: Error) => voi
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never;
 
 /** What the worker opened last, to open again in another one after a crash. */
-type Opened = { type: 'load' | 'loadDenoised'; file: Blob };
+type Opened = { file: Blob };
 
 /**
  * Renders in the browser: promise-based RPC to the pipeline worker. When WebAssembly
@@ -59,6 +59,11 @@ export class LocalRenderBackend implements RenderBackend {
   private readonly pool: boolean;
   private readonly recover: boolean;
   private opened: Opened | null = null;
+  /**
+   * The raw denoise the worker made of the photo opened (roadmap 3.12), given back when
+   * it asks again (after a crash, or the recipe went back to it), before the page's.
+   */
+  private keptHere: { key: string; file: Blob } | null = null;
   private lastPins: [number, number][] = [];
   /** A crash while the photo is opened again isn't recovered from: it would only crash again. */
   private reopening = false;
@@ -143,7 +148,7 @@ export class LocalRenderBackend implements RenderBackend {
       this.worker = this.start().then(async (w) => {
         if (opened) {
           const bytes = await opened.file.arrayBuffer();
-          await this.send(w, { type: opened.type, bytes }, [bytes]);
+          await this.send(w, { type: 'load', bytes }, [bytes]);
         }
         this.reopening = false;
         if (this.lastPins.length) w.postMessage({ type: 'pins', id: 0, pins: this.lastPins } satisfies WorkerRequest);
@@ -277,14 +282,15 @@ export class LocalRenderBackend implements RenderBackend {
         .catch(() => null)
         .then((bytes) => this.call({ type: 'denoiseModel', model, bytes }, bytes ? [bytes] : []))
         .catch((err) => console.warn('Sending a denoise model failed', err));
-    } else if (event.kind === 'needOriginal') {
-      void source
-        ?.original()
-        .then((bytes) => this.call({ type: 'setOriginal', bytes }, [bytes]))
-        .catch((err) => console.warn('Getting the RAW file failed', err));
+    } else if (event.kind === 'needKept') {
+      const { key, ask } = event;
+      const here = this.keptHere?.key === key ? this.keptHere.file.arrayBuffer() : null;
+      void (here ?? source?.kept?.(key) ?? Promise.resolve(null))
+        .catch(() => null)
+        .then((bytes) => this.call({ type: 'keptDenoise', ask, bytes }, bytes ? [bytes] : []))
+        .catch((err) => console.warn('Sending a kept raw denoise failed', err));
     } else if (event.kind === 'denoised') {
-      // Opened again after a crash, the denoised photo: no need to denoise again.
-      if (this.recover) this.opened = { type: 'loadDenoised', file: new Blob([event.file]) };
+      if (this.recover) this.keptHere = { key: event.key, file: new Blob([event.file]) };
       source?.keep?.(event.key, event.file);
     }
   }
@@ -330,21 +336,13 @@ export class LocalRenderBackend implements RenderBackend {
    * becomes unusable here).
    */
   async load(bytes: ArrayBuffer): Promise<PhotoMetadata> {
-    return this.open('load', bytes);
-  }
-
-  /** Open a kept denoised photo (`DenoiseSource.keep`) instead of its RAW file. */
-  async loadDenoised(bytes: ArrayBuffer): Promise<PhotoMetadata> {
-    return this.open('loadDenoised', bytes);
-  }
-
-  private async open(type: Opened['type'], bytes: ArrayBuffer): Promise<PhotoMetadata> {
     this.denoiseStatus = null;
+    this.keptHere = null;
     // A copy kept to open again after a crash (the buffer goes to the worker). A blob:
     // the browser may keep it out of the page's memory.
     const file = this.recover ? new Blob([bytes]) : null;
-    const r = await this.call<Extract<WorkerResponse, { type: 'loaded' }>>({ type, bytes }, [bytes]);
-    this.opened = file && { type, file };
+    const r = await this.call<Extract<WorkerResponse, { type: 'loaded' }>>({ type: 'load', bytes }, [bytes]);
+    this.opened = file && { file };
     this.fastBlock = r.fastBlock;
     return r.metadata;
   }

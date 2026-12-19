@@ -1,5 +1,5 @@
 //! Raw denoise in the developer (roadmap 3.5): tiles computed beside renders, the
-//! denoised photo taking the original's place, kept as a file and reopened.
+//! denoised photo taking the original's place, kept as a file and taken in again (3.12).
 //!
 //! Uses a golden RAW (`./scripts/fetch-golden-raws.sh`) and the smallest model
 //! (`./scripts/fetch-nn-fixtures.sh`); skipped without the model.
@@ -97,24 +97,6 @@ fn denoised_photo_replaces_the_original_once_every_tile_is_in() {
     assert!(between > 0.0 && between < moved, "{between} vs {moved}");
     // Turned off: the original again.
     assert_eq!(diff(&dev.render(&EditParams::default_for(dev.metadata()), size, Quality::Final), &plain), 0.0);
-
-    // Kept as a file and reopened without the RAW file: the same render (16-bit floats).
-    dev.render(&params, size, Quality::Final);
-    let file = dev.denoised_file(&params).unwrap();
-    let (key, mut reopened) = Developer::from_denoised_file(&file).unwrap();
-    assert!(key.starts_with(MODEL), "{key}");
-    assert!(!reopened.has_original());
-    assert_eq!(reopened.denoise_status(&params), DenoiseStatus::Ready);
-    let again = reopened.render(&params, size, Quality::Final);
-    let d = diff(&again, &denoised);
-    assert!(d < 0.05, "reopened render differs by {d}");
-    assert_eq!(reopened.metadata(), dev.metadata());
-
-    // Other settings need the original; with it, the tiles are computed again.
-    assert_eq!(reopened.denoise_status(&half), DenoiseStatus::NeedsOriginal);
-    reopened.set_original(&raw()).unwrap();
-    reopened.load_denoise_model(MODEL, &bytes).unwrap();
-    assert_eq!(reopened.denoise_status(&half), DenoiseStatus::Pending { done: 0, total });
 }
 
 #[test]
@@ -166,6 +148,11 @@ fn kept_denoise_opens_with_the_raw_file_at_any_strength() {
     damaged[at] ^= 0x10;
     assert!(Developer::from_bytes(&raw).unwrap().provide_kept_denoise(&damaged).is_err());
     assert!(Developer::from_bytes(&raw).unwrap().provide_kept_denoise(&file[..file.len() - 1]).is_err());
+    // Another photo of the same size: its fingerprint differs (here, one digit changed).
+    let mut forged = file.clone();
+    let at = forged.windows(15).position(|w| w == b"\"fingerprint\":\"").unwrap() + 15;
+    forged[at] = if forged[at] == b'0' { b'1' } else { b'0' };
+    assert!(Developer::from_bytes(&raw).unwrap().provide_kept_denoise(&forged).is_err());
     let nikon = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/raws/nikon-z6.nef")).unwrap();
     assert!(Developer::from_bytes(&nikon).unwrap().provide_kept_denoise(&file).is_err());
 }

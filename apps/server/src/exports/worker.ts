@@ -26,7 +26,7 @@ import type { ExportJob, ExportJobResult } from './types.ts';
 initPipeline();
 
 interface DenoiseStatus {
-  state: 'off' | 'unsupported' | 'needsModel' | 'needsOriginal' | 'pending' | 'ready';
+  state: 'off' | 'unsupported' | 'needsModel' | 'pending' | 'ready';
   model?: string;
 }
 

@@ -106,8 +106,6 @@ export type WorkerRequest =
   | { type: 'exposure'; id: number; sha256: string; bytes: ArrayBuffer }
   /** Decode a LUT file (`.cube`, Hald CLUT PNG): its id and packed form. */
   | { type: 'parseLut'; id: number; bytes: ArrayBuffer }
-  /** Open a denoised photo kept by the page (`DenoiseEvent` `denoised`), without its RAW file. */
-  | { type: 'loadDenoised'; id: number; bytes: ArrayBuffer }
   /**
    * The colour picker: where the pointer is over the image (normalised in the whole
    * frame), or null when it left, and whether a zoomed-in region shows (read first).
@@ -118,8 +116,11 @@ export type WorkerRequest =
   | { type: 'pins'; id: number; pins: [number, number][] }
   /** A raw denoise model the worker asked for (`needModel`), or null if it can't be had. */
   | { type: 'denoiseModel'; id: number; model: string; bytes: ArrayBuffer | null }
-  /** The RAW file, for a photo opened from a denoised file (`needOriginal`). */
-  | { type: 'setOriginal'; id: number; bytes: ArrayBuffer };
+  /**
+   * A kept raw denoise the worker asked for (`needKept`, by its `ask`), or null if the
+   * page has none: the worker denoises then.
+   */
+  | { type: 'keptDenoise'; id: number; ask: number; bytes: ArrayBuffer | null };
 
 /** Where the recipe's raw denoise stands (`Developer.denoiseStatus`), as the page sees it. */
 export interface DenoiseStatus {
@@ -127,19 +128,21 @@ export interface DenoiseStatus {
    * `needsHighRes`: the page's, never the worker's: the photo is in Fast mode (roadmap
    * 10.4), whose copy can't be denoised (the worker says `unsupported`).
    */
-  state: 'off' | 'unsupported' | 'needsModel' | 'needsOriginal' | 'needsHighRes' | 'pending' | 'ready';
+  state: 'off' | 'unsupported' | 'needsModel' | 'needsHighRes' | 'pending' | 'ready';
   /** The model's id (`needsModel`). */
   model?: string;
   /** Tiles done and in all (`pending`). */
   done?: number;
   total?: number;
+  /** `pending`: the page is asked for a kept denoise of the photo first (`needKept`). */
+  looking?: boolean;
   /** Where tiles are denoised (`pending`): on the graphics card once it has done one, on the processor without it. */
   device?: 'gpu' | 'cpu';
   /** Whether the camera has a noise profile (else a generic one is used). */
   profileMatched: boolean;
   /** How much of the model has downloaded, 0 … 1 (`needsModel`; added by the page). */
   download?: number;
-  /** The model or the RAW file couldn't be had: why. */
+  /** The model couldn't be had: why. */
   error?: string;
 }
 
@@ -147,8 +150,12 @@ export interface DenoiseStatus {
 export type DenoiseEvent =
   | { kind: 'status'; status: DenoiseStatus }
   | { kind: 'needModel'; model: string }
-  | { kind: 'needOriginal' }
-  /** The denoised photo as a file to keep, named by `denoiseKeyName`. */
+  /**
+   * Before denoising (or asking for a model): a kept raw denoise of the photo for this
+   * key (`denoiseKeyName`), if the page has one (`keptDenoise`, answering `ask`).
+   */
+  | { kind: 'needKept'; key: string; ask: number }
+  /** The recipe's raw denoise as a file to keep (roadmap 3.12), named by `denoiseKeyName`. */
   | { kind: 'denoised'; key: string; file: ArrayBuffer };
 
 /** A decoded LUT file. */
@@ -239,7 +246,7 @@ export type WorkerResponse =
   | { type: 'lutLoaded'; id: number }
   | ({ type: 'parsedLut'; id: number } & ParsedLut)
   | { type: 'error'; id: number; message: string }
-  /** Done, with nothing to say (`denoiseModel`, `setOriginal`). */
+  /** Done, with nothing to say (`denoiseModel`, `keptDenoise`). */
   | { type: 'done'; id: number }
   /** Unasked (`id` 0). */
   | { type: 'denoise'; id: 0; event: DenoiseEvent }

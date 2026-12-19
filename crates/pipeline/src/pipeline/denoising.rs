@@ -8,17 +8,16 @@
 //! the original's place, and the image caches are dropped. The tiles stay at full
 //! strength, so a strength change only blends again.
 //!
-//! The denoised photo can be kept as a file ([`Developer::denoised_file`]) and a
-//! developer opened from it without the RAW file ([`Developer::from_denoised_file`]):
-//! [`DenoiseStatus::NeedsOriginal`] says when a recipe needs the original again
-//! ([`Developer::set_original`]).
+//! The tiles can be kept as a file ([`Developer::kept_denoise`], roadmap 3.12) and taken
+//! in again with the RAW file ([`Developer::provide_kept_denoise`]), ready at any
+//! strength without the network.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::Developer;
 use crate::Result;
-use crate::decode::{self, RawPhoto};
+use crate::decode::RawPhoto;
 use crate::denoise::{self, Conditioning, NoiseProfile, TileInput};
 use crate::image::Region;
 use crate::nn::Model;
@@ -47,11 +46,6 @@ impl DenoiseKey {
             model: p.model,
             conditioning: Conditioning { noise_level: p.noise_level, corrections: p.corrections },
         }
-    }
-
-    /// A string naming the key and `strength`: what a stored denoised photo is for.
-    pub fn name(&self, strength: f32) -> String {
-        format!("{}/s{}", self.stem(), strength.to_bits())
     }
 
     /// A string naming the key alone: what a kept file is for (roadmap 3.12), whatever
@@ -88,8 +82,6 @@ pub enum DenoiseStatus {
     Unsupported,
     /// The model isn't loaded ([`Developer::load_denoise_model`]): its id.
     NeedsModel(String),
-    /// Opened from a denoised file made with other settings: the RAW file is needed.
-    NeedsOriginal,
     /// Tiles to compute ([`Developer::next_denoise_tile`]); renders use the original.
     Pending { done: usize, total: usize },
     /// Renders use the denoised photo.
@@ -108,7 +100,7 @@ pub struct DenoiseJob {
 #[derive(Default)]
 pub(super) struct Denoising {
     models: HashMap<String, Rc<Model>>,
-    /// The photo as decoded, `None` when opened from a denoised file.
+    /// The photo as decoded (`None` for a developer without one: a sibling's default).
     original: Option<Rc<RawPhoto>>,
     run: Option<Run>,
     /// The denoised photo renders use, its key and strength.
@@ -136,36 +128,6 @@ impl Denoising {
 }
 
 impl Developer {
-    /// A developer for a photo stored by [`denoised_file`](Self::denoised_file), without
-    /// its RAW file. Its recipe's raw denoise must be what the file was made with
-    /// ([`DenoiseKey::name`] is the file's key), or it needs the original
-    /// ([`DenoiseStatus::NeedsOriginal`], [`set_original`](Self::set_original)).
-    pub fn from_denoised_file(bytes: &[u8]) -> Result<(String, Developer)> {
-        let (key, photo) = RawPhoto::from_denoised_file(bytes)?;
-        let photo = Rc::new(photo);
-        let mut dev = Self::with_photo(Rc::clone(&photo));
-        dev.denoising.original = None;
-        if let Some((k, strength)) = parse_name(&key) {
-            dev.denoising.ready = Some((k, strength, photo));
-        }
-        Ok((key, dev))
-    }
-
-    /// The RAW file, for a developer opened from a denoised file.
-    pub fn set_original(&mut self, bytes: &[u8]) -> Result<()> {
-        let photo = decode::decode(bytes)?;
-        if (photo.width, photo.height) != (self.photo.width, self.photo.height) {
-            return Err(crate::Error::Decode("not the denoised photo's RAW file".into()));
-        }
-        self.denoising.original = Some(Rc::new(photo));
-        Ok(())
-    }
-
-    /// Whether the developer has the RAW file's samples (not only a denoised file's).
-    pub fn has_original(&self) -> bool {
-        self.denoising.original.is_some()
-    }
-
     /// Loads a raw denoise model (an `.anselnn` file) under its id
     /// ([`DenoiseModel::id`]).
     pub fn load_denoise_model(&mut self, id: &str, bytes: &[u8]) -> std::result::Result<(), crate::nn::ModelError> {
@@ -184,11 +146,11 @@ impl Developer {
         if !denoise::supported(&self.photo) && !self.photo.is_denoised() {
             return DenoiseStatus::Unsupported;
         }
+        let Some(original) = &self.denoising.original else { return DenoiseStatus::Unsupported };
         let d = &self.denoising;
         if d.ready.as_ref().is_some_and(|(k, s, _)| *k == key && *s == strength) {
             return DenoiseStatus::Ready;
         }
-        let Some(original) = &d.original else { return DenoiseStatus::NeedsOriginal };
         let total = denoise::tiles(original.width, original.height).len();
         match &d.run {
             Some(run) if run.key == key && run.tiles.len() == total => DenoiseStatus::Ready,
@@ -290,14 +252,6 @@ impl Developer {
         Ok(kept.key)
     }
 
-    /// The denoised photo renders use, as a file to keep ([`from_denoised_file`](Self::from_denoised_file)),
-    /// once the recipe's raw denoise is ready.
-    pub fn denoised_file(&mut self, params: &EditParams) -> Option<Vec<u8>> {
-        self.sync_source(params);
-        let (key, strength, photo) = self.denoising.ready.as_ref()?;
-        photo.to_denoised_file(&key.name(*strength))
-    }
-
     /// Reads samples from the photo the recipe wants: the denoised one when it's ready,
     /// else the original. Drops the image caches when that changes.
     pub(super) fn sync_source(&mut self, params: &EditParams) {
@@ -362,13 +316,6 @@ fn blend(original: &RawPhoto, run: &Run, strength: f32) -> RawPhoto {
     original.with_denoised(samples)
 }
 
-/// The key and strength in a [`DenoiseKey::name`].
-fn parse_name(name: &str) -> Option<(DenoiseKey, f32)> {
-    let (stem, strength) = name.rsplit_once('/')?;
-    let strength = strength.strip_prefix('s')?.parse::<u32>().ok()?;
-    Some((parse_stem(stem)?, f32::from_bits(strength)))
-}
-
 /// The key in a [`DenoiseKey::stem`].
 fn parse_stem(stem: &str) -> Option<DenoiseKey> {
     let mut parts = stem.split('/');
@@ -414,7 +361,8 @@ mod tests {
             model: DenoiseModel::default(),
             conditioning: Conditioning { noise_level: 1.2, corrections: [2.82, 3.94, 2.96] },
         };
-        assert_eq!(parse_name(&key.name(0.85)), Some((key, 0.85)));
-        assert_eq!(parse_name("nonsense"), None);
+        assert_eq!(parse_stem(&key.stem()), Some(key));
+        assert_eq!(parse_stem("nonsense"), None);
+        assert_eq!(parse_stem(&format!("{}/s1062836634", key.stem())), None);
     }
 }

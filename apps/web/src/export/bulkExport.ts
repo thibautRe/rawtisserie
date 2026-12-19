@@ -10,7 +10,6 @@ import {
   type EditParams,
   type ExportSettings,
   type PhotoMetadata,
-  denoiseKeyName,
   exportFilename,
   exportOptions,
   normalizeEditParams,
@@ -114,8 +113,6 @@ export function dismissExport() {
 interface Input {
   /** Null once it's been handed to a worker (transferred). */
   bytes: ArrayBuffer | null;
-  /** `bytes` is a denoised photo kept for the recipe (raw denoise), not the RAW file. */
-  denoised: boolean;
   /** Null for a new upload not read by the server yet: it starts from the recipe for its file. */
   recipes: (EditParams | null)[];
 }
@@ -255,16 +252,19 @@ async function exportAll(
 
   // Cancelling stops every worker at once, whatever it's doing.
   const backends = new Set<LocalRenderBackend>();
-  /** Raw denoise runs in the export worker; `original` is the URL of the RAW file it has. */
+  /**
+   * Raw denoise runs in the export worker, from the photo's kept denoise when there's one
+   * (roadmap 3.12); `original` is the URL of the RAW file it has.
+   */
   const newBackend = (original: () => string | null) => {
     const b = new LocalRenderBackend({ pool: false, recover: false });
     b.setLutSource(source.luts);
     b.setExposureSource(source.exposures);
     b.setDenoiseSource({
       model: fetchDenoiseModel,
-      original: () => {
+      kept: (key) => {
         const url = original();
-        return url ? download(url, signal) : Promise.reject(new Error('No original'));
+        return url ? fetchDenoised(url, key) : Promise.resolve(null);
       },
     });
     backends.add(b);
@@ -281,17 +281,12 @@ async function exportAll(
   const groups = originalGroups(photos.map((p) => p.originalUrl));
   let claimed = 0;
   const claim = () => (claimed < groups.length ? groups[claimed++]! : null);
-  // A single version whose denoised photo is kept for its recipe exports from it: no
-  // download, nothing to denoise again.
   const prepare = (group: number[]): Promise<Settled<Input>> =>
     settle(
-      Promise.all(group.map((i) => source.recipe(photos[i]!.id))).then(async (recipes) => {
-        const url = photos[group[0]!]!.originalUrl;
-        const key = group.length === 1 && recipes[0] ? denoiseKeyName(recipes[0]) : null;
-        const denoised = key ? await fetchDenoised(url, key) : null;
-        if (denoised) return { bytes: denoised, denoised: true, recipes };
-        return { bytes: await download(url, signal), denoised: false, recipes };
-      }),
+      Promise.all(group.map((i) => source.recipe(photos[i]!.id))).then(async (recipes) => ({
+        bytes: await download(photos[group[0]!]!.originalUrl, signal),
+        recipes,
+      })),
     );
 
   const lane = async () => {
@@ -318,10 +313,7 @@ async function exportAll(
             // Fetched again if a version before it failed (its worker was replaced).
             const kept = got.value.bytes;
             got.value.bytes = null;
-            metadata =
-              kept && got.value.denoised
-                ? await backend.loadDenoised(kept)
-                : await backend.load(kept ?? (await download(photo.originalUrl, signal)));
+            metadata = await backend.load(kept ?? (await download(photo.originalUrl, signal)));
           }
           // Pending auto-tunes are measured as the server's previews measure them.
           // Not rendered yet: what the server will start it with.

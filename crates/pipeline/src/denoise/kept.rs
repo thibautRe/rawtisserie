@@ -45,6 +45,8 @@ struct Header {
     key: String,
     width: usize,
     height: usize,
+    /// The RAW file's [`fingerprint`]: another photo of the same size isn't this one's.
+    fingerprint: String,
     steps_per_sigma: f32,
     /// The noise profile's `a` and `b`, as `f32` bits.
     a: [u32; 3],
@@ -112,6 +114,7 @@ pub fn encode(original: &RawPhoto, profile: &NoiseProfile, key: &str, tiles: &[(
         key: key.to_string(),
         width: original.width,
         height: original.height,
+        fingerprint: fingerprint(original),
         steps_per_sigma: STEPS_PER_SIGMA,
         a: profile.a.map(f32::to_bits),
         b: profile.b.map(f32::to_bits),
@@ -156,7 +159,7 @@ fn header(bytes: &[u8]) -> Result<(Header, usize)> {
 pub fn decode(original: &RawPhoto, bytes: &[u8]) -> Result<Kept> {
     let bad = |why: &str| Error::Decode(format!("kept denoise: {why}"));
     let (h, mut pos) = header(bytes)?;
-    if (h.width, h.height) != (original.width, original.height) {
+    if (h.width, h.height) != (original.width, original.height) || h.fingerprint != fingerprint(original) {
         return Err(bad("made from another photo"));
     }
     if !(h.steps_per_sigma.is_finite() && h.steps_per_sigma > 0.0) {
@@ -186,6 +189,22 @@ pub fn decode(original: &RawPhoto, bytes: &[u8]) -> Result<Kept> {
         return Err(bad("trailing bytes"));
     }
     Ok(Kept { key: h.key, tiles })
+}
+
+/// A hash of the RAW file's samples at 64 places spread over the sensor (FNV-1a of
+/// their bits), as hex: tells photos of the same size apart.
+fn fingerprint(photo: &RawPhoto) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for i in 0..64usize {
+        // A low-discrepancy walk over the sensor.
+        let x = (i * 2_654_435_761) % photo.width.max(1);
+        let y = (i * 40_503 + i * i * 97) % photo.height.max(1);
+        for b in photo.sample_unclamped(x, y, 0).to_bits().to_le_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    format!("{h:016x}")
 }
 
 /// A tile's original samples, colours and quantisation steps.

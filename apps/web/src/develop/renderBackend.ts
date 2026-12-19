@@ -77,9 +77,12 @@ export type ExposureSource = (sha256: string) => Promise<ArrayBuffer | null>;
 export interface DenoiseSource {
   /** A model's file (`/api/denoise-models/:id`), or null when it can't be had. */
   model(id: string, onProgress?: (fraction: number) => void): Promise<ArrayBuffer | null>;
-  /** The RAW file, for a photo opened from a kept denoised file whose recipe changed. */
-  original(): Promise<ArrayBuffer>;
-  /** Keep a denoised photo, named by `denoiseKeyName` (in place of the RAW file). */
+  /**
+   * The photo's raw denoise kept for this key (`denoiseKeyName`, roadmap 3.12), or null:
+   * asked before denoising.
+   */
+  kept?(key: string): Promise<ArrayBuffer | null>;
+  /** Keep the photo's raw denoise, named by `denoiseKeyName` (for `kept`). */
   keep?(key: string, file: ArrayBuffer): void;
 }
 

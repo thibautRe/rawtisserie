@@ -639,9 +639,13 @@ documentation site) are in docs/guide/.
   (`pipeline/denoising.rs`: `next_denoise_tile` → `denoise::run_tile` anywhere →
   `provide_denoise_tile`), and swaps the denoised photo in once every tile is there;
   every public entry point that reads samples calls `sync_source` first. In the
-  browser, tiles run on `denoisePool.ts`'s workers, and the page keeps the denoised
-  photo (`RawPhoto::to_denoised_file`) in place of the original (`keepDenoised`), named
-  by `denoiseKeyName` ↔ `DenoiseKey::name`. With WebGPU, one of them runs the tiles'
+  browser, tiles run on `denoisePool.ts`'s workers. A photo's denoise is kept (roadmap
+  3.12, `denoise/kept.rs`, `RTDN2`: quantised at σ/2 per tile, rANS-coded by `rans.rs`)
+  beside its RAW file, which it needs to be read, and gives any strength: named by
+  `denoiseKeyName` ↔ `DenoiseKey::stem` (no strength), fingerprinted by the photo. Before
+  denoising, the worker asks the page for it (`needKept`, `DenoiseSource.kept`) and holds
+  tiles and model downloads until it answers; once denoised, it hands it over
+  (`denoised`, `DenoiseSource.keep`: `keepDenoised`, and the backend's copy for a crash). With WebGPU, one of them runs the tiles'
   nets on the GPU first (`packages/pipeline/src/gpuDenoise.ts`, roadmap 2.8; the rest of a tile is
   `denoise::TileRun`, stepped): its shader mirrors `nn.rs`'s convolution order and
   GELU (`fast_erf`'s coefficients come from Rust), so a change there changes it too

@@ -7,9 +7,11 @@
  *   npm run test:crash -w @rawtisserie/web
  *
  * PERF_RAW picks the file (default: the golden Sony ARW, see scripts/fetch-golden-raws.sh).
+ * Raw denoise's models are read from DENOISE_MODELS (models/denoise:
+ * ./scripts/fetch-denoise-models.sh models/denoise quarter); its case is skipped without.
  */
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type Page, type Worker, chromium } from 'playwright';
@@ -20,6 +22,7 @@ const raw =
   process.env.PERF_RAW ??
   fileURLToPath(new URL('../../../crates/pipeline/tests/golden/raws/sony-ilce-7m3.arw', import.meta.url));
 const PORT = 4190;
+const models = process.env.DENOISE_MODELS ?? fileURLToPath(new URL('../../../models/denoise', import.meta.url));
 
 let server: PreviewServer;
 let browser: Browser;
@@ -32,7 +35,12 @@ before(async () => {
   browser = await chromium.launch({ channel: 'chromium' });
   page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
   page.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
-  await page.route('**/api/**', (route) => route.fulfill({ status: 401, json: { error: 'unauthenticated' } }));
+  await page.route('**/api/**', (route) => {
+    const model = /\/api\/denoise-models\/([\w-]+)$/.exec(route.request().url())?.[1];
+    const file = model && `${models}/${model}.anselnn`;
+    if (file && existsSync(file)) return route.fulfill({ status: 200, body: readFileSync(file) });
+    return route.fulfill({ status: 401, json: { error: 'unauthenticated' } });
+  });
   await page.goto(`http://localhost:${PORT}/develop`);
   await page.locator('input[type="file"]').setInputFiles(raw);
   await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
@@ -101,4 +109,31 @@ test('a render that crashes renders again once the photo is opened again', async
   const box = (await page.locator('canvas[data-image="edited"]').boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 3 });
   await page.locator('[data-pixel-readout]').waitFor({ timeout: 30_000 });
+});
+
+test('raw denoise done before a crash is taken back, not denoised again', async (t) => {
+  if (!existsSync(`${models}/denoise-quarter-multi-v1.anselnn`)) return t.skip('no denoise models');
+  await page
+    .getByRole('checkbox', { name: /Enable .*denoise/i })
+    .first()
+    .click({ force: true });
+  const working = page.locator('[data-denoise-working]');
+  await working.first().waitFor({ timeout: 60_000 });
+  await working.first().waitFor({ state: 'detached', timeout: 600_000 });
+
+  const before = await pipelineWorker();
+  await crashNext(before);
+  await page.getByRole('slider', { name: 'Exposure' }).first().focus();
+  await page.keyboard.press('ArrowRight');
+  await anotherWorker(before);
+  // The new worker asks for a kept denoise (the backend's own, `keptHere`) and has it:
+  // it looks for it a moment, and never denoises.
+  const seen = new Set<string>();
+  const until = Date.now() + 8000;
+  while (Date.now() < until) {
+    for (const text of await working.allInnerTexts()) seen.add(text);
+    await page.waitForTimeout(100);
+  }
+  assert.ok(![...seen].some((s) => s.includes('Denoising')), [...seen].join(' | '));
+  assert.equal(await working.count(), 0, 'still working');
 });
