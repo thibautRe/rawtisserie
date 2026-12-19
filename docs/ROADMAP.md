@@ -12,10 +12,10 @@ then built on it in milestones that each ship something usable.
 
 ```
 M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-driven editing (1.0), 2.8 GPU display
-                 ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
-                 ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules
+                 ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data, 3.12 denoise kept
+                 ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.22 mask overhaul, then 4.23 smart masks
                  ├─▶ M5 Compare ............ developer done; the library later
-                 └─▶ M8 Library workflow ... done, but 8.15 phase 2
+                 └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands
 M6 Cloud processing ── independent; exports on the server (admins) done; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11, 7.12 (but off OVH) done; the rest before opening sign-ups
 M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, landing page first version; spinner, /develop page to do
@@ -375,6 +375,22 @@ Fujifilm, Olympus/OM and Panasonic embedded data (darktable's `lens.cc` reads th
 Each is another `LensSource` filling the same knot tables. Also worth having: the
 focus distance from makers' notes, for lensfun's vignetting.
 
+### 3.12 Raw denoise kept with the photo (M–L)
+
+Denoising a photo is minutes of work, and today it's kept only in this browser's cache
+(`keepDenoised`, `api/originals.ts`: per user, trimmed): another device, a cleared cache,
+or the server's own renders and exports (which denoise every tile again, single threaded)
+start over. The denoised photo (`RawPhoto::to_denoised_file`, named by `DenoiseKey::name`)
+could be stored in the object store beside the photo, like the fast copy and the focus
+map (`denoised/<storage key>.<key>`), uploaded by the browser that made it or made by the
+server, and read by every renderer that denoises: the developer, library exports, the
+render, zoom and export workers. Open: whether it counts in the quota (it's as large as a
+RAW file, or larger), which keys are kept (one per model version and strength, the latest
+only?), and trusting a browser's upload (the server can't check it cheaply). First, a bug
+to look into: the developer's export dialog denoised again a photo already denoised in
+the same tab (the swap from the fast copy to the high-res file, `fast.highRes()`, is a
+suspect).
+
 ---
 
 ## M4 — Creative control
@@ -523,6 +539,38 @@ auto_apply jsonb, position)`.
   either imports the shapes, renaming ids the recipe already uses. For 4.5, a preset
   should optionally include the instance's `mask` ("Include mask" when saving, off by
   default): parametric ranges and gradients travel well, drawn paths and strokes rarely.
+
+### 4.22 Mask overhaul: one list of parts, combined (L–XL, before 4.23)
+
+Mixing drawn and parametric masks is awkward today, and no boolean operation between
+them is possible: a mask is a drawn part (shapes, `Mask`'s drawn side) and ranges
+(luminance, saturation, hue, channels), each with its own controls. Instead, every part
+is the same kind of thing: a shape, a range, a raster source (4.15), later a smart mask
+(4.23), each added from one "Add" menu into a list, and combined in order with union,
+intersection, difference (and exclusion?), each with its own invert, opacity and
+feather. The UI is the list (4.13's redesign to redo around it). Open: whether the
+combination is a flat list (each part combining with what's above it, as darktable's
+mask manager) or a tree of groups; how the spatial and per-pixel split survives
+(drawn parts are cached per slot, `MasksKey`; ranges run in the point pass, `MaskStage`,
+or whole when feathered: a list mixing both in any order may have to be computed whole,
+on the GPU's `measureMask`); the migration of every stored mask, preset and style
+(`Mask` in both languages, `normalizeModulePreset`/`normalizeStyle`), the shapes' refs
+(`maskShapeRefs`/`shape_refs`), the MCP `set_mask` tool and its masks in the frame.
+
+### 4.23 Smart masks: subject, sky, depth (XL, after 4.22)
+
+Masks made by neural nets, as parts of 4.22's list: the subject (a person, an animal),
+the sky, depth (near to far, a range of it), later people's parts (skin, hair, eyes)
+and objects. Each designed on its own, with its model chosen for a licence we can ship
+and a size the browser can run. Open: where segmentation runs (the browser in wasm or
+WebGPU, as raw denoise's nets; the server's render worker, as 8.16's embeddings), and
+where its output is kept: a mask is a property of the capture (like 8.9's focus map and
+8.16's subjects, measured once per photo in the sensor frame), so it's stored in the
+object store beside the photo rather than computed and thrown away, at a resolution to
+choose (a few hundred KB at most?), refined to the image's edges when applied (the
+feathering's guided filter). The masks' pipeline needs a raster part in the sensor frame,
+resampled through the geometry (4.15's raster parts are in the output frame). 8.16's
+subject detection shares the models, and agents could pick a smart mask as a part.
 
 ---
 
@@ -1120,6 +1168,29 @@ agent's `curl`, expiring after an hour: a table of links (counted in `MAX_COUNT`
 deleted with the account), and through a share only when the share gives originals. Open:
 the fast copy (10.4) as an option for agents that only look, and several originals at
 once (a zip, or one link each).
+
+### 8.23 Exports that don't run out of memory (L)
+
+A large photo with a heavy recipe (diffuse, raw denoise) can exhaust wasm's memory in an
+export: the whole frame is rendered at once, every spatial stage holding planes of it.
+
+- **Render in bands:** the export as strips of the frame, each a region render
+  (`RenderSize::with_region`; `tests/regions.rs` already guarantees regions match the
+  whole render), encoded as they come or assembled into the output buffer. The peak drops
+  to a band's planes plus their margins, and each band's detail steps could go to the GPU
+  through the detail jobs (`next_detail_job`, as the developer's renders), making exports
+  with diffuse much faster too. Open: the band height (memory against the margins
+  rendered again: diffuse's and the equalizer's `reach` are large), encoders that take
+  rows (JPEG and PNG do; AVIF and TIFF?), and the whole-frame measures a region must
+  share (`apply_in_frame`, auto-tunes measured first).
+- **Recover from a crash (M):** when wasm aborts (a trap: out of memory, a panic), the
+  pipeline worker's instance is left broken, and the developer with it: every later call
+  fails. Instead, the worker says it crashed (a `WebAssembly.RuntimeError`, flagged in
+  its error answer), the backend restarts it, the page opens the photo again in it (its
+  load paths: the file, the fast copy, the kept denoised photo), and the export says it
+  ran out of memory. Library exports already start a fresh worker after a failure
+  (`bulkExport.ts`); the developer has no such path, and its LUTs, blended photos and
+  denoise state must be sent again too.
 
 ---
 
