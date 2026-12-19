@@ -530,6 +530,7 @@ function pumpDenoise(): DenoiseStatus | null {
       while (denoise.inFlight < limit && handOut(false));
     }
   }
+  if (keyName) status = { ...status, key: keyName };
   const told = JSON.stringify(status);
   if (told !== denoise.told) {
     denoise.told = told;

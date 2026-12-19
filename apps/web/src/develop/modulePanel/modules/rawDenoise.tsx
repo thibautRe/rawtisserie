@@ -1,10 +1,10 @@
 /** Raw denoise: its controls in the module panel (`ModulePanel.tsx`, see `panel.ts`). */
-import { Button, NativeSelect, Text } from '@chakra-ui/react';
+import { Button, HStack, NativeSelect, Text } from '@chakra-ui/react';
 import { DENOISE_SIZES, type DenoiseSize, type DenoiseVariant, LATEST_DENOISE_VERSION } from '@rawtisserie/pipeline';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { ParamSlider, fmt } from '../../ParamSlider.tsx';
 import { SelectRow } from '../chrome.tsx';
-import { DENOISE_SIZE_LABELS, DenoiseState, megabytes } from '../denoise.tsx';
+import { DENOISE_SIZE_LABELS, DenoiseState, KeptDenoiseIcon, megabytes } from '../denoise.tsx';
 import { type ControlsProps, type ModulePanelProps, usePanel } from '../panel.ts';
 import { percent } from '../curves.ts';
 
@@ -44,13 +44,22 @@ export function RawDenoiseControls({
           onHighRes={() => latest.current.onHighRes?.()}
         />
       )}
-      {iso !== null && (
-        <Text textStyle="xs" color="fg.muted" data-denoise-iso>
-          Shot at{' '}
-          <Text as="span" fontFamily="numeric" fontVariantNumeric="tabular-nums" color="fg">
-            ISO {iso}
-          </Text>
-        </Text>
+      {(iso !== null || (e.enabled && denoise?.kept)) && (
+        <HStack gap="2">
+          {iso !== null && (
+            <Text textStyle="xs" color="fg.muted" data-denoise-iso>
+              Shot at{' '}
+              <Text as="span" fontFamily="numeric" fontVariantNumeric="tabular-nums" color="fg">
+                ISO {iso}
+              </Text>
+            </Text>
+          )}
+          {e.enabled && (
+            <HStack ms="auto">
+              <KeptDenoiseIcon kept={denoise?.kept} />
+            </HStack>
+          )}
+        </HStack>
       )}
       <ParamSlider label="Strength" {...percent} max={1} {...e.bind('strength')} />
       <SelectRow label="Model">

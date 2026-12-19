@@ -13,6 +13,7 @@ import type {
   DenoiseEvent,
   DenoiseStatus,
   GuideLine,
+  KeptDenoiseStatus,
   IlluminantDetection,
   Overlays,
   ParsedLut,
@@ -262,12 +263,27 @@ export class LocalRenderBackend implements RenderBackend {
     return () => void this.denoiseListeners.delete(listener);
   }
 
+  /** Kept raw denoise of the photo opened, by key (roadmap 3.12): told with its status. */
+  private kept = new Map<string, KeptDenoiseStatus>();
+  /** Bumped by every photo loaded: what a kept denoise of an earlier one did is dropped. */
+  private generation = 0;
+
+  private setKept(key: string, kept: KeptDenoiseStatus) {
+    this.kept.set(key, kept);
+    const now = this.denoiseStatus;
+    if (now?.key === key) this.tellDenoise(now);
+  }
+
+  private tellDenoise(status: DenoiseStatus) {
+    const kept = status.key === undefined ? undefined : this.kept.get(status.key);
+    const told = { ...status, kept };
+    this.denoiseStatus = told;
+    for (const l of this.denoiseListeners) l(told);
+  }
+
   private onDenoiseEvent(event: DenoiseEvent) {
     const source = this.denoiseSource;
-    const tell = (status: DenoiseStatus) => {
-      this.denoiseStatus = status;
-      for (const l of this.denoiseListeners) l(status);
-    };
+    const tell = (status: DenoiseStatus) => this.tellDenoise(status);
     if (event.kind === 'status') {
       // The download's progress is the page's to know: kept until the worker moves on.
       const download = this.denoiseStatus?.state === 'needsModel' ? this.denoiseStatus.download : undefined;
@@ -284,14 +300,38 @@ export class LocalRenderBackend implements RenderBackend {
         .catch((err) => console.warn('Sending a denoise model failed', err));
     } else if (event.kind === 'needKept') {
       const { key, ask } = event;
+      // The backend's own copy (after a crash): its state stays as it was.
       const here = this.keptHere?.key === key ? this.keptHere.file.arrayBuffer() : null;
-      void (here ?? source?.kept?.(key) ?? Promise.resolve(null))
+      const generation = this.generation;
+      const progress = (fraction: number) => {
+        if (generation === this.generation) this.setKept(key, { state: 'downloading', progress: fraction });
+      };
+      const asked = async () => {
+        const kept = (await source?.kept?.(key, progress)) ?? null;
+        if (generation === this.generation) {
+          if (kept) this.setKept(key, { state: kept.from === 'server' ? 'downloaded' : 'cached' });
+          else if (this.kept.get(key)?.state === 'downloading') this.kept.delete(key);
+        }
+        return kept?.bytes ?? null;
+      };
+      void (here ?? asked())
         .catch(() => null)
         .then((bytes) => this.call({ type: 'keptDenoise', ask, bytes }, bytes ? [bytes] : []))
         .catch((err) => console.warn('Sending a kept raw denoise failed', err));
     } else if (event.kind === 'denoised') {
-      if (this.recover) this.keptHere = { key: event.key, file: new Blob([event.file]) };
-      source?.keep?.(event.key, event.file);
+      const { key } = event;
+      if (this.recover) this.keptHere = { key, file: new Blob([event.file]) };
+      const keeping = source?.keep?.(key, event.file);
+      if (!keeping) return;
+      const generation = this.generation;
+      const settle = (kept: KeptDenoiseStatus) => {
+        if (generation === this.generation) this.setKept(key, kept);
+      };
+      settle({ state: 'uploading' });
+      keeping.then(
+        (where) => settle({ state: where === 'server' ? 'uploaded' : 'browserOnly' }),
+        (err: unknown) => settle({ state: 'failed', error: err instanceof Error ? err.message : String(err) }),
+      );
     }
   }
 
@@ -338,6 +378,8 @@ export class LocalRenderBackend implements RenderBackend {
   async load(bytes: ArrayBuffer): Promise<PhotoMetadata> {
     this.denoiseStatus = null;
     this.keptHere = null;
+    this.kept.clear();
+    this.generation++;
     // A copy kept to open again after a crash (the buffer goes to the worker). A blob:
     // the browser may keep it out of the page's memory.
     const file = this.recover ? new Blob([bytes]) : null;

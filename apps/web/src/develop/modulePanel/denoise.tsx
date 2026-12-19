@@ -6,15 +6,81 @@ import {
   denoiseModelId,
   denoiseUpgradable,
 } from '@rawtisserie/pipeline';
-import { Zap } from 'lucide-react';
+import { CloudAlert, CloudCheck, CloudDownload, CloudUpload, HardDrive, Zap } from 'lucide-react';
 import { InfoTip } from '../../components/InfoTip.tsx';
-import type { DenoiseStatus } from '../protocol.ts';
+import type { DenoiseStatus, KeptDenoiseStatus } from '../protocol.ts';
 
 export const DENOISE_SIZE_LABELS: Record<DenoiseSize, string> = { quarter: 'Fast', half: 'Balanced', large: 'Best' };
 
 /** A model's download size, e.g. "15 MB". */
 export const megabytes = (model: DenoiseModel) =>
   `${Math.round((DENOISE_MODEL_BYTES[denoiseModelId(model)] ?? 0) / 1e6)} MB`;
+
+const KEPT: Record<
+  KeptDenoiseStatus['state'],
+  { icon: React.ReactNode; color: string; busy?: boolean; text: (k: KeptDenoiseStatus) => string }
+> = {
+  downloading: {
+    icon: <CloudDownload />,
+    color: 'fg.subtle',
+    busy: true,
+    text: (k) =>
+      `Downloading the denoised copy kept on the server${k.progress === undefined ? '' : ` (${Math.round(k.progress * 100)} %)`}…`,
+  },
+  downloaded: {
+    icon: <CloudCheck />,
+    color: 'fg.subtle',
+    text: () => 'Denoised copy downloaded from the server: this photo isn’t denoised again here.',
+  },
+  cached: {
+    icon: <HardDrive />,
+    color: 'fg.subtle',
+    text: () => 'Denoised copy read from this browser: this photo isn’t denoised again here.',
+  },
+  uploading: {
+    icon: <CloudUpload />,
+    color: 'fg.subtle',
+    busy: true,
+    text: () => 'Saving the denoised copy on the server, for your other devices and exports…',
+  },
+  uploaded: {
+    icon: <CloudCheck />,
+    color: 'fg.subtle',
+    text: () => 'Denoised copy saved on the server: your other devices and exports won’t denoise this photo again.',
+  },
+  failed: {
+    icon: <CloudAlert />,
+    color: 'fg.warning',
+    text: (k) =>
+      `The denoised copy couldn’t be saved on the server${k.error ? `: ${k.error}` : '.'} It’s kept in this browser only.`,
+  },
+  browserOnly: {
+    icon: <HardDrive />,
+    color: 'fg.subtle',
+    text: () => 'Denoised copy kept in this browser only: photos shared with you aren’t kept on the server.',
+  },
+};
+
+/**
+ * Where the photo's kept raw denoise stands (roadmap 3.12): an icon, what it means on
+ * hover or tap. Nothing when there's none to speak of (denoising, or a local file).
+ */
+export function KeptDenoiseIcon({ kept }: { kept: KeptDenoiseStatus | undefined }) {
+  if (!kept) return null;
+  const { icon, color, busy, text } = KEPT[kept.state];
+  return (
+    <Box
+      display="inline-flex"
+      color={color}
+      animation={busy ? 'pulse 1.5s ease-in-out infinite' : undefined}
+      data-kept-denoise={kept.state}
+    >
+      <InfoTip label="Denoised copy" icon={icon}>
+        {text(kept)}
+      </InfoTip>
+    </Box>
+  );
+}
 
 /** What raw denoise is doing, when there's something to say. */
 export function DenoiseState({

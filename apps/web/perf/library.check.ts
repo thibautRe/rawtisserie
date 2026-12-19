@@ -114,6 +114,10 @@ let patched = new Map<string, Partial<PhotoDetail>>();
 let originals: Record<string, string> = {};
 /** Versions moved to the trash by id (`/api/versions/delete`): the library's lists leave them out. */
 let trashedIds = new Set<string>();
+/** Kept raw denoise (`/api/photos/:id/denoised`, roadmap 3.12), by photo id. */
+let keptFiles = new Map<string, { key: string; bytes: Buffer }>();
+/** Whether the server refuses kept raw denoise (as too large). */
+let keptRefused = false;
 /** Fast copies served (`/api/photos/:id/fast`, roadmap 10.4), by photo id. */
 let fastCopies: Record<string, Uint8Array> = {};
 /** Versions whose current recipe is known (`/api/versions/recipes`); the others aren't read yet. */
@@ -276,6 +280,8 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   originals = {};
   trashedIds = new Set();
   fastCopies = {};
+  keptFiles = new Map();
+  keptRefused = false;
   recipes = {};
   flaky = new Set();
   zoomInfos = {};
@@ -307,6 +313,24 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url());
     const json = (body: unknown) => route.fulfill({ json: body });
+    const model = /^\/api\/denoise-models\/([\w-]+)$/.exec(url.pathname)?.[1];
+    if (model)
+      return existsSync(`${DENOISE_MODELS}/${model}.anselnn`)
+        ? route.fulfill({ path: `${DENOISE_MODELS}/${model}.anselnn` })
+        : route.fulfill({ status: 404, json: { error: 'Model not found' } });
+    const kept = /^\/api\/photos\/(p\d+)\/denoised$/.exec(url.pathname)?.[1];
+    if (kept) {
+      const key = url.searchParams.get('key')!;
+      if (route.request().method() === 'PUT') {
+        if (keptRefused) return route.fulfill({ status: 413, json: { error: 'Too large' } });
+        keptFiles.set(kept, { key, bytes: route.request().postDataBuffer()! });
+        return route.fulfill({ status: 204 });
+      }
+      const file = keptFiles.get(kept);
+      return file?.key === key
+        ? route.fulfill({ body: file.bytes, contentType: 'application/octet-stream' })
+        : route.fulfill({ status: 404, json: { error: 'Not found' } });
+    }
     // The share `s1` (roadmap 8.18): the library itself, read through its routes.
     const shared = /^\/api\/shared\/s1(\/.*)?$/.exec(url.pathname);
     if (shared && !shared[1])
@@ -1557,6 +1581,69 @@ test(
       return n;
     });
     assert.equal(left, 1);
+  },
+);
+
+/** Raw denoise's models (`./scripts/fetch-denoise-models.sh models/denoise quarter`). */
+const DENOISE_MODELS = fileURLToPath(new URL('../../../models/denoise', import.meta.url));
+
+/** Drop every kept raw denoise from the browser's cache: as on another device. */
+const forgetKeptHere = () =>
+  page.evaluate(async () => {
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const r of await cache.keys()) if (r.url.includes('denoised=')) await cache.delete(r);
+    }
+  });
+
+test(
+  'raw denoise is kept on the server once denoised, then read from it, then from the browser, and says so',
+  { skip: !existsSync(RAW) || !existsSync(`${DENOISE_MODELS}/denoise-quarter-multi-v1.anselnn`) },
+  async () => {
+    await open('/?q=beach');
+    await cards().first().waitFor();
+    originals = { p1: RAW };
+    const recipe = structuredClone(defaultEditParams);
+    const denoise = {
+      id: '',
+      label: null,
+      enabled: true,
+      kind: 'rawDenoise',
+      params: { ...defaultModuleParams.rawDenoise, model: { version: 1, size: 'quarter', variant: 'multi' } },
+    } as ModuleInstance<'rawDenoise'>;
+    recipe.modules = [...recipe.modules.filter((m) => m.kind !== 'rawDenoise'), denoise];
+    const entry = { seq: 0, label: 'Raw denoise', recipe, createdAt: new Date().toISOString() };
+    patched.set('v1', { historyEnd: 1, history: [entry], editParams: recipe } as never);
+    const state = (s: string, timeout = 120_000) =>
+      page.locator(`[data-kept-denoise="${s}"]`).waitFor({ state: 'attached', timeout });
+
+    // Denoised here, then saved on the server.
+    await page.goto(`${URL_}/versions/v1/develop`);
+    await state('uploaded', 300_000);
+    assert.match(keptFiles.get('p1')!.key, /^denoise-quarter-multi-v1\//);
+
+    // Another device: read from the server, not denoised again.
+    await forgetKeptHere();
+    await page.reload();
+    await state('downloaded');
+    const working = await page.locator('[data-denoise-working]').allInnerTexts();
+    assert.ok(!working.some((w) => w.includes('Denoising')), working.join(' | '));
+
+    // Opened again here: from the browser.
+    await page.reload();
+    await state('cached');
+
+    // Refused by the server: kept in this browser, and the tooltip says why.
+    await forgetKeptHere();
+    keptFiles.clear();
+    keptRefused = true;
+    await page.reload();
+    await state('failed', 300_000);
+    const tip = page.locator('[data-kept-denoise="failed"] button');
+    await tip.scrollIntoViewIfNeeded();
+    await page.mouse.move(0, 0);
+    await tip.hover();
+    await page.getByText(/weighs more than the RAW file/).waitFor();
   },
 );
 

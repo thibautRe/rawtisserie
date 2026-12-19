@@ -533,7 +533,7 @@ function LibraryDeveloper({ id }: { id: string }) {
     if (!backend || !originalUrl) return;
     backend.setDenoiseSource({
       model: fetchDenoiseModel,
-      kept: (key) => fetchDenoised(originalUrl, key),
+      kept: (key, onProgress) => fetchDenoised(originalUrl, key, onProgress),
       keep: (key, file) => keepDenoised(originalUrl, key, file),
     });
   }, [backend, originalUrl]);

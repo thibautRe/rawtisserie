@@ -20,7 +20,7 @@ import { defaultRecipeFor, preloadLensfun } from '../develop/lensfun.ts';
 async function openForPreview(backend: LocalRenderBackend, photo: Pick<PhotoDetail, 'originalUrl' | 'editParams'>) {
   backend.setDenoiseSource({
     model: () => Promise.resolve(null),
-    kept: (key) => fetchDenoised(photo.originalUrl, key),
+    kept: (key, onProgress) => fetchDenoised(photo.originalUrl, key, onProgress),
   });
   const metadata = await backend.load(await fetchOriginal(photo.originalUrl));
   // Without a recipe yet, previews start from the default one, which may use it.

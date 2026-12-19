@@ -136,6 +136,10 @@ export interface DenoiseStatus {
   total?: number;
   /** `pending`: the page is asked for a kept denoise of the photo first (`needKept`). */
   looking?: boolean;
+  /** The recipe's `denoiseKeyName`, when it has raw denoise. */
+  key?: string;
+  /** Where its kept denoise stands (roadmap 3.12; added by the page, for `key`). */
+  kept?: KeptDenoiseStatus;
   /** Where tiles are denoised (`pending`): on the graphics card once it has done one, on the processor without it. */
   device?: 'gpu' | 'cpu';
   /** Whether the camera has a noise profile (else a generic one is used). */
@@ -143,6 +147,20 @@ export interface DenoiseStatus {
   /** How much of the model has downloaded, 0 … 1 (`needsModel`; added by the page). */
   download?: number;
   /** The model couldn't be had: why. */
+  error?: string;
+}
+
+/**
+ * A photo's kept raw denoise (roadmap 3.12), as the page sees it: read from the server
+ * (`downloading`, `downloaded`) or this browser (`cached`), or, once denoised here, sent
+ * to the server (`uploading`, `uploaded`, `failed`) or kept in this browser only
+ * (`browserOnly`: a shared photo).
+ */
+export interface KeptDenoiseStatus {
+  state: 'downloading' | 'downloaded' | 'cached' | 'uploading' | 'uploaded' | 'failed' | 'browserOnly';
+  /** 0 … 1 (`downloading`, when the size is known). */
+  progress?: number;
+  /** Why (`failed`). */
   error?: string;
 }
 

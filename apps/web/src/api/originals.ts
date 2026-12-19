@@ -166,16 +166,20 @@ function originalOf(entry: string): string {
  * 3.12): only for one's own photos (`/api/photos/:id/original`), not through shares.
  */
 export function serverDenoisedUrl(url: string, key: string): string | null {
-  const id = /^\/api\/photos\/([0-9a-f-]{36})\/original$/.exec(url)?.[1];
+  const id = /^\/api\/photos\/([^/?]+)\/original$/.exec(url)?.[1];
   return id ? `/api/photos/${id}/denoised?key=${encodeURIComponent(key)}` : null;
 }
 
 /**
- * The raw denoise of the original at `url` kept for `key` (roadmap 3.12), or null: from
- * the browser's cache (`keepDenoised`), else from the server, then kept in the cache.
- * It's read with the RAW file.
+ * The raw denoise of the original at `url` kept for `key` (roadmap 3.12), and where it
+ * came from, or null: from the browser's cache (`keepDenoised`), else from the server
+ * (`onProgress` follows it), then kept in the cache. It's read with the RAW file.
  */
-export async function fetchDenoised(url: string, key: string): Promise<ArrayBuffer | null> {
+export async function fetchDenoised(
+  url: string,
+  key: string,
+  onProgress?: (fraction: number) => void,
+): Promise<{ bytes: ArrayBuffer; from: 'browser' | 'server' } | null> {
   const name = user && available() ? cacheName(user) : null;
   const cache = name ? await caches.open(name).catch(() => null) : null;
   const entry = denoisedUrl(url, key);
@@ -184,37 +188,39 @@ export async function fetchDenoised(url: string, key: string): Promise<ArrayBuff
     try {
       const bytes = await hit.arrayBuffer();
       touch(entry);
-      return bytes;
+      return { bytes, from: 'browser' };
     } catch {
       // Read from the server instead.
     }
   }
   const at = serverDenoisedUrl(url, key);
-  const bytes = at ? await fetchBytes(at).catch(() => null) : null;
-  if (bytes && name) void keepInCache(name, url, key, bytes.slice(0));
-  return bytes;
+  const bytes = at ? await fetchBytes(at, onProgress).catch(() => null) : null;
+  if (!bytes) return null;
+  if (name) void keepInCache(name, url, key, bytes.slice(0));
+  return { bytes, from: 'server' };
 }
 
 /**
  * Keep the raw denoise of the original at `url` (roadmap 3.12): beside it in the cache,
  * where others of it go (one per photo, as on the server), and on the server, for the
- * user's other devices and exports.
+ * user's other devices and exports (only one's own photos: `browser` for the others).
+ * Rejects, saying why, when the server doesn't take it: it's in the cache still.
  */
-export function keepDenoised(url: string, key: string, file: ArrayBuffer) {
-  const at = serverDenoisedUrl(url, key);
-  if (at)
-    void fetch(at, {
-      method: 'PUT',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/octet-stream' },
-      body: file.slice(0),
-    })
-      .then((res) => {
-        if (!res.ok) console.warn('Keeping raw denoise on the server failed', res.status);
-      })
-      .catch((err) => console.warn('Keeping raw denoise on the server failed', err));
+export async function keepDenoised(url: string, key: string, file: ArrayBuffer): Promise<'server' | 'browser'> {
   const name = user && available() ? cacheName(user) : null;
-  if (name) void keepInCache(name, url, key, file);
+  if (name) void keepInCache(name, url, key, file.slice(0));
+  const at = serverDenoisedUrl(url, key);
+  if (!at) return 'browser';
+  const res = await fetch(at, {
+    method: 'PUT',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: file,
+  });
+  if (res.ok) return 'server';
+  if (res.status === 413) throw new Error('It weighs more than the RAW file, which is compressed further.');
+  const body = (await res.json().catch(() => null)) as { error?: string } | null;
+  throw new Error(body?.error ?? `The server answered ${res.status}.`);
 }
 
 /** Counted in the same budget as originals. */

@@ -73,17 +73,26 @@ export type LutSource = (id: string) => Promise<ArrayBuffer | null>;
 /** Another photo's file by the SHA-256 recipes refer to it by (multiple exposure), or null. */
 export type ExposureSource = (sha256: string) => Promise<ArrayBuffer | null>;
 
+/** A kept raw denoise (`DenoiseSource.kept`). */
+export interface KeptDenoise {
+  bytes: ArrayBuffer;
+  from: 'server' | 'browser';
+}
+
 /** What raw denoise (roadmap 3.5) asks the page for, and hands it. */
 export interface DenoiseSource {
   /** A model's file (`/api/denoise-models/:id`), or null when it can't be had. */
   model(id: string, onProgress?: (fraction: number) => void): Promise<ArrayBuffer | null>;
   /**
-   * The photo's raw denoise kept for this key (`denoiseKeyName`, roadmap 3.12), or null:
-   * asked before denoising.
+   * The photo's raw denoise kept for this key (`denoiseKeyName`, roadmap 3.12), and where
+   * it came from, or null: asked before denoising. `onProgress` follows a download.
    */
-  kept?(key: string): Promise<ArrayBuffer | null>;
-  /** Keep the photo's raw denoise, named by `denoiseKeyName` (for `kept`). */
-  keep?(key: string, file: ArrayBuffer): void;
+  kept?(key: string, onProgress?: (fraction: number) => void): Promise<KeptDenoise | null>;
+  /**
+   * Keep the photo's raw denoise, named by `denoiseKeyName` (for `kept`): where it's
+   * kept, once it is. Rejects when the server refused it (it's in this browser still).
+   */
+  keep?(key: string, file: ArrayBuffer): Promise<'server' | 'browser'>;
 }
 
 export interface RenderBackend {
