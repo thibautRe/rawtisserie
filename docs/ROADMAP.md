@@ -12,7 +12,7 @@ then built on it in milestones that each ship something usable.
 
 ```
 M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-driven editing (1.0), 2.8 GPU display
-                 ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data, 3.12 denoise kept
+                 ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data, 3.12 denoise kept with the photo
                  ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.22 mask overhaul, then 4.23 smart masks
                  ├─▶ M5 Compare ............ developer done; the library later
                  └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands
@@ -375,21 +375,49 @@ Fujifilm, Olympus/OM and Panasonic embedded data (darktable's `lens.cc` reads th
 Each is another `LensSource` filling the same knot tables. Also worth having: the
 focus distance from makers' notes, for lensfun's vignetting.
 
-### 3.12 Raw denoise kept with the photo (M–L)
+### 3.12 Raw denoise kept with the photo (L)
 
 Denoising a photo is minutes of work, and today it's kept only in this browser's cache
 (`keepDenoised`, `api/originals.ts`: per user, trimmed): another device, a cleared cache,
-or the server's own renders and exports (which denoise every tile again, single threaded)
-start over. The denoised photo (`RawPhoto::to_denoised_file`, named by `DenoiseKey::name`)
-could be stored in the object store beside the photo, like the fast copy and the focus
-map (`denoised/<storage key>.<key>`), uploaded by the browser that made it or made by the
-server, and read by every renderer that denoises: the developer, library exports, the
-render, zoom and export workers. Open: whether it counts in the quota (it's as large as a
-RAW file, or larger), which keys are kept (one per model version and strength, the latest
-only?), and trusting a browser's upload (the server can't check it cheaply). First, a bug
-to look into: the developer's export dialog denoised again a photo already denoised in
-the same tab (the swap from the fast copy to the high-res file, `fast.highRes()`, is a
-suspect).
+or the server start over. The server's render and zoom workers never denoise (a
+denoised photo's thumbnail and loupe tiles show the noise), and its export worker
+denoises every tile again, single threaded.
+
+> **Spike** 2026-12-19 (`examples/denoised_size.rs`, not committed), the golden Sony
+> (24 MP, ISO 400), Nikon (ISO 100) and Canon (ISO 100), quarter and large models:
+>
+> - **Today's file is larger than the RAW file**: 16-bit floats, 2 bytes a photosite
+>   (48 MB for the Sony's 25.6 MB ARW); deflated, still 1.6–1.7 B/px. A RAW file is
+>   12–14-bit integers, often compressed losslessly (1.0–1.3 B/px here).
+> - **The denoised mosaic compresses little better than the original**: coded on a
+>   square-root curve at 12 bits, predicted (the fast copy's codec, 10.4) and deflated,
+>   0.66–1.18 B/px, about the RAW file's size. Its fine detail costs as much as noise.
+> - **What the denoiser took out compresses best**: `original − denoised` at full
+>   strength, quantised at the RAW file's own precision (1/16383 of the white level:
+>   under half a RAW step of error), zigzagged, two byte planes, deflated: 0.64–0.77 B/px,
+>   55–70 % of the RAW file (at 1/8191, 0.52–0.68). No predictor beats a left neighbour's:
+>   the residual is mostly white. The large model's residual codes like the quarter's.
+>   High ISO is still to measure (more noise taken out: a larger residual).
+> - **The blend is linear** (`original + s·(denoised − original)`), so one residual at
+>   full strength gives every strength: `original − s·residual`. A strength change no
+>   longer denoises again (today's file is blended, `DenoiseKey::name` has the strength).
+
+**Proposed** (decided 2026-12-19: browser uploads, previews and tiles in the first step):
+
+- **One format, the residual**, everywhere (the browser's cache too): a header (key
+  without strength, size, `PhotoHeader`'s checks) and the residual coded as above.
+  Opening it needs the RAW file, which every server worker has, and the developer
+  downloads anyway (a fast copy can't be denoised: High-res first, as today).
+- **Stored per photo** in the object store (`denoised/<storage key>.<key hash>`), the
+  latest settings only, deleted with the photo and the account; made by the browser that
+  denoised it (uploaded, checked against the photo's size and the format), and by the
+  server's export worker when it denoises.
+- **Read by every renderer** whose recipe's key matches: the developer (before the RAW
+  file is decoded, as `fetchDenoised` today), library exports, and the server's render,
+  zoom and export workers; a new render once one is stored, like a focus map.
+- **Open:** whether it counts in the quota (about two thirds of the RAW file); whether a
+  version renders noisy or waits while nobody has denoised it yet; the residual's
+  precision (1/16383, or 1/8191 if renders can't tell); a high-ISO measure first.
 
 ---
 
