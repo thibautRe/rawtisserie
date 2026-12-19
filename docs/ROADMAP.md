@@ -431,10 +431,15 @@ denoises every tile again, single threaded.
 - **Read by every renderer** whose recipe's key matches: the developer (before the RAW
   file is decoded, as `fetchDenoised` today), library exports, and the server's render,
   zoom and export workers; a new render once one is stored, like a focus map.
-- **σ/2** (decided 2026-12-19: σ/1 shows a slight difference). **An entropy coder**
-  (rANS, a model per CFA colour, maybe contexts from the neighbours' errors) rather than
-  deflate: 10–25 % smaller at order 0, a few hundred lines of integer arithmetic, a
-  fraction of a second for 42 MP in wasm.
+- **σ/2** (decided 2026-12-19: σ/1 shows a slight difference). **rANS** rather than
+  deflate (measured in the spike, round-tripped): static tables per CFA colour and
+  context (8 buckets of the same-colour left and up symbols), 17–26 % smaller than
+  deflate, as small as the order-0 entropy plus a little from the contexts (most on the
+  DPCM at ISO 3200: 0.38 → 0.34 B/px). The smaller of the two codings at σ/2: 0.40 B/px
+  at ISO 400 (9.6 MB for 24 MP), 0.34 at 3200, 0.20–0.23 at 6400–32000 (8.3–9.9 MB for
+  42 MP). A first, single-state coder takes 0.3–0.4 s each way for 42 MP natively, on one
+  core: per tile (the denoise grid) it decodes on every worker, and a region reads only
+  its tiles; interleaved states would make it faster still.
 - **The codec is in the pipeline crate**, so the browser (wasm) and the server (native)
   run the same one: the browser encodes what it denoised (sending 11–17 MB rather than
   the 84 MB of a 42 MP photo in half floats) and decodes it with the RAW file it has;
