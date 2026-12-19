@@ -1,6 +1,6 @@
 import type { EditParams } from '@rawtisserie/pipeline';
 import { useEffect, useRef, useState } from 'react';
-import type { Frame, RenderBackend } from './renderBackend.ts';
+import { type Frame, PipelineCrash, type RenderBackend } from './renderBackend.ts';
 import type { Overlays, Region } from './protocol.ts';
 import type { ScopeRequest } from './scopes.ts';
 
@@ -59,7 +59,12 @@ export function useRenderLoop(backend: RenderBackend | null, job: Job | null, pr
   /** The last frame committed, and the job it was rendered for. */
   const [shown, setShown] = useState<{ frame: Frame; job: Job } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const state = useRef<{ busy: boolean; next: Job | null }>({ busy: false, next: null });
+  /** `retried`: the job last rendered again after a crash (once only: it may crash again). */
+  const state = useRef<{ busy: boolean; next: Job | null; retried: Job | null }>({
+    busy: false,
+    next: null,
+    retried: null,
+  });
   /** The last frame shown either way, the job it was for, and how many there were. */
   const latest = useRef<{ frame: Frame | null; job: Job | null; count: number }>({ frame: null, job: null, count: 0 });
   const presentRef = useRef(present);
@@ -90,6 +95,19 @@ export function useRenderLoop(backend: RenderBackend | null, job: Job | null, pr
         else setShown({ frame, job: j });
         setError(null);
       } catch (err) {
+        // The pipeline crashed (out of memory): once the photo is open again in another
+        // worker, this job renders again, unless a newer one is waiting.
+        if (err instanceof PipelineCrash && s.retried !== j) {
+          const reopened = await err.reopened.then(
+            () => true,
+            () => false,
+          );
+          if (reopened) {
+            s.retried = j;
+            s.next ??= j;
+            return;
+          }
+        }
         setError(err instanceof Error ? err.message : String(err));
         // Nothing more is coming for this job.
         latest.current = { ...latest.current, job: j };

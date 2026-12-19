@@ -469,6 +469,12 @@ documentation site) are in docs/guide/.
   and the backend wrapped in a `GatedBackend` whose calls that read the photo wait for
   it (the worker may still hold the film roll's previous photo). A new backend method
   that reads the photo goes through the gate too.
+- When WebAssembly traps (out of memory, a panic), the pipeline worker posts `crashed` and
+  `LocalRenderBackend` starts another one, opening the photo again as last opened
+  (`Opened`); calls in flight fail with a `PipelineCrash` (the render loop retries once).
+  State the worker holds must come back after that: sent again on demand (LUTs, other
+  photos, denoise models), or replayed in `crashed`. A worker catch that goes on without
+  an error calls `rethrowTrap` first. In a browser: `npm run test:crash -w @rawtisserie/web`.
 - The colour picker (roadmap 2.7): the page sends the pointer's place (and the pipette's
   pins, kept in sensor coordinates) to the pipeline worker (`pointer`/`pins`), which reads
   the pixel between messages and after each render with `Developer::sample`

@@ -1169,7 +1169,7 @@ deleted with the account), and through a share only when the share gives origina
 the fast copy (10.4) as an option for agents that only look, and several originals at
 once (a zip, or one link each).
 
-### 8.23 Exports that don't run out of memory (L)
+### 8.23 Exports that don't run out of memory (L) — crash recovery done
 
 A large photo with a heavy recipe (diffuse, raw denoise) can exhaust wasm's memory in an
 export: the whole frame is rendered at once, every spatial stage holding planes of it.
@@ -1183,14 +1183,13 @@ export: the whole frame is rendered at once, every spatial stage holding planes 
   rendered again: diffuse's and the equalizer's `reach` are large), encoders that take
   rows (JPEG and PNG do; AVIF and TIFF?), and the whole-frame measures a region must
   share (`apply_in_frame`, auto-tunes measured first).
-- **Recover from a crash (M):** when wasm aborts (a trap: out of memory, a panic), the
-  pipeline worker's instance is left broken, and the developer with it: every later call
-  fails. Instead, the worker says it crashed (a `WebAssembly.RuntimeError`, flagged in
-  its error answer), the backend restarts it, the page opens the photo again in it (its
-  load paths: the file, the fast copy, the kept denoised photo), and the export says it
-  ran out of memory. Library exports already start a fresh worker after a failure
-  (`bulkExport.ts`); the developer has no such path, and its LUTs, blended photos and
-  denoise state must be sent again too.
+- **Recover from a crash (M) — done** 2026-12-19. When WebAssembly traps (out of
+  memory, or a panic), the worker says so (`crashed`), and `LocalRenderBackend` starts
+  another one and opens the photo again in it, as last opened (a blob copy of the file,
+  the denoised photo once made); calls in flight fail with a `PipelineCrash`, the render
+  loop renders its job again once, and the export says it ran out of memory. Library
+  exports keep starting a fresh backend instead (`recover: false`). In a browser:
+  `npm run test:crash -w @rawtisserie/web` (the worker traps on purpose, `crashNext`).
 
 ---
 

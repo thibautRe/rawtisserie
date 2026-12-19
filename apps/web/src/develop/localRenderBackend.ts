@@ -26,7 +26,14 @@ import type {
   WorkerRequest,
   WorkerResponse,
 } from './protocol.ts';
-import type { DenoiseSource, ExposureSource, Frame, LutSource, RenderBackend } from './renderBackend.ts';
+import {
+  type DenoiseSource,
+  type ExposureSource,
+  type Frame,
+  type LutSource,
+  PipelineCrash,
+  type RenderBackend,
+} from './renderBackend.ts';
 import { displaySpace } from './displaySpace.ts';
 import { presentsWithWebgl } from './presentCanvas.ts';
 import { recordFrame } from './timings.ts';
@@ -36,10 +43,25 @@ import type { ScopeRequest } from './scopes.ts';
 type Pending = { resolve: (r: WorkerResponse) => void; reject: (e: Error) => void };
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never;
 
-/** Renders in the browser: promise-based RPC to the pipeline worker. */
+/** What the worker opened last, to open again in another one after a crash. */
+type Opened = { type: 'load' | 'loadDenoised'; file: Blob };
+
+/**
+ * Renders in the browser: promise-based RPC to the pipeline worker. When WebAssembly
+ * traps (out of memory, mostly), the worker is started again and the photo opened again
+ * in it, as it was last (`Opened`); the calls in flight fail with a `PipelineCrash`.
+ */
 export class LocalRenderBackend implements RenderBackend {
-  /** The pipeline worker, once it said it's alive. */
+  /** The pipeline worker, once it said it's alive (and, after a crash, reopened the photo). */
   private worker: Promise<Worker>;
+  /** The worker whose answers count: another one's (crashed) are dropped. */
+  private current: Worker | null = null;
+  private readonly pool: boolean;
+  private readonly recover: boolean;
+  private opened: Opened | null = null;
+  private lastPins: [number, number][] = [];
+  /** A crash while the photo is opened again isn't recovered from: it would only crash again. */
+  private reopening = false;
   private pending = new Map<number, Pending>();
   private nextId = 1;
   private lutSource: LutSource | null = null;
@@ -54,19 +76,32 @@ export class LocalRenderBackend implements RenderBackend {
   private denoiseStatus: DenoiseStatus | null = null;
   private sampleListeners = new Set<(sample: PixelSample | null, pins: (PixelSample | null)[]) => void>();
 
-  /** Without `pool`, renders run on the pipeline worker alone (exports, several at once). */
-  constructor({ pool = true }: { pool?: boolean } = {}) {
-    this.worker = startWorker(
+  /**
+   * Without `pool`, renders run on the pipeline worker alone (exports, several at once).
+   * Without `recover`, a crash only fails what's in flight, and every call after it
+   * (library exports start another backend instead: nothing kept to open again).
+   */
+  constructor({ pool = true, recover = true }: { pool?: boolean; recover?: boolean } = {}) {
+    this.pool = pool;
+    this.recover = recover;
+    this.worker = this.start();
+  }
+
+  private start(): Promise<Worker> {
+    return startWorker(
       () =>
         new Worker(new URL('./pipeline.worker.ts', import.meta.url), {
           type: 'module',
-          name: pool ? 'pipeline' : 'export',
+          name: this.pool ? 'pipeline' : 'export',
         }),
       'pipeline worker',
       this.disposed.signal,
     ).then((worker) => {
+      this.current = worker;
       // `startWorker` resolved: from here, every message is an answer.
       worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
+        if (worker !== this.current) return;
+        if (e.data.type === 'crashed') return this.crashed(worker, e.data.message);
         if (e.data.type === 'denoise') return this.onDenoiseEvent(e.data.event);
         if (e.data.type === 'sample') {
           for (const l of this.sampleListeners) l(e.data.sample, e.data.pins);
@@ -79,10 +114,64 @@ export class LocalRenderBackend implements RenderBackend {
         else p.resolve(e.data);
       };
       worker.onerror = (e) => {
+        if (worker !== this.current) return;
+        // A trap the worker couldn't tell (`crashed` covers the rest).
+        if (/RuntimeError/.test(e.message)) return this.crashed(worker, e.message);
         for (const p of this.pending.values()) p.reject(new Error(e.message || 'Pipeline worker crashed'));
         this.pending.clear();
       };
       return worker;
+    });
+  }
+
+  /**
+   * `worker` crashed: what's in flight fails, and another worker opens the photo again
+   * (LUTs and other photos are sent again as renders ask for them, denoise models and
+   * the RAW file as the new worker asks for them).
+   */
+  private crashed(worker: Worker, message: string) {
+    this.current = null;
+    worker.terminate();
+    console.warn('The pipeline crashed:', message);
+    this.luts.clear();
+    this.exposures.clear();
+    this.denoiseStatus = null;
+    let reopened: Promise<void>;
+    if (this.recover && !this.reopening && !this.disposed.signal.aborted) {
+      const opened = this.opened;
+      this.reopening = true;
+      this.worker = this.start().then(async (w) => {
+        if (opened) {
+          const bytes = await opened.file.arrayBuffer();
+          await this.send(w, { type: opened.type, bytes }, [bytes]);
+        }
+        this.reopening = false;
+        if (this.lastPins.length) w.postMessage({ type: 'pins', id: 0, pins: this.lastPins } satisfies WorkerRequest);
+        return w;
+      });
+      reopened = this.worker.then(() => {});
+    } else {
+      reopened = Promise.reject(new Error('The pipeline crashed'));
+      this.worker = reopened.then(() => worker);
+    }
+    // Handled here: whoever waits on it sees it too.
+    reopened.catch(() => {});
+    this.worker.catch(() => {});
+    const crash = new PipelineCrash('The pipeline ran out of memory', reopened);
+    for (const p of this.pending.values()) p.reject(crash);
+    this.pending.clear();
+  }
+
+  /** Post `msg` to `worker` (whether or not it's the one calls wait on yet). */
+  private send<T extends WorkerResponse>(
+    worker: Worker,
+    msg: DistributiveOmit<WorkerRequest, 'id'>,
+    transfer: Transferable[] = [],
+  ) {
+    const id = this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { resolve: resolve as (r: WorkerResponse) => void, reject });
+      worker.postMessage({ ...msg, id }, transfer);
     });
   }
 
@@ -149,6 +238,7 @@ export class LocalRenderBackend implements RenderBackend {
   }
 
   pins(pins: [number, number][]) {
+    this.lastPins = pins;
     void this.worker.then((worker) => worker.postMessage({ type: 'pins', id: 0, pins } satisfies WorkerRequest));
   }
 
@@ -193,6 +283,8 @@ export class LocalRenderBackend implements RenderBackend {
         .then((bytes) => this.call({ type: 'setOriginal', bytes }, [bytes]))
         .catch((err) => console.warn('Getting the RAW file failed', err));
     } else if (event.kind === 'denoised') {
+      // Opened again after a crash, the denoised photo: no need to denoise again.
+      if (this.recover) this.opened = { type: 'loadDenoised', file: new Blob([event.file]) };
       source?.keep?.(event.key, event.file);
     }
   }
@@ -238,16 +330,21 @@ export class LocalRenderBackend implements RenderBackend {
    * becomes unusable here).
    */
   async load(bytes: ArrayBuffer): Promise<PhotoMetadata> {
-    this.denoiseStatus = null;
-    const r = await this.call<Extract<WorkerResponse, { type: 'loaded' }>>({ type: 'load', bytes }, [bytes]);
-    this.fastBlock = r.fastBlock;
-    return r.metadata;
+    return this.open('load', bytes);
   }
 
   /** Open a kept denoised photo (`DenoiseSource.keep`) instead of its RAW file. */
   async loadDenoised(bytes: ArrayBuffer): Promise<PhotoMetadata> {
+    return this.open('loadDenoised', bytes);
+  }
+
+  private async open(type: Opened['type'], bytes: ArrayBuffer): Promise<PhotoMetadata> {
     this.denoiseStatus = null;
-    const r = await this.call<Extract<WorkerResponse, { type: 'loaded' }>>({ type: 'loadDenoised', bytes }, [bytes]);
+    // A copy kept to open again after a crash (the buffer goes to the worker). A blob:
+    // the browser may keep it out of the page's memory.
+    const file = this.recover ? new Blob([bytes]) : null;
+    const r = await this.call<Extract<WorkerResponse, { type: 'loaded' }>>({ type, bytes }, [bytes]);
+    this.opened = file && { type, file };
     this.fastBlock = r.fastBlock;
     return r.metadata;
   }

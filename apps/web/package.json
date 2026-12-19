@@ -26,7 +26,8 @@
     "test:gpu": "node --test perf/gpu.check.ts",
     "test:gpu-diffuse": "node --test perf/gpuDiffuse.check.ts",
     "test:gpu-detail": "node --test perf/gpuDetail.check.ts",
-    "test:gpu-denoise": "node --test perf/gpuDenoise.check.ts"
+    "test:gpu-denoise": "node --test perf/gpuDenoise.check.ts",
+    "test:crash": "node --test perf/crash.check.ts"
   },
   "dependencies": {
     "@chakra-ui/react": "^3.37.0",

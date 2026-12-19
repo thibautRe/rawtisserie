@@ -105,7 +105,7 @@ import type {
 } from './protocol.ts';
 import { DEFAULT_SHAPE_UI, type PickTool, type ShapeUi } from './retouch.ts';
 import { ShapeOverlay } from './ShapeOverlay.tsx';
-import type { Frame, RenderBackend } from './renderBackend.ts';
+import { type Frame, PipelineCrash, type RenderBackend } from './renderBackend.ts';
 import type { PickArea } from './protocol.ts';
 import { saveBlob } from '../lib/download.ts';
 import { ExportDialog } from './ExportDialog.tsx';
@@ -1228,7 +1228,12 @@ export function DeveloperView({
       toaster.create({
         type: 'error',
         title: 'Export failed',
-        description: err instanceof Error ? err.message : undefined,
+        description:
+          err instanceof PipelineCrash
+            ? 'The export ran out of memory. The photo is opened again, with your edits; a smaller size may fit.'
+            : err instanceof Error
+              ? err.message
+              : undefined,
       });
     } finally {
       setExporting(false);

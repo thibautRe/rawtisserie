@@ -257,7 +257,7 @@ async function exportAll(
   const backends = new Set<LocalRenderBackend>();
   /** Raw denoise runs in the export worker; `original` is the URL of the RAW file it has. */
   const newBackend = (original: () => string | null) => {
-    const b = new LocalRenderBackend({ pool: false });
+    const b = new LocalRenderBackend({ pool: false, recover: false });
     b.setLutSource(source.luts);
     b.setExposureSource(source.exposures);
     b.setDenoiseSource({

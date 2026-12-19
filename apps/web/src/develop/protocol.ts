@@ -244,7 +244,12 @@ export type WorkerResponse =
   /** Unasked (`id` 0). */
   | { type: 'denoise'; id: 0; event: DenoiseEvent }
   /** The pixel under the pointer (`pointer`), again after each render; null when there's none to read. */
-  | { type: 'sample'; id: 0; sample: PixelSample | null; pins: (PixelSample | null)[] };
+  | { type: 'sample'; id: 0; sample: PixelSample | null; pins: (PixelSample | null)[] }
+  /**
+   * Unasked (`id` 0): WebAssembly trapped (out of memory, or a panic), and the pipeline's
+   * instance is left broken. The page starts another worker (`LocalRenderBackend`).
+   */
+  | { type: 'crashed'; id: 0; message: string };
 
 /** One pixel of the render (`Developer::sample`). */
 export interface PixelSample {

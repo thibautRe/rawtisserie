@@ -91,6 +91,29 @@ let gpuStages: Promise<GpuStages | null> =
 const post = (msg: WorkerResponse, transfer: Transferable[] = []) => self.postMessage(msg, transfer);
 
 /**
+ * Whether WebAssembly trapped (out of memory, or a panic: `panic = "abort"`). Its instance
+ * is then left broken, so the page is told once (`crashed`) and starts another worker.
+ */
+let crashed = false;
+function trapped(err: unknown): boolean {
+  if (!(err instanceof WebAssembly.RuntimeError)) return false;
+  if (!crashed) {
+    crashed = true;
+    post({ type: 'crashed', id: 0, message: err.message });
+  }
+  return true;
+}
+
+/** For what catches errors to go on without: a trap goes on up (and is told). */
+function rethrowTrap(err: unknown) {
+  if (trapped(err)) throw err;
+}
+
+// Traps outside a message (sampling, denoising between messages).
+self.addEventListener('error', (e) => trapped(e.error));
+self.addEventListener('unhandledrejection', (e) => trapped(e.reason));
+
+/**
  * RGBA8 pixels as an image the page can show without copying them on its thread,
  * tagged with the space they're encoded for (sRGB but for renders for a P3 screen).
  */
@@ -147,6 +170,7 @@ function offloadMasks(
       dev.provideMask(job.key, measured.values, measured.guide);
       mark('mask provide');
     } catch (err) {
+      rethrowTrap(err);
       // Not again: the render measures them itself from now on.
       console.warn('Measuring a mask on the GPU failed', err);
       masksOnGpu = false;
@@ -186,6 +210,7 @@ async function offloadSteps(
           if (!(await runOnGpu(dev, usable!, job))) return;
           continue;
         } catch (err) {
+          rethrowTrap(err);
           // Not again: the developer computes them from now on, the pool diffuse steps.
           console.warn('A detail step on the GPU failed', err);
           gpuStages = Promise.resolve(null);
@@ -206,6 +231,7 @@ async function offloadSteps(
             mark('detail provide');
             continue;
           } catch (err) {
+            rethrowTrap(err);
             // Not again: the pool (or the developer) takes diffuse steps from now on.
             console.warn('Diffusing on the GPU failed', err);
             gpuStages = Promise.resolve(null);
@@ -219,6 +245,7 @@ async function offloadSteps(
         diffuse.free();
       }
     } catch (err) {
+      rethrowTrap(err);
       // The render computes what's missing itself.
       console.warn('Diffusing on the pool failed', err);
       return;
@@ -316,6 +343,7 @@ function prepareExposures(dev: Developer, params: EditParams) {
       try {
         dev.loadExposure(sha, exposureBytes.get(sha)!);
       } catch (err) {
+        rethrowTrap(err);
         // Not a photo the pipeline reads: rendered without it.
         console.warn('Decoding a multiple exposure’s photo failed', err);
         exposureBytes.delete(sha);
@@ -428,6 +456,7 @@ function scheduleDenoise(delay: number) {
 
 /** Take results in, hand tiles out, and tell the page what changed. Between messages only. */
 function pumpDenoise(): DenoiseStatus | null {
+  if (crashed) return null;
   const dev = developer;
   const { json, params } = denoise;
   if (!dev || !json || !params) return null;
@@ -554,6 +583,7 @@ function scheduleSample() {
 
 /** `warm`: nothing else to do (see `sampleAt`). */
 function pumpSample(warm: boolean) {
+  if (crashed) return;
   const dev = developer;
   const read = (at: [number, number] | null) => {
     const json = at && dev ? sampleAt(dev, at, warm) : null;
@@ -666,6 +696,7 @@ async function receive(msg: Extract<WorkerRequest, { type: 'denoiseModel' | 'set
     }
     post({ type: 'done', id: msg.id });
   } catch (err) {
+    trapped(err);
     post({ type: 'error', id: msg.id, message: err instanceof Error ? err.message : String(err) });
   }
   scheduleDenoise(0);
@@ -694,8 +725,15 @@ async function handle(msg: WorkerRequest) {
   const started = performance.now();
   if (msg.type === 'render') startTimings(started);
   try {
+    if (crashed) throw new Error('The pipeline crashed');
     await ready;
     mark('wait');
+    // Browser checks crash the pipeline on purpose (`crashNext`, set from Playwright).
+    const scope = self as unknown as { crashNext?: boolean };
+    if (scope.crashNext && msg.type !== 'load' && msg.type !== 'loadDenoised') {
+      scope.crashNext = false;
+      throw new WebAssembly.RuntimeError('unreachable (crashNext)');
+    }
     if (msg.type === 'lut') {
       lutBytes.set(msg.lutId, new Uint8Array(msg.bytes));
       post({ type: 'lutLoaded', id: msg.id });
@@ -1014,6 +1052,7 @@ async function handle(msg: WorkerRequest) {
       ]);
     }
   } catch (err) {
+    trapped(err);
     post({ type: 'error', id: msg.id, message: err instanceof Error ? err.message : String(err) });
   }
 }

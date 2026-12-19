@@ -50,6 +50,20 @@ export interface Frame {
 }
 
 /**
+ * A call that failed because the pipeline crashed (WebAssembly trapped: out of memory,
+ * mostly, or a panic). The backend starts it again and opens the photo again in it:
+ * `reopened` settles once calls work again (rejected if the photo couldn't be opened).
+ */
+export class PipelineCrash extends Error {
+  readonly reopened: Promise<void>;
+  constructor(message: string, reopened: Promise<void>) {
+    super(message);
+    this.name = 'PipelineCrash';
+    this.reopened = reopened;
+  }
+}
+
+/**
  * Renders recipes for one loaded photo. The developer only talks to this, so the
  * pipeline can run locally (wasm worker) or, later, on a render service. Loading the
  * photo is backend-specific and happens before the backend is handed to the developer.
