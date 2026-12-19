@@ -431,9 +431,16 @@ denoises every tile again, single threaded.
 - **Read by every renderer** whose recipe's key matches: the developer (before the RAW
   file is decoded, as `fetchDenoised` today), library exports, and the server's render,
   zoom and export workers; a new render once one is stored, like a focus map.
+- **σ/2** (decided 2026-12-19: σ/1 shows a slight difference). **An entropy coder**
+  (rANS, a model per CFA colour, maybe contexts from the neighbours' errors) rather than
+  deflate: 10–25 % smaller at order 0, a few hundred lines of integer arithmetic, a
+  fraction of a second for 42 MP in wasm.
+- **The codec is in the pipeline crate**, so the browser (wasm) and the server (native)
+  run the same one: the browser encodes what it denoised (sending 11–17 MB rather than
+  the 84 MB of a 42 MP photo in half floats) and decodes it with the RAW file it has;
+  the server checks uploads (format, size, key) and decodes for its workers.
 - **Open:** whether it counts in the quota (a quarter to half of the RAW file); whether a
-  version renders noisy or waits while nobody has denoised it yet; σ/2 or σ/1; an
-  entropy coder (rANS) rather than deflate.
+  version renders noisy or waits while nobody has denoised it yet.
 
 ---
 
