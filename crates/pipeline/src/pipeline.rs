@@ -784,8 +784,15 @@ impl Developer {
         dev
     }
 
+    /// The photo renders read now: the denoised one after a recipe with raw denoise.
     pub fn photo(&self) -> &RawPhoto {
         &self.photo
+    }
+
+    /// The photo as decoded, whatever the last recipe rendered: what's measured or copied
+    /// of the file itself (its fast copy, its focus map) reads it.
+    pub fn original_photo(&self) -> &RawPhoto {
+        self.denoising.original().unwrap_or(&self.photo)
     }
 
     pub fn metadata(&self) -> &PhotoMetadata {

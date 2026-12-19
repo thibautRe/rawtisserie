@@ -731,14 +731,14 @@ impl Developer {
     /// a small file).
     #[wasm_bindgen(js_name = fastCopy)]
     pub fn fast_copy(&self) -> Option<Vec<u8>> {
-        rawtisserie_pipeline::fast::encode(self.inner.photo())
+        rawtisserie_pipeline::fast::encode(self.inner.original_photo())
     }
 
     /// Where the photo is sharp (`focus::FocusMap`, roadmap 8.9), as JSON. Takes a
     /// fraction of a second: measured on the sensor data, whatever the recipe.
     #[wasm_bindgen(js_name = focusMap)]
     pub fn focus_map(&self) -> Result<String, JsError> {
-        serde_json::to_string(&rawtisserie_pipeline::focus::measure(self.inner.photo())).map_err(js_err)
+        serde_json::to_string(&rawtisserie_pipeline::focus::measure(self.inner.original_photo())).map_err(js_err)
     }
 
     /// `[width, height]` of the image fitted within these bounds (0 = unbounded): with

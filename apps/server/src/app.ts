@@ -88,7 +88,7 @@ export async function buildApp() {
   await app.register(mergeRoutes);
   await app.register(curateRoutes);
   await app.register(uploadRoutes, { renderQueue });
-  await app.register(keptDenoiseRoutes);
+  await app.register(keptDenoiseRoutes, { renderQueue });
   // Upload addresses (an agent's imports): signed out, the address authorises.
   await app.register(uploadLinkRoutes);
   await app.register(tagRoutes);
@@ -102,7 +102,7 @@ export async function buildApp() {
   await app.register(filterPresetRoutes);
   await app.register(exportRoutes);
   // Exports rendered on the server (admins), and their files' addresses (signed out).
-  const exports = new ExportRunner(app.log);
+  const exports = new ExportRunner(app.log, (versions) => versions.forEach((id) => renderQueue.enqueue(id)));
   await app.register(serverExportRoutes, { runner: exports });
   await app.register(exportLinkRoutes);
   await app.register(lutRoutes, { renderQueue });

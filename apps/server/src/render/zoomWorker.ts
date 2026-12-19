@@ -19,6 +19,7 @@ import { Developer, initPipeline } from '@rawtisserie/pipeline/node';
 import { readLut } from '../luts/files.ts';
 import { storage } from '../storage/index.ts';
 import { loadExposures } from './exposures.ts';
+import { takeKept } from './kept.ts';
 import { startingRecipe } from './starting.ts';
 import { measureAreas } from './measure.ts';
 import { ZOOM_TILE, type ZoomLevels, type ZoomRequest, type ZoomResponse, type ZoomSource } from './zoomTypes.ts';
@@ -28,7 +29,8 @@ initPipeline();
 /** Only levels finer than the stored preview (2048 px) are worth tiles. */
 const PREVIEW_EDGE = 2048;
 
-let current: { key: string; dev: Developer; focus?: FocusMap } | null = null;
+/** The RAW file decoded last, and the kept denoise taken into it (its key). */
+let current: { key: string; dev: Developer; focus?: FocusMap; kept?: string } | null = null;
 /**
  * Recipes with pending auto-tunes (roadmap 8.7), resolved: the loupe can ask for tiles
  * before the preview's render has written them into the history.
@@ -56,6 +58,9 @@ async function prepare(source: ZoomSource) {
   }
   await loadExposures(dev, source.exposures);
   const recipe = source.autoDefaults ? await startingRecipe(dev, source.importedEdits, source.userLuts) : source.params;
+  // Once per file and key: renders of other recipes read the original still.
+  if (source.kept && current && current.kept !== source.kept.key && (await takeKept(dev, recipe, source.kept)))
+    current.kept = source.kept.key;
   const params = JSON.stringify(recipe ?? {});
   if (recipe && hasPendingAutoTune(recipe)) {
     if (!resolved.has(params)) {

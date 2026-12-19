@@ -27,12 +27,18 @@ test('those never recorded as used go before any that were, oldest stored first'
   assert.deepEqual(evictions(entries, 50 * MB), ['unknown1', 'unknown2']);
 });
 
-test("a photo's kept raw denoise is on the server for one's own photos only", () => {
+test("a photo's kept raw denoise is on the server, kept by its owner only", () => {
   const id = '0b7c8a52-3c1e-4a8e-9f4e-0d2c1b6a7e91';
   assert.equal(
     serverDenoisedUrl(`/api/photos/${id}/original`, 'denoise-quarter-multi-v1/n1/r1g1b1'),
     `/api/photos/${id}/denoised?key=denoise-quarter-multi-v1%2Fn1%2Fr1g1b1`,
   );
-  assert.equal(serverDenoisedUrl(`/api/shared/abc/photos/${id}/original`, 'k'), null);
+  // Through a share: read, never written.
+  assert.equal(
+    serverDenoisedUrl(`/api/shared/abc/photos/${id}/original`, 'k'),
+    `/api/shared/abc/photos/${id}/denoised?key=k`,
+  );
+  assert.equal(serverDenoisedUrl(`/api/shared/abc/photos/${id}/original`, 'k', true), null);
+  assert.ok(serverDenoisedUrl(`/api/photos/${id}/original`, 'k', true));
   assert.equal(serverDenoisedUrl('blob:local-file', 'k'), null);
 });

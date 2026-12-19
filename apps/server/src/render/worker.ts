@@ -19,6 +19,7 @@ import { Developer, initPipeline, lensfun, readMetadata } from '@rawtisserie/pip
 import { readLut } from '../luts/files.ts';
 import { storage } from '../storage/index.ts';
 import { loadExposures } from './exposures.ts';
+import { takeKept } from './kept.ts';
 import type { RenderJob, RenderResult } from './types.ts';
 
 initPipeline();
@@ -62,7 +63,9 @@ parentPort!.on('message', async (job: RenderJob) => {
       } else if (hasPendingAutoTune(job.params)) {
         resolvedRecipe = await resolveAutoTunes(job.params!, developerMeasures(dev));
       }
-      const params = JSON.stringify(imported?.recipe ?? defaultRecipe ?? resolvedRecipe ?? job.params ?? {});
+      const recipe = imported?.recipe ?? defaultRecipe ?? resolvedRecipe ?? job.params;
+      await takeKept(dev, recipe, job.kept);
+      const params = JSON.stringify(recipe ?? {});
       // Largest first, so the smaller renders can reuse the cached base image.
       for (const output of [...job.outputs].sort((a, b) => b.maxSize - a.maxSize)) {
         const img = dev.renderFinal(params, output.maxSize, output.maxSize);

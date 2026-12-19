@@ -26,7 +26,7 @@ import { z } from 'zod';
 import { EXPORT_FORMATS, exportFilename, exportOptions, normalizeExportSettings } from '@rawtisserie/pipeline';
 import { currentUser, requireAdmin } from '../auth/routes.ts';
 import { db, photos, sql } from '../db.ts';
-import { keptFor, keptKey, maxKeptBytes, storeKept, touchKept } from '../photos/keptDenoise.ts';
+import { maxKeptBytes, storeKept } from '../photos/keptDenoise.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
 import { agents, notForAgents } from '../mcp/exposure.ts';
@@ -345,8 +345,12 @@ export class ExportRunner {
   private sweep: ReturnType<typeof setInterval> | undefined;
   private log: FastifyBaseLogger;
 
-  constructor(log: FastifyBaseLogger) {
+  /** Versions to render again (a raw denoise kept here, which their previews then read). */
+  private rerender: (versions: string[]) => void;
+
+  constructor(log: FastifyBaseLogger, rerender: (versions: string[]) => void = () => {}) {
     this.log = log;
+    this.rerender = rerender;
     this.worker = new ExportWorker(log);
   }
 
@@ -456,7 +460,6 @@ export class ExportRunner {
     if (!row || !source) return gone;
     const photo = await photos(db).findOne({ id: row.photo_id });
     if (!photo) return gone;
-    const keptName = await keptFor(photo.id);
     const result = await this.worker.run({
       sourceKey: source.sourceKey,
       params: source.params,
@@ -468,15 +471,15 @@ export class ExportRunner {
       options: exportOptions(normalizeExportSettings(item.settings)),
       photo: versionDto(row),
       key: fileKey(item.id, item.position),
-      kept: keptName ? { storageKey: keptKey(photo.id), key: keptName } : null,
+      kept: source.kept,
       maxKept: maxKeptBytes(photo),
     });
     // Raw denoise read, or made here: kept for the next (roadmap 3.12).
     // The export is done whatever comes of it.
-    if (result.ok && (result.keptRead || result.made))
-      await (result.made ? storeKept(photo.id, result.made.key, result.made.bytes) : touchKept(photo.id)).catch(
-        (err: unknown) => this.log.warn({ err }, 'could not keep a raw denoise'),
-      );
+    if (result.ok && result.made)
+      await storeKept(photo.id, result.made.key, result.made.bytes)
+        .then(this.rerender)
+        .catch((err: unknown) => this.log.warn({ err }, 'could not keep a raw denoise'));
     return result;
   }
 }

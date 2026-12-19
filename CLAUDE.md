@@ -649,7 +649,11 @@ documentation site) are in docs/guide/.
   The server keeps one per photo (`photos/keptDenoise.ts`, `/api/photos/:id/denoised`,
   uploaded by the browser, or made by the server's export worker), no larger than the RAW
   file, outside the quota, swept once unread for `KEPT_UNREAD_DAYS`; `fetchDenoised`
-  reads the browser's cache, then the server, and the export worker reads it too. The
+  reads the browser's cache, then the server (through a share giving originals too, read
+  only). The server's workers read it when it's the recipe's (`RenderSource.kept`,
+  `render/kept.ts`'s `takeKept`): previews, loupe tiles and exports, and a version is
+  rendered again once one is stored (`versionsUsing`); what's copied or measured of the
+  file itself (fast copy, focus map) reads `Developer::original_photo`. The
   module shows where it stands (`DenoiseStatus.kept`, by key, kept by
   `LocalRenderBackend`; `KeptDenoiseIcon`): `test:library` goes through its states. With WebGPU, one of them runs the tiles'
   nets on the GPU first (`packages/pipeline/src/gpuDenoise.ts`, roadmap 2.8; the rest of a tile is

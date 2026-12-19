@@ -2,6 +2,7 @@
 import type { Photo } from '@rawtisserie/api';
 import type { EditParams, ExportOptions } from '@rawtisserie/pipeline';
 import type { ExposureSource } from '../render/source.ts';
+import type { KeptSource } from '../render/kept.ts';
 
 export interface ExportJob {
   jobId: number;
@@ -20,8 +21,8 @@ export interface ExportJob {
   photo: Photo;
   /** Where the file goes in the object store. */
   key: string;
-  /** The photo's kept raw denoise (roadmap 3.12): where it is, and its `denoiseKeyName`. */
-  kept: { storageKey: string; key: string } | null;
+  /** The photo's kept raw denoise, when it's the recipe's (roadmap 3.12). */
+  kept: KeptSource | null;
   /** The most a kept denoise made here may weigh (`maxKeptBytes`). */
   maxKept: number;
 }
@@ -31,8 +32,6 @@ export type ExportJobResult =
       jobId: number;
       ok: true;
       size: number;
-      /** The kept denoise was read. */
-      keptRead?: boolean;
       /** Denoised here: to keep, for `key`. */
       made?: { key: string; bytes: Uint8Array };
     }

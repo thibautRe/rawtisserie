@@ -29,6 +29,7 @@ const COVERED = [
   'GET /api/shared/:key/versions/:id/zoom/:level/:col/:row',
   'GET /api/shared/:key/photos/:id/original',
   'GET /api/shared/:key/photos/:id/fast',
+  'GET /api/shared/:key/photos/:id/denoised',
   'GET /api/shared/:key/originals/:sha256',
   'GET /api/shared/:key/originals/:sha256/fast',
   'GET /api/shared/:key/luts/:lutId/data',
@@ -46,6 +47,8 @@ test(
     const { storage } = await import('../storage/index.ts');
     const { originalKey, renderKey } = await import('../photos/storage.ts');
     const { fastKey } = await import('../photos/fast.ts');
+    const { keptKey } = await import('../photos/keptDenoise.ts');
+    const DENOISE_KEY = 'denoise-quarter-multi-v1/n1/r1g1b1';
     const { declared } = await import('../mcp/exposure.ts');
 
     const { app } = await buildApp();
@@ -102,6 +105,10 @@ test(
         await storage.put(key, new Uint8Array([1, 2, 3, 4]));
         files.push(key);
       }
+      // A kept raw denoise (roadmap 3.12; any bytes).
+      await storage.put(keptKey(p!.id as string), new Uint8Array([5, 6]));
+      files.push(keptKey(p!.id as string));
+      await db.query(sql`INSERT INTO kept_denoise (photo_id, key, size) VALUES (${p!.id}, ${DENOISE_KEY}, 2)`);
       return { photoId: p!.id as string, versionId: v!.id as string, sha };
     };
     const inside = await photo({
@@ -323,12 +330,16 @@ test(
         // Originals: refused while the share doesn't give them, then only those in it.
         await get(`${base}/photos/${inside.photoId}/original`, 403);
         await get(`${base}/photos/${inside.photoId}/fast`, 403);
+        await get(`${base}/photos/${inside.photoId}/denoised?key=${encodeURIComponent(DENOISE_KEY)}`, 403);
         await get(`${base}/originals/${inside.sha}/fast`, 403);
         await ownerApi('PATCH', `/api/shares/${share.id}`, { allowOriginals: true });
         await get(`${base}/photos/${inside.photoId}/original`);
         await get(`${base}/photos/${outside.photoId}/original`, 404);
         await get(`${base}/photos/${inside.photoId}/fast`);
         await get(`${base}/photos/${outside.photoId}/fast`, 404);
+        await get(`${base}/photos/${inside.photoId}/denoised?key=${encodeURIComponent(DENOISE_KEY)}`);
+        await get(`${base}/photos/${outside.photoId}/denoised?key=${encodeURIComponent(DENOISE_KEY)}`, 404);
+        await get(`${base}/photos/${trashed.photoId}/denoised?key=${encodeURIComponent(DENOISE_KEY)}`, 404);
         await get(`${base}/originals/${inside.sha}`);
         await get(`${base}/originals/${outside.sha}`, 404);
         await get(`${base}/originals/${trashed.sha}`, 404);

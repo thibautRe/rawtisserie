@@ -133,6 +133,12 @@ fn kept_denoise_opens_with_the_raw_file_at_any_strength() {
         eprintln!("strength {strength}: renders differ by {d:.3}");
         assert!(d < 0.4, "strength {strength}: renders differ by {d}");
     }
+    // What's copied or measured of the file itself reads the original, whatever was
+    // rendered last (the server's zoom worker makes fast copies and focus maps too).
+    let fresh = Developer::from_bytes(&raw).unwrap();
+    let (x, y) = (w as usize / 3, h as usize / 3);
+    assert_ne!(other.photo().sample_unclamped(x, y, 0), fresh.photo().sample_unclamped(x, y, 0), "denoised in");
+    assert_eq!(other.original_photo().sample_unclamped(x, y, 0), fresh.photo().sample_unclamped(x, y, 0));
     // Other settings are another key: denoised again.
     let mut louder = recipe(&dev, 1.0);
     for m in &mut louder.modules {

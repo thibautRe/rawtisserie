@@ -308,6 +308,7 @@ export class RenderQueue {
       measureFocus: !job.focusStored,
       luts: job.luts,
       exposures: job.exposures,
+      kept: job.kept,
       outputs: (Object.entries(RENDER_SIZES) as [RenderSize, number][]).map(([size, maxSize]) => ({
         key: renderKey(versionId, size, FORMAT),
         maxSize,

@@ -1,6 +1,7 @@
 import type { EditParams, FocusMap, SensorMapping } from '@rawtisserie/pipeline';
 import type { InspectOverlay, MaskAreaMeasures, MaskMeasureArea } from '@rawtisserie/api';
 import type { ExposureSource } from './source.ts';
+import type { KeptSource } from './kept.ts';
 
 /** Side of a zoom tile, in pixels of its level. */
 export const ZOOM_TILE = 512;
@@ -21,6 +22,8 @@ export interface ZoomSource {
   exposures: ExposureSource[];
   /** Where the photo is in focus, if measured already (else the worker measures it). */
   focus: FocusMap | null;
+  /** The photo's kept raw denoise, when it's the recipe's (roadmap 3.12). */
+  kept: KeptSource | null;
 }
 
 /** Size of each zoom level: level `n` is the image fitted in its full size / 2ⁿ. */

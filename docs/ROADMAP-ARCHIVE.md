@@ -660,6 +660,97 @@ weakest on X-Trans. Only the full-resolution path changes; binning stays.
 > another instance, which started at 0), darktable imports from their first exposure.
 > Transfers are `PROTOCOL` 2: an older server would drop the push.
 
+### 3.12 Raw denoise kept with the photo (L) — done
+
+Denoising a photo is minutes of work, and today it's kept only in this browser's cache
+(`keepDenoised`, `api/originals.ts`: per user, trimmed): another device, a cleared cache,
+or the server start over. The server's render and zoom workers never denoise (a
+denoised photo's thumbnail and loupe tiles show the noise), and its export worker
+denoises every tile again, single threaded.
+
+> **Spike** 2026-12-19 (`examples/denoised_size.rs`, not committed): the golden Sony
+> (24 MP, ISO 400) and five A7R III photos from production (42 MP, ISO 3200–32000), the
+> quarter and large models (which code alike). Bytes per photosite, against the RAW file's
+> ~1.0 (Sony's compressed ARW):
+>
+> - **Today's file is larger than the RAW file**: 16-bit floats, 2 B/px (deflated,
+>   1.6–1.7). A RAW file is 12–14-bit integers, compressed.
+> - **Lossless at the RAW file's precision is about the RAW file again**: the residual
+>   (`original − denoised` at full strength, 1/16383 of the white level) 0.77 at ISO
+>   400, 1.07–1.28 at high ISO; the denoised mosaic coded like the fast copy, 0.66–1.18.
+>   Noise doesn't compress, and the denoised mosaic's fine detail costs as much.
+> - **What's kept only needs a fraction of the noise's precision.** Quantised at a step
+>   that follows the noise, σ/k (σ from the camera's profile at the original's value,
+>   which the reader has), the error is an RMS of σ/(3.5k). The residual is 3–4 σ RMS (the
+>   profile's σ is about a third of the noise the net is told of: `corrections`).
+> - **Two codings, each best somewhere**, deflated (an entropy coder would take 10–25 %
+>   more off), at σ/2:
+>   - the residual: 0.48 at ISO 400, 0.66–0.71 at ISO 3200–32000;
+>   - the denoised mosaic, predicted from its decoded neighbours (LOCO-I) with the
+>     prediction's error quantised (near-lossless DPCM): 1.01 at ISO 400, 0.41 at 3200,
+>     0.27–0.31 at 6400–32000. A denoised photo is smooth: it predicts well, unless the
+>     noise is small against its detail.
+>     Choosing the smaller per photo (or per tile): **0.27–0.48 B/px at σ/2**, 25–45 % of
+>     the RAW file (11–17 MB for 42 MP); **0.20–0.36 at σ/1**.
+> - **Renders** (100 % crops, full strength, against the exact denoised photo, 8-bit):
+>   σ/2 is a mean 0.1 level off at ISO 400, 0.3 at 3200, 0.8 at 12800–32000 (the original
+>   is 13 off there), which can't be seen; σ/1 is 0.2–1.5 off, hard to see; σ/0.5 shows as
+>   a faint grain at 12800.
+> - **The blend is linear** (`original + s·(denoised − original)`), so full strength kept
+>   gives every strength: a strength change no longer denoises again (today's file is
+>   blended, `DenoiseKey::name` has the strength). Both codings need the RAW file to read
+>   (σ, the residual, the blend), which every server worker has and the developer
+>   downloads anyway.
+
+**Proposed** (decided 2026-12-19: browser uploads, previews and tiles in the first step):
+
+- **One format** everywhere (the browser's cache too): a header (key without strength,
+  size, `PhotoHeader`'s checks), then per tile the smaller of the residual and the
+  denoised mosaic's DPCM, at σ/2, deflated.
+  Opening it needs the RAW file, which every server worker has, and the developer
+  downloads anyway (a fast copy can't be denoised: High-res first, as today).
+- **Stored per photo** in the object store (`denoised/<photo id>`), the
+  latest settings only, deleted with the photo and the account; made by the browser that
+  denoised it (uploaded, checked against the photo's size and the format), and by the
+  server's export worker when it denoises.
+- **Read by every renderer** whose recipe's key matches: the developer (before the RAW
+  file is decoded, as `fetchDenoised` today), library exports, and the server's render,
+  zoom and export workers; a new render once one is stored, like a focus map.
+- **σ/2** (decided 2026-12-19: σ/1 shows a slight difference). **rANS** rather than
+  deflate (measured in the spike, round-tripped): static tables per CFA colour and
+  context (8 buckets of the same-colour left and up symbols), 17–26 % smaller than
+  deflate, as small as the order-0 entropy plus a little from the contexts (most on the
+  DPCM at ISO 3200: 0.38 → 0.34 B/px). The smaller of the two codings at σ/2: 0.40 B/px
+  at ISO 400 (9.6 MB for 24 MP), 0.34 at 3200, 0.20–0.23 at 6400–32000 (8.3–9.9 MB for
+  42 MP). A first, single-state coder takes 0.3–0.4 s each way for 42 MP natively, on one
+  core: per tile (the denoise grid) it decodes on every worker, and a region reads only
+  its tiles; interleaved states would make it faster still.
+- **The codec is in the pipeline crate**, so the browser (wasm) and the server (native)
+  run the same one: the browser encodes what it denoised (sending 11–17 MB rather than
+  the 84 MB of a 42 MP photo in half floats) and decodes it with the RAW file it has;
+  the server checks uploads (format, size, key) and decodes for its workers.
+- **Outside the quota** (decided 2026-12-19), one per photo, swept after six months
+  unread (a row per stored file with when it was last read, as the object store can't
+  say), deleted with the photo and the account, counted in `limits.ts`, said in
+  `privacy.md`.
+- **Previews render as today until one is stored** (decided 2026-12-19): noisy while
+  nobody has denoised the photo, then rendered again with it, as after a focus map.
+
+**Done** 2026-12-19: the codec (`denoise/kept.rs`, `RTDN2`, with a fingerprint of the
+photo's samples; `rans.rs`); the developer, library exports and previews read it beside
+the RAW file (the worker asks the page first: `needKept`), the browser's cache keeps it
+by key without strength, and a crash gives the worker back what it denoised; the server
+keeps one per photo (`photos/keptDenoise.ts`, `kept_denoise`, `denoised/<photo id>`: per
+photo rather than per storage key, which isn't one owner's), uploaded by the browser that
+denoised it, read by the user's other devices, swept after 183 days unread; no larger
+than the RAW file (a lossily compressed one, as Nikon's High Efficiency, may have it
+refused: kept in the browser only then). The server's export worker reads it, or keeps
+what it denoised. The render and zoom workers read it too (`RenderSource.kept`):
+previews and loupe tiles are denoised, rendered again once one is stored; what's copied
+or measured of the file (the fast copy, the focus map) reads the original
+(`Developer::original_photo`). Shares that give originals serve it read only (their
+audience's devices keep their own in the browser).
+
 ## M4 — Creative control
 
 ### 4.1 Multiple instances of a module (S–M) — done

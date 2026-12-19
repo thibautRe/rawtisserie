@@ -23,6 +23,7 @@ import { readLut } from '../luts/files.ts';
 import { loadExposures } from '../render/exposures.ts';
 import { startingRecipe } from '../render/starting.ts';
 import { storage } from '../storage/index.ts';
+import { takeKept } from '../render/kept.ts';
 import type { ExportJob, ExportJobResult } from './types.ts';
 
 initPipeline();
@@ -52,18 +53,8 @@ async function denoise(dev: Developer, json: string) {
 async function denoiseOrRead(dev: Developer, json: string, recipe: EditParams | null, job: ExportJob) {
   const key = recipe && denoiseKeyName(recipe);
   if (!key) return {};
-  if (job.kept?.key === key) {
-    const bytes = await storage.read(job.kept.storageKey);
-    try {
-      if (bytes) {
-        dev.provideKeptDenoise(bytes);
-        return { keptRead: true };
-      }
-    } catch (err) {
-      // Damaged, or not this photo's: denoised again (and kept in its place).
-      console.warn('A kept raw denoise was refused', err);
-    }
-  }
+  // Damaged, or not this photo's: denoised again (and kept in its place).
+  if (await takeKept(dev, recipe, job.kept)) return {};
   await denoise(dev, json);
   const made = dev.keptDenoise(json);
   return made && made.byteLength <= job.maxKept ? { made: { key, bytes: made } } : {};

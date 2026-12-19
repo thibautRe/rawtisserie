@@ -32,6 +32,7 @@ import { currentUser, requireUser } from '../auth/routes.ts';
 import { findUserByEmail } from '../auth/sessions.ts';
 import { db, historyEntries, photos, sql } from '../db.ts';
 import { HttpError, badRequest, conflict, notFound } from '../errors.ts';
+import { KeptQuery, sendKept } from '../photos/keptDenoise.ts';
 import { MAX_COUNT, RATE_LIMITS, checkCount } from '../limits.ts';
 import { streamLut } from '../luts/files.ts';
 import { notForAgents } from '../mcp/exposure.ts';
@@ -605,6 +606,21 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
     const [inScope] = await db.query(sql`
       SELECT 1 FROM ${VERSIONS_FROM} WHERE p.id = ${id} AND ${await whereClause(access.scope, {})} LIMIT 1`);
     return sendOriginal(reply, inScope ? await photos(db).findOne({ id }) : null);
+  });
+
+  /**
+   * The kept raw denoise (roadmap 3.12) of a photo in the share, when the share gives
+   * originals (it's read with them): the audience's developer needn't denoise again.
+   */
+  app.get(`${SHARED_BASE}/:key/photos/:id/denoised`, files, async (request, reply) => {
+    const { key, id } = Key.extend(Id.shape).parse(request.params);
+    const { key: denoiseKey } = KeptQuery.parse(request.query);
+    const access = await accessOf(request, key);
+    originalsAllowed(access);
+    const [inScope] = await db.query(sql`
+      SELECT 1 FROM ${VERSIONS_FROM} WHERE p.id = ${id} AND ${await whereClause(access.scope, {})} LIMIT 1`);
+    if (!inScope) throw notFound('Photo not found');
+    return sendKept(reply, id, denoiseKey);
   });
 
   /** The fast copy (roadmap 10.4) of a photo in the share, when the share gives originals. */

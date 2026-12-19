@@ -112,6 +112,7 @@ export class ZoomRenderer {
       luts: [],
       exposures: [],
       focus: null,
+      kept: null,
     };
     const res = await this.queued({ kind: 'fast' }, source, signal);
     if (!('fast' in res)) throw new Error('Unexpected zoom response');
@@ -134,6 +135,7 @@ export class ZoomRenderer {
       userLuts: src.userLuts,
       luts: src.luts,
       exposures: src.exposures,
+      kept: src.kept,
       // Only the levels show it; read from the object store for them alone.
       focus: body.kind === 'levels' && src.focusStored ? await readFocus(src.storageKey) : null,
     };

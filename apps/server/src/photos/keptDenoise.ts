@@ -10,9 +10,10 @@
  * Derived data, like fast copies and focus maps: outside the storage quota, one per
  * photo at most (no count of its own in `limits.ts`), and swept once unread for
  * `KEPT_UNREAD_DAYS` (a recipe that uses it makes it again). Deleted with the photo
- * (`deleteForever`). Not served through shares yet.
+ * (`deleteForever`). Shares that give originals serve it too (`shares/routes.ts`); its
+ * renders and loupe tiles read it (`RenderSource.kept`), for the owner and shares alike.
  */
-import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from 'fastify';
 import type { Readable } from 'node:stream';
 import { z } from 'zod';
 import { currentUser, requireUser } from '../auth/routes.ts';
@@ -22,6 +23,9 @@ import { notForAgents } from '../mcp/exposure.ts';
 import { storage } from '../storage/index.ts';
 import { Id } from './routes.ts';
 import type Photos from '../__generated__/photos.ts';
+import { type EditParams, denoiseKeyName, normalizeEditParams } from '@rawtisserie/pipeline';
+import type { KeptSource } from '../render/kept.ts';
+import type { RenderQueue } from '../render/queue.ts';
 
 /** Swept when unread this long. */
 export const KEPT_UNREAD_DAYS = 183;
@@ -45,6 +49,32 @@ export const maxKeptBytes = (photo: Pick<Photos, 'file_size'>) => Number(photo.f
 const Key = z.string().regex(/^denoise-[a-z]+-[a-z]+-v[1-9][0-9]*\/n[0-9]+\/r[0-9]+g[0-9]+b[0-9]+$/);
 
 export const keptKey = (photoId: string) => `denoised/${photoId}`;
+
+/** The query naming a kept denoise: `?key=` (`denoiseKeyName`). */
+export const KeptQuery = z.object({ key: Key });
+
+/**
+ * Answer the photo's kept denoise for `key` (whoever asks may read the photo: checked
+ * by the caller), or 404 (none, or made for another key).
+ */
+export async function sendKept(reply: FastifyReply, photoId: string, key: string) {
+  const [row] = (await db.query(sql`
+    SELECT read_at < now() - ${READ_EVERY_HOURS} * interval '1 hour' AS stale
+    FROM kept_denoise WHERE photo_id = ${photoId} AND key = ${key}`)) as { stale: boolean }[];
+  if (!row) throw notFound('No kept denoise for this photo and key');
+  const bytes = await storage.read(keptKey(photoId));
+  if (!bytes) {
+    // Swept or replaced meanwhile: the row goes too, unless a new file came.
+    await db.query(sql`DELETE FROM kept_denoise WHERE photo_id = ${photoId} AND key = ${key}`);
+    throw notFound('No kept denoise for this photo and key');
+  }
+  if (row.stale) await db.query(sql`UPDATE kept_denoise SET read_at = now() WHERE photo_id = ${photoId}`);
+  return reply
+    .header('content-type', 'application/octet-stream')
+    .header('content-length', bytes.length)
+    .header('cache-control', 'private, no-cache')
+    .send(bytes);
+}
 
 /** The key named in a kept file's header, or null if it isn't one. */
 export function keptFileKey(bytes: Buffer): string | null {
@@ -76,9 +106,9 @@ async function readBody(stream: Readable, max: number): Promise<Buffer> {
 
 /**
  * Keep `bytes` (checked by the caller: its key, `maxKeptBytes`) as the photo's denoise,
- * in place of any other.
+ * in place of any other. Answers the versions to render again with it (`versionsUsing`).
  */
-export async function storeKept(photoId: string, key: string, bytes: Uint8Array): Promise<void> {
+export async function storeKept(photoId: string, key: string, bytes: Uint8Array): Promise<string[]> {
   await storage.put(keptKey(photoId), bytes);
   await db.query(sql`
     INSERT INTO kept_denoise (photo_id, key, size)
@@ -87,13 +117,33 @@ export async function storeKept(photoId: string, key: string, bytes: Uint8Array)
       SET key = EXCLUDED.key, size = EXCLUDED.size, created_at = now(), read_at = now()`);
   // Deleted meanwhile: nothing refers to the file (its deletion may have run first).
   const [kept] = await db.query(sql`SELECT 1 FROM photos WHERE id = ${photoId}`);
-  if (!kept) await deleteKept([photoId]);
+  if (!kept) {
+    await deleteKept([photoId]);
+    return [];
+  }
+  return versionsUsing(photoId, key);
 }
 
-/** The key of the photo's kept denoise, if it has one. */
-export async function keptFor(photoId: string): Promise<string | null> {
-  const [row] = (await db.query(sql`SELECT key FROM kept_denoise WHERE photo_id = ${photoId}`)) as { key: string }[];
-  return row?.key ?? null;
+/**
+ * The photo's kept denoise, when it's for `recipe` (`RenderSource.kept`): read, so it's
+ * not swept for a while yet.
+ */
+export async function keptSource(photoId: string, recipe: EditParams | null): Promise<KeptSource | null> {
+  const key = recipe && denoiseKeyName(recipe);
+  if (!key) return null;
+  const [row] = await db.query(sql`SELECT 1 FROM kept_denoise WHERE photo_id = ${photoId} AND key = ${key}`);
+  if (!row) return null;
+  await touchKept(photoId);
+  return { storageKey: keptKey(photoId), key };
+}
+
+/** The photo's versions whose current recipe has raw denoise for `key`: rendered again once it's kept. */
+export async function versionsUsing(photoId: string, key: string): Promise<string[]> {
+  const rows = (await db.query(sql`
+    SELECT v.id, h.recipe FROM versions v
+    JOIN history_entries h ON h.version_id = v.id AND h.seq = v.history_end
+    WHERE v.photo_id = ${photoId} AND v.trashed_at IS NULL`)) as { id: string; recipe: EditParams }[];
+  return rows.filter((r) => denoiseKeyName(normalizeEditParams(r.recipe)) === key).map((r) => r.id);
 }
 
 /** The photo's kept denoise was read (by a worker): not swept for a while yet. */
@@ -128,42 +178,25 @@ export function startKeptSweep(log: FastifyBaseLogger): () => void {
   return () => clearInterval(timer);
 }
 
-export async function keptDenoiseRoutes(app: FastifyInstance) {
+export async function keptDenoiseRoutes(app: FastifyInstance, { renderQueue }: { renderQueue: RenderQueue }) {
   app.addHook('preHandler', requireUser);
   // Read as a stream, counted as it comes (`MAX_RATIO`), not the API's 2 MB.
   app.addContentTypeParser('application/octet-stream', (_req, payload, done) => done(null, payload));
   const mcp = notForAgents('raw denoise made by the browser’s developer, for itself');
-  const Query = z.object({ key: Key });
 
   /** The photo's kept denoise for `key`, or 404 (none, or made for another key). */
   app.get('/api/photos/:id/denoised', { config: { mcp } }, async (request, reply) => {
     const { id } = Id.parse(request.params);
-    const { key } = Query.parse(request.query);
-    const [row] = (await db.query(sql`
-      SELECT k.read_at < now() - ${READ_EVERY_HOURS} * interval '1 hour' AS stale
-      FROM kept_denoise k JOIN photos p ON p.id = k.photo_id
-      WHERE k.photo_id = ${id} AND p.owner_id = ${currentUser(request).id} AND k.key = ${key}`)) as {
-      stale: boolean;
-    }[];
-    if (!row) throw notFound('No kept denoise for this photo and key');
-    const bytes = await storage.read(keptKey(id));
-    if (!bytes) {
-      // Swept or replaced meanwhile: the row goes too, unless a new file came.
-      await db.query(sql`DELETE FROM kept_denoise WHERE photo_id = ${id} AND key = ${key}`);
-      throw notFound('No kept denoise for this photo and key');
-    }
-    if (row.stale) await db.query(sql`UPDATE kept_denoise SET read_at = now() WHERE photo_id = ${id}`);
-    return reply
-      .header('content-type', 'application/octet-stream')
-      .header('content-length', bytes.length)
-      .header('cache-control', 'private, no-cache')
-      .send(bytes);
+    const { key } = KeptQuery.parse(request.query);
+    const photo = await photos(db).findOne({ id, owner_id: currentUser(request).id });
+    if (!photo) throw notFound('Photo not found');
+    return sendKept(reply, id, key);
   });
 
   /** Keep the photo's denoise (`RTDN2`, for `key`), in place of any other it had. */
   app.put('/api/photos/:id/denoised', { config: { mcp } }, async (request, reply) => {
     const { id } = Id.parse(request.params);
-    const { key } = Query.parse(request.query);
+    const { key } = KeptQuery.parse(request.query);
     const photo = await photos(db).findOne({ id, owner_id: currentUser(request).id });
     const stream = request.body as Readable | undefined;
     if (!photo || !stream || typeof stream.pipe !== 'function') {
@@ -173,7 +206,8 @@ export async function keptDenoiseRoutes(app: FastifyInstance) {
     }
     const bytes = await readBody(stream, maxKeptBytes(photo));
     if (keptFileKey(bytes) !== key) throw badRequest('Not a kept denoise for this key');
-    await storeKept(id, key, bytes);
+    // Previews and loupe tiles read it from now on.
+    for (const version of await storeKept(id, key, bytes)) renderQueue.enqueue(version);
     return reply.code(204).send();
   });
 }

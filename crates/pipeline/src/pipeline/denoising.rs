@@ -107,6 +107,12 @@ pub(super) struct Denoising {
     ready: Option<(DenoiseKey, f32, Rc<RawPhoto>)>,
 }
 
+impl Denoising {
+    pub(super) fn original(&self) -> Option<&RawPhoto> {
+        self.original.as_deref()
+    }
+}
+
 /// Tiles computed for one key, at full strength.
 struct Run {
     key: DenoiseKey,

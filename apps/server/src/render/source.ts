@@ -5,6 +5,8 @@ import { db, sql } from '../db.ts';
 import { usableLuts, userLutNames } from '../luts/storage.ts';
 import { hasCurrentFocus } from '../photos/focus.ts';
 import { originalKey } from '../photos/storage.ts';
+import { keptSource } from '../photos/keptDenoise.ts';
+import type { KeptSource } from './kept.ts';
 
 export interface RenderSource {
   photoId: string;
@@ -30,6 +32,8 @@ export interface RenderSource {
   luts: string[];
   /** The other photos the recipe blends in (multiple exposure) that its owner has. */
   exposures: ExposureSource[];
+  /** The photo's kept raw denoise (roadmap 3.12), when it's the recipe's. */
+  kept: KeptSource | null;
 }
 
 /** A photo a recipe blends in: the SHA-256 it's referred to by, and its original's key. */
@@ -84,5 +88,6 @@ export async function renderSource(versionId: string): Promise<RenderSource | nu
     revision: row.revision,
     luts: recipe ? await usableLuts(db, row.owner_id, lutIds(recipe)) : [],
     exposures: recipe ? await exposureSources(db, row.owner_id, recipe) : [],
+    kept: await keptSource(row.photo_id, recipe),
   };
 }

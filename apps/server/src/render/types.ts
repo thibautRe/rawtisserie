@@ -1,4 +1,5 @@
 import type { EditParams, FocusMap, PhotoMetadata } from '@rawtisserie/pipeline';
+import type { KeptSource } from './kept.ts';
 import type { ExposureSource } from './source.ts';
 
 export interface RenderJob {
@@ -19,6 +20,8 @@ export interface RenderJob {
   luts: string[];
   /** The other photos the recipe blends in (multiple exposure). */
   exposures: ExposureSource[];
+  /** The photo's kept raw denoise, when it's the recipe's (roadmap 3.12). */
+  kept: KeptSource | null;
   /** Renders to store as AVIF (`quality` on sharp's 1–100 scale), by object key. */
   outputs: { key: string; maxSize: number; quality: number }[];
 }

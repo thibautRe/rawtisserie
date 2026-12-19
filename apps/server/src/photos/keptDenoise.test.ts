@@ -8,12 +8,18 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after, test } from 'node:test';
 import type { AdminStats } from '@rawtisserie/api';
+import { defaultRecipe, denoiseKeyName, updateModule } from '@rawtisserie/pipeline';
 import { keptFileKey } from './keptDenoise.ts';
 
 const { TEST_DATABASE_URL } = process.env;
 if (TEST_DATABASE_URL) process.env.DATABASE_URL = TEST_DATABASE_URL;
 
-const KEY = 'denoise-quarter-multi-v1/n1065353216/r1077936128g1077936128b1077936128';
+/** A recipe with raw denoise, and what its kept denoise is named by. */
+const DENOISED = updateModule(defaultRecipe({}), 'rawDenoise', {
+  enabled: true,
+  params: { model: { version: 1, size: 'quarter', variant: 'multi' } },
+});
+const KEY = denoiseKeyName(DENOISED)!;
 
 /** A file shaped like `denoise/kept.rs`' (magic, header length, header, tiles). */
 function keptFile(key: string, body = 64): Buffer {
@@ -40,7 +46,7 @@ test(
     await migrate(db);
     const { createSession, SESSION_COOKIE } = await import('../auth/sessions.ts');
     const { storage } = await import('../storage/index.ts');
-    const { keptKey, sweepKept, KEPT_UNREAD_DAYS } = await import('./keptDenoise.ts');
+    const { keptKey, sweepKept, KEPT_UNREAD_DAYS, versionsUsing, keptSource } = await import('./keptDenoise.ts');
     const { deleteForever } = await import('./trash.ts');
 
     const { app } = await buildApp();
@@ -71,7 +77,15 @@ test(
       INSERT INTO photos (owner_id, original_filename, storage_key, file_size, sha256)
       VALUES (${owner.id}, 'a.ARW', ${`kept-test/${sha}`}, ${1024 * 1024}, ${sha}) RETURNING id`);
     const photoId = p!.id as string;
-    await db.query(sql`INSERT INTO versions (photo_id) VALUES (${photoId})`);
+    // Two versions: one denoised (its previews are rendered again once a file is kept), one not.
+    const [denoised, plain] = (await db.query(sql`
+      INSERT INTO versions (photo_id, history_end) VALUES (${photoId}, 1), (${photoId}, 1) RETURNING id`)) as {
+      id: string;
+    }[];
+    await db.query(sql`
+      INSERT INTO history_entries (version_id, seq, label, recipe) VALUES
+        (${denoised!.id}, 1, 'Raw denoise', ${JSON.stringify(DENOISED)}),
+        (${plain!.id}, 1, 'Plain', ${JSON.stringify(defaultRecipe({}))})`);
     files.push(keptKey(photoId));
 
     const url = (key = KEY) => `/api/photos/${photoId}/denoised?key=${encodeURIComponent(key)}`;
@@ -99,6 +113,10 @@ test(
     const got = await get(owner.cookie);
     assert.equal(got.statusCode, 200);
     assert.deepEqual(got.rawPayload, file);
+    // The denoised version renders with it, the other without.
+    assert.deepEqual(await versionsUsing(photoId, KEY), [denoised!.id]);
+    assert.deepEqual(await keptSource(photoId, DENOISED), { storageKey: keptKey(photoId), key: KEY });
+    assert.equal(await keptSource(photoId, defaultRecipe({})), null);
     // The admin's overview counts it (other tests' files may come and go meanwhile).
     const counted = await stats();
     assert.ok(

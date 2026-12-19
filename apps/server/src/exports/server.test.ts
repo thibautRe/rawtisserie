@@ -22,6 +22,18 @@ const RAW = new URL('../../../../crates/pipeline/tests/golden/raws/canon-eos-r6.
 
 type Handler = (args: unknown) => Promise<CallToolResult>;
 
+/** The mean difference of each pixel's lightness with its right and lower neighbours: noise, mostly. */
+async function grain(image: Buffer): Promise<number> {
+  const { data, info } = await sharp(image).greyscale().raw().toBuffer({ resolveWithObject: true });
+  let sum = 0;
+  for (let y = 0; y + 1 < info.height; y++)
+    for (let x = 0; x + 1 < info.width; x++) {
+      const i = y * info.width + x;
+      sum += Math.abs(data[i]! - data[i + 1]!) + Math.abs(data[i]! - data[i + info.width]!);
+    }
+  return sum / ((info.width - 1) * (info.height - 1));
+}
+
 test(
   'exports rendered on the server',
   { skip: (!TEST_DATABASE_URL && 'no TEST_DATABASE_URL') || (!existsSync(RAW) && 'no golden RAWs') },
@@ -142,7 +154,7 @@ test(
       assert.equal(theirs.statusCode, 403);
     });
 
-    await t.test('raw denoise made by an export is kept, and read by the next', async (t) => {
+    await t.test('raw denoise made by an export is kept, read by the next and by previews', async (t) => {
       const { config } = await import('../config.ts');
       if (!existsSync(path.join(config.denoiseModelsDir, 'denoise-quarter-multi-v1.anselnn')))
         return t.skip('no denoise models');
@@ -152,14 +164,21 @@ test(
       } as unknown as McpServer;
       registerTools(server, api, ['read', 'edit'], 'Test agent', 'https://example.test');
       // Edited once rendered: its first render reads what its starting recipe needs.
+      const renderVersion = async () =>
+        (await db.query(sql`SELECT render_version FROM versions WHERE id = ${version}`))[0]!.render_version as number;
+      /** Waits for a render after the `after`th (and the queue to have nothing for the version). */
+      const rendered = async (after: number) => {
+        for (let waited = 0; (await renderVersion()) <= after; waited += 200) {
+          assert.ok(waited < 300_000, 'never rendered');
+          await new Promise((r) => setTimeout(r, 200));
+        }
+      };
+      const preview = () => readFile(path.join(storage, 'renders', version.slice(0, 2), `${version}-preview.avif`));
       renderQueue.start();
+      let renders = await renderVersion();
       renderQueue.enqueue(version);
-      for (let waited = 0; ; waited += 200) {
-        const [v] = await db.query(sql`SELECT render_status FROM versions WHERE id = ${version}`);
-        if (v!.render_status !== 'pending') break;
-        assert.ok(waited < 300_000, 'never rendered');
-        await new Promise((r) => setTimeout(r, 200));
-      }
+      await rendered(renders);
+      renders = await renderVersion();
       const set = await handlers.get('set_module')!({
         id: version,
         module: 'rawDenoise',
@@ -167,6 +186,22 @@ test(
         params: { model: { version: 1, size: 'quarter', variant: 'multi' } },
       });
       assert.ok(!set.isError, (set.content[0] as { text: string }).text);
+      // Its preview, with nothing kept yet: as noisy as the photo.
+      await rendered(renders);
+      renders = await renderVersion();
+      const noisy = await preview();
+      // And at 100 %, in the zoom worker (which keeps the RAW decoded between views).
+      const view = async () => {
+        const res = await app.inject({
+          method: 'POST',
+          url: `/api/versions/${version}/view`,
+          headers: as(admin),
+          payload: { size: 600, region: [0.45, 0.45, 0.55, 0.55] },
+        });
+        assert.equal(res.statusCode, 200, res.body);
+        return grain(res.rawPayload);
+      };
+      const noisyView = await view();
       const exportOnce = async () => {
         const made = await api.post<ServerExportCreated>('/api/exports', {
           target: { ids: [version] },
@@ -182,6 +217,12 @@ test(
       assert.match(kept!.key, /^denoise-quarter-multi-v1\//);
       assert.ok(kept!.size < bytes.length, `${kept!.size} B kept, the RAW file ${bytes.length}`);
       assert.ok(existsSync(path.join(storage, 'denoised', photoId)));
+      // Its previews are rendered again with it (the same recipe renders the same bytes otherwise).
+      await rendered(renders);
+      assert.notDeepEqual(await preview(), noisy);
+      // A low-ISO photo: a little less grain (views of one recipe vary by 0.2 %).
+      const smoothView = await view();
+      assert.ok(smoothView < noisyView * 0.99, `${smoothView} after, ${noisyView} before`);
 
       // The next reads it (not made again), and says so.
       await db.query(sql`UPDATE kept_denoise SET read_at = now() - interval '30 days' WHERE photo_id = ${photoId}`);

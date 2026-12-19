@@ -163,11 +163,13 @@ function originalOf(entry: string): string {
 
 /**
  * Where the server keeps the raw denoise of the photo whose original is at `url` (roadmap
- * 3.12): only for one's own photos (`/api/photos/:id/original`), not through shares.
+ * 3.12): one's own photo's (`/api/photos/:id/original`), or a shared one's, read only
+ * (`/api/shared/:key/photos/:id/original`; `write`: null for those).
  */
-export function serverDenoisedUrl(url: string, key: string): string | null {
-  const id = /^\/api\/photos\/([^/?]+)\/original$/.exec(url)?.[1];
-  return id ? `/api/photos/${id}/denoised?key=${encodeURIComponent(key)}` : null;
+export function serverDenoisedUrl(url: string, key: string, write = false): string | null {
+  const m = /^(\/api(\/shared\/[^/]+)?)\/photos\/([^/?]+)\/original$/.exec(url);
+  if (!m || (write && m[2])) return null;
+  return `${m[1]}/photos/${m[3]}/denoised?key=${encodeURIComponent(key)}`;
 }
 
 /**
@@ -209,7 +211,7 @@ export async function fetchDenoised(
 export async function keepDenoised(url: string, key: string, file: ArrayBuffer): Promise<'server' | 'browser'> {
   const name = user && available() ? cacheName(user) : null;
   if (name) void keepInCache(name, url, key, file.slice(0));
-  const at = serverDenoisedUrl(url, key);
+  const at = serverDenoisedUrl(url, key, true);
   if (!at) return 'browser';
   const res = await fetch(at, {
     method: 'PUT',
