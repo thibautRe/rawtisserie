@@ -424,7 +424,7 @@ denoises every tile again, single threaded.
   denoised mosaic's DPCM, at σ/2, deflated.
   Opening it needs the RAW file, which every server worker has, and the developer
   downloads anyway (a fast copy can't be denoised: High-res first, as today).
-- **Stored per photo** in the object store (`denoised/<storage key>.<key hash>`), the
+- **Stored per photo** in the object store (`denoised/<photo id>`), the
   latest settings only, deleted with the photo and the account; made by the browser that
   denoised it (uploaded, checked against the photo's size and the format), and by the
   server's export worker when it denoises.
@@ -450,6 +450,18 @@ denoises every tile again, single threaded.
   `privacy.md`.
 - **Previews render as today until one is stored** (decided 2026-12-19): noisy while
   nobody has denoised the photo, then rendered again with it, as after a focus map.
+
+**Done** 2026-12-19: the codec (`denoise/kept.rs`, `RTDN2`, with a fingerprint of the
+photo's samples; `rans.rs`); the developer, library exports and previews read it beside
+the RAW file (the worker asks the page first: `needKept`), the browser's cache keeps it
+by key without strength, and a crash gives the worker back what it denoised; the server
+keeps one per photo (`photos/keptDenoise.ts`, `kept_denoise`, `denoised/<photo id>`: per
+photo rather than per storage key, which isn't one owner's), uploaded by the browser that
+denoised it, read by the user's other devices, swept after 183 days unread. Left:
+
+- **The server's workers read it**: render and zoom workers (a new render once one is
+  stored), and the export worker, which should also store what it denoises.
+- **Through shares** (with originals): not served yet.
 
 ---
 

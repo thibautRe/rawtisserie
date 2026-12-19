@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { evictions } from './originals.ts';
+import { evictions, serverDenoisedUrl } from './originals.ts';
 
 const MB = 1024 ** 2;
 
@@ -25,4 +25,14 @@ test('those never recorded as used go before any that were, oldest stored first'
     { url: 'unknown2', size: 40 * MB, usedAt: 0 },
   ];
   assert.deepEqual(evictions(entries, 50 * MB), ['unknown1', 'unknown2']);
+});
+
+test("a photo's kept raw denoise is on the server for one's own photos only", () => {
+  const id = '0b7c8a52-3c1e-4a8e-9f4e-0d2c1b6a7e91';
+  assert.equal(
+    serverDenoisedUrl(`/api/photos/${id}/original`, 'denoise-quarter-multi-v1/n1/r1g1b1'),
+    `/api/photos/${id}/denoised?key=denoise-quarter-multi-v1%2Fn1%2Fr1g1b1`,
+  );
+  assert.equal(serverDenoisedUrl(`/api/shared/abc/photos/${id}/original`, 'k'), null);
+  assert.equal(serverDenoisedUrl('blob:local-file', 'k'), null);
 });

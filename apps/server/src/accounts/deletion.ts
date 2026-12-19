@@ -3,7 +3,8 @@
  * files first, then the rows (the database cascades from `users`).
  *
  * - Photos: every version is trashed, then deleted for good as the trash does
- *   (`deleteForever`: renders, originals, focus maps, fast copies, the tags they had).
+ *   (`deleteForever`: renders, originals, focus maps, fast copies, kept denoise, the
+ *   tags they had).
  * - Exports made on the server: their files (`deleteExports`).
  * - LUTs nobody else has: their tables (`collectLuts`).
  * - Uploads in progress: their rows go with the user, their files with the next sweep

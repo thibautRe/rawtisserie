@@ -31,7 +31,9 @@ recorded one) and the people and places they show; their edits and history, vers
 ratings, flags, labels, tags, collections, descriptions, presets, styles, LUTs, saved
 searches and export settings; what imports record (file names, sizes, dates and a hash of
 each file), and the previews, focus maps and lighter copies of your RAW files (for Fast
-mode) we compute from your photos. For search by description, our server also computes
+mode) we compute from your photos. When you denoise a photo, the app sends its result to
+our server, which keeps it with the photo for your other devices and exports, until it
+goes unused for six months or you delete the photo. For search by description, our server also computes
 from each photo's preview a list of numbers that summarises what it shows (an embedding,
 made by an AI model that runs on our server: your photos aren't sent anywhere), and does
 the same with the words you search for, which it keeps in memory only. After you delete a photo for good, we keep only its file's hash, so
@@ -57,7 +59,7 @@ Form: Google keeps your answers and email address for us, under Google's terms. 
 them only to decide on and send invitations.
 
 **In your browser.** To open photos faster, the app keeps copies of originals you've
-opened, and your settings and preferences, in your browser's storage. They stay on your device:
+opened (and their denoising), and your settings and preferences, in your browser's storage. They stay on your device:
 signing out removes the originals.
 
 ## Where it's kept

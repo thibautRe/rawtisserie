@@ -22,6 +22,7 @@ test(
     const { hashPassword } = await import('../auth/password.ts');
     const { storage } = await import('../storage/index.ts');
     const { originalKey } = await import('../photos/storage.ts');
+    const { keptKey } = await import('../photos/keptDenoise.ts');
 
     const { app } = await buildApp();
     const tag = randomBytes(4).toString('hex');
@@ -48,6 +49,10 @@ test(
         INSERT INTO photos (owner_id, original_filename, storage_key, file_size, sha256)
         VALUES (${owner}, 'a.ARW', ${key}, 4, ${sha}) RETURNING id`);
       await db.query(sql`INSERT INTO versions (photo_id) VALUES (${p!.id})`);
+      // Its raw denoise kept (roadmap 3.12).
+      await storage.put(keptKey(p!.id as string), new Uint8Array([5, 6]));
+      files.push(keptKey(p!.id as string));
+      await db.query(sql`INSERT INTO kept_denoise (photo_id, key, size) VALUES (${p!.id}, 'k', 2)`);
       return { id: p!.id as string, key };
     };
     const leaving = await user('leaving');
@@ -73,9 +78,11 @@ test(
     assert.equal((await db.query(sql`SELECT 1 FROM collections WHERE owner_id = ${leaving.id}`)).length, 0);
     assert.equal((await db.query(sql`SELECT 1 FROM sessions WHERE user_id = ${leaving.id}`)).length, 0);
     assert.equal(await storage.read(originalKey(mine.key)), null);
+    assert.equal(await storage.read(keptKey(mine.id)), null);
     // Another user's photo stays, file and all.
     assert.equal((await db.query(sql`SELECT 1 FROM photos WHERE id = ${theirs.id}`)).length, 1);
     assert.notEqual(await storage.read(originalKey(theirs.key)), null);
+    assert.notEqual(await storage.read(keptKey(theirs.id)), null);
     // The session went with the account.
     assert.equal(
       (await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: leaving.cookie } })).statusCode,

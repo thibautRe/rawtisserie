@@ -44,6 +44,7 @@ terminates HTTPS. It ships as a [container image](#container-image), run on a VP
    │                       │  │   (.jpg: made before AVIF)          │
    │ presets, LUT rows,    │  │ luts/<xx>/<id>.clut                 │
    │                       │  │ fast/<storage_key>.<format>         │
+   │                       │  │ denoised/<photo>                    │
    │ export jobs           │  │ exports/<export>/<position>         │
    └───────────────────────┘  └─────────────────────────────────────┘
 ```

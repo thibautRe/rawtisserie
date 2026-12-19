@@ -645,7 +645,10 @@ documentation site) are in docs/guide/.
   `denoiseKeyName` ↔ `DenoiseKey::stem` (no strength), fingerprinted by the photo. Before
   denoising, the worker asks the page for it (`needKept`, `DenoiseSource.kept`) and holds
   tiles and model downloads until it answers; once denoised, it hands it over
-  (`denoised`, `DenoiseSource.keep`: `keepDenoised`, and the backend's copy for a crash). With WebGPU, one of them runs the tiles'
+  (`denoised`, `DenoiseSource.keep`: `keepDenoised`, and the backend's copy for a crash).
+  The server keeps one per photo (`photos/keptDenoise.ts`, `/api/photos/:id/denoised`,
+  uploaded by the browser), outside the quota, swept once unread for `KEPT_UNREAD_DAYS`;
+  `fetchDenoised` reads the browser's cache, then the server. With WebGPU, one of them runs the tiles'
   nets on the GPU first (`packages/pipeline/src/gpuDenoise.ts`, roadmap 2.8; the rest of a tile is
   `denoise::TileRun`, stepped): its shader mirrors `nn.rs`'s convolution order and
   GELU (`fast_erf`'s coefficients come from Rust), so a change there changes it too

@@ -17,6 +17,7 @@ import type { TrashPage } from '@rawtisserie/api';
 import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow, versionDto } from './dto.ts';
 import { deleteFocus } from './focus.ts';
 import { deleteFast } from './fast.ts';
+import { deleteKept } from './keptDenoise.ts';
 import { dropEmptied, levelsOf } from './tags.ts';
 import { deleteOriginal, deleteRenders } from './storage.ts';
 import { agents, notForAgents } from '../mcp/exposure.ts';
@@ -59,7 +60,7 @@ export async function deleteForever(where: SQLQuery, log?: FastifyBaseLogger): P
     const orphans = (await tx.query(sql`
       DELETE FROM photos p WHERE p.id = ANY(${[...new Set(deleted.map((d) => d.photo_id))]})
         AND NOT EXISTS (SELECT 1 FROM versions v WHERE v.photo_id = p.id)
-      RETURNING storage_key, owner_id, sha256`)) as Pick<Photos, 'storage_key' | 'owner_id' | 'sha256'>[];
+      RETURNING id, storage_key, owner_id, sha256`)) as Pick<Photos, 'id' | 'storage_key' | 'owner_id' | 'sha256'>[];
     // Only their hash is remembered: imports skip them unless asked (`photos/routes.ts`).
     if (orphans.length)
       await tx.query(sql`
@@ -73,6 +74,7 @@ export async function deleteForever(where: SQLQuery, log?: FastifyBaseLogger): P
     ...orphans.map((p) => deleteOriginal(p.storage_key)),
     ...orphans.map((p) => deleteFocus(p.storage_key)),
     ...orphans.map((p) => deleteFast(p.storage_key)),
+    deleteKept(orphans.map((p) => p.id)),
   ]);
   for (const r of results) {
     if (r.status === 'rejected') log?.warn({ err: r.reason }, 'could not delete a file of a deleted photo');
