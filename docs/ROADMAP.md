@@ -383,29 +383,45 @@ or the server start over. The server's render and zoom workers never denoise (a
 denoised photo's thumbnail and loupe tiles show the noise), and its export worker
 denoises every tile again, single threaded.
 
-> **Spike** 2026-12-19 (`examples/denoised_size.rs`, not committed), the golden Sony
-> (24 MP, ISO 400), Nikon (ISO 100) and Canon (ISO 100), quarter and large models:
+> **Spike** 2026-12-19 (`examples/denoised_size.rs`, not committed): the golden Sony
+> (24 MP, ISO 400) and five A7R III photos from production (42 MP, ISO 3200–32000), the
+> quarter and large models (which code alike). Bytes per photosite, against the RAW file's
+> ~1.0 (Sony's compressed ARW):
 >
-> - **Today's file is larger than the RAW file**: 16-bit floats, 2 bytes a photosite
->   (48 MB for the Sony's 25.6 MB ARW); deflated, still 1.6–1.7 B/px. A RAW file is
->   12–14-bit integers, often compressed losslessly (1.0–1.3 B/px here).
-> - **The denoised mosaic compresses little better than the original**: coded on a
->   square-root curve at 12 bits, predicted (the fast copy's codec, 10.4) and deflated,
->   0.66–1.18 B/px, about the RAW file's size. Its fine detail costs as much as noise.
-> - **What the denoiser took out compresses best**: `original − denoised` at full
->   strength, quantised at the RAW file's own precision (1/16383 of the white level:
->   under half a RAW step of error), zigzagged, two byte planes, deflated: 0.64–0.77 B/px,
->   55–70 % of the RAW file (at 1/8191, 0.52–0.68). No predictor beats a left neighbour's:
->   the residual is mostly white. The large model's residual codes like the quarter's.
->   High ISO is still to measure (more noise taken out: a larger residual).
-> - **The blend is linear** (`original + s·(denoised − original)`), so one residual at
->   full strength gives every strength: `original − s·residual`. A strength change no
->   longer denoises again (today's file is blended, `DenoiseKey::name` has the strength).
+> - **Today's file is larger than the RAW file**: 16-bit floats, 2 B/px (deflated,
+>   1.6–1.7). A RAW file is 12–14-bit integers, compressed.
+> - **Lossless at the RAW file's precision is about the RAW file again**: the residual
+>   (`original − denoised` at full strength, 1/16383 of the white level) 0.77 at ISO
+>   400, 1.07–1.28 at high ISO; the denoised mosaic coded like the fast copy, 0.66–1.18.
+>   Noise doesn't compress, and the denoised mosaic's fine detail costs as much.
+> - **What's kept only needs a fraction of the noise's precision.** Quantised at a step
+>   that follows the noise, σ/k (σ from the camera's profile at the original's value,
+>   which the reader has), the error is an RMS of σ/(3.5k). The residual is 3–4 σ RMS (the
+>   profile's σ is about a third of the noise the net is told of: `corrections`).
+> - **Two codings, each best somewhere**, deflated (an entropy coder would take 10–25 %
+>   more off), at σ/2:
+>   - the residual: 0.48 at ISO 400, 0.66–0.71 at ISO 3200–32000;
+>   - the denoised mosaic, predicted from its decoded neighbours (LOCO-I) with the
+>     prediction's error quantised (near-lossless DPCM): 1.01 at ISO 400, 0.41 at 3200,
+>     0.27–0.31 at 6400–32000. A denoised photo is smooth: it predicts well, unless the
+>     noise is small against its detail.
+>     Choosing the smaller per photo (or per tile): **0.27–0.48 B/px at σ/2**, 25–45 % of
+>     the RAW file (11–17 MB for 42 MP); **0.20–0.36 at σ/1**.
+> - **Renders** (100 % crops, full strength, against the exact denoised photo, 8-bit):
+>   σ/2 is a mean 0.1 level off at ISO 400, 0.3 at 3200, 0.8 at 12800–32000 (the original
+>   is 13 off there), which can't be seen; σ/1 is 0.2–1.5 off, hard to see; σ/0.5 shows as
+>   a faint grain at 12800.
+> - **The blend is linear** (`original + s·(denoised − original)`), so full strength kept
+>   gives every strength: a strength change no longer denoises again (today's file is
+>   blended, `DenoiseKey::name` has the strength). Both codings need the RAW file to read
+>   (σ, the residual, the blend), which every server worker has and the developer
+>   downloads anyway.
 
 **Proposed** (decided 2026-12-19: browser uploads, previews and tiles in the first step):
 
-- **One format, the residual**, everywhere (the browser's cache too): a header (key
-  without strength, size, `PhotoHeader`'s checks) and the residual coded as above.
+- **One format** everywhere (the browser's cache too): a header (key without strength,
+  size, `PhotoHeader`'s checks), then per tile the smaller of the residual and the
+  denoised mosaic's DPCM, at σ/2, deflated.
   Opening it needs the RAW file, which every server worker has, and the developer
   downloads anyway (a fast copy can't be denoised: High-res first, as today).
 - **Stored per photo** in the object store (`denoised/<storage key>.<key hash>`), the
@@ -415,9 +431,9 @@ denoises every tile again, single threaded.
 - **Read by every renderer** whose recipe's key matches: the developer (before the RAW
   file is decoded, as `fetchDenoised` today), library exports, and the server's render,
   zoom and export workers; a new render once one is stored, like a focus map.
-- **Open:** whether it counts in the quota (about two thirds of the RAW file); whether a
-  version renders noisy or waits while nobody has denoised it yet; the residual's
-  precision (1/16383, or 1/8191 if renders can't tell); a high-ISO measure first.
+- **Open:** whether it counts in the quota (a quarter to half of the RAW file); whether a
+  version renders noisy or waits while nobody has denoised it yet; σ/2 or σ/1; an
+  entropy coder (rANS) rather than deflate.
 
 ---
 
