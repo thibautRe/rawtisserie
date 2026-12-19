@@ -47,6 +47,11 @@ export interface AdminStats {
   photos: { total: number; recent: number; versions: number; trashed: number };
   /** `used` includes `trash`: originals whose versions are all in the trash. */
   storage: { used: number; trash: number; allocated: number; unlimitedUsers: number };
+  /**
+   * Raw denoise kept on the server (roadmap 3.12), outside the quotas: `bytes` in
+   * `photos` files, `stale` of them unread for over 30 days (swept after `sweptAfterDays`).
+   */
+  denoised: { bytes: number; photos: number; stale: number; sweptAfterDays: number };
   renders: {
     /** Every version waiting to render, `background` included. */
     pending: number;

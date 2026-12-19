@@ -13,6 +13,7 @@ import { badRequest, notFound } from '../errors.ts';
 import type Invitations from '../__generated__/invitations.ts';
 import { invitationStatus, newInvitationCode } from './invitations.ts';
 import { storageUsage } from './quota.ts';
+import { KEPT_UNREAD_DAYS } from '../photos/keptDenoise.ts';
 import { deleteAccount } from './deletion.ts';
 import { SESSION_COOKIE } from '../auth/sessions.ts';
 import { verifyPassword } from '../auth/password.ts';
@@ -179,6 +180,9 @@ export async function accountRoutes(app: FastifyInstance, { renderQueue }: { ren
         (SELECT coalesce(sum(file_size), 0) FROM photos p
           WHERE NOT EXISTS (SELECT 1 FROM versions v WHERE v.photo_id = p.id AND v.trashed_at IS NULL))::bigint
           AS storage_trash,
+        (SELECT coalesce(sum(size), 0) FROM kept_denoise)::bigint AS denoised_bytes,
+        (SELECT count(*) FROM kept_denoise)::int AS denoised_photos,
+        (SELECT count(*) FROM kept_denoise WHERE read_at < now() - interval '30 days')::int AS denoised_stale,
         (SELECT count(*) FROM versions WHERE render_status = 'pending')::int AS renders_pending,
         (SELECT count(*) FROM versions WHERE render_status = 'pending' AND render_background)::int
           AS renders_background,
@@ -193,6 +197,12 @@ export async function accountRoutes(app: FastifyInstance, { renderQueue }: { ren
           trash: row.storage_trash,
           allocated: row.quota_allocated,
           unlimitedUsers: row.users_unlimited,
+        },
+        denoised: {
+          bytes: row.denoised_bytes,
+          photos: row.denoised_photos,
+          stale: row.denoised_stale,
+          sweptAfterDays: KEPT_UNREAD_DAYS,
         },
         renders: {
           pending: row.renders_pending,

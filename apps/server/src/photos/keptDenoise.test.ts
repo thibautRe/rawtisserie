@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after, test } from 'node:test';
+import type { AdminStats } from '@rawtisserie/api';
 import { keptFileKey } from './keptDenoise.ts';
 
 const { TEST_DATABASE_URL } = process.env;
@@ -50,14 +51,20 @@ test(
       await Promise.all(files.map((k) => storage.delete(k).catch(() => {})));
       await app.close();
     });
-    const user = async (name: string) => {
+    const user = async (name: string, admin = false) => {
       const [row] = await db.query(sql`
-        INSERT INTO users (email, display_name, password_hash)
-        VALUES (${`${name}-${tag}@kept.test`}, ${name}, 'x') RETURNING id`);
+        INSERT INTO users (email, display_name, password_hash, is_admin)
+        VALUES (${`${name}-${tag}@kept.test`}, ${name}, 'x', ${admin}) RETURNING id`);
       return { id: row!.id as string, cookie: `${SESSION_COOKIE}=${(await createSession(row!.id as string)).token}` };
     };
     const owner = await user('owner');
     const other = await user('other');
+    const admin = await user('admin', true);
+    const stats = async () =>
+      (
+        await app.inject({ method: 'GET', url: '/api/admin/stats', headers: { cookie: admin.cookie } })
+      ).json<AdminStats>().denoised;
+    const before = await stats();
     const sha = randomBytes(32).toString('hex');
     // A 1 MB RAW file (never read here): kept files up to its size (and the header's slack).
     const [p] = await db.query(sql`
@@ -92,6 +99,13 @@ test(
     const got = await get(owner.cookie);
     assert.equal(got.statusCode, 200);
     assert.deepEqual(got.rawPayload, file);
+    // The admin's overview counts it (other tests' files may come and go meanwhile).
+    const counted = await stats();
+    assert.ok(
+      counted.photos >= before.photos + 1 && counted.bytes >= before.bytes + file.length,
+      JSON.stringify(counted),
+    );
+    assert.equal(counted.sweptAfterDays, KEPT_UNREAD_DAYS);
     assert.equal((await get(other.cookie)).statusCode, 404);
     // Asked for another key: none (a recipe with another model denoises again).
     assert.equal((await get(owner.cookie, otherKey)).statusCode, 404);

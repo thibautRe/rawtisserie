@@ -140,7 +140,7 @@ export function AdminOverview() {
   const { data: stats, error } = useAdminStats();
   if (error) return <Text color="fg.error">{error.message}</Text>;
   if (!stats) return null;
-  const { users, photos, storage, renders, invitations, instance } = stats;
+  const { users, photos, storage, denoised, renders, invitations, instance } = stats;
   return (
     <Stack gap="10">
       <OverviewGroup title="Users" link={{ to: '/admin/users', label: 'Manage users' }}>
@@ -174,6 +174,15 @@ export function AdminOverview() {
               storage.trash
                 ? `Original files, across all users · ${formatBytes(storage.trash)} in the trash`
                 : 'Original files, across all users'
+            }
+          />
+          <StatTile
+            label="Denoised copies"
+            value={formatBytes(denoised.bytes)}
+            detail={
+              `Raw denoise kept for ${plural(denoised.photos, 'photo')}, outside the quotas · ` +
+              (denoised.stale ? `${formatCount(denoised.stale)} unread for a month · ` : '') +
+              `deleted after ${Math.round(denoised.sweptAfterDays / 30)} months unread`
             }
           />
           <StatTile
