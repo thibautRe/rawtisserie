@@ -444,8 +444,12 @@ denoises every tile again, single threaded.
   run the same one: the browser encodes what it denoised (sending 11–17 MB rather than
   the 84 MB of a 42 MP photo in half floats) and decodes it with the RAW file it has;
   the server checks uploads (format, size, key) and decodes for its workers.
-- **Open:** whether it counts in the quota (a quarter to half of the RAW file); whether a
-  version renders noisy or waits while nobody has denoised it yet.
+- **Outside the quota** (decided 2026-12-19), one per photo, swept after six months
+  unread (a row per stored file with when it was last read, as the object store can't
+  say), deleted with the photo and the account, counted in `limits.ts`, said in
+  `privacy.md`.
+- **Previews render as today until one is stored** (decided 2026-12-19): noisy while
+  nobody has denoised the photo, then rendered again with it, as after a focus map.
 
 ---
 
