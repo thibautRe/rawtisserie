@@ -37,7 +37,7 @@ test(
     const { AS_USER_HEADER, asUser } = await import('../auth/routes.ts');
     const { Api } = await import('../mcp/api.ts');
     const { registerTools } = await import('../mcp/tools.ts');
-    const { app, exports } = await buildApp();
+    const { app, exports, renderQueue } = await buildApp();
 
     const mark = randomBytes(4).toString('hex');
     const [admin] = await users(db).insert({
@@ -53,6 +53,7 @@ test(
     });
     after(async () => {
       await exports.idle();
+      await renderQueue.stop();
       await db.query(sql`DELETE FROM users WHERE id = ANY(${[admin!.id, other!.id]}::uuid[])`);
       await app.close();
       await rm(storage, { recursive: true, force: true });
@@ -139,6 +140,56 @@ test(
       assert.equal(file.statusCode, 200);
       const theirs = await app.inject({ method: 'GET', url: `/api/exports/${exported.id}`, headers: as(other) });
       assert.equal(theirs.statusCode, 403);
+    });
+
+    await t.test('raw denoise made by an export is kept, and read by the next', async (t) => {
+      const { config } = await import('../config.ts');
+      if (!existsSync(path.join(config.denoiseModelsDir, 'denoise-quarter-multi-v1.anselnn')))
+        return t.skip('no denoise models');
+      const handlers = new Map<string, Handler>();
+      const server = {
+        registerTool: (name: string, _: unknown, h: Handler) => handlers.set(name, h),
+      } as unknown as McpServer;
+      registerTools(server, api, ['read', 'edit'], 'Test agent', 'https://example.test');
+      // Edited once rendered: its first render reads what its starting recipe needs.
+      renderQueue.start();
+      renderQueue.enqueue(version);
+      for (let waited = 0; ; waited += 200) {
+        const [v] = await db.query(sql`SELECT render_status FROM versions WHERE id = ${version}`);
+        if (v!.render_status !== 'pending') break;
+        assert.ok(waited < 300_000, 'never rendered');
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      const set = await handlers.get('set_module')!({
+        id: version,
+        module: 'rawDenoise',
+        enabled: true,
+        params: { model: { version: 1, size: 'quarter', variant: 'multi' } },
+      });
+      assert.ok(!set.isError, (set.content[0] as { text: string }).text);
+      const exportOnce = async () => {
+        const made = await api.post<ServerExportCreated>('/api/exports', {
+          target: { ids: [version] },
+          settings: { size: { mode: 'longEdge', longEdge: 200 } },
+        });
+        await exports.idle();
+        const [item] = await db.query(sql`SELECT status, error FROM export_items WHERE export_id = ${made.export.id}`);
+        assert.equal(item!.status, 'done', item!.error);
+      };
+      await exportOnce();
+      const photoId = created[0]!.photoId;
+      const [kept] = await db.query(sql`SELECT key, size, created_at FROM kept_denoise WHERE photo_id = ${photoId}`);
+      assert.match(kept!.key, /^denoise-quarter-multi-v1\//);
+      assert.ok(kept!.size < bytes.length, `${kept!.size} B kept, the RAW file ${bytes.length}`);
+      assert.ok(existsSync(path.join(storage, 'denoised', photoId)));
+
+      // The next reads it (not made again), and says so.
+      await db.query(sql`UPDATE kept_denoise SET read_at = now() - interval '30 days' WHERE photo_id = ${photoId}`);
+      await exportOnce();
+      const [again] = await db.query(sql`
+        SELECT created_at, read_at > now() - interval '1 hour' AS read FROM kept_denoise WHERE photo_id = ${photoId}`);
+      assert.deepEqual(again!.created_at, kept!.created_at);
+      assert.equal(again!.read, true);
     });
 
     await t.test('deleted: its files go with it; expired ones are swept', async () => {

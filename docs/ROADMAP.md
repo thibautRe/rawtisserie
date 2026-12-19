@@ -457,10 +457,13 @@ the RAW file (the worker asks the page first: `needKept`), the browser's cache k
 by key without strength, and a crash gives the worker back what it denoised; the server
 keeps one per photo (`photos/keptDenoise.ts`, `kept_denoise`, `denoised/<photo id>`: per
 photo rather than per storage key, which isn't one owner's), uploaded by the browser that
-denoised it, read by the user's other devices, swept after 183 days unread. Left:
+denoised it, read by the user's other devices, swept after 183 days unread; no larger
+than the RAW file (a lossily compressed one, as Nikon's High Efficiency, may have it
+refused: kept in the browser only then). The server's export worker reads it, or keeps
+what it denoised. Left:
 
-- **The server's workers read it**: render and zoom workers (a new render once one is
-  stored), and the export worker, which should also store what it denoises.
+- **The render and zoom workers read it**: previews and loupe tiles denoised, a new
+  render once one is stored.
 - **Through shares** (with originals): not served yet.
 
 ---

@@ -59,7 +59,7 @@ test(
     const owner = await user('owner');
     const other = await user('other');
     const sha = randomBytes(32).toString('hex');
-    // A 1 MB RAW file (never read here): kept files up to twice it, and some slack.
+    // A 1 MB RAW file (never read here): kept files up to its size (and the header's slack).
     const [p] = await db.query(sql`
       INSERT INTO photos (owner_id, original_filename, storage_key, file_size, sha256)
       VALUES (${owner.id}, 'a.ARW', ${`kept-test/${sha}`}, ${1024 * 1024}, ${sha}) RETURNING id`);
@@ -83,7 +83,7 @@ test(
     const otherKey = KEY.replace('quarter', 'large');
     assert.equal((await put(owner.cookie, keptFile(otherKey))).statusCode, 400);
     assert.equal((await put(owner.cookie, Buffer.from('not a kept file at all'))).statusCode, 400);
-    assert.equal((await put(owner.cookie, keptFile(KEY, 7 * 1024 * 1024))).statusCode, 413);
+    assert.equal((await put(owner.cookie, keptFile(KEY, 1024 * 1024 + 300 * 1024))).statusCode, 413);
     assert.equal((await put(owner.cookie, keptFile(KEY), 'nonsense')).statusCode, 400);
 
     const file = keptFile(KEY);

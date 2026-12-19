@@ -20,6 +20,20 @@ export interface ExportJob {
   photo: Photo;
   /** Where the file goes in the object store. */
   key: string;
+  /** The photo's kept raw denoise (roadmap 3.12): where it is, and its `denoiseKeyName`. */
+  kept: { storageKey: string; key: string } | null;
+  /** The most a kept denoise made here may weigh (`maxKeptBytes`). */
+  maxKept: number;
 }
 
-export type ExportJobResult = { jobId: number; ok: true; size: number } | { jobId: number; ok: false; error: string };
+export type ExportJobResult =
+  | {
+      jobId: number;
+      ok: true;
+      size: number;
+      /** The kept denoise was read. */
+      keptRead?: boolean;
+      /** Denoised here: to keep, for `key`. */
+      made?: { key: string; bytes: Uint8Array };
+    }
+  | { jobId: number; ok: false; error: string };

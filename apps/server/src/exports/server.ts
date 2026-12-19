@@ -25,7 +25,8 @@ import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { EXPORT_FORMATS, exportFilename, exportOptions, normalizeExportSettings } from '@rawtisserie/pipeline';
 import { currentUser, requireAdmin } from '../auth/routes.ts';
-import { db, sql } from '../db.ts';
+import { db, photos, sql } from '../db.ts';
+import { keptFor, keptKey, maxKeptBytes, storeKept, touchKept } from '../photos/keptDenoise.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
 import { agents, notForAgents } from '../mcp/exposure.ts';
@@ -453,7 +454,10 @@ export class ExportRunner {
     const row = await findInScope({ ownerId: item.owner_id }, item.version_id).catch(() => null);
     const source = row && (await renderSource(item.version_id));
     if (!row || !source) return gone;
-    return this.worker.run({
+    const photo = await photos(db).findOne({ id: row.photo_id });
+    if (!photo) return gone;
+    const keptName = await keptFor(photo.id);
+    const result = await this.worker.run({
       sourceKey: source.sourceKey,
       params: source.params,
       autoDefaults: source.autoDefaults,
@@ -464,6 +468,15 @@ export class ExportRunner {
       options: exportOptions(normalizeExportSettings(item.settings)),
       photo: versionDto(row),
       key: fileKey(item.id, item.position),
+      kept: keptName ? { storageKey: keptKey(photo.id), key: keptName } : null,
+      maxKept: maxKeptBytes(photo),
     });
+    // Raw denoise read, or made here: kept for the next (roadmap 3.12).
+    // The export is done whatever comes of it.
+    if (result.ok && (result.keptRead || result.made))
+      await (result.made ? storeKept(photo.id, result.made.key, result.made.bytes) : touchKept(photo.id)).catch(
+        (err: unknown) => this.log.warn({ err }, 'could not keep a raw denoise'),
+      );
+    return result;
   }
 }

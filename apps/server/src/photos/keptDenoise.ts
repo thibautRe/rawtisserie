@@ -21,6 +21,7 @@ import { HttpError, badRequest, notFound } from '../errors.ts';
 import { notForAgents } from '../mcp/exposure.ts';
 import { storage } from '../storage/index.ts';
 import { Id } from './routes.ts';
+import type Photos from '../__generated__/photos.ts';
 
 /** Swept when unread this long. */
 export const KEPT_UNREAD_DAYS = 183;
@@ -32,11 +33,13 @@ const MAGIC = Buffer.from('RTDN2\0\0\0', 'latin1');
 /** Its header (JSON) is small: tiles are a grid of 1536 px squares. */
 const MAX_HEADER = 1024 * 1024;
 /**
- * The most a kept file may weigh against its RAW file: they're a quarter to a half of
- * it (0.2–0.5 bytes a photosite), unless the RAW file is uncompressed.
+ * A kept file weighs no more than its RAW file: measured, a quarter to a half of a
+ * compressed one (0.2–0.5 bytes a photosite against ~1). Its header (the tiles) is
+ * allowed beyond that. A RAW file compressed lossily more than that (Nikon's High
+ * Efficiency) may have one refused: it's kept in the browser only, then.
  */
-const MAX_RATIO = 2;
-const MAX_SLACK = 4 * 1024 * 1024;
+const MAX_SLACK = 256 * 1024;
+export const maxKeptBytes = (photo: Pick<Photos, 'file_size'>) => Number(photo.file_size) + MAX_SLACK;
 
 /** The key a kept denoise of the photo is named by: model, noise corrections, as `denoiseKeyName`. */
 const Key = z.string().regex(/^denoise-[a-z]+-[a-z]+-v[1-9][0-9]*\/n[0-9]+\/r[0-9]+g[0-9]+b[0-9]+$/);
@@ -69,6 +72,35 @@ async function readBody(stream: Readable, max: number): Promise<Buffer> {
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
+}
+
+/**
+ * Keep `bytes` (checked by the caller: its key, `maxKeptBytes`) as the photo's denoise,
+ * in place of any other.
+ */
+export async function storeKept(photoId: string, key: string, bytes: Uint8Array): Promise<void> {
+  await storage.put(keptKey(photoId), bytes);
+  await db.query(sql`
+    INSERT INTO kept_denoise (photo_id, key, size)
+    SELECT ${photoId}, ${key}, ${bytes.length} WHERE EXISTS (SELECT 1 FROM photos WHERE id = ${photoId})
+    ON CONFLICT (photo_id) DO UPDATE
+      SET key = EXCLUDED.key, size = EXCLUDED.size, created_at = now(), read_at = now()`);
+  // Deleted meanwhile: nothing refers to the file (its deletion may have run first).
+  const [kept] = await db.query(sql`SELECT 1 FROM photos WHERE id = ${photoId}`);
+  if (!kept) await deleteKept([photoId]);
+}
+
+/** The key of the photo's kept denoise, if it has one. */
+export async function keptFor(photoId: string): Promise<string | null> {
+  const [row] = (await db.query(sql`SELECT key FROM kept_denoise WHERE photo_id = ${photoId}`)) as { key: string }[];
+  return row?.key ?? null;
+}
+
+/** The photo's kept denoise was read (by a worker): not swept for a while yet. */
+export async function touchKept(photoId: string): Promise<void> {
+  await db.query(sql`
+    UPDATE kept_denoise SET read_at = now()
+    WHERE photo_id = ${photoId} AND read_at < now() - ${READ_EVERY_HOURS} * interval '1 hour'`);
 }
 
 /** Delete the kept denoise of these photos (their rows go with them, or have gone). */
@@ -139,17 +171,9 @@ export async function keptDenoiseRoutes(app: FastifyInstance) {
       if (!photo) throw notFound('Photo not found');
       throw badRequest('Send the file as application/octet-stream');
     }
-    const bytes = await readBody(stream, Number(photo.file_size) * MAX_RATIO + MAX_SLACK);
+    const bytes = await readBody(stream, maxKeptBytes(photo));
     if (keptFileKey(bytes) !== key) throw badRequest('Not a kept denoise for this key');
-    await storage.put(keptKey(id), bytes);
-    await db.query(sql`
-      INSERT INTO kept_denoise (photo_id, key, size)
-      SELECT ${id}, ${key}, ${bytes.length} WHERE EXISTS (SELECT 1 FROM photos WHERE id = ${id})
-      ON CONFLICT (photo_id) DO UPDATE
-        SET key = EXCLUDED.key, size = EXCLUDED.size, created_at = now(), read_at = now()`);
-    // Deleted meanwhile: nothing refers to the file (its deletion may have run first).
-    const [kept] = await db.query(sql`SELECT 1 FROM photos WHERE id = ${id}`);
-    if (!kept) await deleteKept([id]);
+    await storeKept(id, key, bytes);
     return reply.code(204).send();
   });
 }
