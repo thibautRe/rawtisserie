@@ -1186,11 +1186,25 @@
         "typeName": "TEXT"
       },
       {
+        "name": "patch",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 3802,
+        "typeName": "JSONB"
+      },
+      {
         "name": "remote_id",
         "isNullable": false,
         "hasDefault": false,
         "typeId": 2950,
         "typeName": "UUID"
+      },
+      {
+        "name": "revision",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 23,
+        "typeName": "INTEGER"
       },
       {
         "name": "version_id",
@@ -1958,6 +1972,13 @@
         "hasDefault": false,
         "typeId": 2950,
         "typeName": "UUID"
+      },
+      {
+        "name": "origin_patch",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 3802,
+        "typeName": "JSONB"
       },
       {
         "name": "origin_revision",

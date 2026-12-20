@@ -23,8 +23,9 @@ import { readLut } from '../luts/files.ts';
 import { originalKey } from '../photos/storage.ts';
 import { storage } from '../storage/index.ts';
 import { instanceId } from './instance.ts';
-import type { SentPreset, SentVersion } from './protocol.ts';
+import type { Hello, SentPreset, SentVersion } from './protocol.ts';
 import { type Remote, RemoteError, hello, normalizeUrl, remoteError, remoteFetch } from './remote.ts';
+import { shareable } from './merge.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
 import { notForAgents } from '../mcp/exposure.ts';
 
@@ -348,7 +349,7 @@ async function runTransfer(id: string, log: FastifyBaseLogger) {
     let status: string;
     let error: string | null = null;
     try {
-      status = await sendVersion(remote, t.remote_id, there.editParamsVersion, t.owner_id, item.version_id, {
+      status = await sendVersion(remote, t.remote_id, there, t.owner_id, item.version_id, {
         origin,
         importId: id,
         sentLuts,
@@ -376,7 +377,7 @@ interface SendContext {
 async function sendVersion(
   remote: Remote,
   remoteId: string,
-  theirParamsVersion: number,
+  there: Hello,
   ownerId: string,
   versionId: string,
   { origin, importId, sentLuts }: SendContext,
@@ -397,11 +398,13 @@ async function sendVersion(
     created_at: Date;
   }[];
   const newest = Math.max(0, ...entries.map((e) => e.recipe.version ?? 0));
-  if (newest > theirParamsVersion)
+  if (newest > there.editParamsVersion)
     throw new RemoteError('Edited with a newer version of RAWtisserie than the other instance: update it first');
 
   const meta: SentVersion = {
     origin: { ...origin, id: versionId },
+    // A copy: sent back home, it updates what it's a copy of (roadmap 8.24).
+    home: row.origin_instance && row.origin_version ? { instance: row.origin_instance, id: row.origin_version } : null,
     importId,
     sha256: row.sha256,
     filename: row.original_filename,
@@ -463,9 +466,18 @@ async function sendVersion(
   }
   if (!res.ok) throw new RemoteError(await remoteError(res));
   const { status } = (await res.json()) as { status: 'created' | 'updated' };
+  // What both now agree on (`merge.ts`): the other side's next send merges against it.
+  const agreed = JSON.stringify(shareable({ ...meta.patch, ...(meta.collection && { collection: meta.collection }) }));
   await db.query(sql`
-    INSERT INTO sent_versions (remote_id, version_id, fingerprint) VALUES (${remoteId}, ${versionId}, ${fingerprint})
-    ON CONFLICT (remote_id, version_id) DO UPDATE SET fingerprint = excluded.fingerprint`);
+    INSERT INTO sent_versions (remote_id, version_id, fingerprint, patch, revision)
+    VALUES (${remoteId}, ${versionId}, ${fingerprint}, ${agreed}::jsonb, ${row.revision})
+    ON CONFLICT (remote_id, version_id) DO UPDATE
+    SET fingerprint = excluded.fingerprint, patch = excluded.patch, revision = excluded.revision`);
+  // A copy sent back home: what it was last sent is now this.
+  if (meta.home?.instance === there.instance)
+    await db.query(sql`
+      UPDATE versions SET origin_patch = ${agreed}::jsonb, origin_revision = ${row.revision}
+      WHERE id = ${versionId} AND revision = ${row.revision}`);
   return status;
 }
 

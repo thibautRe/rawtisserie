@@ -55,6 +55,13 @@ const SentPatch = VersionPatch.extend({
 /** `POST /api/transfer/versions` (the `meta` field, before the original if it's needed). */
 export const SentVersion = z.object({
   origin: Origin,
+  /**
+   * Where the version itself comes from, when it's a copy (its own origin): sent back
+   * there, it updates the version it's a copy of, not a new one; elsewhere, another copy
+   * of the same version (roadmap 8.24). Optional: added after `PROTOCOL` 2 (an older
+   * receiver makes a new version, as before).
+   */
+  home: z.object({ instance: z.uuid(), id: z.uuid() }).nullable().optional(),
   /** The transfer: the receiver shows what it brought as one import. */
   importId: z.uuid(),
   sha256: Sha256,

@@ -3,10 +3,14 @@
  * (`tokens.ts`): `/api/transfer/…` can add versions, presets, styles and LUTs to the
  * token's user's library, and nothing else. A copy remembers its origin, so sending it
  * again updates it: its history is replaced by the sender's if it wasn't edited here
- * since, else the sender's current recipe goes on top, as one more step.
+ * since, else the sender's current recipe goes on top, as one more step. Its culling,
+ * metadata and collection merge with what they are here against what was last agreed
+ * (`merge.ts`, roadmap 8.24): what was changed here since stays. A copy sent back to the
+ * instance it came from updates the version it's a copy of (`SentVersion.home`).
  */
 import type { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
+import type { Queryable } from '@databases/pg';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
@@ -24,10 +28,18 @@ import type Photos from '../__generated__/photos.ts';
 import type Versions from '../__generated__/versions.ts';
 import { acceptPackedLuts, addLut } from '../luts/routes.ts';
 import { resolveImportedLuts } from '../luts/storage.ts';
-import { collectionAt } from '../photos/collections.ts';
+import { collectionAt, collectionPath } from '../photos/collections.ts';
 import { ingestFile } from '../photos/ingest.ts';
 import { redirectTags } from '../photos/tags.ts';
-import { PHOTO_FIELDS, Sha256, VERSION_FIELDS, applyHistoryChange, toColumns } from '../photos/routes.ts';
+import {
+  PHOTO_FIELDS,
+  Sha256,
+  VERSION_FIELDS,
+  type VersionPatch,
+  applyHistoryChange,
+  toColumns,
+} from '../photos/routes.ts';
+import { type Shared, mergeShared, shareable } from './merge.ts';
 import { checkPresetCount } from '../presets/routes.ts';
 import type { RenderQueue } from '../render/queue.ts';
 import { instanceId } from './instance.ts';
@@ -93,8 +105,7 @@ export async function receiveRoutes(app: FastifyInstance, { renderQueue }: { ren
     async (request, reply) => {
       const user = userOf(request);
       let meta: SentVersion | null = null;
-      let versionId: string | null = null;
-      let status: ReceivedStatus = 'updated';
+      let found: Found | null = null;
       for await (const part of request.parts()) {
         if (part.type === 'field') {
           // Parsed already when sent as JSON (`content-type: application/json`).
@@ -102,28 +113,29 @@ export async function receiveRoutes(app: FastifyInstance, { renderQueue }: { ren
             meta = SentVersion.parse(typeof part.value === 'string' ? JSON.parse(part.value) : part.value);
           continue;
         }
-        if (!meta || versionId) {
+        if (!meta || found) {
           part.file.resume();
           continue;
         }
         checkRecipes(meta);
         // The original: only stored if it's still needed (another transfer may have brought it).
-        ({ versionId, status } = await findOrCreate(user.id, meta, part.file));
+        found = await findOrCreate(user.id, meta, part.file);
       }
       if (!meta) throw badRequest('Expected the version’s `meta` first');
       checkRecipes(meta);
       await db.query(sql`
       INSERT INTO imports (owner_id, id, source) VALUES (${user.id}, ${meta.importId}, ${meta.origin.label})
       ON CONFLICT DO NOTHING`);
-      if (!versionId) {
+      if (!found) {
         try {
-          ({ versionId, status } = await findOrCreate(user.id, meta, null));
+          found = await findOrCreate(user.id, meta, null);
         } catch (err) {
           if (err instanceof NeedOriginal) return reply.code(409).send({ error: err.message, needOriginal: true });
           throw err;
         }
       }
-      await update(user.id, versionId, meta, status === 'created');
+      const { versionId, status } = found;
+      await update(user.id, found, meta);
       renderQueue.enqueue(versionId);
       return reply.code(status === 'created' ? 201 : 200).send({ status, versionId });
     },
@@ -214,6 +226,33 @@ const newVersionColumns = (meta: SentVersion): Partial<Versions> => ({
 
 class NeedOriginal extends Error {}
 
+/** The version a `SentVersion` lands on: a copy here (made now, or before), or one's own coming back (`home`). */
+interface Found {
+  versionId: string;
+  status: ReceivedStatus;
+  home: boolean;
+}
+
+/**
+ * One's own version a copy sent back is of (`meta.home` naming this instance), or another
+ * copy of the same version (sent here from its home before): the same photo's, not deleted.
+ */
+async function homeOf(userId: string, meta: SentVersion): Promise<Found | null> {
+  const home = meta.home;
+  if (!home) return null;
+  if (home.instance === (await instanceId())) {
+    const [own] = (await db.query(sql`
+      SELECT v.id FROM versions v JOIN photos p ON p.id = v.photo_id
+      WHERE v.id = ${home.id} AND p.owner_id = ${userId} AND p.sha256 = ${meta.sha256}`)) as { id: string }[];
+    return own ? { versionId: own.id, status: 'updated', home: true } : null;
+  }
+  const [sibling] = (await db.query(sql`
+    SELECT v.id FROM versions v JOIN photos p ON p.id = v.photo_id
+    WHERE p.owner_id = ${userId} AND v.origin_instance = ${home.instance} AND v.origin_version = ${home.id}
+    LIMIT 1`)) as { id: string }[];
+  return sibling ? { versionId: sibling.id, status: 'updated', home: false } : null;
+}
+
 /**
  * The copy of `meta`'s version here: the one sent before, else a new one on the photo
  * (stored from `file` if the user doesn't have its original, else `NeedOriginal`). A
@@ -223,14 +262,15 @@ async function findOrCreate(
   userId: string,
   meta: SentVersion,
   file: (Readable & { truncated?: boolean }) | null,
-): Promise<{ versionId: string; status: ReceivedStatus }> {
+): Promise<Found> {
   const [copy] = (await db.query(sql`
     SELECT v.id FROM versions v JOIN photos p ON p.id = v.photo_id
     WHERE p.owner_id = ${userId} AND v.origin_instance = ${meta.origin.instance} AND v.origin_version = ${meta.origin.id}
     LIMIT 1`)) as { id: string }[];
-  if (copy) {
+  const known = copy ? { versionId: copy.id, status: 'updated' as const, home: false } : await homeOf(userId, meta);
+  if (known) {
     await drain(file);
-    return { versionId: copy.id, status: 'updated' };
+    return known;
   }
   const [photo] = (await db.query(sql`
     SELECT id FROM photos WHERE owner_id = ${userId} AND sha256 = ${meta.sha256}`)) as Pick<Photos, 'id'>[];
@@ -242,7 +282,7 @@ async function findOrCreate(
       modifiedAt: meta.fileModifiedAt == null ? null : new Date(meta.fileModifiedAt),
     });
     if (result.status === 'skipped') throw new HttpError(422, result.reason);
-    if (result.status === 'created') return { versionId: result.versionId, status: 'created' };
+    if (result.status === 'created') return { versionId: result.versionId, status: 'created', home: false };
     return createOn(result.photoId, meta);
   }
   await drain(file);
@@ -257,43 +297,76 @@ async function drain(file: Readable | null) {
 
 async function createOn(photoId: string, meta: SentVersion) {
   const [row] = await versions(db).insert({ ...newVersionColumns(meta), photo_id: photoId });
-  return { versionId: row!.id, status: 'created' as const };
+  return { versionId: row!.id, status: 'created' as const, home: false };
 }
 
-/** Make the copy match what was sent: culling, metadata, the photo's corrections, the history. */
-async function update(userId: string, versionId: string, meta: SentVersion, isNew: boolean) {
+/**
+ * What a version here shares with its copies elsewhere, as `SentVersion` carries it
+ * (`patch`'s fields, and the collection's path), to merge against.
+ */
+async function sharedHere(tx: Queryable, userId: string, v: Versions & Photos): Promise<Shared> {
+  const here: Shared = {};
+  const columns = v as unknown as Record<string, unknown>;
+  for (const [key, column] of Object.entries({ ...VERSION_FIELDS, ...PHOTO_FIELDS }))
+    here[key] = key === 'tags' ? (v.tags.filter((t) => !!t) as string[]) : columns[column as string];
+  here.collection = v.collection_id ? await collectionPath(tx, userId, v.collection_id) : null;
+  return shareable(here);
+}
+
+/**
+ * Make the version match what was sent: culling, metadata, the photo's corrections and
+ * collection merged over what's here against what both last agreed on (`merge.ts`), the
+ * history replaced if untouched here since, else the sender's recipe on top. What was
+ * sent is then what both agreed on: the copy's `origin_patch`, or, for one's own version
+ * come back (`found.home`), the connection to the sender's (`sent_versions`).
+ */
+async function update(userId: string, found: Found, meta: SentVersion) {
+  const { versionId, home } = found;
+  const isNew = found.status === 'created';
   await db.tx(async (tx) => {
     const [v] = (await tx.query(sql`
-      SELECT v.revision, v.origin_revision, v.history_end, v.photo_id, p.exif IS NULL AS no_exif,
+      SELECT v.*, p.*, v.id, p.exif IS NULL AS no_exif,
         (SELECT h.recipe FROM history_entries h WHERE h.version_id = v.id AND h.seq = v.history_end) AS current
       FROM versions v JOIN photos p ON p.id = v.photo_id
-      WHERE v.id = ${versionId} AND p.owner_id = ${userId} FOR UPDATE OF v`)) as (Pick<
-      Versions,
-      'revision' | 'origin_revision' | 'history_end' | 'photo_id'
-    > & { no_exif: boolean; current: unknown })[];
+      WHERE v.id = ${versionId} AND p.owner_id = ${userId} FOR UPDATE OF v`)) as (Versions &
+      Photos & { no_exif: boolean; current: unknown })[];
     if (!v) throw conflict('The copy went away while it was updated');
+    // What this instance last sent the sender of one's own version, if it's connected to it.
+    const [agreed] = home
+      ? ((await tx.query(sql`
+          SELECT s.remote_id, s.patch, s.revision FROM sent_versions s JOIN remote_instances r ON r.id = s.remote_id
+          WHERE r.owner_id = ${userId} AND r.remote_id = ${meta.origin.instance} AND s.version_id = ${versionId}
+          LIMIT 1`)) as { remote_id: string; patch: Shared | null; revision: number | null }[])
+      : [];
     // Its tags as this user has them (their redirects, roadmap 8.19).
-    const patch = meta.patch.tags
-      ? { ...meta.patch, tags: await redirectTags(tx, userId, meta.patch.tags) }
-      : meta.patch;
-    // Sent again: it comes back from the trash, and belongs to this transfer's import.
+    const sent: Shared = shareable({
+      ...meta.patch,
+      ...(meta.patch.tags && { tags: await redirectTags(tx, userId, meta.patch.tags) }),
+      ...(meta.collection && { collection: meta.collection }),
+    });
+    const base = isNew ? null : home ? (agreed?.patch ?? null) : ((v.origin_patch as Shared | null) ?? null);
+    const merged = mergeShared(base, await sharedHere(tx, userId, v), sent);
+    const { collection, ...patch } = merged as VersionPatch & { collection?: string[] };
     await versions(tx).update(
       { id: versionId },
       {
         ...toColumns<Versions>(patch, VERSION_FIELDS),
-        trashed_at: null,
+        // Sent again, a copy comes back from the trash (one's own stays where it was put);
+        // it belongs to this transfer's import.
+        ...(!home && { trashed_at: null }),
         import_id: meta.importId,
         ...(meta.importedEdits !== undefined && { imported_edits: meta.importedEdits }),
       },
     );
-    const photo = toColumns<Photos>(meta.patch, PHOTO_FIELDS);
+    const photo = toColumns<Photos>(patch, PHOTO_FIELDS);
     if (meta.exif) Object.assign(photo, { exif: meta.exif, ...exifColumns(meta.exif) });
     // In the sender's collection; one without collection there leaves it where it is here.
-    if (meta.collection) Object.assign(photo, { collection_id: await collectionAt(tx, userId, meta.collection) });
+    if (collection?.length) Object.assign(photo, { collection_id: await collectionAt(tx, userId, collection) });
     if (Object.keys(photo).length) await tx.query(updatePhoto(v.photo_id, photo));
 
     const { entries, end } = meta.history;
-    const untouched = isNew || v.revision === v.origin_revision;
+    const agreedRevision = home ? (agreed?.revision ?? null) : v.origin_revision;
+    const untouched = isNew || v.revision === agreedRevision;
     let ops;
     if (untouched) ops = [{ type: 'splice' as const, from: 1, entries, end }];
     else if (end > 0 && JSON.stringify(entries[end - 1]!.recipe) !== JSON.stringify(v.current)) {
@@ -303,7 +376,11 @@ async function update(userId: string, versionId: string, meta: SentVersion, isNe
       ops = [{ type: 'splice' as const, from: v.history_end + 1, entries: [entry], end: v.history_end + 1 }];
     }
     const revision = ops ? (await applyHistoryChange(tx, userId, versionId, { ops }))!.revision : v.revision;
-    await versions(tx).update({ id: versionId }, { origin_revision: revision });
+    if (!home) await versions(tx).update({ id: versionId }, { origin_revision: revision, origin_patch: sent });
+    else if (agreed)
+      await tx.query(sql`
+        UPDATE sent_versions SET patch = ${JSON.stringify(sent)}::jsonb, revision = ${revision}
+        WHERE remote_id = ${agreed.remote_id} AND version_id = ${versionId}`);
   });
 }
 
