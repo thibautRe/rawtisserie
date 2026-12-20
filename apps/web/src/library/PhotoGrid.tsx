@@ -23,7 +23,7 @@ interface Props {
   onRange: (start: number, end: number) => void;
   /** Where to scroll to once the list's size is known (coming back to the library). */
   initialScrollTop?: number;
-  /** Back to the top whenever it changes (a new search). */
+  /** Back to the top whenever it changes (the filters or the sort). */
   topKey?: string;
   onScroll?: (top: number) => void;
   onClick: (e: React.MouseEvent, photo: Photo) => void;
@@ -73,7 +73,7 @@ export function PhotoGrid({
   const rows = Math.ceil(items.length / columns);
   const height = rows ? rows * rowHeight - GRID_GAP : 0;
 
-  // A new search starts at the top (not when the grid first shows: it restores instead).
+  // Other filters or another sort start at the top (not when the grid first shows: it restores instead).
   const shownKey = useRef(topKey);
   useLayoutEffect(() => {
     if (shownKey.current === topKey) return;

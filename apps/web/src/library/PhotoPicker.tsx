@@ -181,6 +181,7 @@ export function PhotoPicker({
                     focusedIndex={index}
                     columns={columns}
                     onRange={library.want}
+                    topKey={search.search}
                     onClick={onClick}
                     onOpen={close}
                   />

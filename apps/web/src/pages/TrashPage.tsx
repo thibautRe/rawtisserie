@@ -252,6 +252,7 @@ export function TrashPage() {
             focusedIndex={focusedIndex}
             columns={columns}
             onRange={trash.want}
+            topKey={filterQuery}
             onClick={narrow ? tap : grid.onClick}
             onLongPress={narrow ? longPress : undefined}
           />
