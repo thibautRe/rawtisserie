@@ -15,7 +15,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
                  ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.22 mask overhaul, then 4.23 smart masks
                  ├─▶ M5 Compare ............ developer done; the library later
-                 └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands, 8.25 a desktop app
+                 └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands, 8.24 partial copies, 8.25 a desktop app
 M6 Cloud processing ── independent; exports on the server (admins) done; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11, 7.12 (but off OVH) done; the rest before opening sign-ups
 M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, landing page first version; spinner, /develop page to do
@@ -1195,7 +1195,7 @@ export: the whole frame is rendered at once, every spatial stage holding planes 
   exports keep starting a fresh backend instead (`recover: false`). In a browser:
   `npm run test:crash -w @rawtisserie/web` (the worker traps on purpose, `crashNext`).
 
-### 8.24 Instances that stay in step (XL, phased) — done
+### 8.24 Instances that stay in step (XL, phased): phases 1 to 4 done
 
 > **Phases 1 and 2 done** (2026-12-20). Phase 1 (`transfer/merge.ts`): a copy keeps what
 > both sides last agreed on (`versions.origin_patch`; on the sending side
@@ -1225,9 +1225,9 @@ export: the whole frame is rendered at once, every spatial stage holding planes 
 > the other side but a token allowing both. Trash follows by setting (`sync`'s `trash`,
 > `/api/transfer/trash`, `trashed_via = 'instance'`). Receiving what's already there
 > changes nothing (no history splice, no render), so rounds don't echo. Open: "on change"
-> rather than on a timer; deletions for good (only the trash follows); originals left out
-> of a pull (fast copies on demand, 10.4) for a laptop short of disk; when both sides
-> changed the same field, the later round wins rather than asking.
+> rather than on a timer; deletions for good (only the trash follows); when both sides
+> changed the same field, the later round wins rather than asking. A partial copy (a
+> laptop short of disk) is phases 5 and 6, below.
 
 Added 2026-12-20. 8.10 sends one way, once: what happens after is the user's problem.
 What hurts today, from using a local instance beside rawtisserie.com:
@@ -1268,6 +1268,29 @@ The phases, each useful alone:
 4. **A link between two instances (L).** Connected once, both ways: sync runs on change
    and on a timer, each side keeps a cursor of the other's feed, and Settings shows what
    it's waiting on. Trash and deletions follow, or not, by setting.
+5. **Which photos (M).** Added 2026-12-20: a large library doesn't fit on a laptop, and
+   today a pull or a link takes all of it (only a sending from the library can be a
+   selection). A connection gets a filter, the library's own search (collections, tags,
+   rating…, kept like a share's `query`, following tag renames), and its pulls and sends
+   cover only what it matches: the feed takes the filter (`whereClause` on the source,
+   with the puller's query sent along), the link's sending its `targetClause`. Settings
+   still follow whole. Open: a photo that stops matching (its copy stays, no longer
+   updated, or goes to the trash there by setting), and one matching on one side only
+   (a tag added on the laptop: sent anyway, as it's a copy).
+6. **Copies without their original (L).** A copy may be kept with its edits, metadata,
+   previews and fast copy (10.4, a few MB) but not its original: `photos` gains where the
+   original lives (the connection, and the version there), `storage_key` empty. The
+   library, the loupe and the developer work from the fast copy, as they do before the
+   original arrives; what needs the original (High-res, exports, raw denoise, the focus
+   map if never measured) fetches it from the other side through the pull feed
+   (`/api/transfer/pull/originals`) into a cache evicted by size, outside the quota.
+   Per connection: originals always, never, or for what a second filter matches (picks,
+   the last year). Unreachable, the other side's originals are unavailable and the app
+   says so rather than failing. Shares the idea of 8.25's originals living elsewhere
+   (there, a folder; here, an instance): one `originalSource` for both. Open: whether a
+   copy without its original can itself be sent on (only to an instance that has it, or
+   with the original fetched on the way), and keeping a deleted original's last copy
+   (7.8: the one holding it warns before it goes).
 
 Open: whether a link is symmetric or has a primary (whose tag schema wins when both
 renamed the same tag; redirects commute only when they don't conflict); what a link does
