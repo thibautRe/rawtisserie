@@ -37,9 +37,10 @@ import {
   walkHandles,
   withPairs,
 } from './pickedFiles.ts';
+import { IMPORT_SORT } from './sortParams.ts';
 
-/** The library showing one import's photos. */
-export const importPath = (id: string) => `/?import=${id}`;
+/** The library showing one import's photos, in the order they were shot (`IMPORT_SORT`). */
+export const importPath = (id: string) => `/?import=${id}&sort=${IMPORT_SORT}`;
 
 /**
  * Starts imports from the library. What was picked is reviewed first (`ImportReview`:

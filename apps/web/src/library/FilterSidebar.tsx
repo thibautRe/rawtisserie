@@ -31,6 +31,7 @@ import { RATINGS, clickRating, ratingAtLeast, ratingRange, ratingSet, setRatings
 import { useLibraryScope } from '../lib/libraryScope.tsx';
 import { useLibraryAccess } from '../lib/libraryAccess.tsx';
 import { ShareFiltersBar } from './ShareFiltersBar.tsx';
+import { sortAsImport } from './sortParams.ts';
 import { type LibrarySearch, useEditedShare, usePendingSearch } from './useLibrarySearch.ts';
 
 function FacetList({ name, values, search }: { name: string; values: FacetValue[]; search: LibrarySearch }) {
@@ -281,7 +282,7 @@ const IMPORTS_SHOWN = 5;
  * The imports, newest first, to show some of them (the files an upload or a transfer
  * brought). A click shows one (again: the whole library), Ctrl/⌘-click adds or removes
  * one, Shift-click shows those between the last one clicked and this one (an import
- * that went in several goes).
+ * that went in several goes). Showing imports sorts them as shot (`IMPORT_SORT`).
  */
 function ImportList({ imports, search }: { imports: ImportFacet[]; search: LibrarySearch }) {
   const selected = search.params.getAll('import');
@@ -300,20 +301,25 @@ function ImportList({ imports, search }: { imports: ImportFacet[]; search: Libra
       </Text>
     );
   const shown = more ? all : all.filter((i, n) => n < IMPORTS_SHOWN || selected.includes(i.value));
+  /** Shows the imports `choose` gives from those shown now (none: every import), sorted as shot when there are some. */
+  const show = (choose: (current: string[]) => string[]) =>
+    search.edit((next) => {
+      const ids = choose(next.getAll('import'));
+      next.delete('import');
+      for (const v of ids) next.append('import', v);
+      if (ids.length) sortAsImport(next);
+    });
   const pick = (e: MouseEvent, id: string) => {
     const from = all.findIndex((i) => i.value === (anchor.current ?? selected[0]));
     if (e.shiftKey && from >= 0) {
       const to = all.findIndex((i) => i.value === id);
       const [a, b] = from < to ? [from, to] : [to, from];
-      search.setAll(
-        'import',
-        all.slice(a, b + 1).map((i) => i.value),
-      );
+      show(() => all.slice(a, b + 1).map((i) => i.value));
       return;
     }
     anchor.current = id;
-    if (e.ctrlKey || e.metaKey) search.toggle('import', id);
-    else search.setAll('import', selected.length === 1 && selected[0] === id ? [] : [id]);
+    if (e.ctrlKey || e.metaKey) show((now) => (now.includes(id) ? now.filter((v) => v !== id) : [...now, id]));
+    else show(() => (selected.length === 1 && selected[0] === id ? [] : [id]));
   };
   return (
     <Stack gap="0.5">

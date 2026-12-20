@@ -1088,14 +1088,16 @@ test('tags are a tree: a parent picks what is under it, and `|` types a level', 
     'People|Bob',
     'Places',
   ]);
-  // Searched: what's found and the way to it, unfolded.
+  // Searched: what's found and the way to it, unfolded (what's found stays folded).
   await page.getByRole('button', { name: 'Fold People' }).click();
   await page.getByLabel('Find a tag').fill('bob');
+  await page.waitForFunction(() => !document.querySelector('[data-tag="Places"]'));
   assert.deepEqual(await tree.evaluateAll((els) => els.map((e) => e.getAttribute('data-tag'))), [
     'People',
     'People|Bob',
   ]);
   await page.getByLabel('Find a tag').press('Escape');
+  await page.locator('[data-tag="Places"]').waitFor();
   assert.deepEqual(await tree.evaluateAll((els) => els.map((e) => e.getAttribute('data-tag'))), top);
   await page.locator('[data-tag="People"]').getByText('People').click();
   await page.waitForURL(/[?&]tag=People(&|$)/);
@@ -2358,6 +2360,8 @@ test('an import shows its files waiting, then what happened to each, and retries
   // The library shows this import.
   await page.waitForURL(/[?&]import=[0-9a-f-]{36}/);
   const importId = new URL(page.url()).searchParams.get('import')!;
+  // In the order it was shot.
+  assert.equal(new URL(page.url()).searchParams.get('sort'), 'capturedAsc');
   // Shown in the sidebar's imports, picked.
   await page.locator(`[data-import="${importId}"][aria-pressed="true"]`).waitFor();
   // Leaving now asks first.
@@ -3230,9 +3234,9 @@ test('the search box shows the filters’ query, and a search is for it alone, b
   const box = () => page.getByPlaceholder('Search names, tags… or describe a photo');
   await box().waitFor();
   assert.equal(await box().inputValue(), 'beach');
-  // Cleared with the rest: the box doesn't keep a query that isn't applied.
+  // Cleared with the rest, the sort back to newest first: the box doesn't keep a query that isn't applied.
   await page.getByRole('button', { name: 'Clear all' }).click();
-  await page.waitForURL((u) => u.search === '?sort=filename');
+  await page.waitForURL((u) => u.search === '');
   await page.waitForFunction(
     () => (document.querySelector('input[placeholder^="Search names"]') as HTMLInputElement).value === '',
   );
@@ -3323,13 +3327,16 @@ test('filters saved as a preset, then applied again over others', async () => {
   await page.getByText('Saved filter preset “Beaches”').waitFor();
   assert.deepEqual(sent.find((s) => s.path === '/api/filter-presets')?.body, { name: 'Beaches', query: 'q=beach' });
   await page.getByText('Clear all').click();
-  await page.waitForURL((u) => !u.searchParams.has('q'));
+  await page.waitForURL((u) => !u.searchParams.has('q') && !u.searchParams.has('sort'));
+  // The sort chosen since stays when the preset's filters apply.
+  await page.getByRole('combobox', { name: 'Sort' }).selectOption('filename');
+  await page.waitForURL((u) => u.searchParams.get('sort') === 'filename');
   await page.getByRole('button', { name: 'Filter presets' }).click();
   await page.getByRole('menuitem', { name: /Beaches/ }).click();
   await page.waitForURL((u) => u.searchParams.get('q') === 'beach' && u.searchParams.get('sort') === 'filename');
 });
 
-test('the random sort keeps a seed in the address, which Shuffle and filters treat as the sort', async () => {
+test('the random sort keeps a seed in the address, which Shuffle and filters treat as the sort, and Clear all drops', async () => {
   await open('/?q=beach');
   await cards().first().waitFor();
   await page.getByRole('combobox', { name: 'Sort' }).selectOption('random');
@@ -3338,13 +3345,15 @@ test('the random sort keeps a seed in the address, which Shuffle and filters tre
   await page.getByRole('button', { name: 'Shuffle again' }).click();
   await page.waitForURL((u) => !!u.searchParams.get('seed') && u.searchParams.get('seed') !== seed);
   const shuffled = new URL(page.url()).searchParams.get('seed');
-  // Clearing the filters keeps the order.
-  await page.getByText('Clear all').click();
-  await page.waitForURL((u) => !u.searchParams.has('q'));
-  assert.equal(new URL(page.url()).searchParams.get('seed'), shuffled);
   // Another sort drops the seed.
   await page.getByRole('combobox', { name: 'Sort' }).selectOption('filename');
   await page.waitForURL((u) => u.searchParams.get('sort') === 'filename' && !u.searchParams.has('seed'));
+  assert.ok(shuffled);
+  // Clearing the filters goes back to newest first.
+  await page.getByRole('combobox', { name: 'Sort' }).selectOption('random');
+  await page.waitForURL((u) => u.searchParams.get('sort') === 'random');
+  await page.getByText('Clear all').click();
+  await page.waitForURL((u) => !u.searchParams.has('q') && !u.searchParams.has('sort') && !u.searchParams.has('seed'));
 });
 
 /** The uploads started, by what the app said of each file. */

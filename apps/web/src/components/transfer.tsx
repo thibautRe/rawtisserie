@@ -13,6 +13,7 @@ import {
 import { type ReactNode, useState } from 'react';
 import { sendToInstance, useCancelTransfer, useRetryTransfer, useTransfer } from '../api/hooks.ts';
 import type { RemoteInstance, Target, Transfer } from '@rawtisserie/api';
+import { IMPORT_SORT } from '../library/sortParams.ts';
 import { toaster } from './toaster.tsx';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -87,7 +88,7 @@ export function TransferSummary({
   // What arrived there, as one import: as soon as something has (it fills in there too).
   const openThere = (
     <Button size="2xs" variant="outline" asChild flexShrink={0}>
-      <Link href={`${t.url}/?import=${t.id}`} target="_blank" rel="noreferrer">
+      <Link href={`${t.url}/?import=${t.id}&sort=${IMPORT_SORT}`} target="_blank" rel="noreferrer">
         Open there <ExternalLink />
       </Link>
     </Button>

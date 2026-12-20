@@ -82,11 +82,11 @@ function useSearchOps(
     [update],
   );
 
-  /** Every filter off; the sort stays. */
+  /** Every filter off, and the sort back to the default (newest first). */
   const clear = useCallback(
     () =>
       update((next) => {
-        for (const k of [...new Set(next.keys())]) if (!isSortParam(k) && k !== EDIT_SHARE_PARAM) next.delete(k);
+        for (const k of [...new Set(next.keys())]) if (k !== EDIT_SHARE_PARAM) next.delete(k);
       }),
     [update],
   );
