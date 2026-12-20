@@ -348,6 +348,18 @@ Next, decided so far:
 Still open: what a tagged `<img>` of still frames (PNG with a P3 profile) would give
 Firefox meanwhile (decided against for now: encoding is slow).
 
+**Bug, Firefox in P3** (reported 2026-12-20, S–M to find): switching speed edit between
+Q (exposure) and W (contrast), keys only, nothing dragged, the image loses saturation on
+W, more than it looks in sRGB. A P3 frame shown as sRGB looks just like that, so some
+frame probably reaches the screen without the WebGL presenter's tag, or with the wrong
+one. The recipe doesn't change until the mouse moves; what changes is the panel:
+starting a gesture reveals filmic (`speedReveal`: unfolded, scrolled to, its slider
+focused). Leads to check in Firefox on a P3 screen: whether the frame is rendered again
+at all (`?timings`), its `space` against the canvas's `drawingBufferColorSpace`, and
+whether Firefox composites the WebGL canvas untagged when the panel's layers change
+(something over the image, scrolling, focus). `test:present` can't see it: Chromium keeps
+bitmaps' space.
+
 ---
 
 ## M3 — Image quality modules
