@@ -15,7 +15,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
                  ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.22 mask overhaul, then 4.23 smart masks
                  ├─▶ M5 Compare ............ developer done; the library later
-                 └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands
+                 └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands; 8.24 instances in step, 8.25 originals in place
 M6 Cloud processing ── independent; exports on the server (admins) done; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11, 7.12 (but off OVH) done; the rest before opening sign-ups
 M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, landing page first version; spinner, /develop page to do
@@ -731,6 +731,9 @@ edited version. Measure first: track history size per user.
 
 ### 7.8 Local originals (L)
 
+Shares its schema with 8.25 (originals in folders the server reads): a photo whose
+original the store doesn't hold, under a root.
+
 A library whose originals stay on the user's disk or NAS: the server keeps previews,
 recipes, history and metadata (~0.7 MB per photo instead of the whole RAW). The browser
 already decodes and renders RAWs (`LocalRenderBackend`), and `photos.sha256`
@@ -1124,7 +1127,8 @@ transfers and adoptions (8.18). A source with its own naming convention then fol
 one's own schema without renaming after each import. Renames could leave a redirect
 behind (an option), and redirects could be shown and managed in the Tags filter's
 editor (`TagEditor.tsx`). Open: redirects per source (an import's origin) or global, and
-redirects to several tags.
+redirects to several tags. Also the first step of 8.24: tags sent from another instance go
+through them, and they travel between instances so renames follow.
 
 ### 8.20 RAW + JPEG pairs, and per-photo changes in one step (M–L)
 
@@ -1187,6 +1191,91 @@ export: the whole frame is rendered at once, every spatial stage holding planes 
   loop renders its job again once, and the export says it ran out of memory. Library
   exports keep starting a fresh backend instead (`recover: false`). In a browser:
   `npm run test:crash -w @rawtisserie/web` (the worker traps on purpose, `crashNext`).
+
+### 8.24 Instances that stay in step (XL, phased)
+
+Added 2026-12-20. 8.10 sends one way, once: what happens after is the user's problem.
+What hurts today, from using a local instance beside rawtisserie.com:
+
+- **Tags drift.** Tags are paths, with no id: a rename or merge on one instance is
+  unknown to the other. The sender's old tags arrive again with every photo, to be
+  migrated again; and a copy sent again _loses_ the receiver's renames, since its
+  `patch` replaces tags, rating and the rest unconditionally (history is merged, with
+  "Sent from …", but metadata isn't).
+- **Presets and styles** go only with "send everything", and only as they are then: a
+  change made since needs everything sent again; a deletion never travels. User tags
+  (`user_tags`, shortcuts), saved searches and export settings never travel.
+- **Copies sent back come back as new versions.** A copy's origin is always the sender's
+  own `(instance, version id)`, so a photo sent A → B, edited on B and sent back is a
+  second version on A rather than an update of the first.
+- **No pull** (8.10's note): only the side that can reach the other sends, so a server
+  never sends to a laptop.
+
+The phases, each useful alone:
+
+1. **Receive without undoing (M).** A copy keeps what it was last sent (`origin_patch`,
+   beside `origin_revision`); sent again, a field changed here since keeps its value
+   here (tags as a three-way set merge), as history already does. Tags arriving go
+   through the receiver's redirects (8.19, which this makes the first step). An origin
+   naming this instance updates its own version (needs the copy's origin sent along
+   with its own: `SentVersion.origin` gains `source`, so `PROTOCOL` 3).
+2. **The rest follows (M).** Each transfer also sends what changed since the last one to
+   that instance: presets, styles and LUTs (by origin, as today), deletions as
+   tombstones, user tags and shortcuts, redirects (applied there as renames, so the
+   other side's own tags move too), saved searches. A setting per connected instance
+   says which of them it takes.
+3. **Pull (L).** A read token (a `pull` scope, read-only, like a share's) and a change
+   feed on the source (`GET /api/transfer/changes?since=<cursor>`: versions, settings,
+   tombstones, by a per-user sequence). The puller fetches what it lacks, originals
+   optional ("metadata and previews only", fetched on demand: 10.4's fast copy fits).
+   Sending becomes the same feed read by the other side, so both directions share one
+   code path.
+4. **A link between two instances (L).** Connected once, both ways: sync runs on change
+   and on a timer, each side keeps a cursor of the other's feed, and Settings shows what
+   it's waiting on. Trash and deletions follow, or not, by setting.
+
+Open: whether a link is symmetric or has a primary (whose tag schema wins when both
+renamed the same tag; redirects commute only when they don't conflict); what a link does
+with photos only one side has the original of (7.8, 8.25); and whether shares between
+instances (8.18 phase 5) reuse the pull feed.
+
+### 8.25 Originals where they are: folders on the server (L)
+
+Added 2026-12-20. A local instance keeps every original in its object store
+(`STORAGE_DIR/originals/<user>/<uuid>.<ext>`): importing an existing collection copies
+it, doubles the disk it takes, and leaves the folders other tools (darktable, a NAS's
+backup, Finder) know untouched by what happens in the library. Most RAW developers read
+originals in place. This is 7.8's idea on the server's side (7.8 keeps them in the
+user's browser, with a hosted server): both make a photo's original something the store
+doesn't hold, so they share the schema.
+
+- **Folders:** the instance's admin lists folders it may read (`LIBRARY_FOLDERS`, paths
+  as the server sees them: a Docker volume mounted read-only), and gives users folders
+  under them (`library_roots`: owner, root, path). Nothing outside a root is ever read
+  (paths resolved and checked, links not followed out).
+- **Photos:** `photos.storage_key` nullable, `root_id` and `relative_path` (7.8's schema).
+  The object store reads a referenced original through a read-only `FolderStore`, by
+  the same `ObjectStore` interface, so renders, zoom tiles, fast copies, kept denoise and
+  exports don't change. What we make (renders, fast copies, focus maps) stays in the
+  object store.
+- **Import:** a scan on the server, not an upload: walk the root, skip known files (name,
+  size and time, as `findKnown`; hash when they differ), hash the new ones and take them
+  in as `ingestFile` does without moving the file. Sidecars and embedded tags are read
+  there (`fileTags.ts` and `importedEdits.ts` run in the browser today: they move to
+  `packages/`, as 8.21 noted). Collections from the folders (a folder, a collection),
+  or the review's by capture time. Rescans by hand at first, a watcher later.
+- **Files that move or go:** missing on a scan, a photo shows a badge and keeps its
+  renders; a file found elsewhere under a root with its hash is the same photo (moved).
+  The trash never deletes a referenced file (removing the photo only); quotas don't count
+  them.
+- **Writing back:** none at first (the folder is read-only). Later, XMP sidecars of tags,
+  rating and label, as darktable writes them, so other tools see the library's curation.
+- **Elsewhere:** sending a referenced photo (8.10) sends its bytes; one received is stored
+  as now. Deleting an account deletes nothing in the folders.
+
+Open: per-user folders on a shared instance (or admins only at first), how a watcher
+copes with a NAS (polling), and whether the browser's folder import (8.2) offers "keep
+them where they are" when the server can see the same folder.
 
 ---
 
