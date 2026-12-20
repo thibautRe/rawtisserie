@@ -15,7 +15,7 @@ import {
   Stack,
   Text,
 } from '@chakra-ui/react';
-import { Check, ChevronDown, ChevronRight, FolderPlus, Plus, Star, StarOff, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, FolderPlus, Plus, Signpost, Star, StarOff, X } from 'lucide-react';
 import { type MouseEvent, memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useCollections, useFacets } from '../api/hooks.ts';
 import { collectionPath, displayCollection } from '../lib/collections.ts';
@@ -31,6 +31,7 @@ import { RATINGS, clickRating, ratingAtLeast, ratingRange, ratingSet, setRatings
 import { useLibraryScope } from '../lib/libraryScope.tsx';
 import { useLibraryAccess } from '../lib/libraryAccess.tsx';
 import { ShareFiltersBar } from './ShareFiltersBar.tsx';
+import { TagRedirects } from './TagRedirects.tsx';
 import { sortAsImport } from './sortParams.ts';
 import { type LibrarySearch, useEditedShare, usePendingSearch } from './useLibrarySearch.ts';
 
@@ -657,6 +658,7 @@ const FilterBlocks = memo(function FilterBlocks({ search, title }: { search: Lib
   const editingShare = !shared && !!editedShare;
   const newCollection = useNewCollection();
   const manageTags = useTagManagement(search, canEdit);
+  const [redirectsOpen, setRedirectsOpen] = useState(false);
 
   return (
     <Stack as="aside" {...BLOCKS_PROPS} pt={title ? '0' : undefined} w="64" flexShrink={0} borderRightWidth="1px">
@@ -824,6 +826,18 @@ const FilterBlocks = memo(function FilterBlocks({ search, title }: { search: Lib
                   <Plus />
                 </IconButton>
               )}
+              {canEdit && (
+                <IconButton
+                  size="2xs"
+                  variant="ghost"
+                  color="fg.muted"
+                  aria-label="Tag redirects"
+                  title="Tag redirects: old names arriving from files or other instances"
+                  onClick={() => setRedirectsOpen(true)}
+                >
+                  <Signpost />
+                </IconButton>
+              )}
             </HStack>
           }
         >
@@ -834,6 +848,7 @@ const FilterBlocks = memo(function FilterBlocks({ search, title }: { search: Lib
             manage={canEdit ? manageTags : null}
           />
           {manageTags.dialogs}
+          <TagRedirects open={redirectsOpen} onClose={() => setRedirectsOpen(false)} />
         </PanelBlock>
       )}
 

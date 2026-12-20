@@ -33,6 +33,9 @@ each time.
   them keyboard shortcuts (single keys or sequences). A tag can be made before any photo
   has it; once it has had photos, it goes when the last one loses it (or is deleted from
   the trash), unless it has a shortcut.
+- **Tag redirects**: a rename or a deletion can leave a redirect behind, so the old name
+  arriving again (in imported files' metadata, from another instance) becomes the new one,
+  or is dropped. They're listed, removed and made by hand from the Tags filter's header.
 - **Metadata**: capture details can be corrected.
 - **Trash**: deleted photos go to the trash first, and can be restored from there. It
   shows what the library shows of a photo (labels, tags, collection), read-only, and

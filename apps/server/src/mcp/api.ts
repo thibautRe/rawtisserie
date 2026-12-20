@@ -45,6 +45,7 @@ export class Api {
   get = <T>(url: string) => this.request<T>('GET', url);
   post = <T>(url: string, body: unknown = {}) => this.request<T>('POST', url, body);
   patch = <T>(url: string, body: unknown) => this.request<T>('PATCH', url, body);
+  put = <T>(url: string, body: unknown) => this.request<T>('PUT', url, body);
   delete = <T>(url: string) => this.request<T>('DELETE', url);
 
   private inject(method: Method, url: string, body?: unknown) {

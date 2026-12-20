@@ -17,6 +17,7 @@ import { formatShortcut } from '../lib/keys.ts';
 import { type TagInfo, describeDelete, managedTags, plural } from '../lib/tagManager.ts';
 import { SEPARATOR, type TagNode, displayTag, filterTagTree, isUnder, retag, tagTree } from '../lib/tags.ts';
 import { type EditorTarget, TagEditor } from './TagEditor.tsx';
+import { KeepRedirect } from './KeepRedirect.tsx';
 import { TOP_LEVEL, isAny, setTagState, setUntagged, tagGroups, tagState, toggleAny } from './tagFilter.ts';
 import type { LibrarySearch } from './useLibrarySearch.ts';
 
@@ -39,6 +40,8 @@ export function useTagManagement(search: LibrarySearch, enabled = true) {
   );
   const [editing, setEditing] = useState<EditorTarget | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  // A deletion keeps the tag out by default (roadmap 8.19), as a rename redirects.
+  const [keepOut, setKeepOut] = useState(true);
 
   /** The filters' tags, `map`ped (null: dropped). */
   const follow = (map: (tag: string) => string | null) =>
@@ -73,7 +76,7 @@ export function useTagManagement(search: LibrarySearch, enabled = true) {
           const tag = deleting!;
           setDeleting(null);
           change.mutate(
-            { type: 'delete', tag },
+            { type: 'delete', tag, redirect: keepOut },
             {
               onSuccess: (n) => {
                 follow((t) => (isUnder(t, tag) ? null : t));
@@ -87,7 +90,9 @@ export function useTagManagement(search: LibrarySearch, enabled = true) {
             },
           );
         }}
-      />
+      >
+        {deleting && <KeepRedirect checked={keepOut} onChange={setKeepOut} from={deleting} to={null} />}
+      </ConfirmDialog>
     </>
   );
   return { tree, info, edit: setEditing, remove: setDeleting, dialogs };

@@ -1119,16 +1119,19 @@ suits subscriptions better, later.
 arrive, the owner's edits following untouched copies, as transfers do); shares between
 instances for viewing and editing; per-link activity for the owner.
 
-### 8.19 Tag redirects (M)
+### 8.19 Tag redirects (M) — done
 
-Renames today rewrite tags once. A redirect stays: `Lieux|Paris` → `Places|France|Paris`
-applies to every tag that arrives later, from imports (XMP/IPTC, sidecars, darktable),
-transfers and adoptions (8.18). A source with its own naming convention then follows
-one's own schema without renaming after each import. Renames could leave a redirect
-behind (an option), and redirects could be shown and managed in the Tags filter's
-editor (`TagEditor.tsx`). Open: redirects per source (an import's origin) or global, and
-redirects to several tags. Also the first step of 8.24: tags sent from another instance go
-through them, and they travel between instances so renames follow.
+> **Done** 2026-12-20 (`tag_redirects`, `photos/tags.ts`). A redirect takes a name and
+> what's under it (`Lieux` → `Places`: `Lieux|Paris` arrives as `Places|Paris`), or drops
+> it (a deletion that keeps the tag out); the longest that applies wins. Global, not per
+> source. Renames, merges and deletions leave one when asked (`redirect`, on by default
+> in the app: `KeepRedirect` in the tag editor and the delete confirmation; an argument
+> of the agents' tools), and keep them final: those pointing at a renamed tag follow it,
+> those from a name that becomes a real tag go, so they never chain. Listed, removed and
+> made by hand from the Tags filter's header (`TagRedirects.tsx`), and by agents
+> (`list_tag_redirects`, `set_tag_redirect`, `delete_tag_redirect`). Applied to uploads'
+> tags when they're taken in (files' XMP, sidecars, agents' imports) and to transfers
+> (8.24). Not done: redirects to several tags; tags typed in the app aren't redirected.
 
 ### 8.20 RAW + JPEG pairs, and per-photo changes in one step (M–L)
 

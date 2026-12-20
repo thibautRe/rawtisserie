@@ -127,7 +127,10 @@ documentation site) are in docs/guide/.
   has a shortcut): whatever takes tags off versions, or deletes versions, goes through
   `keepingEmptied` or `dropEmptied` (`photos/tags.ts`). Anything that stores tag names must
   follow a rename there (saved filters do: `filter_presets`, `followTagRename`, in `tag`,
-  `notTag` and `tagAny`; so does the library's address, `useTagManagement`). Tag filters (roadmap 8.12) group picked tags by parent, all or any
+  `notTag` and `tagAny`; so does the library's address, `useTagManagement`). Tags arriving from
+  elsewhere (an upload's files, a transfer) go through the user's redirects
+  (`tag_redirects`, `redirectTags`, roadmap 8.19), which renames and deletions may leave
+  and keep final (`followRedirects`): a new way for tags to arrive goes through them. Tag filters (roadmap 8.12) group picked tags by parent, all or any
   (`tagAny`), and exclude (`notTag`) except under picked ones: `library/tagFilter.ts` ↔
   server `photos/query.ts` (`tagConditions`). Tag shortcuts (`useTagShortcuts`, `lib/keys.ts`) may be sequences
   (Ctrl+Alt+O, Ctrl+Alt+A), matched by physical key (`code`); they listen first (capture)

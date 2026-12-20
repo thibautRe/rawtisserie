@@ -4,10 +4,18 @@
  * counts under each of its ancestors (filters, counts), without them being stored.
  * `user_tags` keeps the tags no photo has: made by the user (in the tag manager, before
  * using them) or given a shortcut. One that had photos goes when the last loses it
- * (`keepingEmptied`), unless it has a shortcut.
+ * (`keepingEmptied`), unless it has a shortcut. `tag_redirects` (roadmap 8.19) turn tags
+ * arriving from elsewhere (files, other instances) into the user's own (`redirectTags`);
+ * renames and deletions may leave one behind.
  */
 import type { Queryable } from '@databases/pg';
-import type { TagBatchResult, TagOperation, TagOperationResult } from '@rawtisserie/api';
+import type {
+  TagBatchResult,
+  TagOperation,
+  TagOperationResult,
+  TagRedirectDto,
+  TagRedirectInput as TagRedirectInputDto,
+} from '@rawtisserie/api';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { currentUser, requireUser } from '../auth/routes.ts';
@@ -131,6 +139,97 @@ export async function dropEmptied(tx: Queryable, userId: string, tags: readonly 
     WHERE u.owner_id = ${userId} AND u.shortcut IS NULL AND u.tag = ANY(${[...tags]}) AND NOT ${hasPhotos(userId)}`);
 }
 
+/** Tags arriving as `from` or under it arrive as `to` instead, or are dropped (`to` null). */
+export interface TagRedirect {
+  from: string;
+  to: string | null;
+}
+
+/**
+ * `tags` as they arrive through `redirects` (by `from`): each by the longest redirect that
+ * applies to it (its own path or an ancestor), dropped by one to nothing. Order kept,
+ * duplicates gone. Applied once: redirects' targets are kept final, never chained.
+ */
+export function redirected(tags: readonly string[], redirects: ReadonlyMap<string, string | null>): string[] {
+  const out = new Set<string>();
+  for (const tag of tags) {
+    let result: string | null = tag;
+    if (redirects.size) {
+      const levels = tag.split(SEPARATOR);
+      for (let i = levels.length; i > 0; i--) {
+        const to = redirects.get(levels.slice(0, i).join(SEPARATOR));
+        if (to === undefined) continue;
+        result = to === null ? null : [to, ...levels.slice(i)].join(SEPARATOR);
+        break;
+      }
+    }
+    if (result !== null) out.add(result);
+  }
+  return [...out];
+}
+
+/** The user's redirects, by `from`. */
+export async function tagRedirects(q: Queryable, userId: string): Promise<Map<string, string | null>> {
+  const rows = (await q.query(sql`
+    SELECT from_tag, to_tag FROM tag_redirects WHERE owner_id = ${userId}`)) as {
+    from_tag: string;
+    to_tag: string | null;
+  }[];
+  return new Map(rows.map((r) => [r.from_tag, r.to_tag]));
+}
+
+/** Tags arriving from elsewhere (an import's files, another instance), through the user's redirects. */
+export async function redirectTags(q: Queryable, userId: string, tags: readonly string[]): Promise<string[]> {
+  if (!tags.length) return [];
+  return redirected(tags, await tagRedirects(q, userId));
+}
+
+/** Refuse one more redirect over `MAX_COUNT` (one replaced for `from` isn't more). */
+async function checkRedirects(q: Queryable, userId: string, from: string) {
+  const [row] = (await q.query(sql`
+    SELECT count(*)::int AS n FROM tag_redirects WHERE owner_id = ${userId} AND from_tag <> ${from}`)) as {
+    n: number;
+  }[];
+  checkCount(row!.n, MAX_COUNT.tagRedirects, 'tag redirects');
+}
+
+/** Why a redirect from `from` to `to` can't be, if it can't. */
+const redirectRefused = (from: string, to: string | null) =>
+  to === null
+    ? undefined
+    : from === to
+      ? 'It would redirect to itself'
+      : to.startsWith(`${from}${SEPARATOR}`)
+        ? 'A tag can’t redirect under itself'
+        : undefined;
+
+/** Set the redirect from `from` (replacing one there). */
+async function setRedirect(tx: Queryable, userId: string, from: string, to: string | null) {
+  await checkRedirects(tx, userId, from);
+  await tx.query(sql`
+    INSERT INTO tag_redirects (owner_id, from_tag, to_tag) VALUES (${userId}, ${from}, ${to})
+    ON CONFLICT (owner_id, from_tag) DO UPDATE SET to_tag = EXCLUDED.to_tag, created_at = now()`);
+}
+
+/**
+ * Redirects after `from` (and the tags under it) went to `to`, or was deleted (`to`
+ * null): those pointing at it point where it went (deleted: only when `keep`, else they
+ * stay and bring it back), those from a name that's now a real tag go, and with `keep`
+ * one from `from` is left behind, so tags arriving by its old name follow.
+ */
+async function followRedirects(tx: Queryable, userId: string, from: string, to: string | null, keep: boolean) {
+  const below = `${from}${SEPARATOR}`;
+  if (to !== null || keep)
+    await tx.query(sql`
+      UPDATE tag_redirects SET to_tag = CASE WHEN ${to}::text IS NULL THEN NULL ELSE ${to}::text || substr(to_tag, length(${from}) + 1) END
+      WHERE owner_id = ${userId} AND (to_tag = ${from} OR starts_with(to_tag, ${below}))`);
+  if (to !== null)
+    await tx.query(sql`
+      DELETE FROM tag_redirects
+      WHERE owner_id = ${userId} AND (from_tag = ${to} OR starts_with(from_tag, ${`${to}${SEPARATOR}`}))`);
+  if (keep) await setRedirect(tx, userId, from, to);
+}
+
 /** Versions changed, in the library and in the trash. */
 interface Changed {
   photos: number;
@@ -178,7 +277,7 @@ async function conflictOf(tx: Queryable, userId: string, operation: TagOperation
  * trashed ones included (so nothing comes back with a restore), and in the tag manager,
  * saved filters and shares.
  */
-async function renameTag(tx: Queryable, userId: string, from: string, to: string): Promise<Changed> {
+async function renameTag(tx: Queryable, userId: string, from: string, to: string, redirect = false): Promise<Changed> {
   // The levels above `from` may be left without photos (`from` itself moves to `to`).
   return keepingEmptied(tx, userId, [from], async () => {
     const rows = (await tx.query(sql`
@@ -200,12 +299,13 @@ async function renameTag(tx: Queryable, userId: string, from: string, to: string
       ON CONFLICT (owner_id, tag) DO UPDATE SET shortcut = COALESCE(user_tags.shortcut, EXCLUDED.shortcut)`);
     await followTagRename(tx, userId, from, to);
     await followTagRenameInShares(tx, userId, from, to);
+    await followRedirects(tx, userId, from, to, redirect);
     return changedOf(rows);
   });
 }
 
 /** Delete `tag` and the tags under it, from every version (trashed ones too) and the tag manager. */
-async function deleteTag(tx: Queryable, userId: string, tag: string): Promise<Changed> {
+async function deleteTag(tx: Queryable, userId: string, tag: string, redirect = false): Promise<Changed> {
   // The levels above `tag` may be left without photos.
   return keepingEmptied(tx, userId, [tag], async () => {
     const rows = (await tx.query(sql`
@@ -219,14 +319,17 @@ async function deleteTag(tx: Queryable, userId: string, tag: string): Promise<Ch
       DELETE FROM user_tags WHERE owner_id = ${userId}
         AND (tag = ${tag} OR starts_with(tag, ${`${tag}${SEPARATOR}`}))`);
     await followTagRename(tx, userId, tag, null);
+    await followRedirects(tx, userId, tag, null, redirect);
     return changedOf(rows);
   });
 }
 
+/** Leave a redirect behind (roadmap 8.19): tags arriving later by the old name follow. */
+const Redirect = z.boolean().optional();
 const TagOperationInput = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('rename'), from: Tag, to: Tag }),
-  z.object({ op: z.literal('merge'), from: Tag, to: Tag }),
-  z.object({ op: z.literal('delete'), from: Tag }),
+  z.object({ op: z.literal('rename'), from: Tag, to: Tag, redirect: Redirect }),
+  z.object({ op: z.literal('merge'), from: Tag, to: Tag, redirect: Redirect }),
+  z.object({ op: z.literal('delete'), from: Tag, redirect: Redirect }),
 ]);
 const TagBatch = z.object({ operations: z.array(TagOperationInput).min(1).max(500), dryRun: z.boolean().optional() });
 type _SentBatch = Fits<{ operations: TagOperation[]; dryRun?: boolean }, z.input<typeof TagBatch>>;
@@ -289,19 +392,19 @@ export async function tagRoutes(app: FastifyInstance) {
 
   /** Rename (or move, or merge) `from` and the tags under it to `to`. Answers how many versions changed. */
   app.post('/api/tags/rename', { config: { mcp: agents('rename_tag', 'merge_tags') } }, async (request) => {
-    const { from, to } = z.object({ from: Tag, to: Tag }).parse(request.body);
+    const { from, to, redirect } = z.object({ from: Tag, to: Tag, redirect: Redirect }).parse(request.body);
     const refused = renameRefused(from, to);
     if (refused) throw badRequest(refused);
     const user = currentUser(request);
-    const changed = await db.tx((tx) => renameTag(tx, user.id, from, to));
+    const changed = await db.tx((tx) => renameTag(tx, user.id, from, to, redirect));
     return { versions: changed.photos + changed.trashedPhotos, ...changed };
   });
 
   /** Delete `tag` and the tags under it, from every version. Answers how many versions changed. */
   app.post('/api/tags/delete', { config: { mcp: agents('delete_tag') } }, async (request) => {
-    const { tag } = z.object({ tag: Tag }).parse(request.body);
+    const { tag, redirect } = z.object({ tag: Tag, redirect: Redirect }).parse(request.body);
     const user = currentUser(request);
-    const changed = await db.tx((tx) => deleteTag(tx, user.id, tag));
+    const changed = await db.tx((tx) => deleteTag(tx, user.id, tag, redirect));
     return { versions: changed.photos + changed.trashedPhotos, ...changed };
   });
 
@@ -330,8 +433,8 @@ export async function tagRoutes(app: FastifyInstance) {
             }
             const changed =
               operation.op === 'delete'
-                ? await deleteTag(tx, user.id, operation.from)
-                : await renameTag(tx, user.id, operation.from, operation.to);
+                ? await deleteTag(tx, user.id, operation.from, operation.redirect)
+                : await renameTag(tx, user.id, operation.from, operation.to, operation.redirect);
             results.push({ ...operation, ...changed });
           }
           if (dryRun || results.some((r) => r.conflict)) throw rollback;
@@ -357,4 +460,41 @@ export async function tagRoutes(app: FastifyInstance) {
       return { tag, shortcut };
     },
   );
+
+  /** The user's tag redirects (roadmap 8.19), by the name they take. */
+  app.get(
+    '/api/tags/redirects',
+    { config: { mcp: agents('list_tag_redirects') } },
+    async (request): Promise<TagRedirectDto[]> => {
+      const user = currentUser(request);
+      const rows = (await db.query(sql`
+        SELECT from_tag, to_tag, created_at FROM tag_redirects WHERE owner_id = ${user.id} ORDER BY from_tag`)) as {
+        from_tag: string;
+        to_tag: string | null;
+        created_at: Date;
+      }[];
+      return rows.map((r) => ({ from: r.from_tag, to: r.to_tag, createdAt: r.created_at.toISOString() }));
+    },
+  );
+
+  /** Make (or change) the redirect from `from`: to `to`, or, null, dropping the tags that arrive by it. */
+  app.put('/api/tags/redirects', { config: { mcp: agents('set_tag_redirect') } }, async (request) => {
+    const { from, to } = TagRedirectInput.parse(request.body);
+    const refused = redirectRefused(from, to);
+    if (refused) throw badRequest(refused);
+    const user = currentUser(request);
+    await db.tx((tx) => setRedirect(tx, user.id, from, to));
+    return { from, to };
+  });
+
+  /** Remove the redirect from `from`: tags arriving by that name arrive as they are again. */
+  app.delete('/api/tags/redirects', { config: { mcp: agents('delete_tag_redirect') } }, async (request, reply) => {
+    const { from } = z.object({ from: Tag }).parse(request.query);
+    const user = currentUser(request);
+    await db.query(sql`DELETE FROM tag_redirects WHERE owner_id = ${user.id} AND from_tag = ${from}`);
+    return reply.code(204).send();
+  });
 }
+
+const TagRedirectInput = z.object({ from: Tag, to: Tag.nullable() });
+type _SentRedirect = Fits<TagRedirectInputDto, z.input<typeof TagRedirectInput>>;

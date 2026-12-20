@@ -5,6 +5,7 @@
  * the tag, the trash included, and to the tags inside it.
  */
 import { Badge, Box, Button, CloseButton, Dialog, Field, HStack, Input, Portal, Stack, Text } from '@chakra-ui/react';
+import { KeepRedirect } from './KeepRedirect.tsx';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useTagChange } from '../api/hooks.ts';
 import { toaster } from '../components/toaster.tsx';
@@ -93,7 +94,11 @@ function EditorForm({
   const [path, setPath] = useState(tag ?? (target.parent ? target.parent + SEPARATOR : ''));
   const [shortcut, setShortcut] = useState<Shortcut | null>(tag === null ? null : (info.get(tag)?.shortcut ?? null));
   const [saving, setSaving] = useState(false);
+  // A rename leaves a redirect behind by default (roadmap 8.19): the old name, arriving
+  // again from files or another instance, follows.
+  const [redirect, setRedirect] = useState(true);
   const plan = planEdit({ tag, path, shortcut }, info);
+  const renaming = plan.changes.find((c) => c.type === 'rename');
   const levels = pathLevels(path, info);
   // Suggested as it's typed: where it can go, anywhere but inside itself. Picking one
   // (Enter, or Tab as in the tag input) goes on inside it.
@@ -135,7 +140,7 @@ function EditorForm({
     try {
       let photos = 0;
       // In order: a rename, then the shortcut on its new path.
-      for (const c of plan.changes) photos += await change.mutateAsync(c);
+      for (const c of plan.changes) photos += await change.mutateAsync(c.type === 'rename' ? { ...c, redirect } : c);
       const first = plan.changes[0]!;
       const path = first.type === 'rename' ? first.to : first.tag;
       if (first.type === 'rename') onRenamed?.(first.from, first.to);
@@ -205,6 +210,9 @@ function EditorForm({
             )}
           </Field.Root>
           <ShortcutRecorder value={shortcut} onChange={setShortcut} />
+          {renaming?.type === 'rename' && !plan.problem && (
+            <KeepRedirect checked={redirect} onChange={setRedirect} from={renaming.from} to={renaming.to} />
+          )}
           {plan.problem ? (
             <Text textStyle="sm" color="fg.error" data-tag-problem>
               {plan.problem}

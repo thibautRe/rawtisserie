@@ -103,7 +103,9 @@ const TAGS = [
   { value: 'People|Bob', count: 1 },
 ];
 /** The bodies of the edits sent, in order. */
-let sent: { path: string; body: unknown }[] = [];
+let sent: { path: string; body?: unknown; method?: string; from?: string }[] = [];
+/** The tag redirects the mocked server keeps (roadmap 8.19). */
+let redirects = new Map<string, string | null>();
 /** The library's lists read with versions kept (`POST /api/versions/list`): reads, not in `sent`. */
 let lists: { path: string; body: unknown }[] = [];
 /** The `many…` library's previews are all still rendering (set before `open`, not reset by it). */
@@ -274,6 +276,10 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'Linux x86_64' }));
   page.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
   sent = [];
+  redirects = new Map([
+    ['Lieux', 'Places'],
+    ['Old', null],
+  ]);
   lists = [];
   lastExport = null;
   patched = new Map();
@@ -432,6 +438,22 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
         ],
       });
     if (path === '/api/tags/rename' || path === '/api/tags/delete') return json({ versions: 3 });
+    if (path === '/api/tags/redirects') {
+      const method = route.request().method();
+      if (method === 'PUT') {
+        const body = route.request().postDataJSON() as { from: string; to: string | null };
+        sent.push({ path, body });
+        redirects.set(body.from, body.to);
+        return json(body);
+      }
+      if (method === 'DELETE') {
+        const from = new URL(route.request().url()).searchParams.get('from')!;
+        sent.push({ path, method, from });
+        redirects.delete(from);
+        return route.fulfill({ status: 204 });
+      }
+      return json([...redirects].map(([from, to]) => ({ from, to, createdAt: '2026-12-20T10:00:00.000Z' })));
+    }
     if (path === '/api/tags/shortcut') {
       sent.push({ path, body: route.request().postDataJSON() });
       return json(route.request().postDataJSON());
@@ -1161,9 +1183,17 @@ test('tags are managed from the filters: edited, merged, created and deleted, sa
     await effect.innerText(),
     'People › Alice becomes People › Alicia on 2 photos (and 1 version in the trash).',
   );
+  // It leaves a redirect behind, unless told not to.
+  assert.match(
+    await editor.locator('[data-keep-redirect]').innerText(),
+    /People › Alice arriving later from files or other instances becomes People › Alicia/,
+  );
   await button('Save').click();
   await page.getByText('Saved People › Alicia: 3 photos changed').waitFor();
-  assert.deepEqual(sent.at(-1), { path: '/api/tags/rename', body: { from: 'People|Alice', to: 'People|Alicia' } });
+  assert.deepEqual(sent.at(-1), {
+    path: '/api/tags/rename',
+    body: { from: 'People|Alice', to: 'People|Alicia', redirect: true },
+  });
   await page.waitForURL((u) => u.searchParams.get('tag') === 'People|Alicia');
   // Back where the test's (unchanging) library has her.
   await page.goto(`${URL_}/?tag=People%7CAlice`);
@@ -1184,9 +1214,10 @@ test('tags are managed from the filters: edited, merged, created and deleted, sa
   assert.equal(await path.inputValue(), 'Family|');
   await page.keyboard.type('Alice');
   assert.match(await effect.innerText(), /Family › Alice exists already: they’ll be one tag\./);
+  await editor.locator('[data-keep-redirect]').click();
   await button('Merge').click();
   await page.getByText('Saved Family › Alice: 3 photos changed').waitFor();
-  assert.deepEqual(sent.at(-1)?.body, { from: 'People|Alice', to: 'Family|Alice' });
+  assert.deepEqual(sent.at(-1)?.body, { from: 'People|Alice', to: 'Family|Alice', redirect: false });
   await page.waitForURL((u) => u.searchParams.get('tag') === 'Family|Alice');
 
   // A new tag, inside another, with a shortcut: created, then given it.
@@ -1211,9 +1242,24 @@ test('tags are managed from the filters: edited, merged, created and deleted, sa
     await dialog.innerText(),
     /People will be removed from 3 photos \(and 1 version in the trash\), with the 2 tags under it\./,
   );
+  assert.match(await dialog.innerText(), /Keep it out: People arriving later from files or other instances is dropped/);
   await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
-  assert.deepEqual(sent.at(-1), { path: '/api/tags/delete', body: { tag: 'People' } });
+  assert.deepEqual(sent.at(-1), { path: '/api/tags/delete', body: { tag: 'People', redirect: true } });
+
+  // Redirects are listed, removed and made from the block's header (roadmap 8.19).
+  await page.getByRole('button', { name: 'Tag redirects' }).click();
+  const redirects = page.locator('[data-tag-redirects]');
+  await redirects.locator('[data-redirect="Lieux"]').waitFor();
+  assert.match(await redirects.innerText(), /Lieux\s*Places[\s\S]*Old\s*dropped/);
+  await redirects.getByRole('button', { name: 'Remove the redirect from Old' }).click();
+  await page.waitForFunction(() => !document.querySelector('[data-redirect="Old"]'));
+  assert.deepEqual(sent.at(-1), { path: '/api/tags/redirects', method: 'DELETE', from: 'Old' });
+  await redirects.getByPlaceholder('Lieux').fill('Leute');
+  await redirects.getByPlaceholder('Places (empty: dropped)').fill('People');
+  await redirects.getByRole('button', { name: 'Add' }).click();
+  await redirects.locator('[data-redirect="Leute"]').waitFor();
+  assert.deepEqual(sent.at(-1), { path: '/api/tags/redirects', body: { from: 'Leute', to: 'People' } });
 });
 
 test('T focuses the tag input of several photos too', async () => {

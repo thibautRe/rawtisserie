@@ -9,6 +9,14 @@ import { z } from 'zod';
 import { json, refused, handle, DryRun, tagCounts, tagBatch, tagOperation } from './common.ts';
 import type { ToolContext } from '../tools.ts';
 
+const KeepRedirect = z
+  .boolean()
+  .optional()
+  .describe(
+    'Leave a redirect behind: tags arriving later from elsewhere (imported files, other instances) by the old ' +
+      'name follow it (deleted: are dropped). Recommended when the old name may come back.',
+  );
+
 export function registerTags({ server, api, has, read }: ToolContext) {
   if (has('read')) {
     server.registerTool(
@@ -25,6 +33,21 @@ export function registerTags({ server, api, has, read }: ToolContext) {
       },
       handle(async () => json(await tagCounts(api))),
     );
+
+    server.registerTool(
+      'list_tag_redirects',
+      {
+        title: 'List tag redirects',
+        description:
+          'The tag redirects: tags arriving from elsewhere (imported files, other instances) by an old name ' +
+          '(from), or under it, arrive as to instead (from "Lieux" to "Places": "Lieux|Paris" arrives as ' +
+          '"Places|Paris"); to null drops them. Renames, merges and deletions may leave one behind (their ' +
+          'redirect argument). They never change tags already in the library.',
+        inputSchema: z.object({}),
+        annotations: read,
+      },
+      handle(async () => json(await api.get('/api/tags/redirects'))),
+    );
   }
 
   if (has('curate')) {
@@ -40,10 +63,10 @@ export function registerTags({ server, api, has, read }: ToolContext) {
             ? 'Merging into a tag that exists is merge_tags; many changes at once are bulk_update_tags.'
             : "Renaming onto a tag that exists would merge them, which this connection can't: merging needs the " +
               'delete scope, which the user grants when connecting. Many renames at once are bulk_update_tags.'),
-        inputSchema: z.object({ from: z.string(), to: z.string(), dryRun: DryRun }),
+        inputSchema: z.object({ from: z.string(), to: z.string(), redirect: KeepRedirect, dryRun: DryRun }),
         annotations: { destructiveHint: false, openWorldHint: false },
       },
-      handle(async ({ from, to, dryRun }) => tagOperation(api, { op: 'rename', from, to }, dryRun)),
+      handle(async ({ from, to, redirect, dryRun }) => tagOperation(api, { op: 'rename', from, to, redirect }, dryRun)),
     );
 
     server.registerTool(
@@ -69,6 +92,7 @@ export function registerTags({ server, api, has, read }: ToolContext) {
                 op: z.enum(has('delete') ? ['rename', 'merge', 'delete'] : ['rename']),
                 from: z.string().describe('The tag, as a path ("People|Alice")'),
                 to: z.string().optional().describe('Its new path (rename), or the tag it merges into (merge)'),
+                redirect: KeepRedirect,
               }),
             )
             .min(1)
@@ -79,11 +103,11 @@ export function registerTags({ server, api, has, read }: ToolContext) {
       },
       handle(async ({ operations, dryRun }) => {
         const ops: TagOperation[] = [];
-        for (const [i, { op, from, to }] of operations.entries()) {
+        for (const [i, { op, from, to, redirect }] of operations.entries()) {
           if (op !== 'delete' && to === undefined) return refused(`Operation ${i + 1} (${op}) needs “to”`);
           if (op !== 'rename' && !has('delete'))
             return refused(`Operation ${i + 1}: ${op} needs the delete scope, which this connection doesn't have`);
-          ops.push(op === 'delete' ? { op, from } : { op, from, to: to! });
+          ops.push(op === 'delete' ? { op, from, redirect } : { op, from, to: to!, redirect });
         }
         return tagBatch(api, ops, dryRun);
       }),
@@ -101,6 +125,34 @@ export function registerTags({ server, api, has, read }: ToolContext) {
       },
       handle(async ({ tag }) => json(await api.post('/api/tags', { tag }))),
     );
+
+    server.registerTool(
+      'set_tag_redirect',
+      {
+        title: 'Redirect a tag',
+        description:
+          'Make tags arriving from elsewhere (imported files, other instances) by the name from, or under it, ' +
+          'arrive as to instead, or be dropped (to null). Replaces a redirect from the same name. Changes no tag ' +
+          'already in the library: rename_tag does that (and can leave a redirect itself).',
+        inputSchema: z.object({ from: z.string(), to: z.string().nullable() }),
+        annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      handle(async ({ from, to }) => json(await api.put('/api/tags/redirects', { from, to }))),
+    );
+
+    server.registerTool(
+      'delete_tag_redirect',
+      {
+        title: 'Remove a tag redirect',
+        description: 'Remove the redirect from a name: tags arriving by it arrive as they are again.',
+        inputSchema: z.object({ from: z.string() }),
+        annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      handle(async ({ from }) => {
+        await api.delete(`/api/tags/redirects?${new URLSearchParams({ from })}`);
+        return json({ removed: from });
+      }),
+    );
   }
 
   if (has('delete')) {
@@ -111,10 +163,10 @@ export function registerTags({ server, api, has, read }: ToolContext) {
         description:
           'Remove a tag, and the tags under it, from every photo, those in the trash too (the photos stay). Answers ' +
           'how many changed in the library (photos) and in the trash (trashedPhotos); check with dryRun first.',
-        inputSchema: z.object({ tag: z.string(), dryRun: DryRun }),
+        inputSchema: z.object({ tag: z.string(), redirect: KeepRedirect, dryRun: DryRun }),
         annotations: { destructiveHint: true, openWorldHint: false },
       },
-      handle(async ({ tag, dryRun }) => tagOperation(api, { op: 'delete', from: tag }, dryRun)),
+      handle(async ({ tag, redirect, dryRun }) => tagOperation(api, { op: 'delete', from: tag, redirect }, dryRun)),
     );
 
     server.registerTool(
@@ -125,10 +177,12 @@ export function registerTags({ server, api, has, read }: ToolContext) {
           'Merge a tag into another (it and those under it get its name, on every photo, those in the trash too). ' +
           'Answers how many changed in the library (photos) and in the trash (trashedPhotos); dryRun answers it ' +
           'changing nothing.',
-        inputSchema: z.object({ from: z.string(), into: z.string(), dryRun: DryRun }),
+        inputSchema: z.object({ from: z.string(), into: z.string(), redirect: KeepRedirect, dryRun: DryRun }),
         annotations: { destructiveHint: true, openWorldHint: false },
       },
-      handle(async ({ from, into, dryRun }) => tagOperation(api, { op: 'merge', from, to: into }, dryRun)),
+      handle(async ({ from, into, redirect, dryRun }) =>
+        tagOperation(api, { op: 'merge', from, to: into, redirect }, dryRun),
+      ),
     );
   }
 }

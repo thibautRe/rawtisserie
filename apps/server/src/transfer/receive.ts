@@ -26,6 +26,7 @@ import { acceptPackedLuts, addLut } from '../luts/routes.ts';
 import { resolveImportedLuts } from '../luts/storage.ts';
 import { collectionAt } from '../photos/collections.ts';
 import { ingestFile } from '../photos/ingest.ts';
+import { redirectTags } from '../photos/tags.ts';
 import { PHOTO_FIELDS, Sha256, VERSION_FIELDS, applyHistoryChange, toColumns } from '../photos/routes.ts';
 import { checkPresetCount } from '../presets/routes.ts';
 import type { RenderQueue } from '../render/queue.ts';
@@ -271,11 +272,15 @@ async function update(userId: string, versionId: string, meta: SentVersion, isNe
       'revision' | 'origin_revision' | 'history_end' | 'photo_id'
     > & { no_exif: boolean; current: unknown })[];
     if (!v) throw conflict('The copy went away while it was updated');
+    // Its tags as this user has them (their redirects, roadmap 8.19).
+    const patch = meta.patch.tags
+      ? { ...meta.patch, tags: await redirectTags(tx, userId, meta.patch.tags) }
+      : meta.patch;
     // Sent again: it comes back from the trash, and belongs to this transfer's import.
     await versions(tx).update(
       { id: versionId },
       {
-        ...toColumns<Versions>(meta.patch, VERSION_FIELDS),
+        ...toColumns<Versions>(patch, VERSION_FIELDS),
         trashed_at: null,
         import_id: meta.importId,
         ...(meta.importedEdits !== undefined && { imported_edits: meta.importedEdits }),

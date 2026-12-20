@@ -1,5 +1,5 @@
 import { Button, CloseButton, Dialog, Portal, Text } from '@chakra-ui/react';
-import { useRef } from 'react';
+import { type ReactNode, useRef } from 'react';
 
 /**
  * Asking before something that can't be undone (`danger`, red), or that's large (orange):
@@ -12,6 +12,7 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
   danger = true,
+  children,
 }: {
   text: { title: string; body?: string } | null;
   /** The button doing it. */
@@ -20,6 +21,8 @@ export function ConfirmDialog({
   danger?: boolean;
   onConfirm: () => void;
   onClose: () => void;
+  /** Below the text: a choice that goes with it. */
+  children?: ReactNode;
 }) {
   const shown = useRef(text);
   if (text) shown.current = text;
@@ -32,9 +35,10 @@ export function ConfirmDialog({
             <Dialog.Header>
               <Dialog.Title>{shown.current?.title}</Dialog.Title>
             </Dialog.Header>
-            {shown.current?.body && (
-              <Dialog.Body>
-                <Text>{shown.current.body}</Text>
+            {(shown.current?.body || children) && (
+              <Dialog.Body display="flex" flexDirection="column" gap="4">
+                {shown.current?.body && <Text>{shown.current.body}</Text>}
+                {children}
               </Dialog.Body>
             )}
             <Dialog.Footer>

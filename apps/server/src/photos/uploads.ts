@@ -29,7 +29,7 @@ import type { RenderQueue } from '../render/queue.ts';
 import { VERSIONS_FROM, VERSION_COLUMNS, type VersionRow, versionDto } from './dto.ts';
 import { type SkipKind, UNSUPPORTED, ingestReceived, isSupportedName, versionFor } from './ingest.ts';
 import { CollectionPath, collectionAt } from './collections.ts';
-import { Tag } from './tags.ts';
+import { Tag, redirected, tagRedirects } from './tags.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
 import { agents, notForAgents } from '../mcp/exposure.ts';
 
@@ -361,10 +361,19 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
           await pipeline(createReadStream(fileOf(row.id)), hash);
           const sha256 = hash.digest('hex');
           await uploads(db).update({ id: row.id }, { sha256 });
+          // The files' tags as the user has them now (their redirects, roadmap 8.19).
+          const redirects = await tagRedirects(db, user.id);
+          const arriving = (u: UploadColumns) => ({
+            ...versionColumns(u),
+            tags: redirected(
+              u.tags.filter((t): t is string => !!t),
+              redirects,
+            ),
+          });
           // Checked like the versions' columns when stored.
           const columns: Partial<Versions> = {
             import_id: row.import_id,
-            ...versionColumns(row),
+            ...arriving(row),
             // Merged into it once rendered (`pendingMerges`): kept by the version, as the upload goes.
             merge_from: row.replaces,
           };
@@ -395,7 +404,7 @@ export async function uploadRoutes(app: FastifyInstance, { renderQueue }: { rend
             taken.versionId,
             ...(await addDuplicates(
               taken.versionId,
-              duplicates.map((d) => ({ import_id: row.import_id, ...versionColumns(d) })),
+              duplicates.map((d) => ({ import_id: row.import_id, ...arriving(d) })),
             )),
           ];
           const created = (await db.query(sql`

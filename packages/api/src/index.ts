@@ -367,10 +367,24 @@ export interface CurateBatchResult {
 }
 
 /** One change of `POST /api/tags/batch`: a tag (with those under it) renamed, merged into another, or deleted. */
+/** `redirect`: leave one behind (roadmap 8.19), so tags arriving later by the old name follow (deleted: are dropped). */
 export type TagOperation =
-  | { op: 'rename'; from: string; to: string }
-  | { op: 'merge'; from: string; to: string }
-  | { op: 'delete'; from: string };
+  | { op: 'rename'; from: string; to: string; redirect?: boolean }
+  | { op: 'merge'; from: string; to: string; redirect?: boolean }
+  | { op: 'delete'; from: string; redirect?: boolean };
+
+/**
+ * A tag redirect (roadmap 8.19): tags arriving from elsewhere (an import's files, another
+ * instance) as `from`, or under it, arrive as `to` (`Lieux|Paris` → `Places|Paris` for
+ * `Lieux` → `Places`), or are dropped (`to` null).
+ */
+export interface TagRedirectInput {
+  from: string;
+  to: string | null;
+}
+export interface TagRedirectDto extends TagRedirectInput {
+  createdAt: string;
+}
 
 /** What one operation of a batch did (or would do), after those before it. */
 export type TagOperationResult = TagOperation & {

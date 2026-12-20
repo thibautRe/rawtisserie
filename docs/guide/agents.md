@@ -39,7 +39,8 @@ What an agent may do:
 - **Curate**: ratings, flags, colour labels, tags, titles and descriptions, corrections of
   a photo's metadata (capture time, camera, lens, GPS…); sorting photos into collections;
   creating, renaming and moving tags and collections (a tag moved to `People|Alice` takes
-  the tags under it along); saved searches; the order of a photo's versions. Agents can also rename or move many
+  the tags under it along), and tag redirects (renames can leave one, so the old name
+  arriving again follows); saved searches; the order of a photo's versions. Agents can also rename or move many
   collections at once ("name every day collection of 2026 as its date and place"),
   checking it first; only through agents for now.
   Curating also lets an agent **import** files from where it runs (your computer, for

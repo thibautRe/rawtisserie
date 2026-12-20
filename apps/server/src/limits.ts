@@ -66,6 +66,8 @@ export const MAX_COUNT = {
   luts: 500,
   /** Tags no photo has (`user_tags`, shortcuts included). */
   userTags: 5000,
+  /** Tag redirects (roadmap 8.19). */
+  tagRedirects: 5000,
   accessTokens: 50,
   instances: 50,
   collections: 10_000,

@@ -49,6 +49,8 @@ import type {
   VersionPosition,
   VersionPage,
   StorageUsage,
+  TagRedirectDto,
+  TagRedirectInput,
   Transfer,
   Target,
   TrashPage,
@@ -380,8 +382,9 @@ export function useOwnTags(enabled = true) {
 
 export type TagChange =
   | { type: 'create'; tag: string }
-  | { type: 'rename'; from: string; to: string }
-  | { type: 'delete'; tag: string }
+  /** `redirect`: leave one behind (roadmap 8.19), so the old name arriving later follows. */
+  | { type: 'rename'; from: string; to: string; redirect?: boolean }
+  | { type: 'delete'; tag: string; redirect?: boolean }
   | { type: 'shortcut'; tag: string; shortcut: Shortcut | null };
 
 /** A change to the tags (the Tags filter's menus): what shows tags is read again. Answers the versions changed. */
@@ -392,8 +395,12 @@ export function useTagChange() {
       if (c.type === 'create') await api.post('/api/tags', { tag: c.tag });
       else if (c.type === 'shortcut') await api.put('/api/tags/shortcut', { tag: c.tag, shortcut: c.shortcut });
       else if (c.type === 'rename')
-        return (await api.post<{ versions: number }>('/api/tags/rename', { from: c.from, to: c.to })).versions;
-      else return (await api.post<{ versions: number }>('/api/tags/delete', { tag: c.tag })).versions;
+        return (
+          await api.post<{ versions: number }>('/api/tags/rename', { from: c.from, to: c.to, redirect: c.redirect })
+        ).versions;
+      else
+        return (await api.post<{ versions: number }>('/api/tags/delete', { tag: c.tag, redirect: c.redirect }))
+          .versions;
       return 0;
     },
     onSuccess: (_, c) => {
@@ -407,6 +414,27 @@ export function useTagChange() {
         void qc.invalidateQueries({ queryKey: ['filter-presets'] });
       }
     },
+  });
+}
+
+/** The user's tag redirects (roadmap 8.19): tags arriving from elsewhere by an old name. Under `tags`, so tag changes read them again. */
+export function useTagRedirects(enabled = true) {
+  return useQuery({
+    queryKey: ['tags', 'redirects'],
+    queryFn: () => api.get<TagRedirectDto[]>('/api/tags/redirects'),
+    enabled,
+  });
+}
+
+/** Make or change a tag redirect (`to` null: dropped), or remove one (`remove`). */
+export function useTagRedirectChange() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (c: TagRedirectInput | { remove: string }) => {
+      if ('remove' in c) await api.delete(`/api/tags/redirects?${new URLSearchParams({ from: c.remove })}`);
+      else await api.put('/api/tags/redirects', { from: c.from, to: c.to } satisfies TagRedirectInput);
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['tags', 'redirects'] }),
   });
 }
 
