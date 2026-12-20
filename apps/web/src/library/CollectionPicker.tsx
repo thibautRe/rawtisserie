@@ -5,7 +5,7 @@
  */
 import { Box, Button, CloseButton, Dialog, HStack, IconButton, Input, Portal, Stack, Text } from '@chakra-ui/react';
 import { ChevronDown, ChevronRight, Folder, FolderPlus, FolderX } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import { useCollectionChange, useCollections } from '../api/hooks.ts';
 import { TagSearch } from '../components/TagSearch.tsx';
 import {
@@ -78,9 +78,11 @@ function PickerBody({ request, onClose }: { request: PickerRequest; onClose: () 
   });
   const [naming, setNaming] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const searching = query.trim() !== '';
+  // The rows follow the box when React has time: typing stays quick with many collections.
+  const shownQuery = useDeferredValue(query);
+  const searching = shownQuery.trim() !== '';
   const blocked = (id: string) => !!request.exclude && isWithin(byId, id, request.exclude);
-  const found = filterCollectionTree(tree, query);
+  const found = useMemo(() => filterCollectionTree(tree, shownQuery), [tree, shownQuery]);
 
   const toggle = (id: string) =>
     setOpen((o) => {
@@ -114,7 +116,8 @@ function PickerBody({ request, onClose }: { request: PickerRequest; onClose: () 
 
   const rows = (nodes: CollectionNode[], depth: number): React.ReactNode[] =>
     nodes.flatMap((n) => {
-      const unfolded = searching || open.has(n.id);
+      // On the way to what a search found, or opened.
+      const unfolded = !!n.way || open.has(n.id);
       const disabled = blocked(n.id);
       const selected = picked === n.id;
       return [
@@ -126,7 +129,7 @@ function PickerBody({ request, onClose }: { request: PickerRequest; onClose: () 
               minW="5"
               h="5"
               aria-label={unfolded ? `Fold ${n.name}` : `Unfold ${n.name}`}
-              disabled={searching}
+              disabled={!!n.way}
               onClick={() => toggle(n.id)}
             >
               {unfolded ? <ChevronDown /> : <ChevronRight />}

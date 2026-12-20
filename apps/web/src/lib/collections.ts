@@ -33,6 +33,8 @@ export interface CollectionNode extends Collection {
    * times only (they go after the dated ones).
    */
   newest: string | null;
+  /** Listed by a search only for the way to collections under it it found (`filterCollectionTree`). */
+  way?: true;
 }
 
 /** Newest first (the recent ones are the ones looked for), undated ones after, then by name. */
@@ -110,7 +112,7 @@ export function filterCollectionTree(nodes: readonly CollectionNode[], query: st
   return nodes.flatMap((n) => {
     if (words.every((w) => fold(n.name).includes(w))) return [n];
     const children = filterCollectionTree(n.children, query);
-    return children.length ? [{ ...n, children }] : [];
+    return children.length ? [{ ...n, children, way: true as const }] : [];
   });
 }
 

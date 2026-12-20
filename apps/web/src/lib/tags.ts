@@ -37,6 +37,8 @@ export interface TagNode {
   /** Photos with it or a tag under it. */
   count: number;
   children: TagNode[];
+  /** Listed by a search only for the way to tags under it it found (`filterTagTree`). */
+  way?: true;
 }
 
 /**
@@ -75,6 +77,6 @@ export function filterTagTree(nodes: readonly TagNode[], query: string): TagNode
   return nodes.flatMap((n) => {
     if (fold(n.path).includes(q)) return [n];
     const children = filterTagTree(n.children, q);
-    return children.length ? [{ ...n, children }] : [];
+    return children.length ? [{ ...n, children, way: true as const }] : [];
   });
 }

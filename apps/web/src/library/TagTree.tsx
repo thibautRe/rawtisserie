@@ -7,7 +7,7 @@
  */
 import { Box, Button, Checkbox, HStack, IconButton, Menu, Portal, Stack, Text } from '@chakra-ui/react';
 import { ChevronDown, ChevronRight, CornerDownRight, Ellipsis, Keyboard, Pencil, Trash2, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useTagChange, useTagManager } from '../api/hooks.ts';
 import type { FacetValue } from '@rawtisserie/api';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
@@ -100,8 +100,8 @@ export function useTagManagement(search: LibrarySearch, enabled = true) {
  * tree for top-level tags); different parents' must all match. An excluded tag leaves
  * out photos with it, except for the picked tags under it (`People › Alice` picked and
  * `People` excluded: Alice and nobody else). Folded below the top, except where a tag is
- * picked or excluded, and while searching: then it shows the tags found and the way to
- * them. It doesn't scroll on its own: each level shows `TAGS_SHOWN` tags (and those in
+ * picked or excluded, and on the way to the tags a search found (those found stay folded,
+ * and levels keep "Show more": thousands of rows would make typing lag). It doesn't scroll on its own: each level shows `TAGS_SHOWN` tags (and those in
  * the filters), the rest behind "Show more". "No tags" picks the photos without any, and
  * can't go with a picked tag (nothing would match): picking one unpicks the other.
  */
@@ -128,13 +128,16 @@ export function TagTree({
   // Levels showing all their tags (by parent path; '' for the top).
   const [more, setMore] = useState<ReadonlySet<string>>(() => new Set());
   const [query, setQuery] = useState('');
-  const searching = query.trim() !== '';
+  // The rows follow the box when React has time: typing stays quick with many tags.
+  const shownQuery = useDeferredValue(query);
+  const searching = shownQuery.trim() !== '';
   // Every tag (those no photo has under these filters, or at all, at 0), and those in the filters.
   const tree = useMemo(() => {
     const counts = new Map(values.map((v) => [v.value, v.count]));
     const all = new Set([...values.map((v) => v.value), ...(manage?.info.keys() ?? []), ...used]);
     return tagTree([...all].map((value) => ({ value, count: counts.get(value) ?? 0 })));
   }, [values, manage?.info, used.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const found = useMemo(() => filterTagTree(tree, shownQuery), [tree, shownQuery]);
   // Unfolded to show a tag in the filters: they stay unfolded once it's out (Clear all).
   useEffect(() => {
     const holding = used.flatMap((tag) => {
@@ -180,13 +183,13 @@ export function TagTree({
       <AnySwitch any={isAny(p, group)} onToggle={() => search.edit((next) => toggleAny(next, group))} />
     );
   const level = (nodes: TagNode[], depth: number, parent: string): React.ReactNode[] => {
-    const all = searching || more.has(parent);
+    const all = more.has(parent);
     const shown = all ? nodes : nodes.filter((n, i) => i < TAGS_SHOWN || used.includes(n.path) || holdsUsed(n));
     const hidden = nodes.length - shown.length;
     return [
       ...shown.flatMap((n) => {
-        // Open by the user, holding a tag in the filters, or searched.
-        const unfolded = searching || open.has(n.path) || holdsUsed(n);
+        // On the way to what a search found, open by the user, or holding a tag in the filters.
+        const unfolded = !!n.way || open.has(n.path) || holdsUsed(n);
         const state = tagState(p, n.path);
         const shortcut = manage?.info.get(n.path)?.shortcut;
         return [
@@ -210,7 +213,7 @@ export function TagTree({
                 minW="4"
                 h="4"
                 aria-label={unfolded ? `Fold ${n.name}` : `Unfold ${n.name}`}
-                disabled={searching}
+                disabled={!!n.way}
                 onClick={() => toggle(setOpen, n.path)}
               >
                 {unfolded ? <ChevronDown /> : <ChevronRight />}
@@ -251,7 +254,10 @@ export function TagTree({
               </Text>
             </Checkbox.Root>
             {groupSwitch(n.path)}
+            {/* Made when opened: a menu per row would cost every render of the tree. */}
             <Menu.Root
+              lazyMount
+              unmountOnExit
               onSelect={({ value }) => {
                 if (value === 'edit') manage?.edit({ tag: n.path });
                 else if (value === 'shortcut') manage?.edit({ tag: n.path, focus: 'shortcut' });
@@ -307,7 +313,7 @@ export function TagTree({
           ...(unfolded ? level(n.children, depth + 1, n.path) : []),
         ];
       }),
-      ...(hidden > 0 || (more.has(parent) && !searching && nodes.length > TAGS_SHOWN)
+      ...(hidden > 0 || (more.has(parent) && nodes.length > TAGS_SHOWN)
         ? [
             <Button
               key={`more-${parent}`}
@@ -325,7 +331,6 @@ export function TagTree({
         : []),
     ];
   };
-  const found = filterTagTree(tree, query);
   return (
     <Stack gap="2">
       <TagSearch size="xs" value={query} onChange={setQuery} />

@@ -3,7 +3,8 @@
  * photos and those under it (under the other filters), picked like tags (any of the
  * picked ones; one picks those under it too; Shift-click picks a range on a level). It doesn't scroll on its own in the
  * sidebar: each level shows its most recent collections and those holding a picked one
- * (or, picked further down, those around it), the rest behind "Show more", and a search finds any. Each row's menu makes, renames,
+ * (or, picked further down, those around it), the rest behind "Show more", and a search finds any (shown
+ * the same way, unfolded down to what it found: thousands of rows would make typing lag). Each row's menu makes, renames,
  * moves, merges and deletes collections.
  */
 import { Box, Button, Checkbox, HStack, IconButton, Menu, Portal, Stack, Text } from '@chakra-ui/react';
@@ -17,7 +18,7 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useCollectionChange, useCollections } from '../api/hooks.ts';
 import type { FacetValue } from '@rawtisserie/api';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
@@ -111,9 +112,12 @@ export function CollectionFilter({
   // Levels showing all their collections (by parent id; '' for the top).
   const [more, setMore] = useState<ReadonlySet<string>>(() => new Set());
   const [query, setQuery] = useState('');
+  // The rows follow the box when React has time: typing stays quick with many collections.
+  const shownQuery = useDeferredValue(query);
+  const found = useMemo(() => filterCollectionTree(tree, shownQuery), [tree, shownQuery]);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; action: string; run: () => void } | null>(null);
-  const searching = query.trim() !== '';
+  const searching = shownQuery.trim() !== '';
   // The last collection clicked (Shift-click picks from it), and how this click picks (read on pointer down).
   const anchor = useRef<string | null>(null);
   const click = useRef<Click>(KEYBOARD);
@@ -265,13 +269,14 @@ export function CollectionFilter({
   });
 
   const level = (nodes: CollectionNode[], depth: number, parent: string): React.ReactNode[] => {
-    const all = searching || more.has(parent);
+    const all = more.has(parent);
     const kept = nodes.flatMap((n, i) => (picked.includes(n.id) || holdsPicked(n) ? [i] : []));
     const shown = all ? nodes : shownCollections(nodes.length, kept, COLLECTIONS_SHOWN).map((i) => nodes[i]!);
     const hidden = nodes.length - shown.length;
     return [
       ...shown.flatMap((n) => {
-        const unfolded = searching || open.has(n.id) || holdsPicked(n);
+        // On the way to what a search found, opened, or holding a picked one.
+        const unfolded = !!n.way || open.has(n.id) || holdsPicked(n);
         const on = picked.includes(n.id);
         return [
           <HStack
@@ -293,7 +298,7 @@ export function CollectionFilter({
                 minW="4"
                 h="4"
                 aria-label={unfolded ? `Fold ${n.name}` : `Unfold ${n.name}`}
-                disabled={searching}
+                disabled={!!n.way}
                 onClick={() => toggle(n.id)}
               >
                 {unfolded ? <ChevronDown /> : <ChevronRight />}
@@ -320,7 +325,8 @@ export function CollectionFilter({
               </Text>
             </Checkbox.Root>
             {naming && (
-              <Menu.Root onSelect={({ value }) => act(n, value)}>
+              // Made when opened: a menu per row would cost every render of the tree.
+              <Menu.Root lazyMount unmountOnExit onSelect={({ value }) => act(n, value)}>
                 <Menu.Trigger asChild>
                   <IconButton
                     data-row-menu
@@ -362,7 +368,7 @@ export function CollectionFilter({
           ...(unfolded ? level(n.children, depth + 1, n.id) : []),
         ];
       }),
-      ...(hidden > 0 || (more.has(parent) && !searching && nodes.length > COLLECTIONS_SHOWN)
+      ...(hidden > 0 || (more.has(parent) && nodes.length > COLLECTIONS_SHOWN)
         ? [
             <Button
               key={`more-${parent}`}
@@ -387,7 +393,6 @@ export function CollectionFilter({
     ];
   };
 
-  const found = filterCollectionTree(tree, query);
   return (
     <Stack gap="2">
       <TagSearch size="xs" value={query} onChange={setQuery} placeholder="Find a collection…" />
