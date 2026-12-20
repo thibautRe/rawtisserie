@@ -15,7 +15,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
                  ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.22 mask overhaul, then 4.23 smart masks
                  ├─▶ M5 Compare ............ developer done; the library later
-                 └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands; 8.24 instances in step, 8.25 originals in place
+                 └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands; 8.24 instances in step, 8.25 a desktop app
 M6 Cloud processing ── independent; exports on the server (admins) done; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11, 7.12 (but off OVH) done; the rest before opening sign-ups
 M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, landing page first version; spinner, /develop page to do
@@ -731,7 +731,7 @@ edited version. Measure first: track history size per user.
 
 ### 7.8 Local originals (L)
 
-Shares its schema with 8.25 (originals in folders the server reads): a photo whose
+Shares its schema with 8.25 (the desktop app's originals in folders it reads): a photo whose
 original the store doesn't hold, under a root.
 
 A library whose originals stay on the user's disk or NAS: the server keeps previews,
@@ -1239,43 +1239,57 @@ renamed the same tag; redirects commute only when they don't conflict); what a l
 with photos only one side has the original of (7.8, 8.25); and whether shares between
 instances (8.18 phase 5) reuse the pull feed.
 
-### 8.25 Originals where they are: folders on the server (L)
+### 8.25 A desktop app, with originals where they are (XL)
 
-Added 2026-12-20. A local instance keeps every original in its object store
-(`STORAGE_DIR/originals/<user>/<uuid>.<ext>`): importing an existing collection copies
-it, doubles the disk it takes, and leaves the folders other tools (darktable, a NAS's
-backup, Finder) know untouched by what happens in the library. Most RAW developers read
-originals in place. This is 7.8's idea on the server's side (7.8 keeps them in the
-user's browser, with a hosted server): both make a photo's original something the store
-doesn't hold, so they share the schema.
+Added 2026-12-20, its direction set the same day. Someone with a folder of RAW files on a
+laptop wants to install an app and open it, as with any RAW developer: no Docker, no
+Postgres, no browser tab, no copy of every original into a store. Today a local
+instance is the server's Docker image or a development checkout, and every original
+goes into `STORAGE_DIR`, doubling the disk a collection takes. A desktop app also lifts
+what the browser restricts: folders read and watched in place, sidecars written next to
+the files, one engine on every platform (Firefox's P3 and WebGPU gaps, 2.8, gone), and
+later the pipeline native (M6 step 1) on the same machine.
 
-- **Folders:** the instance's admin lists folders it may read (`LIBRARY_FOLDERS`, paths
-  as the server sees them: a Docker volume mounted read-only), and gives users folders
-  under them (`library_roots`: owner, root, path). Nothing outside a root is ever read
-  (paths resolved and checked, links not followed out).
-- **Photos:** `photos.storage_key` nullable, `root_id` and `relative_path` (7.8's schema).
-  The object store reads a referenced original through a read-only `FolderStore`, by
-  the same `ObjectStore` interface, so renders, zoom tiles, fast copies, kept denoise and
-  exports don't change. What we make (renders, fast copies, focus maps) stays in the
-  object store.
-- **Import:** a scan on the server, not an upload: walk the root, skip known files (name,
-  size and time, as `findKnown`; hash when they differ), hash the new ones and take them
-  in as `ingestFile` does without moving the file. Sidecars and embedded tags are read
-  there (`fileTags.ts` and `importedEdits.ts` run in the browser today: they move to
-  `packages/`, as 8.21 noted). Collections from the folders (a folder, a collection),
-  or the review's by capture time. Rescans by hand at first, a watcher later.
+- **Shell: Electron (recommended) over Tauri.** The server is Node (TypeScript run by type
+  stripping, `sharp`, `onnxruntime-node`, wasm): Electron runs it unchanged in a utility
+  process, its Node new enough (the repo wants 24) and its native modules rebuilt for it;
+  the window shows the same web app from it. Its Chromium gives WebGPU and P3 everywhere.
+  Tauri is lighter but would need Node as a sidecar binary beside it, two runtimes to
+  ship; its one gain, Rust in the shell, Electron gets through a N-API addon of the
+  pipeline crate (M6 step 1). Cost: ~150 MB installed, and updates to sign and ship
+  (electron-builder, auto-update).
+- **Database:** Postgres stays (pgvector, the migrations, `@databases/pg`), embedded:
+  Postgres binaries per platform with pgvector built in, run by the app in its data
+  folder on a free port (as `deploy/db` builds it for Docker). PGlite (Postgres in
+  wasm, pgvector included) avoids shipping binaries, but is single-connection and slower
+  on 40k versions: to measure before choosing.
+- **One user, signed in already:** the app makes its account on first start and opens
+  in the library; sign-in, invitations and quotas are off (a mode of the server, like
+  `LANDING_PAGE`). It's still an instance: it sends to and pulls from others (8.24).
+- **Originals where they are:** folders the user adds (`library_roots`: path), photos
+  with `root_id` and `relative_path` and no `storage_key` (7.8's schema, shared). The
+  object store reads them through a read-only `FolderStore`, by the same `ObjectStore`
+  interface, so renders, zoom tiles, fast copies, kept denoise and exports don't change;
+  what we make stays in the app's store. Nothing outside a root is read (paths resolved
+  and checked). The server's Docker image may take the same folders, mounted, later.
+- **Import is a scan,** not an upload: walk a root, skip known files (name, size, time,
+  as `findKnown`; hash when they differ), hash new ones and take them in as `ingestFile`
+  does without moving the file. Sidecars and embedded tags read there (`fileTags.ts`,
+  `importedEdits.ts` move to `packages/`, as 8.21 noted), collections from the folders.
+  A watcher (the OS's events) keeps it current; a rescan by hand meanwhile.
 - **Files that move or go:** missing on a scan, a photo shows a badge and keeps its
-  renders; a file found elsewhere under a root with its hash is the same photo (moved).
-  The trash never deletes a referenced file (removing the photo only); quotas don't count
-  them.
-- **Writing back:** none at first (the folder is read-only). Later, XMP sidecars of tags,
-  rating and label, as darktable writes them, so other tools see the library's curation.
-- **Elsewhere:** sending a referenced photo (8.10) sends its bytes; one received is stored
-  as now. Deleting an account deletes nothing in the folders.
+  renders; one found elsewhere under a root with its hash is the same photo (moved). The
+  trash never deletes a file in a root unless asked.
+- **Writing back** (later): XMP sidecars of tags, rating and label, as darktable and
+  Lightroom read them.
 
-Open: per-user folders on a shared instance (or admins only at first), how a watcher
-copes with a NAS (polling), and whether the browser's folder import (8.2) offers "keep
-them where they are" when the server can see the same folder.
+Phases: (1) the server in Electron with embedded Postgres, its own store, one user: an
+installable app of today's features; (2) folders in place, scans and the watcher; (3)
+signing, auto-update, installers in CI for macOS, Windows and Linux; (4) the native
+pipeline (M6 step 1) for renders and exports. Open: Postgres embedded or PGlite (measure);
+whether the browser's folder import (8.2) on a server offers "keep them where they are"
+when it can see the same folder; how the app and rawtisserie.com split a library (8.24's
+link, 7.8's originals in one place only).
 
 ---
 
