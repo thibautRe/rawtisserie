@@ -414,6 +414,20 @@
         "typeName": "TEXT"
       },
       {
+        "name": "origin_instance",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 2950,
+        "typeName": "UUID"
+      },
+      {
+        "name": "origin_preset",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 2950,
+        "typeName": "UUID"
+      },
+      {
         "name": "owner_id",
         "isNullable": false,
         "hasDefault": false,
@@ -1106,6 +1120,13 @@
         "typeName": "UUID"
       },
       {
+        "name": "sync",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 1009,
+        "typeName": "TEXT[]"
+      },
+      {
         "name": "token",
         "isNullable": false,
         "hasDefault": false,
@@ -1172,6 +1193,46 @@
         "hasDefault": true,
         "typeId": 23,
         "typeName": "INTEGER"
+      }
+    ]
+  },
+  {
+    "name": "sent_settings",
+    "columns": [
+      {
+        "name": "fingerprint",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
+        "name": "home",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 3802,
+        "typeName": "JSONB"
+      },
+      {
+        "name": "key",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
+        "name": "kind",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
+        "name": "remote_id",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 2950,
+        "typeName": "UUID"
       }
     ]
   },
@@ -1522,6 +1583,13 @@
         "hasDefault": false,
         "typeId": 2950,
         "typeName": "UUID"
+      },
+      {
+        "name": "settings_sent",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 16,
+        "typeName": "BOOL"
       },
       {
         "name": "status",

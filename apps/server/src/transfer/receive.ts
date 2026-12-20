@@ -30,7 +30,9 @@ import { acceptPackedLuts, addLut } from '../luts/routes.ts';
 import { resolveImportedLuts } from '../luts/storage.ts';
 import { collectionAt, collectionPath } from '../photos/collections.ts';
 import { ingestFile } from '../photos/ingest.ts';
-import { redirectTags } from '../photos/tags.ts';
+import { applyRedirect, keepTag, redirectTags, redirected, tagRedirects } from '../photos/tags.ts';
+import { NO_COLLECTION, TOP_LEVEL, normalizeFilterQuery } from '../photos/query.ts';
+import { MAX_COUNT, checkCount } from '../limits.ts';
 import {
   PHOTO_FIELDS,
   Sha256,
@@ -43,7 +45,17 @@ import { type Shared, mergeShared, shareable } from './merge.ts';
 import { checkPresetCount } from '../presets/routes.ts';
 import type { RenderQueue } from '../render/queue.ts';
 import { instanceId } from './instance.ts';
-import { type Hello, PROTOCOL, type ReceivedStatus, SentPreset, SentVersion } from './protocol.ts';
+import {
+  type Hello,
+  PROTOCOL,
+  type ReceivedStatus,
+  Removals,
+  SentPreset,
+  SentRedirect,
+  SentSearch,
+  SentTag,
+  SentVersion,
+} from './protocol.ts';
 import { tokenUser } from './tokens.ts';
 import { notForAgents } from '../mcp/exposure.ts';
 
@@ -166,6 +178,8 @@ export async function receiveRoutes(app: FastifyInstance, { renderQueue }: { ren
    * A module preset or a style: updates the copy sent before, else is saved like one
    * made here (replacing one of the same name).
    */
+  await settingsRoutes(app);
+
   app.put(
     '/api/transfer/presets',
     { config: { mcp: notForAgents('for other instances, with transfer tokens') } },
@@ -185,11 +199,14 @@ export async function receiveRoutes(app: FastifyInstance, { renderQueue }: { ren
         moduleKind ? normalizeModulePreset(moduleKind, input.payload) : normalizeStyle(input.payload),
       );
       const { instance, id } = input.origin;
+      // A copy sent back home updates the preset it's a copy of (roadmap 8.24).
+      const home = input.home?.instance === (await instanceId()) ? input.home.id : null;
       const updated = await db
         .query(
           sql`
           UPDATE presets SET name = ${input.name}, payload = ${payload}::jsonb, updated_at = now()
-          WHERE owner_id = ${user.id} AND origin_instance = ${instance} AND origin_preset = ${id}
+          WHERE owner_id = ${user.id}
+            AND (id = ${home} OR (origin_instance = ${instance} AND origin_preset = ${id}))
           RETURNING id`,
         )
         .catch((err: { code?: string }) => {
@@ -206,6 +223,127 @@ export async function receiveRoutes(app: FastifyInstance, { renderQueue }: { ren
       return { status: 'created' };
     },
   );
+}
+
+/**
+ * Settings that follow each transfer (roadmap 8.24, phase 2): tags kept without photos
+ * and shortcuts, tag redirects (applied as renames too), saved searches, and what the
+ * sender removed since. Presets, styles and LUTs have their routes above.
+ */
+async function settingsRoutes(app: FastifyInstance) {
+  app.put(
+    '/api/transfer/tags',
+    { config: { mcp: notForAgents('for other instances, with transfer tokens') } },
+    async (request) => {
+      const { tag, shortcut } = SentTag.parse(request.body);
+      await db.tx((tx) => keepTag(tx, userOf(request).id, tag, shortcut));
+      return { status: 'updated' };
+    },
+  );
+
+  app.put(
+    '/api/transfer/redirects',
+    { config: { mcp: notForAgents('for other instances, with transfer tokens') } },
+    async (request) => {
+      const { from, to } = SentRedirect.parse(request.body);
+      await db.tx((tx) => applyRedirect(tx, userOf(request).id, from, to));
+      return { status: 'updated' };
+    },
+  );
+
+  app.put(
+    '/api/transfer/searches',
+    { config: { mcp: notForAgents('for other instances, with transfer tokens') } },
+    async (request) => {
+      const input = SentSearch.parse(request.body);
+      const user = userOf(request);
+      const home = input.home?.instance === (await instanceId()) ? input.home.id : null;
+      return db.tx(async (tx) => {
+        const query = await receivedQuery(tx, user.id, input);
+        if (!query) return { status: 'skipped' };
+        const updated = (await tx
+          .query(
+            sql`
+            UPDATE filter_presets SET name = ${input.name}, query = ${query}, updated_at = now()
+            WHERE owner_id = ${user.id}
+              AND (id = ${home} OR (origin_instance = ${input.origin.instance} AND origin_preset = ${input.origin.id}))
+            RETURNING id`,
+          )
+          .catch((err: { code?: string }) => {
+            throw err.code === '23505' ? conflict(`There is already a saved search named “${input.name}”`) : err;
+          })) as { id: string }[];
+        if (updated.length) return { status: 'updated' };
+        const [{ others }] = (await tx.query(sql`
+          SELECT count(*)::int AS others FROM filter_presets WHERE owner_id = ${user.id} AND name <> ${input.name}`)) as [
+          { others: number },
+        ];
+        checkCount(others, MAX_COUNT.filterPresets, 'saved filters');
+        await tx.query(sql`
+          INSERT INTO filter_presets (owner_id, name, query, origin_instance, origin_preset)
+          VALUES (${user.id}, ${input.name}, ${query}, ${input.origin.instance}, ${input.origin.id})
+          ON CONFLICT (owner_id, name) DO UPDATE SET query = excluded.query, origin_instance = excluded.origin_instance,
+            origin_preset = excluded.origin_preset, updated_at = now()`);
+        return { status: 'created' };
+      });
+    },
+  );
+
+  /** What the sender removed since it sent it: copies of its, or one's own it had a copy of (`home`). */
+  app.post(
+    '/api/transfer/removals',
+    { config: { mcp: notForAgents('for other instances, with transfer tokens') } },
+    async (request) => {
+      const r = Removals.parse(request.body);
+      const user = userOf(request);
+      const me = await instanceId();
+      const ids = (list: { id: string }[]) => list.map((x) => x.id);
+      const homes = (list: { home?: { instance: string; id: string } | null }[]) =>
+        list.flatMap((x) => (x.home?.instance === me ? [x.home.id] : []));
+      await db.tx(async (tx) => {
+        await tx.query(sql`
+          DELETE FROM presets WHERE owner_id = ${user.id}
+            AND (id = ANY(${homes(r.presets)}::uuid[]) OR (origin_instance = ${r.instance} AND origin_preset = ANY(${ids(r.presets)}::uuid[])))`);
+        await tx.query(sql`
+          DELETE FROM filter_presets WHERE owner_id = ${user.id}
+            AND (id = ANY(${homes(r.searches)}::uuid[]) OR (origin_instance = ${r.instance} AND origin_preset = ANY(${ids(r.searches)}::uuid[])))`);
+        if (r.luts.length)
+          await tx.query(sql`
+            UPDATE user_luts SET hidden_at = now(), updated_at = now()
+            WHERE owner_id = ${user.id} AND lut_id = ANY(${r.luts}) AND hidden_at IS NULL`);
+        // Kept without photos no longer: a tag a photo has stays on it.
+        if (r.tags.length)
+          await tx.query(sql`DELETE FROM user_tags WHERE owner_id = ${user.id} AND tag = ANY(${r.tags})`);
+        if (r.redirects.length)
+          await tx.query(sql`DELETE FROM tag_redirects WHERE owner_id = ${user.id} AND from_tag = ANY(${r.redirects})`);
+      });
+      return { status: 'updated' };
+    },
+  );
+}
+
+/**
+ * A saved search's query as this user has it: its collections found (or made) here by
+ * path, its tags through the user's redirects; filters by ids of the sender's that mean
+ * nothing here (imports, versions) dropped. Null when nothing's left of it.
+ */
+async function receivedQuery(tx: Queryable, userId: string, input: SentSearch): Promise<string | null> {
+  const params = new URLSearchParams(input.query);
+  const out = new URLSearchParams();
+  const redirects = await tagRedirects(tx, userId);
+  for (const [key, value] of params) {
+    if (key === 'import' || key === 'id') continue;
+    if (key === 'collection' && value !== NO_COLLECTION) {
+      const path = input.collections[value];
+      if (path?.length) out.append(key, await collectionAt(tx, userId, path));
+      continue;
+    }
+    if (key === 'tag' || key === 'notTag' || (key === 'tagAny' && value !== TOP_LEVEL)) {
+      for (const t of redirected([value], redirects)) out.append(key, t);
+      continue;
+    }
+    out.append(key, value);
+  }
+  return normalizeFilterQuery(out.toString()) || null;
 }
 
 /** Recipes this instance can't read yet (sent by a newer one) are refused, not guessed at. */

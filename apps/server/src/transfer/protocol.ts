@@ -6,10 +6,17 @@
 import { z } from 'zod';
 import { MAX_IMPORTED_EDITS_LENGTH } from '@rawtisserie/pipeline';
 import { CollectionPath } from '../photos/collections.ts';
+import { Shortcut, Tag } from '../photos/tags.ts';
 import { HistoryEntryInput, Sha256, VersionPatch } from '../photos/routes.ts';
 
-/** 2: recipes of edit params v9 (`exposurePush`, which an older receiver would drop). */
-export const PROTOCOL = 2;
+/**
+ * 2: recipes of edit params v9 (`exposurePush`, which an older receiver would drop).
+ * 3: settings follow each transfer (roadmap 8.24: `/api/transfer/tags`, `/redirects`,
+ * `/searches`, `/removals`); a sender checks for it before sending them.
+ */
+export const PROTOCOL = 3;
+/** The first protocol whose receivers take settings (`SYNC_KINDS`) and removals. */
+export const SETTINGS_PROTOCOL = 3;
 
 /** `GET /api/transfer/hello`: who's there. */
 export const Hello = z.object({
@@ -87,9 +94,14 @@ export const SentVersion = z.object({
 });
 export type SentVersion = z.infer<typeof SentVersion>;
 
+/** Where a copy (of a preset, a saved search) comes from: sent back there, it updates the original. */
+const Home = z.object({ instance: z.uuid(), id: z.uuid() }).nullable().optional();
+
 /** `PUT /api/transfer/presets`: a module preset or a style. */
 export const SentPreset = z.object({
   origin: Origin,
+  /** Added after `PROTOCOL` 2. */
+  home: Home,
   kind: z.enum(['module', 'style']),
   moduleKind: z.string().max(50).nullable(),
   name: z.string().trim().min(1).max(200),
@@ -98,3 +110,38 @@ export const SentPreset = z.object({
 export type SentPreset = z.infer<typeof SentPreset>;
 
 export type ReceivedStatus = 'created' | 'updated';
+
+/** `PUT /api/transfer/tags`: a tag the user keeps without photos, or with a shortcut. */
+export const SentTag = z.object({ tag: Tag, shortcut: Shortcut.nullable() });
+export type SentTag = z.infer<typeof SentTag>;
+
+/** `PUT /api/transfer/redirects`: a tag redirect (roadmap 8.19), applied there as a rename too. */
+export const SentRedirect = z.object({ from: Tag, to: Tag.nullable() });
+export type SentRedirect = z.infer<typeof SentRedirect>;
+
+/**
+ * `PUT /api/transfer/searches`: a saved search. Its collections are ids of the sender's,
+ * so their paths come along (`collections`, by id), found or made on the receiving side.
+ */
+export const SentSearch = z.object({
+  origin: Origin,
+  home: Home,
+  name: z.string().trim().min(1).max(200),
+  query: z.string().max(20_000),
+  collections: z.record(z.string(), CollectionPath),
+});
+export type SentSearch = z.infer<typeof SentSearch>;
+
+/** What was sent to the receiving side before and is gone from the sender since. */
+const Removed = z.object({ id: z.uuid(), home: Home });
+/** `POST /api/transfer/removals`. */
+export const Removals = z.object({
+  instance: z.uuid(),
+  presets: z.array(Removed).max(1000).default([]),
+  searches: z.array(Removed).max(1000).default([]),
+  /** LUTs (by id): hidden there, as a removed LUT is here. */
+  luts: z.array(z.string().max(100)).max(1000).default([]),
+  tags: z.array(Tag).max(5000).default([]),
+  redirects: z.array(Tag).max(5000).default([]),
+});
+export type Removals = z.input<typeof Removals>;

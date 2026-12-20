@@ -559,6 +559,13 @@ export interface OAuthDecision {
   name: string;
 }
 
+/**
+ * What else follows each transfer to a connected instance (roadmap 8.24): module presets
+ * and styles, LUTs, tags (kept without photos, shortcuts, redirects), saved searches.
+ */
+export const SYNC_KINDS = ['presets', 'luts', 'tags', 'searches'] as const;
+export type SyncKind = (typeof SYNC_KINDS)[number];
+
 /** Another instance connected here, to send photos to. */
 export interface RemoteInstance {
   id: string;
@@ -566,15 +573,19 @@ export interface RemoteInstance {
   /** The account its token is for. */
   account: string;
   createdAt: string;
+  /** What follows each transfer there, besides the photos. */
+  sync: SyncKind[];
 }
 
 /**
  * Editing a connected instance: its new address (it moved), a new token from there, or
- * both. It must still be the same instance, so what was sent there stays known.
+ * both (it must still be the same instance, so what was sent there stays known); or what
+ * follows each transfer there.
  */
 export interface InstancePatch {
   url?: string;
   token?: string;
+  sync?: SyncKind[];
 }
 
 /** Sending versions (or everything) to another instance, run by the server. */

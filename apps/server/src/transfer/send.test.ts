@@ -185,6 +185,71 @@ test('sending versions to another instance', { skip: !TEST_DATABASE_URL && 'no T
     assert.ok(await copyOf(fourth.versionId));
   });
 
+  await t.test('settings follow each sending, removals too (roadmap 8.24)', async () => {
+    const sync = async () => {
+      const transfer = await send(remoteId, { ids: [first.versionId] });
+      assert.equal(transfer.status, 'done', JSON.stringify(transfer));
+      return transfer.extrasSent as number;
+    };
+    // The receiver has a tag by an old name, which the sender renamed, leaving a redirect.
+    const [theirs] = await db.query(sql`SELECT id FROM versions WHERE id = (
+      SELECT v.id FROM versions v JOIN photos p ON p.id = v.photo_id WHERE p.owner_id = ${receiver.id} LIMIT 1)`);
+    await db.query(sql`UPDATE versions SET tags = ${['Lieux|Paris']} WHERE id = ${theirs!.id}`);
+    await call(sender, 'POST', '/api/tags/batch', {
+      operations: [{ op: 'rename', from: 'Places|Sweden', to: 'Lieux|Sweden', redirect: true }],
+    });
+    await call(sender, 'POST', '/api/tags/batch', {
+      operations: [{ op: 'rename', from: 'Lieux', to: 'Places', redirect: true }],
+    });
+    const [preset] = await db.query(sql`
+      INSERT INTO presets (owner_id, kind, module_kind, name, payload)
+      VALUES (${sender.id}, 'module', 'exposure', 'Brighter', ${JSON.stringify({ version: 9, params: { ev: 0.5 } })}::jsonb)
+      RETURNING id`);
+    await call(sender, 'POST', '/api/tags', { tag: 'Later' });
+    const [collection] = await db.query(
+      sql`SELECT id FROM collections WHERE owner_id = ${sender.id} AND name = 'Sweden'`,
+    );
+    await call(sender, 'POST', '/api/filter-presets', {
+      name: 'Sweden picks',
+      query: `collection=${collection!.id}&tag=Lieux%7CSweden&rating=4`,
+    });
+
+    assert.ok((await sync()) >= 4);
+    const presets = await db.query(sql`SELECT name, origin_preset FROM presets WHERE owner_id = ${receiver.id}`);
+    assert.deepEqual(presets, [{ name: 'Brighter', origin_preset: preset!.id }]);
+    assert.deepEqual(
+      (await db.query(sql`SELECT tag FROM user_tags WHERE owner_id = ${receiver.id}`)).map((r) => r.tag),
+      ['Later'],
+    );
+    // The redirect renamed the receiver's own tag, and stays for tags arriving later.
+    assert.deepEqual((await db.query(sql`SELECT tags FROM versions WHERE id = ${theirs!.id}`))[0]!.tags, [
+      'Places|Paris',
+    ]);
+    const redirects = await db.query(sql`
+      SELECT from_tag, to_tag FROM tag_redirects WHERE owner_id = ${receiver.id} ORDER BY from_tag`);
+    assert.deepEqual(redirects, [{ from_tag: 'Lieux', to_tag: 'Places' }]);
+    // The saved search finds the receiver's own collection, its tag redirected.
+    const [search] = await db.query(sql`SELECT query FROM filter_presets WHERE owner_id = ${receiver.id}`);
+    const [theirCollection] = await db.query(sql`
+      SELECT c.id FROM collections c JOIN collections p ON p.id = c.parent_id
+      WHERE c.owner_id = ${receiver.id} AND c.name = 'Sweden' AND p.name = '2024'`);
+    const sorted = (q: string) => [...new URLSearchParams(q)].sort().join('&');
+    assert.equal(sorted(search!.query), sorted(`collection=${theirCollection!.id}&tag=Places%7CSweden&rating=4`));
+
+    // Unchanged: nothing more. Removed here: removed there.
+    assert.equal(await sync(), 0);
+    await call(sender, 'DELETE', `/api/presets/${preset!.id}`);
+    await call(sender, 'DELETE', '/api/tags/redirects?from=Lieux');
+    assert.equal(await sync(), 2);
+    assert.deepEqual(await db.query(sql`SELECT 1 FROM presets WHERE owner_id = ${receiver.id}`), []);
+    assert.deepEqual(await db.query(sql`SELECT 1 FROM tag_redirects WHERE owner_id = ${receiver.id}`), []);
+
+    // Turned off for this connection: no longer sent.
+    await call(sender, 'PATCH', `/api/instances/${remoteId}`, { sync: ['presets', 'luts'] });
+    await call(sender, 'POST', '/api/tags', { tag: 'Even later' });
+    assert.equal(await sync(), 0);
+  });
+
   await t.test('another user’s instance and transfers are not found', async () => {
     const [transfer] = await db.query(sql`SELECT id FROM transfers WHERE owner_id = ${sender.id} LIMIT 1`);
     for (const [method, path] of [

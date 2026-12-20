@@ -6,7 +6,7 @@
  * original only if the other side doesn't have it. What was sent is remembered by a
  * fingerprint, so sending again skips what hasn't changed.
  */
-import type { InstancePatch, RemoteInstance, Transfer } from '@rawtisserie/api';
+import { type InstancePatch, type RemoteInstance, SYNC_KINDS, type Transfer } from '@rawtisserie/api';
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
@@ -23,7 +23,8 @@ import { readLut } from '../luts/files.ts';
 import { originalKey } from '../photos/storage.ts';
 import { storage } from '../storage/index.ts';
 import { instanceId } from './instance.ts';
-import type { Hello, SentPreset, SentVersion } from './protocol.ts';
+import { type Hello, SETTINGS_PROTOCOL, type SentPreset, type SentVersion } from './protocol.ts';
+import { syncSettings } from './settings.ts';
 import { type Remote, RemoteError, hello, normalizeUrl, remoteError, remoteFetch } from './remote.ts';
 import { shareable } from './merge.ts';
 import { MAX_COUNT, checkCount } from '../limits.ts';
@@ -31,8 +32,12 @@ import { notForAgents } from '../mcp/exposure.ts';
 
 const Id = z.object({ id: z.uuid() });
 const Patch = z
-  .object({ url: z.string().min(1).max(500).optional(), token: z.string().trim().min(1).max(200).optional() })
-  .refine((p) => p.url !== undefined || p.token !== undefined, 'Nothing to change');
+  .object({
+    url: z.string().min(1).max(500).optional(),
+    token: z.string().trim().min(1).max(200).optional(),
+    sync: z.array(z.enum(SYNC_KINDS)).optional(),
+  })
+  .refine((p) => p.url !== undefined || p.token !== undefined || p.sync !== undefined, 'Nothing to change');
 type _SentPatch = Fits<InstancePatch, z.input<typeof Patch>>;
 /** Uploading an original can take a while. */
 const ORIGINAL_TIMEOUT_MS = 30 * 60_000;
@@ -45,6 +50,7 @@ interface RemoteRow {
   remote_id: string;
   remote_account: string;
   created_at: Date;
+  sync: string[];
 }
 
 const remoteDto = (r: RemoteRow): RemoteInstance => ({
@@ -52,6 +58,7 @@ const remoteDto = (r: RemoteRow): RemoteInstance => ({
   url: r.url,
   account: r.remote_account,
   createdAt: r.created_at.toISOString(),
+  sync: SYNC_KINDS.filter((k) => r.sync.includes(k)),
 });
 
 export async function sendRoutes(app: FastifyInstance, { runner }: { runner: TransferRunner }) {
@@ -107,6 +114,13 @@ export async function sendRoutes(app: FastifyInstance, { runner }: { runner: Tra
       const [row] = (await db.query(sql`
       SELECT * FROM remote_instances WHERE id = ${id} AND owner_id = ${user.id}`)) as RemoteRow[];
       if (!row) throw notFound('Instance not found');
+      if (patch.sync)
+        await db.query(
+          sql`UPDATE remote_instances SET sync = ${patch.sync} WHERE id = ${id} AND owner_id = ${user.id}`,
+        );
+      // What follows each transfer only: nothing to ask the other side.
+      if (patch.url === undefined && patch.token === undefined)
+        return remoteDto({ ...row, sync: patch.sync ?? row.sync });
       const url = patch.url === undefined ? row.url : normalizeUrl(patch.url);
       const token = patch.token ?? row.token;
       const [taken] = await db.query(sql`
@@ -122,7 +136,10 @@ export async function sendRoutes(app: FastifyInstance, { runner }: { runner: Tra
         WHERE id = ${id} AND owner_id = ${user.id}
         RETURNING *`)) as RemoteRow[];
         // Another account there has none of what was sent: send it all again next time.
-        if (r && account !== row.remote_account) await tx.query(sql`DELETE FROM sent_versions WHERE remote_id = ${id}`);
+        if (r && account !== row.remote_account) {
+          await tx.query(sql`DELETE FROM sent_versions WHERE remote_id = ${id}`);
+          await tx.query(sql`DELETE FROM sent_settings WHERE remote_id = ${id}`);
+        }
         return r;
       });
       if (!updated) throw notFound('Instance not found');
@@ -314,17 +331,19 @@ export class TransferRunner {
 
 async function runTransfer(id: string, log: FastifyBaseLogger) {
   const [t] = (await db.query(sql`
-    SELECT t.owner_id, t.everything, t.extras_sent, t.origin_label,
-      r.id AS remote_id, r.url, r.token, r.remote_id AS remote_instance
+    SELECT t.owner_id, t.everything, t.extras_sent, t.settings_sent, t.origin_label,
+      r.id AS remote_id, r.url, r.token, r.remote_id AS remote_instance, r.sync
     FROM transfers t JOIN remote_instances r ON r.id = t.remote_id WHERE t.id = ${id}`)) as {
     owner_id: string;
     everything: boolean;
     extras_sent: number;
+    settings_sent: boolean;
     origin_label: string;
     remote_id: string;
     url: string;
     token: string;
     remote_instance: string;
+    sync: string[];
   }[];
   if (!t) return;
   const remote: Remote = { url: t.url, token: t.token };
@@ -334,7 +353,21 @@ async function runTransfer(id: string, log: FastifyBaseLogger) {
   const origin = { instance: await instanceId(), label: t.origin_label };
   const sentLuts = new Set<string>();
 
-  if (t.everything && t.extras_sent === 0) {
+  if (there.protocol >= SETTINGS_PROTOCOL) {
+    // What changed of the user's settings since the last transfer there (roadmap 8.24), once per transfer.
+    if (!t.settings_sent) {
+      const n = await syncSettings({
+        remote,
+        remoteId: t.remote_id,
+        ownerId: t.owner_id,
+        origin,
+        sync: t.sync,
+        sendLut: (lutId) => sendLut(remote, t.owner_id, lutId, sentLuts),
+      });
+      await db.query(sql`UPDATE transfers SET extras_sent = ${n}, settings_sent = true WHERE id = ${id}`);
+    }
+  } else if (t.everything && t.extras_sent === 0) {
+    // An older instance: everything's presets, styles and LUTs, as they are.
     const n = (await sendAllLuts(remote, t.owner_id, sentLuts)) + (await sendPresets(remote, t.owner_id, origin));
     await db.query(sql`UPDATE transfers SET extras_sent = ${n} WHERE id = ${id}`);
   }

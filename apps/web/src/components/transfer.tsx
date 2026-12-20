@@ -152,7 +152,7 @@ export function TransferSummary({
           {t.unchanged > 0 && <Line icon={<Equal size={14} />}>{plural(t.unchanged, 'photo')} already up to date</Line>}
           {t.extrasSent > 0 && (
             <Line icon={<Plus size={14} />}>
-              {plural(t.extrasSent, 'preset, style or LUT', 'presets, styles and LUTs')}
+              {plural(t.extrasSent, 'setting')} sent or removed (presets, LUTs, tags, saved searches)
             </Line>
           )}
           {t.failed > 0 && (

@@ -3,10 +3,12 @@ import {
   Box,
   Button,
   Card,
+  Checkbox,
   Code,
   CloseButton,
   Dialog,
   Field,
+  Fieldset,
   Flex,
   HStack,
   Heading,
@@ -38,7 +40,7 @@ import {
   useStorage,
   useTrashSummary,
 } from '../api/hooks.ts';
-import { type AccessToken, type RemoteInstance, type TokenScope } from '@rawtisserie/api';
+import { type AccessToken, type RemoteInstance, SYNC_KINDS, type SyncKind, type TokenScope } from '@rawtisserie/api';
 import { SCOPE_TEXT, ScopeChecklist } from '../components/agentScopes.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { hostOf, startTransfer } from '../components/transfer.tsx';
@@ -513,7 +515,10 @@ function SendingPart() {
             title: `Send everything to ${hostOf(sending.url)}?`,
             body:
               `Every photo of your library (not the trash) goes to ${sending.account} there, with its edits, ` +
-              'culling and metadata, and so do your LUTs, presets and styles. Photos sent before are updated.',
+              'culling and metadata. Photos sent before are updated, keeping what was changed there since. ' +
+              (sending.sync.length
+                ? `Your ${syncText(sending.sync)} follow, as with every sending.`
+                : 'Nothing else follows (Edit… says what may).'),
           }
         }
         confirm="Send everything"
@@ -544,20 +549,39 @@ function SendingPart() {
   );
 }
 
-/** A connected instance's new address (it moved) or token. It must still be the same instance. */
+/** What each kind of settings that follows a sending is called (roadmap 8.24). */
+const SYNC_LABELS: Record<SyncKind, string> = {
+  presets: 'presets and styles',
+  luts: 'LUTs',
+  tags: 'tags (kept without photos, shortcuts, redirects)',
+  searches: 'saved searches',
+};
+const syncText = (kinds: readonly SyncKind[]) =>
+  kinds
+    .map((k) => SYNC_LABELS[k].replace(/ \(.*\)$/, ''))
+    .join(', ')
+    .replace(/, ([^,]*)$/, ' and $1');
+
+/**
+ * A connected instance's new address (it moved) or token (it must still be the same
+ * instance), and what follows each sending there.
+ */
 function EditInstanceDialog({ instance, onClose }: { instance: RemoteInstance | null; onClose: () => void }) {
   const edit = useEditInstance();
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
+  const [sync, setSync] = useState<SyncKind[]>([]);
   // Kept while the dialog closes, so its text doesn't change under the animation.
   const [shown, setShown] = useState<RemoteInstance | null>(null);
   if (instance && instance !== shown) {
     setShown(instance);
     setUrl(instance.url);
     setToken('');
+    setSync(instance.sync);
     edit.reset();
   }
   const changedUrl = shown !== null && url.trim() !== '' && url.trim() !== shown.url;
+  const changedSync = shown !== null && sync.join() !== shown.sync.join();
   return (
     <Dialog.Root open={instance !== null} onOpenChange={(e) => !e.open && onClose()} size="sm">
       <Portal>
@@ -569,7 +593,7 @@ function EditInstanceDialog({ instance, onClose }: { instance: RemoteInstance | 
                 e.preventDefault();
                 if (!shown) return;
                 edit.mutate(
-                  { id: shown.id, ...(changedUrl && { url }), ...(token && { token }) },
+                  { id: shown.id, ...(changedUrl && { url }), ...(token && { token }), ...(changedSync && { sync }) },
                   {
                     onSuccess: (i) => {
                       toaster.create({ type: 'success', title: `Updated ${hostOf(i.url)}`, description: i.account });
@@ -609,6 +633,28 @@ function EditInstanceDialog({ instance, onClose }: { instance: RemoteInstance | 
                     <Field.HelperText>Leave it empty to keep the current one.</Field.HelperText>
                     <Field.ErrorText>{edit.error?.message}</Field.ErrorText>
                   </Field.Root>
+                  <Fieldset.Root>
+                    <Fieldset.Legend textStyle="sm">With every sending</Fieldset.Legend>
+                    <Fieldset.HelperText textStyle="xs">
+                      What changed since the last sending goes too, and what you removed is removed there.
+                    </Fieldset.HelperText>
+                    <Stack gap="1.5" mt="2" data-instance-sync>
+                      {SYNC_KINDS.map((k) => (
+                        <Checkbox.Root
+                          key={k}
+                          size="sm"
+                          checked={sync.includes(k)}
+                          onCheckedChange={(e) =>
+                            setSync(SYNC_KINDS.filter((x) => (x === k ? !!e.checked : sync.includes(x))))
+                          }
+                        >
+                          <Checkbox.HiddenInput />
+                          <Checkbox.Control />
+                          <Checkbox.Label fontWeight="normal">Your {SYNC_LABELS[k]}</Checkbox.Label>
+                        </Checkbox.Root>
+                      ))}
+                    </Stack>
+                  </Fieldset.Root>
                 </Stack>
               </Dialog.Body>
               <Dialog.Footer>
@@ -619,7 +665,7 @@ function EditInstanceDialog({ instance, onClose }: { instance: RemoteInstance | 
                   type="submit"
                   colorPalette="orange"
                   loading={edit.isPending}
-                  disabled={!changedUrl && !token.trim()}
+                  disabled={!changedUrl && !token.trim() && !changedSync}
                 >
                   Save
                 </Button>

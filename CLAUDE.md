@@ -194,7 +194,10 @@ documentation site) are in docs/guide/.
   (`SentVersion.patch`, its collection) is merged, not replaced (roadmap 8.24,
   `transfer/merge.ts`): against what both sides last agreed on (`versions.origin_patch`,
   `sent_versions.patch`), a field changed on the receiving side since keeps its value.
-  A copy sent back home updates its version (`SentVersion.home`). Requests to other
+  A copy sent back home updates its version (`SentVersion.home`). Settings follow each
+  transfer (`transfer/settings.ts`: presets, LUTs, kept tags, redirects, saved searches,
+  removals too, per connection's `sync`, remembered in `sent_settings`): a new kind of
+  user setting gets a `SettingKind` there and a receiving route, or it never travels. Requests to other
   instances go through `remoteFetch`, which refuses private addresses.
 - The MCP server (roadmap 8.17, `apps/server/src/mcp/`) serves the library to agents at
   `/mcp`, for access tokens with agent scopes (`TOKEN_SCOPES`: `transfer` tokens are for

@@ -1197,6 +1197,20 @@ export: the whole frame is rendered at once, every spatial stage holding planes 
 
 ### 8.24 Instances that stay in step (XL, phased)
 
+> **Phases 1 and 2 done** (2026-12-20). Phase 1 (`transfer/merge.ts`): a copy keeps what
+> both sides last agreed on (`versions.origin_patch`; on the sending side
+> `sent_versions.patch`, with its `revision`), and a version sent again merges field by
+> field against it, tags as sets; a copy sent home carries `SentVersion.home` and updates
+> its version (sibling copies too), with no protocol bump (an older receiver ignores it).
+> Phase 2 (`transfer/settings.ts`, `PROTOCOL` 3): each transfer first sends what changed
+> of presets and styles, LUTs, kept tags and shortcuts, redirects and saved searches
+> (collections by path, tags redirected), remembered per connection in `sent_settings`
+> by fingerprint, and removals of what's gone (`/api/transfer/removals`); copies of
+> presets and searches sent back update their original (`home`). Redirects are applied
+> as renames there (`applyRedirect`). `remote_instances.sync` says which kinds go
+> (Settings, Edit…). An older receiver still gets "everything"'s presets and LUTs as
+> before. Not done: export settings; a removed LUT's recipes keep it there, hidden, as here.
+
 Added 2026-12-20. 8.10 sends one way, once: what happens after is the user's problem.
 What hurts today, from using a local instance beside rawtisserie.com:
 

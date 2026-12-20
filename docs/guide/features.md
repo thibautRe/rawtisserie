@@ -85,9 +85,14 @@ each time.
   the system clipboard, so it pastes into another tab, or another server's library.
 - Export a single photo or a selection, up to 1,000 photos at a time (above 100, the app
   asks first: exports run in the browser tab, and take a while).
-- Send photos, or your whole library with its presets, styles and LUTs, to another
-  RAWtisserie instance. An instance that moved to another address (or a new token from
-  there) is edited from its row's menu in Settings, keeping what was sent there.
+- Send photos, or your whole library, to another RAWtisserie instance. A photo sent again
+  updates its copy there, keeping what was changed there since (a tag added there, a new
+  rating); a copy sent back updates the photo it came from. Each sending also takes along
+  what changed in your presets and styles, LUTs, tags (kept without photos, shortcuts,
+  redirects: a tag renamed here, leaving a redirect, is renamed there too) and saved
+  searches since the last one, and removes there what you removed here. What goes is set
+  per instance (Edit… in its row's menu in Settings, where an instance that moved to
+  another address, or a new token from there, is edited too, keeping what was sent there).
 
 ### Sharing
 

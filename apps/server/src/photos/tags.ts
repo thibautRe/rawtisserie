@@ -324,6 +324,26 @@ async function deleteTag(tx: Queryable, userId: string, tag: string, redirect = 
   });
 }
 
+/**
+ * A redirect from another instance of the user's (roadmap 8.24): the tags here by its
+ * name move as it says (renamed or merged, or deleted), leaving it behind, as there; with
+ * none here, it's kept for tags arriving later. One that can't be (onto itself) is left out.
+ */
+export async function applyRedirect(tx: Queryable, userId: string, from: string, to: string | null) {
+  if (redirectRefused(from, to)) return;
+  if (!(await tagExists(tx, userId, from))) return setRedirect(tx, userId, from, to);
+  if (to === null) await deleteTag(tx, userId, from, true);
+  else await renameTag(tx, userId, from, to, true);
+}
+
+/** A tag kept without photos, or with a shortcut, from another instance of the user's (roadmap 8.24). */
+export async function keepTag(tx: Queryable, userId: string, tag: string, shortcut: unknown) {
+  await checkUserTags(userId, tag);
+  await tx.query(sql`
+    INSERT INTO user_tags (owner_id, tag, shortcut) VALUES (${userId}, ${tag}, ${shortcut === null ? null : JSON.stringify(shortcut)}::jsonb)
+    ON CONFLICT (owner_id, tag) DO UPDATE SET shortcut = EXCLUDED.shortcut`);
+}
+
 /** Leave a redirect behind (roadmap 8.19): tags arriving later by the old name follow. */
 const Redirect = z.boolean().optional();
 const TagOperationInput = z.discriminatedUnion('op', [
