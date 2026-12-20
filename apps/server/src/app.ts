@@ -95,6 +95,8 @@ export async function buildApp() {
   await app.register(collectionRoutes);
   await app.register(shareRoutes, { zoom });
   const transfers = new TransferRunner(app.log);
+  // A pull takes what it brings through the app's own routes.
+  transfers.app = app;
   await app.register(tokenRoutes);
   await app.register(receiveRoutes, { renderQueue });
   await app.register(sendRoutes, { runner: transfers });
@@ -152,6 +154,7 @@ export async function buildApp() {
   }
 
   app.addHook('onClose', async () => {
+    transfers.stop();
     await Promise.all([renderQueue.stop(), zoom.stop(), exports.stop(), embeddings.stop()]);
   });
 

@@ -1,10 +1,19 @@
 /**
  * Access tokens: a user makes one here and pastes it into another instance, which can
  * then add to their library through `/api/transfer/…` (scope `transfer`, and nothing
- * else), or into an agent, which reaches the library through `/mcp` with the agent's
+ * else), or read all of it to take it (`pull`, `/api/transfer/pull/…`), or into an agent, which reaches the library through `/mcp` with the agent's
  * scopes it was given (`mcp/`). Shown once, stored hashed, revocable.
  */
-import { AGENT_SCOPES, type AccessToken, type AccessTokenPatch, TOKEN_SCOPES, type TokenScope } from '@rawtisserie/api';
+import {
+  AGENT_SCOPES,
+  type AccessToken,
+  type AccessTokenPatch,
+  INSTANCE_SCOPES,
+  TOKEN_SCOPES,
+  type TokenScope,
+} from '@rawtisserie/api';
+
+const isInstanceScope = (s: TokenScope) => (INSTANCE_SCOPES as readonly TokenScope[]).includes(s);
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -50,7 +59,7 @@ export async function tokenUser(request: FastifyRequest, scope: TokenScope): Pro
 }
 
 /**
- * A token is for an instance (`transfer` alone) or for an agent: `read`, and any other
+ * A token is for an instance (`transfer`, `pull`, or both) or for an agent: `read`, and any other
  * of `AGENT_SCOPES`.
  */
 export const Scopes = z
@@ -58,8 +67,8 @@ export const Scopes = z
   .min(1)
   .transform((s) => TOKEN_SCOPES.filter((scope) => s.includes(scope)))
   .refine(
-    (s) => (s.includes('transfer') ? s.length === 1 : s.includes('read')),
-    'A token is for another instance (transfer) or for an agent (read, and more)',
+    (s) => (s.some((x) => isInstanceScope(x)) ? s.every((x) => isInstanceScope(x)) : s.includes('read')),
+    'A token is for another instance (transfer, pull, or both) or for an agent (read, and more)',
   );
 
 const Id = z.object({ id: z.uuid() });

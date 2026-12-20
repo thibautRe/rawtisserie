@@ -19,6 +19,22 @@ function canon(value: unknown): string {
   });
 }
 
+/** Whether two JSON values are the same, whatever their keys' order (jsonb keeps its own). */
+export function sameJson(a: unknown, b: unknown): boolean {
+  const sorted = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(sorted)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.entries(v as Record<string, unknown>)
+              .filter(([, x]) => x !== undefined)
+              .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+              .map(([k, x]) => [k, sorted(x)]),
+          )
+        : v;
+  return canon(sorted(a)) === canon(sorted(b));
+}
+
 /** A value as it's kept and compared (`Date`s become ISO strings, as JSON keeps them). */
 export function shareable(shared: Shared): Shared {
   return JSON.parse(JSON.stringify(shared)) as Shared;

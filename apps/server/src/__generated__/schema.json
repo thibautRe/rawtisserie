@@ -1082,8 +1082,95 @@
     ]
   },
   {
+    "name": "pulled_settings",
+    "columns": [
+      {
+        "name": "fingerprint",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
+        "name": "home",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 3802,
+        "typeName": "JSONB"
+      },
+      {
+        "name": "key",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
+        "name": "kind",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
+        "name": "remote_id",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 2950,
+        "typeName": "UUID"
+      }
+    ]
+  },
+  {
+    "name": "pulled_versions",
+    "columns": [
+      {
+        "name": "instance",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 2950,
+        "typeName": "UUID"
+      },
+      {
+        "name": "owner_id",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 2950,
+        "typeName": "UUID"
+      },
+      {
+        "name": "patch",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 3802,
+        "typeName": "JSONB"
+      },
+      {
+        "name": "revision",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 23,
+        "typeName": "INTEGER"
+      },
+      {
+        "name": "version_id",
+        "isNullable": false,
+        "hasDefault": false,
+        "typeId": 2950,
+        "typeName": "UUID"
+      }
+    ]
+  },
+  {
     "name": "remote_instances",
     "columns": [
+      {
+        "name": "can",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 1009,
+        "typeName": "TEXT[]"
+      },
       {
         "name": "created_at",
         "isNullable": false,
@@ -1099,11 +1186,46 @@
         "typeName": "UUID"
       },
       {
+        "name": "link",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 16,
+        "typeName": "BOOL"
+      },
+      {
+        "name": "linked_at",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 1184,
+        "typeName": "TIMESTAMPTZ"
+      },
+      {
+        "name": "origin_label",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
         "name": "owner_id",
         "isNullable": false,
         "hasDefault": false,
         "typeId": 2950,
         "typeName": "UUID"
+      },
+      {
+        "name": "pulled_seq",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 20,
+        "typeName": "BIGINT"
+      },
+      {
+        "name": "pushed_seq",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 20,
+        "typeName": "BIGINT"
       },
       {
         "name": "remote_account",
@@ -1529,6 +1651,13 @@
         "typeName": "TIMESTAMPTZ"
       },
       {
+        "name": "direction",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 25,
+        "typeName": "TEXT"
+      },
+      {
         "name": "error",
         "isNullable": true,
         "hasDefault": false,
@@ -1578,6 +1707,13 @@
         "typeName": "UUID"
       },
       {
+        "name": "remaining",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 23,
+        "typeName": "INTEGER"
+      },
+      {
         "name": "remote_id",
         "isNullable": false,
         "hasDefault": false,
@@ -1597,6 +1733,20 @@
         "hasDefault": true,
         "typeId": 25,
         "typeName": "TEXT"
+      },
+      {
+        "name": "upto_seq",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 20,
+        "typeName": "BIGINT"
+      },
+      {
+        "name": "via_link",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 16,
+        "typeName": "BOOL"
       }
     ]
   },
@@ -1950,6 +2100,13 @@
   {
     "name": "versions",
     "columns": [
+      {
+        "name": "change_seq",
+        "isNullable": false,
+        "hasDefault": true,
+        "typeId": 20,
+        "typeName": "BIGINT"
+      },
       {
         "name": "color_label",
         "isNullable": true,

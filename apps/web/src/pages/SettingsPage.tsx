@@ -22,7 +22,21 @@ import {
   Stack,
   Text,
 } from '@chakra-ui/react';
-import { Ban, Bot, ChevronRight, Copy, Ellipsis, KeyRound, Pencil, Send, Server, Trash2, Unplug } from 'lucide-react';
+import {
+  Ban,
+  Bot,
+  ChevronRight,
+  Copy,
+  Download,
+  Ellipsis,
+  KeyRound,
+  Pencil,
+  RefreshCw,
+  Send,
+  Server,
+  Trash2,
+  Unplug,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Link, Outlet, useNavigate } from 'react-router';
 import {
@@ -40,10 +54,18 @@ import {
   useStorage,
   useTrashSummary,
 } from '../api/hooks.ts';
-import { type AccessToken, type RemoteInstance, SYNC_KINDS, type SyncKind, type TokenScope } from '@rawtisserie/api';
+import {
+  type AccessToken,
+  INSTANCE_SCOPES,
+  type InstanceScope,
+  type RemoteInstance,
+  SYNC_KINDS,
+  type SyncKind,
+  type TokenScope,
+} from '@rawtisserie/api';
 import { SCOPE_TEXT, ScopeChecklist } from '../components/agentScopes.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
-import { hostOf, startTransfer } from '../components/transfer.tsx';
+import { hostOf, startPull, startSync, startTransfer } from '../components/transfer.tsx';
 import { TabbedPage } from '../components/PageLayout.tsx';
 import { StorageBreakdown } from '../components/StorageMeter.tsx';
 import { toaster } from '../components/toaster.tsx';
@@ -445,7 +467,7 @@ function PartHeading({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Sending: the instances connected here, to send photos to. */
+/** The instances connected here: to send photos to, to pull from, or kept in step with. */
 function SendingPart() {
   const { data: instances } = useInstances();
   const disconnect = useDisconnectInstance();
@@ -456,21 +478,30 @@ function SendingPart() {
   return (
     <>
       <Stack gap="3">
-        <PartHeading>Sending</PartHeading>
+        <PartHeading>Connected instances</PartHeading>
         <Text textStyle="sm" color="fg.muted">
-          Send photos to another RAWtisserie (with their edits, culling and metadata), from the library or all at once.
+          Send photos to another RAWtisserie (with their edits, culling and metadata), from the library or all at once;
+          pull what changed there; or keep both in step, both ways, every {LINK_MINUTES} minutes.
         </Text>
         {instances?.map((i) => (
           <ItemRow
             key={i.id}
             icon={<Server size={18} />}
             title={hostOf(i.url)}
-            detail={i.account}
+            detail={
+              i.account +
+              (i.link
+                ? ` · kept in step${i.linkedAt ? `, last ${formatDateTime(i.linkedAt)}` : ''}`
+                : i.can.includes('transfer')
+                  ? ''
+                  : ' · pull only')
+            }
             menu={
               <Menu.Root
                 onSelect={({ value }) => {
                   if (value === 'edit') setEditing(i);
                   else if (value === 'disconnect') setDisconnecting(i);
+                  else if (value === 'everything') setSending(i);
                 }}
               >
                 <Menu.Trigger asChild>
@@ -484,6 +515,11 @@ function SendingPart() {
                       <Menu.Item value="edit">
                         <Pencil /> Edit…
                       </Menu.Item>
+                      {i.can.includes('transfer') && (
+                        <Menu.Item value="everything">
+                          <Send /> Send everything…
+                        </Menu.Item>
+                      )}
                       <Menu.Separator />
                       <Menu.Item
                         value="disconnect"
@@ -498,9 +534,19 @@ function SendingPart() {
               </Menu.Root>
             }
           >
-            <Button size="xs" variant="outline" onClick={() => setSending(i)}>
-              <Send /> Send everything…
-            </Button>
+            {i.link ? (
+              <Button size="xs" variant="outline" onClick={() => void startSync(i)}>
+                <RefreshCw /> Sync now
+              </Button>
+            ) : i.can.includes('pull') ? (
+              <Button size="xs" variant="outline" onClick={() => void startPull(i)}>
+                <Download /> Pull
+              </Button>
+            ) : (
+              <Button size="xs" variant="outline" onClick={() => setSending(i)}>
+                <Send /> Send everything…
+              </Button>
+            )}
           </ItemRow>
         ))}
         <Button size="sm" {...SECTION_BUTTON} alignSelf="start" onClick={() => setConnecting(true)}>
@@ -555,7 +601,10 @@ const SYNC_LABELS: Record<SyncKind, string> = {
   luts: 'LUTs',
   tags: 'tags (kept without photos, shortcuts, redirects)',
   searches: 'saved searches',
+  trash: 'trash (photos moved to it, and back)',
 };
+/** How often a link pulls and sends (the server's `LINK_MINUTES`). */
+const LINK_MINUTES = 5;
 const syncText = (kinds: readonly SyncKind[]) =>
   kinds
     .map((k) => SYNC_LABELS[k].replace(/ \(.*\)$/, ''))
@@ -571,6 +620,7 @@ function EditInstanceDialog({ instance, onClose }: { instance: RemoteInstance | 
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
   const [sync, setSync] = useState<SyncKind[]>([]);
+  const [link, setLink] = useState(false);
   // Kept while the dialog closes, so its text doesn't change under the animation.
   const [shown, setShown] = useState<RemoteInstance | null>(null);
   if (instance && instance !== shown) {
@@ -578,10 +628,12 @@ function EditInstanceDialog({ instance, onClose }: { instance: RemoteInstance | 
     setUrl(instance.url);
     setToken('');
     setSync(instance.sync);
+    setLink(instance.link);
     edit.reset();
   }
   const changedUrl = shown !== null && url.trim() !== '' && url.trim() !== shown.url;
   const changedSync = shown !== null && sync.join() !== shown.sync.join();
+  const changedLink = shown !== null && link !== shown.link;
   return (
     <Dialog.Root open={instance !== null} onOpenChange={(e) => !e.open && onClose()} size="sm">
       <Portal>
@@ -593,7 +645,13 @@ function EditInstanceDialog({ instance, onClose }: { instance: RemoteInstance | 
                 e.preventDefault();
                 if (!shown) return;
                 edit.mutate(
-                  { id: shown.id, ...(changedUrl && { url }), ...(token && { token }), ...(changedSync && { sync }) },
+                  {
+                    id: shown.id,
+                    ...(changedUrl && { url }),
+                    ...(token && { token }),
+                    ...(changedSync && { sync }),
+                    ...(changedLink && { link }),
+                  },
                   {
                     onSuccess: (i) => {
                       toaster.create({ type: 'success', title: `Updated ${hostOf(i.url)}`, description: i.account });
@@ -633,10 +691,30 @@ function EditInstanceDialog({ instance, onClose }: { instance: RemoteInstance | 
                     <Field.HelperText>Leave it empty to keep the current one.</Field.HelperText>
                     <Field.ErrorText>{edit.error?.message}</Field.ErrorText>
                   </Field.Root>
+                  <Checkbox.Root
+                    size="sm"
+                    checked={link}
+                    onCheckedChange={(e) => setLink(!!e.checked)}
+                    alignItems="start"
+                    data-instance-link
+                  >
+                    <Checkbox.HiddenInput />
+                    <Checkbox.Control mt="0.5" />
+                    <Checkbox.Label fontWeight="normal">
+                      Keep in step: every {LINK_MINUTES} minutes,{' '}
+                      {shown?.can.includes('pull') && shown.can.includes('transfer')
+                        ? 'pull what changed there, then send what changed here'
+                        : shown?.can.includes('pull')
+                          ? 'pull what changed there'
+                          : 'send what changed here'}
+                      . A photo changed on both sides keeps both changes, unless the same thing changed (then the last
+                      one wins).
+                    </Checkbox.Label>
+                  </Checkbox.Root>
                   <Fieldset.Root>
-                    <Fieldset.Legend textStyle="sm">With every sending</Fieldset.Legend>
+                    <Fieldset.Legend textStyle="sm">With every sending and pull</Fieldset.Legend>
                     <Fieldset.HelperText textStyle="xs">
-                      What changed since the last sending goes too, and what you removed is removed there.
+                      What changed since the last one goes too, and what was removed is removed on the other side.
                     </Fieldset.HelperText>
                     <Stack gap="1.5" mt="2" data-instance-sync>
                       {SYNC_KINDS.map((k) => (
@@ -665,7 +743,7 @@ function EditInstanceDialog({ instance, onClose }: { instance: RemoteInstance | 
                   type="submit"
                   colorPalette="orange"
                   loading={edit.isPending}
-                  disabled={!changedUrl && !token.trim() && !changedSync}
+                  disabled={!changedUrl && !token.trim() && !changedSync && !changedLink}
                 >
                   Save
                 </Button>
@@ -773,19 +851,23 @@ function ReceivingPart() {
   return (
     <>
       <Stack gap="3">
-        <PartHeading>Receiving: access tokens</PartHeading>
+        <PartHeading>Access tokens for other instances</PartHeading>
         <Text textStyle="sm" color="fg.muted">
-          For another instance to send photos here. A token can only add to your library.
+          For another instance to send photos here (it can only add to your library), or to pull from here (it reads
+          your whole library, originals included, to keep a copy).
         </Text>
         {tokens
-          ?.filter((t) => t.scopes.includes('transfer'))
+          ?.filter((t) => t.scopes.some((s) => isInstanceScope(s)))
           .map((t) => (
             <ItemRow
               key={t.id}
               icon={<KeyRound size={18} />}
               title={t.name}
               detail={
-                `Made ${formatDateTime(t.createdAt)}` +
+                INSTANCE_SCOPES.filter((s) => t.scopes.includes(s))
+                  .map((s) => INSTANCE_SCOPE_TEXT[s])
+                  .join(', ') +
+                ` · made ${formatDateTime(t.createdAt)}` +
                 (t.lastUsedAt ? ` · last used ${formatDateTime(t.lastUsedAt)}` : ' · never used')
               }
             >
@@ -804,8 +886,8 @@ function ReceivingPart() {
           revoking && {
             title: `Revoke “${revoking.name}”?`,
             body:
-              'Any instance using this token won’t be able to send photos here any more. ' +
-              'What it sent stays in your library.',
+              'Any instance using this token won’t be able to send photos here, or pull from here, any more. ' +
+              'What it sent stays in your library, and what it pulled stays there.',
           }
         }
         confirm="Revoke"
@@ -823,6 +905,14 @@ function ReceivingPart() {
 const claudeCodeSetup = (token: string) =>
   `claude mcp add --transport http rawtisserie ${window.location.origin}/mcp --header "Authorization: Bearer ${token}"`;
 
+/** What an instance's token allows, as its row says. */
+const INSTANCE_SCOPE_TEXT: Record<InstanceScope, string> = { transfer: 'sends here', pull: 'pulls from here' };
+const INSTANCE_SCOPE_DETAIL: Record<InstanceScope, string> = {
+  transfer: 'Send photos here (it can only add to your library)',
+  pull: 'Pull from here (it reads your whole library, originals included, and your settings)',
+};
+const isInstanceScope = (s: TokenScope): s is InstanceScope => (INSTANCE_SCOPES as readonly TokenScope[]).includes(s);
+
 /** Delete is never preset: it's asked for. */
 const DEFAULT_SCOPES: TokenScope[] = ['read', 'curate', 'edit'];
 
@@ -831,12 +921,14 @@ function NewTokenDialog({ open, onClose, agent }: { open: boolean; onClose: () =
   const create = useCreateAccessToken();
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<TokenScope[]>(DEFAULT_SCOPES);
+  const [instanceScopes, setInstanceScopes] = useState<InstanceScope[]>(['transfer']);
   const [made, setMade] = useState<AccessToken | null>(null);
   const close = onClose;
   // Once it's closed, not while it closes: the first step would show again meanwhile.
   const reset = () => {
     setName('');
     setScopes(DEFAULT_SCOPES);
+    setInstanceScopes(['transfer']);
     setMade(null);
     create.reset();
   };
@@ -854,7 +946,7 @@ function NewTokenDialog({ open, onClose, agent }: { open: boolean; onClose: () =
               onSubmit={(e) => {
                 e.preventDefault();
                 if (made) return close();
-                create.mutate({ name, scopes: agent ? scopes : ['transfer'] }, { onSuccess: setMade });
+                create.mutate({ name, scopes: agent ? scopes : instanceScopes }, { onSuccess: setMade });
               }}
             >
               <Dialog.Header>
@@ -919,7 +1011,29 @@ function NewTokenDialog({ open, onClose, agent }: { open: boolean; onClose: () =
                       </Field.HelperText>
                       <Field.ErrorText>{create.error?.message}</Field.ErrorText>
                     </Field.Root>
-                    {agent && <ScopeChecklist scopes={scopes} onChange={setScopes} />}
+                    {agent ? (
+                      <ScopeChecklist scopes={scopes} onChange={setScopes} />
+                    ) : (
+                      <Stack gap="2" data-instance-scopes>
+                        {INSTANCE_SCOPES.map((s) => (
+                          <Checkbox.Root
+                            key={s}
+                            size="sm"
+                            alignItems="start"
+                            checked={instanceScopes.includes(s)}
+                            onCheckedChange={(e) =>
+                              setInstanceScopes(
+                                INSTANCE_SCOPES.filter((x) => (x === s ? !!e.checked : instanceScopes.includes(x))),
+                              )
+                            }
+                          >
+                            <Checkbox.HiddenInput />
+                            <Checkbox.Control mt="0.5" />
+                            <Checkbox.Label fontWeight="normal">{INSTANCE_SCOPE_DETAIL[s]}</Checkbox.Label>
+                          </Checkbox.Root>
+                        ))}
+                      </Stack>
+                    )}
                   </Stack>
                 )}
               </Dialog.Body>
@@ -933,7 +1047,12 @@ function NewTokenDialog({ open, onClose, agent }: { open: boolean; onClose: () =
                     <Dialog.ActionTrigger asChild>
                       <Button variant="outline">Cancel</Button>
                     </Dialog.ActionTrigger>
-                    <Button type="submit" colorPalette="orange" loading={create.isPending} disabled={!name.trim()}>
+                    <Button
+                      type="submit"
+                      colorPalette="orange"
+                      loading={create.isPending}
+                      disabled={!name.trim() || (!agent && !instanceScopes.length)}
+                    >
                       Create token
                     </Button>
                   </>
@@ -1045,14 +1164,14 @@ function AgentsSection() {
           Connectors): you sign in here and choose what it may do. Or make a token for a client that takes one.
         </Text>
         {tokens
-          ?.filter((t) => !t.scopes.includes('transfer'))
+          ?.filter((t) => !t.scopes.some((s) => isInstanceScope(s)))
           .map((t) => (
             <ItemRow
               key={t.id}
               icon={<Bot size={18} />}
               title={t.name}
               detail={
-                t.scopes.map((s) => (s === 'transfer' ? s : SCOPE_TEXT[s].label)).join(', ') +
+                t.scopes.map((s) => (isInstanceScope(s) ? s : SCOPE_TEXT[s].label)).join(', ') +
                 (t.client ? ` · signed in from ${t.client} ${formatDateTime(t.createdAt)}` : '') +
                 (t.client ? '' : ` · made ${formatDateTime(t.createdAt)}`) +
                 (t.lastUsedAt ? ` · last used ${formatDateTime(t.lastUsedAt)}` : ' · never used')

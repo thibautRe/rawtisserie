@@ -9,7 +9,7 @@ export const OPERATOR = {
   email: 'thibaut@thibaut.re',
 } as const;
 
-export const LEGAL_UPDATED = '19 December 2026';
+export const LEGAL_UPDATED = '20 December 2026';
 
 /** `text` with the operator's details in place of its {{placeholders}}. */
 export const withOperator = (text: string) =>

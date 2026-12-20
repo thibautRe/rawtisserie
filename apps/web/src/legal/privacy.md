@@ -77,8 +77,10 @@ Nobody else receives your data, unless you send it:
 - **AI assistants.** An assistant you connect (through the built-in MCP server) reads and
   changes your library as you ask it to, and its provider receives what it reads, under
   that provider's terms.
-- **Other servers.** Photos you send to another RAWtisserie server are then kept by that
-  server's operator.
+- **Other servers.** Photos you send to another RAWtisserie server, or that it pulls from
+  here with an access token you made for it, are then kept by that server's operator, with
+  the settings that go with them (presets and styles, LUTs, tags, saved searches) as you
+  chose for that connection. Revoking the token stops it.
 - **The law.** We'd disclose data if the law required it.
 
 ## How long

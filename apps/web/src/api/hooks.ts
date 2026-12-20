@@ -1124,6 +1124,13 @@ export function useDisconnectInstance() {
 export const sendToInstance = (instanceId: string, what: Target | { everything: true }) =>
   api.post<Transfer>(`/api/instances/${instanceId}/send`, what);
 
+/** Pull what changed there since the last pull (roadmap 8.24): a transfer the other way. */
+export const pullFromInstance = (instanceId: string) => api.post<Transfer>(`/api/instances/${instanceId}/pull`, {});
+
+/** A linked instance's round (a pull, then a sending), now rather than on its timer. */
+export const syncInstance = (instanceId: string) =>
+  api.post<{ transfers: Transfer[] }>(`/api/instances/${instanceId}/sync`, {});
+
 /** A transfer, polled while it runs. */
 export function useTransfer(id: string) {
   return useQuery({

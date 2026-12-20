@@ -66,7 +66,13 @@ between local instances): a user could otherwise reach what only the server can 
 database, a cloud's metadata service). Sending from a laptop to a public instance needs
 nothing on either side. Transfers run in the server, resume when it restarts, and are
 recorded in `transfers` (the tokens of other instances are stored as given, in
-`remote_instances`).
+`remote_instances`). Since roadmap 8.24 an instance may also **pull** from another (a
+`pull` token made there: `/api/transfer/pull/…` serves its feed of changed versions,
+their originals and its settings), so a laptop keeps up with a server that can't reach
+it; and a connection **kept in step** (a link) pulls and sends on a timer, every
+`LINK_MINUTES` (5), from the server that made the connection. Versions carry a change
+number for that feed (`versions.change_seq`, kept by triggers on `versions`, `photos`
+and `collections`).
 
 **Agents** reach a user's library through `/mcp` (roadmap 8.17): a Model Context
 Protocol server in the same process, stateless (Streamable HTTP, a server per request),

@@ -45,9 +45,10 @@ test('sending versions to another instance', { skip: !TEST_DATABASE_URL && 'no T
   };
   const sender = await user('sender');
   const receiver = await user('receiver');
+  const puller = await user('puller');
   after(async () => {
     await transfers.idle();
-    await db.query(sql`DELETE FROM users WHERE id = ANY(${[sender.id, receiver.id]})`);
+    await db.query(sql`DELETE FROM users WHERE id = ANY(${[sender.id, receiver.id, puller.id]})`);
     await app.close();
     await rm(storage, { recursive: true, force: true });
   });
@@ -248,6 +249,101 @@ test('sending versions to another instance', { skip: !TEST_DATABASE_URL && 'no T
     await call(sender, 'PATCH', `/api/instances/${remoteId}`, { sync: ['presets', 'luts'] });
     await call(sender, 'POST', '/api/tags', { tag: 'Even later' });
     assert.equal(await sync(), 0);
+  });
+
+  await t.test('pulling: what changed there comes here, merged as a sending (roadmap 8.24)', async () => {
+    const made = (await call(sender, 'POST', '/api/access-tokens', {
+      name: 'for the laptop',
+      scopes: ['pull', 'transfer'],
+    })) as { token: string };
+    // A pull token can't add, a transfer token can't read.
+    const asToken = (token: string, method: 'GET' | 'POST', path: string) =>
+      app.inject({
+        method,
+        url: path,
+        headers: { authorization: `Bearer ${token}` },
+        payload: method === 'POST' ? {} : undefined,
+      });
+    const pullOnly = (await call(sender, 'POST', '/api/access-tokens', { name: 'pull only', scopes: ['pull'] })) as {
+      token: string;
+    };
+    assert.equal((await asToken(pullOnly.token, 'POST', '/api/transfer/check')).statusCode, 401);
+    assert.equal((await asToken(token.token, 'GET', `/api/transfer/pull/settings`)).statusCode, 401);
+
+    const [row] = await db.query(sql`
+      INSERT INTO remote_instances (owner_id, url, token, remote_id, remote_account, can)
+      VALUES (${puller.id}, ${url}, ${made.token}, ${await instanceId()}, 'sender', '{transfer,pull}') RETURNING id`);
+    const pullId = row!.id as string;
+    const pull = async () => {
+      const started = await call(puller, 'POST', `/api/instances/${pullId}/pull`, {});
+      await transfers.idle();
+      const done = await call(puller, 'GET', `/api/transfers/${started.id}`);
+      assert.equal(done.status, 'done', JSON.stringify(done));
+      return done;
+    };
+    const pulled = async (versionId: string) =>
+      (
+        await db.query(sql`
+        SELECT v.id, v.rating, v.tags, v.trashed_at, v.trashed_via, p.sha256 FROM versions v JOIN photos p ON p.id = v.photo_id
+        WHERE p.owner_id = ${puller.id} AND v.origin_version = ${versionId}`)
+      )[0];
+    const [{ n: live }] = await db.query(sql`
+      SELECT count(*)::int AS n FROM versions v JOIN photos p ON p.id = v.photo_id
+      WHERE p.owner_id = ${sender.id} AND v.trashed_at IS NULL`);
+
+    let done = await pull();
+    assert.equal(done.direction, 'pull');
+    assert.equal(done.created, live);
+    const copy = await pulled(first.versionId);
+    assert.equal(copy.sha256, createHash('sha256').update(first.bytes).digest('hex'));
+    assert.equal(copy.rating, 2);
+    // Its settings came too.
+    const tags = (await db.query(sql`SELECT tag FROM user_tags WHERE owner_id = ${puller.id}`)).map((r) => r.tag);
+    assert.ok(tags.includes('Later'), JSON.stringify(tags));
+
+    // Nothing changed: nothing comes. A change there comes, merged with one made here.
+    done = await pull();
+    assert.equal(done.total, 0, JSON.stringify(done));
+    await call(puller, 'PATCH', `/api/versions/${copy.id}`, { tags: [...copy.tags, 'Laptop'] });
+    await call(sender, 'PATCH', `/api/versions/${first.versionId}`, { rating: 5 });
+    done = await pull();
+    assert.equal(done.updated, 1, JSON.stringify(done));
+    const merged = await pulled(first.versionId);
+    assert.equal(merged.rating, 5);
+    assert.ok(merged.tags.includes('Laptop'), JSON.stringify(merged.tags));
+
+    // Kept in step: a round pulls, then sends what changed here (and nothing it just pulled).
+    await call(puller, 'PATCH', `/api/instances/${pullId}`, {
+      link: true,
+      sync: ['presets', 'luts', 'tags', 'searches', 'trash'],
+    });
+    await transfers.idle();
+    await call(puller, 'PATCH', `/api/versions/${copy.id}`, { colorLabel: 'purple' });
+    const round = await call(puller, 'POST', `/api/instances/${pullId}/sync`, {});
+    await transfers.idle();
+    const results = await Promise.all(
+      round.transfers.map((x: { id: string }) => call(puller, 'GET', `/api/transfers/${x.id}`)),
+    );
+    const sent = results.find((x) => x.direction === 'send');
+    assert.equal(sent.status, 'done', JSON.stringify(sent));
+    assert.equal(sent.updated, 1, JSON.stringify(sent));
+    const [home] = await db.query(sql`SELECT color_label, rating, tags FROM versions WHERE id = ${first.versionId}`);
+    assert.equal(home!.color_label, 'purple');
+    // The sender's rating stayed; the tag added on the laptop went home too.
+    assert.equal(home!.rating, 5);
+    assert.ok(home!.tags.includes('Laptop'));
+    const [instance] = await call(puller, 'GET', '/api/instances').then((r) =>
+      r.instances.filter((i: { id: string }) => i.id === pullId),
+    );
+    assert.ok(instance.linkedAt, JSON.stringify(instance));
+
+    // Trash follows (as asked): there to the trash, here too.
+    await call(sender, 'POST', '/api/versions/delete', { ids: [second.versionId] });
+    await call(puller, 'POST', `/api/instances/${pullId}/sync`, {});
+    await transfers.idle();
+    const gone = await pulled(second.versionId);
+    assert.ok(gone.trashed_at, JSON.stringify(gone));
+    assert.equal(gone.trashed_via, 'instance');
   });
 
   await t.test('another user’s instance and transfers are not found', async () => {

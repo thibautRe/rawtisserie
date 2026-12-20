@@ -13,8 +13,11 @@ import { HistoryEntryInput, Sha256, VersionPatch } from '../photos/routes.ts';
  * 2: recipes of edit params v9 (`exposurePush`, which an older receiver would drop).
  * 3: settings follow each transfer (roadmap 8.24: `/api/transfer/tags`, `/redirects`,
  * `/searches`, `/removals`); a sender checks for it before sending them.
+ * 4: pulling (`/api/transfer/pull/…`, `pull` tokens), and `/api/transfer/trash`.
  */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
+/** The first protocol whose instances can be pulled from (`/api/transfer/pull/…`, roadmap 8.24). */
+export const PULL_PROTOCOL = 4;
 /** The first protocol whose receivers take settings (`SYNC_KINDS`) and removals. */
 export const SETTINGS_PROTOCOL = 3;
 
@@ -27,6 +30,8 @@ export const Hello = z.object({
   editParamsVersion: z.number().int(),
   /** The account the token is for. */
   account: z.object({ displayName: z.string(), email: z.string() }),
+  /** What the token allows (from `PULL_PROTOCOL`; before, `transfer` alone). */
+  scopes: z.array(z.string()).optional(),
 });
 export type Hello = z.infer<typeof Hello>;
 
@@ -145,3 +150,41 @@ export const Removals = z.object({
   redirects: z.array(Tag).max(5000).default([]),
 });
 export type Removals = z.input<typeof Removals>;
+
+/**
+ * `GET /api/transfer/pull/versions?after=&instance=`: the source's versions changed past
+ * a cursor (`versions.change_seq`), oldest change first, as it would send them. A
+ * trashed one comes as `trashed` (its copy follows only if the puller says so).
+ */
+export interface PulledPage {
+  versions: { seq: number; meta: SentVersion; trashed: boolean }[];
+  /** Where the next page starts (the last change read, even of versions left out). */
+  next: number;
+  /** How many changes are left past this page. */
+  remaining: number;
+}
+
+/**
+ * `GET /api/transfer/pull/settings`: every setting the source would send, as the request
+ * that sends it (`path`, `body`), a LUT by id and name (its table at
+ * `/api/transfer/pull/luts/:id`). The puller takes those whose fingerprint changed and
+ * removes those gone (`pulled_settings`).
+ */
+export interface PulledSetting {
+  kind: 'preset' | 'lut' | 'redirect' | 'tag' | 'search';
+  key: string;
+  fingerprint: string;
+  home: { instance: string; id: string } | null;
+  path: string;
+  body: unknown;
+}
+
+/**
+ * `POST /api/transfer/trash`: copies (or the receiver's own versions they're copies of,
+ * `home`) moved to the trash on the sending side, or back from it.
+ */
+export const SentTrash = z.object({
+  instance: z.uuid(),
+  versions: z.array(z.object({ id: z.uuid(), home: Home, trashed: z.boolean() })).max(1000),
+});
+export type SentTrash = z.infer<typeof SentTrash>;

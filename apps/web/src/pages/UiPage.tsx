@@ -1212,6 +1212,8 @@ const TRANSFER: Transfer = {
   id: 'sample',
   url: 'https://photos.example.com',
   everything: false,
+  direction: 'send',
+  viaLink: false,
   status: 'running',
   error: null,
   total: 87,
@@ -1228,6 +1230,19 @@ const TRANSFER: Transfer = {
 const TRANSFER_TOASTS = [
   ['Sending', TRANSFER],
   ['Sent', { ...TRANSFER, status: 'done', created: 70, updated: 6, unchanged: 11, waiting: 0, extrasSent: 14 }],
+  [
+    'Pulled',
+    {
+      ...TRANSFER,
+      direction: 'pull',
+      status: 'done',
+      created: 12,
+      updated: 40,
+      unchanged: 0,
+      waiting: 0,
+      extrasSent: 3,
+    },
+  ],
   [
     'Sent, with failures',
     {

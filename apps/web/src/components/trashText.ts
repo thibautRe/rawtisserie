@@ -39,6 +39,7 @@ const DAY = 86_400_000;
 export function trashedByText(by: TrashSource | null): string | null {
   if (!by) return null;
   if (by.via === 'app') return 'You, in the app';
+  if (by.via === 'instance') return by.name ? `You, on ${by.name}` : 'You, on another instance';
   return by.name ? `${by.name} (an agent)` : 'An agent';
 }
 

@@ -150,8 +150,8 @@ export async function trashRoutes(app: FastifyInstance) {
         deleteAt: new Date(r.trashed_at!.getTime() + TRASH_DAYS * DAY).toISOString(),
         photoInTrash: r.photo_in_trash,
         trashedBy:
-          r.trashed_via === 'agent'
-            ? { via: 'agent', name: r.trashed_via_name }
+          r.trashed_via === 'agent' || r.trashed_via === 'instance'
+            ? { via: r.trashed_via, name: r.trashed_via_name }
             : r.trashed_via
               ? { via: 'app' }
               : null,

@@ -136,8 +136,12 @@ export type ColorLabel = (typeof COLOR_LABELS)[number];
  * version id; the file and its metadata belong to the photo and are shared by its versions.
  */
 /** A version in the trash. */
-/** What moved a version to the trash: the app, or an agent (by its connection's name). */
-export type TrashSource = { via: 'app' } | { via: 'agent'; name: string | null };
+/**
+ * What moved a version to the trash: the app, an agent (by its connection's name), or
+ * another instance it's kept in step with (by its address, roadmap 8.24).
+ */
+export type TrashSource =
+  { via: 'app' } | { via: 'agent'; name: string | null } | { via: 'instance'; name: string | null };
 
 export interface TrashItem extends Photo {
   trashedAt: string;
@@ -494,13 +498,17 @@ export interface FilterPreset {
 }
 
 /**
- * What an access token allows: `transfer`, another instance sending photos here; the
+ * What an access token allows: `transfer`, another instance sending photos here, and
+ * `pull`, another instance reading the whole library to take it (roadmap 8.24); the
  * others, an agent through `/mcp` (roadmap 8.17): `read` the library and see photos,
  * `curate` (ratings, flags, labels, tags, collections), `edit` recipes, and `delete`
  * (to the trash and back, tags deleted and merged). Agents' scopes go with `read`.
  */
-export const TOKEN_SCOPES = ['transfer', 'read', 'curate', 'edit', 'delete'] as const;
+export const TOKEN_SCOPES = ['transfer', 'pull', 'read', 'curate', 'edit', 'delete'] as const;
 export type TokenScope = (typeof TOKEN_SCOPES)[number];
+/** The scopes for another instance: sending here, pulling from here, or both. */
+export const INSTANCE_SCOPES = ['transfer', 'pull'] as const satisfies readonly TokenScope[];
+export type InstanceScope = (typeof INSTANCE_SCOPES)[number];
 /** The scopes for an agent (`/mcp`). */
 export const AGENT_SCOPES = ['read', 'curate', 'edit', 'delete'] as const satisfies readonly TokenScope[];
 
@@ -563,7 +571,7 @@ export interface OAuthDecision {
  * What else follows each transfer to a connected instance (roadmap 8.24): module presets
  * and styles, LUTs, tags (kept without photos, shortcuts, redirects), saved searches.
  */
-export const SYNC_KINDS = ['presets', 'luts', 'tags', 'searches'] as const;
+export const SYNC_KINDS = ['presets', 'luts', 'tags', 'searches', 'trash'] as const;
 export type SyncKind = (typeof SYNC_KINDS)[number];
 
 /** Another instance connected here, to send photos to. */
@@ -573,8 +581,14 @@ export interface RemoteInstance {
   /** The account its token is for. */
   account: string;
   createdAt: string;
-  /** What follows each transfer there, besides the photos. */
+  /** What follows each transfer there, besides the photos (`trash`: photos moved to the trash, and back). */
   sync: SyncKind[];
+  /** What its token there allows: sending there, pulling from there. */
+  can: InstanceScope[];
+  /** Kept in step: pulled from and sent to on a timer (roadmap 8.24). */
+  link: boolean;
+  /** When it was last in step. */
+  linkedAt: string | null;
 }
 
 /**
@@ -586,6 +600,7 @@ export interface InstancePatch {
   url?: string;
   token?: string;
   sync?: SyncKind[];
+  link?: boolean;
 }
 
 /** Sending versions (or everything) to another instance, run by the server. */
@@ -593,6 +608,10 @@ export interface Transfer {
   id: string;
   url: string;
   everything: boolean;
+  /** Sending there, or pulling from there. */
+  direction: 'send' | 'pull';
+  /** Started by a link (on a timer), not by the user. */
+  viaLink: boolean;
   status: 'running' | 'done' | 'failed' | 'cancelled';
   /** Why it stopped as a whole. */
   error: string | null;
@@ -602,7 +621,7 @@ export interface Transfer {
   unchanged: number;
   failed: number;
   waiting: number;
-  /** Presets, styles and LUTs sent (with everything). */
+  /** Settings sent or pulled (presets, LUTs, tags, saved searches), removals included. */
   extrasSent: number;
   failures: { versionId: string; filename: string; error: string | null }[];
   createdAt: string;

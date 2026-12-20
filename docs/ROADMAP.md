@@ -15,7 +15,7 @@ M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-dr
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
                  ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.22 mask overhaul, then 4.23 smart masks
                  ├─▶ M5 Compare ............ developer done; the library later
-                 └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands; 8.24 instances in step, 8.25 a desktop app
+                 └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands, 8.25 a desktop app
 M6 Cloud processing ── independent; exports on the server (admins) done; step 1 (native renderer) useful on its own
 M7 Hosted service ──── 7.1, 7.3, 7.5, 7.11, 7.12 (but off OVH) done; the rest before opening sign-ups
 M9 Branding ────────── 1.0; fonts and /ui done, logo being tried, landing page first version; spinner, /develop page to do
@@ -1195,7 +1195,7 @@ export: the whole frame is rendered at once, every spatial stage holding planes 
   exports keep starting a fresh backend instead (`recover: false`). In a browser:
   `npm run test:crash -w @rawtisserie/web` (the worker traps on purpose, `crashNext`).
 
-### 8.24 Instances that stay in step (XL, phased)
+### 8.24 Instances that stay in step (XL, phased) — done
 
 > **Phases 1 and 2 done** (2026-12-20). Phase 1 (`transfer/merge.ts`): a copy keeps what
 > both sides last agreed on (`versions.origin_patch`; on the sending side
@@ -1210,6 +1210,24 @@ export: the whole frame is rendered at once, every spatial stage holding planes 
 > as renames there (`applyRedirect`). `remote_instances.sync` says which kinds go
 > (Settings, Edit…). An older receiver still gets "everything"'s presets and LUTs as
 > before. Not done: export settings; a removed LUT's recipes keep it there, hidden, as here.
+>
+> **Phases 3 and 4 done** the same day. Pull (`transfer/pull.ts`, `PROTOCOL` 4): a `pull`
+> token (alone or with `transfer`) reads the source's feed, versions past a cursor of
+> `versions.change_seq` (a sequence bumped by triggers on what a version shares, its
+> photo's fields and its collection's path), their originals, settings and LUTs. The
+> puller takes them through its own receiving routes in-process, so pulled and sent
+> versions merge alike; it remembers its cursor (`pulled_seq`) and what it took
+> (`pulled_settings`, and `sent_versions` so its own sendings skip it), and the source what
+> was pulled (`pulled_versions`, the base when the copy comes home). A failed version stops
+> the pull at it, and retrying goes on from there. A link (`remote_instances.link`, Settings'
+> Edit…) is one-sided: the instance that can reach the other pulls, then sends what changed
+> here since (`pushed_seq`), every `LINK_MINUTES` (5) and on Sync now; nothing is needed on
+> the other side but a token allowing both. Trash follows by setting (`sync`'s `trash`,
+> `/api/transfer/trash`, `trashed_via = 'instance'`). Receiving what's already there
+> changes nothing (no history splice, no render), so rounds don't echo. Open: "on change"
+> rather than on a timer; deletions for good (only the trash follows); originals left out
+> of a pull (fast copies on demand, 10.4) for a laptop short of disk; when both sides
+> changed the same field, the later round wins rather than asking.
 
 Added 2026-12-20. 8.10 sends one way, once: what happens after is the user's problem.
 What hurts today, from using a local instance beside rawtisserie.com:

@@ -11,7 +11,14 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { sendToInstance, useCancelTransfer, useRetryTransfer, useTransfer } from '../api/hooks.ts';
+import {
+  pullFromInstance,
+  sendToInstance,
+  syncInstance,
+  useCancelTransfer,
+  useRetryTransfer,
+  useTransfer,
+} from '../api/hooks.ts';
 import type { RemoteInstance, Target, Transfer } from '@rawtisserie/api';
 import { IMPORT_SORT } from '../library/sortParams.ts';
 import { toaster } from './toaster.tsx';
@@ -26,22 +33,45 @@ export const hostOf = (url: string) => new URL(url).host;
 export async function startTransfer(instance: RemoteInstance, what: Target | { everything: true }) {
   try {
     const transfer = await sendToInstance(instance.id, what);
-    toaster.create({
-      id: `transfer-${transfer.id}`,
-      type: 'info',
-      duration: Infinity,
-      closable: false,
-      meta: { render: () => <LiveTransfer id={transfer.id} /> },
-    });
+    follow(transfer);
     return transfer;
   } catch (err) {
-    toaster.create({
-      type: 'error',
-      title: `Could not send to ${hostOf(instance.url)}`,
-      description: err instanceof Error ? err.message : undefined,
-    });
+    failed(`Could not send to ${hostOf(instance.url)}`, err);
     return null;
   }
+}
+
+/** Pull from another instance (roadmap 8.24): followed like a sending. */
+export async function startPull(instance: RemoteInstance) {
+  try {
+    follow(await pullFromInstance(instance.id));
+  } catch (err) {
+    failed(`Could not pull from ${hostOf(instance.url)}`, err);
+  }
+}
+
+/** A linked instance's round now: its pull and its sending, each followed. */
+export async function startSync(instance: RemoteInstance) {
+  try {
+    const { transfers } = await syncInstance(instance.id);
+    transfers.forEach(follow);
+  } catch (err) {
+    failed(`Could not keep ${hostOf(instance.url)} in step`, err);
+  }
+}
+
+function follow(transfer: Transfer) {
+  toaster.create({
+    id: `transfer-${transfer.id}`,
+    type: 'info',
+    duration: Infinity,
+    closable: false,
+    meta: { render: () => <LiveTransfer id={transfer.id} /> },
+  });
+}
+
+function failed(title: string, err: unknown) {
+  toaster.create({ type: 'error', title, description: err instanceof Error ? err.message : undefined });
 }
 
 function LiveTransfer({ id }: { id: string }) {
@@ -78,15 +108,28 @@ export function TransferSummary({
   const host = hostOf(t.url);
   const finished = t.total - t.waiting;
   const problems = t.failed > 0 || t.status === 'failed';
-  const title = busy
-    ? `Sending ${plural(t.total, 'photo')} to ${host}`
-    : t.status === 'failed'
-      ? `Couldn’t send to ${host}`
-      : t.status === 'cancelled'
-        ? `Stopped sending to ${host}`
-        : `Sent to ${host}`;
-  // What arrived there, as one import: as soon as something has (it fills in there too).
-  const openThere = (
+  const pull = t.direction === 'pull';
+  const title = pull
+    ? busy
+      ? `Pulling from ${host}`
+      : t.status === 'failed'
+        ? `Couldn’t pull from ${host}`
+        : t.status === 'cancelled'
+          ? `Stopped pulling from ${host}`
+          : `Pulled from ${host}`
+    : busy
+      ? `Sending ${plural(t.total, 'photo')} to ${host}`
+      : t.status === 'failed'
+        ? `Couldn’t send to ${host}`
+        : t.status === 'cancelled'
+          ? `Stopped sending to ${host}`
+          : `Sent to ${host}`;
+  // What arrived, as one import: as soon as something has (it fills in there too).
+  const openThere = pull ? (
+    <Button size="2xs" variant="outline" asChild flexShrink={0}>
+      <Link href={`/?import=${t.id}&sort=${IMPORT_SORT}`}>Show</Link>
+    </Button>
+  ) : (
     <Button size="2xs" variant="outline" asChild flexShrink={0}>
       <Link href={`${t.url}/?import=${t.id}&sort=${IMPORT_SORT}`} target="_blank" rel="noreferrer">
         Open there <ExternalLink />
@@ -141,7 +184,7 @@ export function TransferSummary({
           )}
           {t.created > 0 && (
             <Line icon={<Plus size={14} />} action={openThere}>
-              {plural(t.created, 'new photo')} there
+              {plural(t.created, 'new photo')} {pull ? 'here' : 'there'}
             </Line>
           )}
           {t.updated > 0 && (
@@ -152,7 +195,8 @@ export function TransferSummary({
           {t.unchanged > 0 && <Line icon={<Equal size={14} />}>{plural(t.unchanged, 'photo')} already up to date</Line>}
           {t.extrasSent > 0 && (
             <Line icon={<Plus size={14} />}>
-              {plural(t.extrasSent, 'setting')} sent or removed (presets, LUTs, tags, saved searches)
+              {plural(t.extrasSent, 'setting')} {pull ? 'taken' : 'sent'} or removed (presets, LUTs, tags, saved
+              searches)
             </Line>
           )}
           {t.failed > 0 && (

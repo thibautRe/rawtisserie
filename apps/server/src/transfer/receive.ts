@@ -18,6 +18,7 @@ import {
   MODULE_KINDS,
   PRESET_KINDS,
   type ModuleKind,
+  normalizeEditParams,
   normalizeModulePreset,
   normalizeStyle,
 } from '@rawtisserie/pipeline';
@@ -41,7 +42,7 @@ import {
   applyHistoryChange,
   toColumns,
 } from '../photos/routes.ts';
-import { type Shared, mergeShared, shareable } from './merge.ts';
+import { type Shared, mergeShared, sameJson, shareable } from './merge.ts';
 import { checkPresetCount } from '../presets/routes.ts';
 import type { RenderQueue } from '../render/queue.ts';
 import { instanceId } from './instance.ts';
@@ -54,15 +55,20 @@ import {
   SentRedirect,
   SentSearch,
   SentTag,
+  SentTrash,
   SentVersion,
 } from './protocol.ts';
-import { tokenUser } from './tokens.ts';
+import { tokenAccess } from './tokens.ts';
+import { AS_USER_HEADER } from '../auth/routes.ts';
+import { pullRoutes } from './pull.ts';
 import { notForAgents } from '../mcp/exposure.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
     /** The user of the request's access token (`/api/transfer/…` only). */
     tokenUser: SessionUser | null;
+    /** What that token allows of `transfer` and `pull`. */
+    tokenScopes: string[];
   }
 }
 
@@ -70,13 +76,31 @@ const userOf = (request: FastifyRequest) => request.tokenUser!;
 
 export async function receiveRoutes(app: FastifyInstance, { renderQueue }: { renderQueue: RenderQueue }) {
   app.decorateRequest('tokenUser', null);
+  app.decorateRequest('tokenScopes', null as unknown as string[]);
   // `/api/transfer/luts` takes a packed LUT: without this, 415 Unsupported Media Type.
   acceptPackedLuts(app);
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api/transfer/')) return;
-    request.tokenUser = await tokenUser(request, 'transfer');
-    if (!request.tokenUser)
-      return reply.code(401).send({ error: 'This access token isn’t valid (revoked, or not for transfers?)' });
+    // A pull here takes what it brings through these routes, in-process (`pull.ts`).
+    if (request.headers[AS_USER_HEADER] && request.user) {
+      request.tokenUser = request.user;
+      request.tokenScopes = ['transfer'];
+      return;
+    }
+    const access = await tokenAccess(request);
+    const scopes = access?.scopes.filter((s) => s === 'transfer' || s === 'pull') ?? [];
+    const pulling = request.url.startsWith('/api/transfer/pull/');
+    const allowed = request.url.startsWith('/api/transfer/hello')
+      ? scopes.length > 0
+      : scopes.includes(pulling ? 'pull' : 'transfer');
+    if (!access || !allowed)
+      return reply.code(401).send({
+        error: pulling
+          ? 'This access token isn’t valid (revoked, or not for pulling?)'
+          : 'This access token isn’t valid (revoked, or not for transfers?)',
+      });
+    request.tokenUser = access.user;
+    request.tokenScopes = scopes;
   });
 
   app.get(
@@ -89,6 +113,7 @@ export async function receiveRoutes(app: FastifyInstance, { renderQueue }: { ren
         instance: await instanceId(),
         editParamsVersion: EDIT_PARAMS_VERSION,
         account: { displayName: user.displayName, email: user.email },
+        scopes: request.tokenScopes,
       };
     },
   );
@@ -179,6 +204,38 @@ export async function receiveRoutes(app: FastifyInstance, { renderQueue }: { ren
    * made here (replacing one of the same name).
    */
   await settingsRoutes(app);
+  // Another instance pulling from here (`pull` tokens).
+  await pullRoutes(app);
+
+  /** Copies of the sender's versions (or what they're copies of here) to the trash, or back. */
+  app.post(
+    '/api/transfer/trash',
+    { config: { mcp: notForAgents('for other instances, with transfer tokens') } },
+    async (request) => {
+      const { instance, versions: sent } = SentTrash.parse(request.body);
+      const user = userOf(request);
+      const me = await instanceId();
+      const [{ label }] = (await db.query(sql`
+        SELECT coalesce((SELECT url FROM remote_instances WHERE owner_id = ${user.id} AND remote_id = ${instance} LIMIT 1),
+          'another instance') AS label`)) as [{ label: string }];
+      const name = label.replace(/^https?:\/\//, '');
+      let n = 0;
+      for (const { id, home, trashed } of sent) {
+        const own = home?.instance === me ? home.id : null;
+        const changed = await db.query(sql`
+          UPDATE versions v SET
+            trashed_at = ${trashed ? sql`now()` : sql`NULL`},
+            trashed_via = ${trashed ? 'instance' : null}, trashed_via_name = ${trashed ? name : null}, updated_at = now()
+          FROM photos p
+          WHERE p.id = v.photo_id AND p.owner_id = ${user.id}
+            AND (v.id = ${own} OR (v.origin_instance = ${instance} AND v.origin_version = ${id}))
+            AND (v.trashed_at IS NULL) = ${trashed}
+          RETURNING v.id`);
+        n += changed.length;
+      }
+      return { changed: n };
+    },
+  );
 
   app.put(
     '/api/transfer/presets',
@@ -469,12 +526,22 @@ async function update(userId: string, found: Found, meta: SentVersion) {
       WHERE v.id = ${versionId} AND p.owner_id = ${userId} FOR UPDATE OF v`)) as (Versions &
       Photos & { no_exif: boolean; current: unknown })[];
     if (!v) throw conflict('The copy went away while it was updated');
-    // What this instance last sent the sender of one's own version, if it's connected to it.
+    // What this instance last sent the sender of one's own version, if it's connected to
+    // it, or what the sender last pulled of it (roadmap 8.24).
     const [agreed] = home
       ? ((await tx.query(sql`
-          SELECT s.remote_id, s.patch, s.revision FROM sent_versions s JOIN remote_instances r ON r.id = s.remote_id
+          SELECT 'sent' AS via, s.remote_id::text AS remote_id, s.patch, s.revision
+          FROM sent_versions s JOIN remote_instances r ON r.id = s.remote_id
           WHERE r.owner_id = ${userId} AND r.remote_id = ${meta.origin.instance} AND s.version_id = ${versionId}
-          LIMIT 1`)) as { remote_id: string; patch: Shared | null; revision: number | null }[])
+          UNION ALL
+          SELECT 'pulled', NULL, patch, revision FROM pulled_versions
+          WHERE owner_id = ${userId} AND instance = ${meta.origin.instance} AND version_id = ${versionId}
+          LIMIT 1`)) as {
+          via: 'sent' | 'pulled';
+          remote_id: string | null;
+          patch: Shared | null;
+          revision: number | null;
+        }[])
       : [];
     // Its tags as this user has them (their redirects, roadmap 8.19).
     const sent: Shared = shareable({
@@ -506,8 +573,23 @@ async function update(userId: string, found: Found, meta: SentVersion) {
     const agreedRevision = home ? (agreed?.revision ?? null) : v.origin_revision;
     const untouched = isNew || v.revision === agreedRevision;
     let ops;
-    if (untouched) ops = [{ type: 'splice' as const, from: 1, entries, end }];
-    else if (end > 0 && JSON.stringify(entries[end - 1]!.recipe) !== JSON.stringify(v.current)) {
+    if (untouched) {
+      // The same history (sent back unchanged, a link's round): nothing to do, no render.
+      const stored = (await tx.query(sql`
+        SELECT label, recipe FROM history_entries WHERE version_id = ${versionId} ORDER BY seq`)) as {
+        label: string;
+        recipe: unknown;
+      }[];
+      const same =
+        !isNew &&
+        end === v.history_end &&
+        stored.length === entries.length &&
+        stored.every(
+          (s, i) =>
+            s.label === entries[i]!.label && sameJson(s.recipe, normalizeEditParams(entries[i]!.recipe as never)),
+        );
+      if (!same) ops = [{ type: 'splice' as const, from: 1, entries, end }];
+    } else if (end > 0 && JSON.stringify(entries[end - 1]!.recipe) !== JSON.stringify(v.current)) {
       // Edited here since: kept, under the sender's current recipe.
       const label = `Sent from ${meta.origin.label}`;
       const entry = { label, recipe: entries[end - 1]!.recipe };
@@ -515,10 +597,14 @@ async function update(userId: string, found: Found, meta: SentVersion) {
     }
     const revision = ops ? (await applyHistoryChange(tx, userId, versionId, { ops }))!.revision : v.revision;
     if (!home) await versions(tx).update({ id: versionId }, { origin_revision: revision, origin_patch: sent });
-    else if (agreed)
+    else if (agreed?.via === 'sent')
       await tx.query(sql`
         UPDATE sent_versions SET patch = ${JSON.stringify(sent)}::jsonb, revision = ${revision}
-        WHERE remote_id = ${agreed.remote_id} AND version_id = ${versionId}`);
+        WHERE remote_id = ${agreed.remote_id}::uuid AND version_id = ${versionId}`);
+    else if (agreed)
+      await tx.query(sql`
+        UPDATE pulled_versions SET patch = ${JSON.stringify(sent)}::jsonb, revision = ${revision}
+        WHERE owner_id = ${userId} AND instance = ${meta.origin.instance} AND version_id = ${versionId}`);
   });
 }
 

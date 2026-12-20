@@ -189,19 +189,26 @@ documentation site) are in docs/guide/.
 - Sending to another instance (`apps/server/src/transfer/`): the sender's server posts
   `SentVersion`s (`protocol.ts`) to the receiver's `/api/transfer/…`, authorised by an
   access token that can only add. Anything new a version carries (a column, a photo
-  correction) must go into `SentVersion` (and `sendVersion`/`update` on each side), or it
-  won't travel; a change the other side can't read bumps `PROTOCOL`. What a version shares
+  correction) must go into `SentVersion` (`feed.ts`, and `update` on the receiving side),
+  and into the change triggers' column lists (`versions_changed`, `photos_changed`:
+  migration 00052), or it won't travel; a change the other side can't read bumps `PROTOCOL`. What a version shares
   (`SentVersion.patch`, its collection) is merged, not replaced (roadmap 8.24,
   `transfer/merge.ts`): against what both sides last agreed on (`versions.origin_patch`,
   `sent_versions.patch`), a field changed on the receiving side since keeps its value.
   A copy sent back home updates its version (`SentVersion.home`). Settings follow each
   transfer (`transfer/settings.ts`: presets, LUTs, kept tags, redirects, saved searches,
   removals too, per connection's `sync`, remembered in `sent_settings`): a new kind of
-  user setting gets a `SettingKind` there and a receiving route, or it never travels. Requests to other
-  instances go through `remoteFetch`, which refuses private addresses.
+  user setting gets a `SettingKind` there and a receiving route, or it never travels.
+  Pulling (`transfer/pull.ts`, `pull` tokens) reads the other side's feed (versions past
+  `versions.change_seq`, settings, originals) and takes it through this side's own
+  receiving routes in-process (an `asUser` pass), so both directions merge the same way;
+  a link (`remote_instances.link`) pulls then sends on a timer (`TransferRunner.links`).
+  Receiving the same thing again changes nothing (no history splice, no render), or links
+  would echo. Requests to other instances go through `remoteFetch`, which refuses private
+  addresses.
 - The MCP server (roadmap 8.17, `apps/server/src/mcp/`) serves the library to agents at
-  `/mcp`, for access tokens with agent scopes (`TOKEN_SCOPES`: `transfer` tokens are for
-  other instances only, `tokenUser(request, scope)`). Its tools never query the database:
+  `/mcp`, for access tokens with agent scopes (`TOKEN_SCOPES`: `transfer` and `pull`
+  tokens are for other instances only, `tokenUser(request, scope)`). Its tools never query the database:
   they call the app's routes in-process as the token's user (`Api`, `app.inject` with an
   `asUser` pass), so a route's checks and limits apply to them too; a new tool wraps a
   route, in its domain's file (`mcp/tools/`: tags, collections, masks…, sharing

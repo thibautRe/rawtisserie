@@ -6,42 +6,99 @@
  * which kinds it takes (`remote_instances.sync`). What was sent is remembered per
  * connection (`sent_settings`, by a fingerprint), so an unchanged one isn't sent again.
  * Copies (of presets, of searches) carry where they come from (`home`): sent back there,
- * they update, or remove, the original.
+ * they update, or remove, the original. Pulling (phase 3) reads the same items from the
+ * other side (`/api/transfer/pull/settings`) and takes them here the same way
+ * (`takeSettings`, remembered in `pulled_settings`).
  */
 import { createHash } from 'node:crypto';
 import { SYNC_KINDS, type SyncKind } from '@rawtisserie/api';
 import { isBuiltinLut } from '@rawtisserie/pipeline';
 import { db, sql } from '../db.ts';
 import { collectionPath } from '../photos/collections.ts';
-import type { Removals, SentPreset, SentRedirect, SentSearch, SentTag } from './protocol.ts';
+import type { PulledSetting, Removals, SentPreset, SentRedirect, SentSearch, SentTag } from './protocol.ts';
 import { type Remote, RemoteError, remoteError, remoteFetch } from './remote.ts';
 
 export { SYNC_KINDS };
 
 /** A setting as remembered per connection. */
-type SettingKind = 'preset' | 'lut' | 'redirect' | 'tag' | 'search';
-/** What each kind of a connection's `sync` covers, in the order they're sent (redirects before tags: they rename them). */
+type SettingKind = PulledSetting['kind'];
+/** What each kind of a connection's `sync` covers. */
 const COVERS: Record<SyncKind, SettingKind[]> = {
   luts: ['lut'],
   presets: ['preset'],
   tags: ['redirect', 'tag'],
   searches: ['search'],
+  trash: [],
 };
+/** The order they're taken in: LUTs before what may use them, redirects before tags (they rename them). */
 const ORDER: SettingKind[] = ['lut', 'preset', 'redirect', 'tag', 'search'];
 
-type Home = { instance: string; id: string } | null;
-
-interface Setting {
-  kind: SettingKind;
-  key: string;
-  fingerprint: string;
-  home: Home;
-  send: () => Promise<void>;
-}
+type Home = PulledSetting['home'];
+const STEP_TABLES = { sent: sql.ident('sent_settings'), pulled: sql.ident('pulled_settings') };
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('base64url');
 const homeOf = (r: { origin_instance: string | null; origin_preset: string | null }): Home =>
   r.origin_instance && r.origin_preset ? { instance: r.origin_instance, id: r.origin_preset } : null;
+
+/** The setting kinds a connection's `sync` takes. */
+export const kindsOf = (sync: readonly string[]) =>
+  new Set(SYNC_KINDS.filter((k) => sync.includes(k)).flatMap((k) => COVERS[k]));
+
+interface Step {
+  /** `sent_settings` (sending) or `pulled_settings` (pulling). */
+  table: keyof typeof STEP_TABLES;
+  /** The connection (`remote_instances.id`). */
+  remoteId: string;
+  kinds: ReadonlySet<SettingKind>;
+  /** The settings as they are on the side that has them. */
+  items: PulledSetting[];
+  /** Takes one to the other side. */
+  deliver: (item: PulledSetting) => Promise<void>;
+  /** Removes there what's gone. */
+  remove: (removals: Omit<Removals, 'instance'>) => Promise<void>;
+}
+
+/** What changed since last time, delivered; what's gone, removed. Answers how many. */
+async function inStep({ table, remoteId, kinds, items, deliver, remove }: Step): Promise<number> {
+  const t = STEP_TABLES[table];
+  const settings = items.filter((i) => kinds.has(i.kind));
+  const known = (await db.query(sql`SELECT kind, key, fingerprint, home FROM ${t} WHERE remote_id = ${remoteId}`)) as {
+    kind: SettingKind;
+    key: string;
+    fingerprint: string;
+    home: Home;
+  }[];
+  const was = new Map(known.map((s) => [`${s.kind}\0${s.key}`, s.fingerprint]));
+  let n = 0;
+  for (const kind of ORDER)
+    for (const s of settings.filter((x) => x.kind === kind)) {
+      if (was.get(`${s.kind}\0${s.key}`) === s.fingerprint) continue;
+      await deliver(s);
+      n++;
+      await db.query(sql`
+        INSERT INTO ${t} (remote_id, kind, key, fingerprint, home)
+        VALUES (${remoteId}, ${s.kind}, ${s.key}, ${s.fingerprint}, ${s.home && JSON.stringify(s.home)}::jsonb)
+        ON CONFLICT (remote_id, kind, key) DO UPDATE SET fingerprint = excluded.fingerprint, home = excluded.home`);
+    }
+
+  // Taken before, gone since (of the kinds still taken: one turned off is left as it is).
+  const now = new Set(settings.map((s) => `${s.kind}\0${s.key}`));
+  const gone = known.filter((s) => kinds.has(s.kind) && !now.has(`${s.kind}\0${s.key}`));
+  if (gone.length) {
+    const of = (kind: SettingKind) => gone.filter((g) => g.kind === kind);
+    await remove({
+      presets: of('preset').map((g) => ({ id: g.key, home: g.home })),
+      searches: of('search').map((g) => ({ id: g.key, home: g.home })),
+      luts: of('lut').map((g) => g.key),
+      tags: of('tag').map((g) => g.key),
+      redirects: of('redirect').map((g) => g.key),
+    });
+    for (const g of gone)
+      await db.query(sql`DELETE FROM ${t} WHERE remote_id = ${remoteId} AND kind = ${g.kind} AND key = ${g.key}`);
+    n += gone.length;
+  }
+  return n;
+}
 
 async function put(remote: Remote, path: string, body: unknown, what: string) {
   const res = await remoteFetch(remote, path, {
@@ -66,59 +123,48 @@ export interface SettingsContext {
 
 /** Send what changed since the last transfer to this connection, and what was removed. Answers how many were sent. */
 export async function syncSettings(c: SettingsContext): Promise<number> {
-  const kinds = new Set(SYNC_KINDS.filter((k) => c.sync.includes(k)).flatMap((k) => COVERS[k]));
-  const settings = await current(c, kinds);
-  const sent = (await db.query(sql`
-    SELECT kind, key, fingerprint, home FROM sent_settings WHERE remote_id = ${c.remoteId}`)) as {
-    kind: SettingKind;
-    key: string;
-    fingerprint: string;
-    home: Home;
-  }[];
-  const known = new Map(sent.map((s) => [`${s.kind}\0${s.key}`, s.fingerprint]));
-  let n = 0;
-  for (const kind of ORDER)
-    for (const s of settings.filter((x) => x.kind === kind)) {
-      if (known.get(`${s.kind}\0${s.key}`) === s.fingerprint) continue;
-      await s.send();
-      n++;
-      await db.query(sql`
-        INSERT INTO sent_settings (remote_id, kind, key, fingerprint, home)
-        VALUES (${c.remoteId}, ${s.kind}, ${s.key}, ${s.fingerprint}, ${s.home && JSON.stringify(s.home)}::jsonb)
-        ON CONFLICT (remote_id, kind, key) DO UPDATE SET fingerprint = excluded.fingerprint, home = excluded.home`);
-    }
-
-  // Sent before, gone since (of the kinds still taken: one turned off is left as it is there).
-  const now = new Set(settings.map((s) => `${s.kind}\0${s.key}`));
-  const gone = sent.filter((s) => kinds.has(s.kind) && !now.has(`${s.kind}\0${s.key}`));
-  if (gone.length) {
-    const of = (kind: SettingKind) => gone.filter((g) => g.kind === kind);
-    const removals: Removals = {
-      instance: c.origin.instance,
-      presets: of('preset').map((g) => ({ id: g.key, home: g.home })),
-      searches: of('search').map((g) => ({ id: g.key, home: g.home })),
-      luts: of('lut').map((g) => g.key),
-      tags: of('tag').map((g) => g.key),
-      redirects: of('redirect').map((g) => g.key),
-    };
-    const res = await remoteFetch(c.remote, '/api/transfer/removals', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(removals),
-    });
-    if (!res.ok) throw new RemoteError(`Removals: ${await remoteError(res)}`);
-    for (const g of gone)
-      await db.query(sql`
-        DELETE FROM sent_settings WHERE remote_id = ${c.remoteId} AND kind = ${g.kind} AND key = ${g.key}`);
-    n += gone.length;
-  }
-  return n;
+  const kinds = kindsOf(c.sync);
+  return inStep({
+    table: 'sent',
+    remoteId: c.remoteId,
+    kinds,
+    items: await settingsOf(c.ownerId, c.origin, kinds),
+    deliver: (s) => (s.kind === 'lut' ? c.sendLut(s.key) : put(c.remote, s.path, s.body, `${s.kind} “${s.key}”`)),
+    remove: async (removals) => {
+      const res = await remoteFetch(c.remote, '/api/transfer/removals', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ instance: c.origin.instance, ...removals } satisfies Removals),
+      });
+      if (!res.ok) throw new RemoteError(`Removals: ${await remoteError(res)}`);
+    },
+  });
 }
 
-/** The user's settings of `kinds`, as they'd be sent. */
-async function current(c: SettingsContext, kinds: ReadonlySet<SettingKind>): Promise<Setting[]> {
-  const { remote, ownerId, origin } = c;
-  const out: Setting[] = [];
+/**
+ * Take the other side's settings here (a pull): those changed since the last pull from
+ * it, through `deliver` (this side's own `/api/transfer/…` routes), and remove what's gone.
+ */
+export function takeSettings(
+  remoteId: string,
+  sync: readonly string[],
+  items: PulledSetting[],
+  deliver: (item: PulledSetting) => Promise<void>,
+  remove: (removals: Omit<Removals, 'instance'>) => Promise<void>,
+): Promise<number> {
+  return inStep({ table: 'pulled', remoteId, kinds: kindsOf(sync), items, deliver, remove });
+}
+
+/**
+ * The user's settings of `kinds` (all by default), each as the request that sends it.
+ * Origins name this instance (`origin`), so copies there find what they're copies of.
+ */
+export async function settingsOf(
+  ownerId: string,
+  origin: { instance: string; label: string },
+  kinds: ReadonlySet<SettingKind> = new Set(ORDER),
+): Promise<PulledSetting[]> {
+  const out: PulledSetting[] = [];
   if (kinds.has('lut')) {
     const rows = (await db.query(sql`
       SELECT lut_id, name FROM user_luts WHERE owner_id = ${ownerId} AND hidden_at IS NULL`)) as {
@@ -132,7 +178,8 @@ async function current(c: SettingsContext, kinds: ReadonlySet<SettingKind>): Pro
           key: r.lut_id,
           fingerprint: digest(r.name),
           home: null,
-          send: () => c.sendLut(r.lut_id),
+          path: `/api/transfer/luts?${new URLSearchParams({ name: r.name })}`,
+          body: null,
         });
   }
   if (kinds.has('preset')) {
@@ -161,7 +208,8 @@ async function current(c: SettingsContext, kinds: ReadonlySet<SettingKind>): Pro
         key: p.id,
         fingerprint: digest([p.kind, p.module_kind, p.name, p.payload]),
         home: body.home ?? null,
-        send: () => put(remote, '/api/transfer/presets', body, `The preset “${p.name}”`),
+        path: '/api/transfer/presets',
+        body,
       });
     }
   }
@@ -171,16 +219,15 @@ async function current(c: SettingsContext, kinds: ReadonlySet<SettingKind>): Pro
       from_tag: string;
       to_tag: string | null;
     }[];
-    for (const r of rows) {
-      const body: SentRedirect = { from: r.from_tag, to: r.to_tag };
+    for (const r of rows)
       out.push({
         kind: 'redirect',
         key: r.from_tag,
         fingerprint: digest(r.to_tag),
         home: null,
-        send: () => put(remote, '/api/transfer/redirects', body, `The tag redirect from “${r.from_tag}”`),
+        path: '/api/transfer/redirects',
+        body: { from: r.from_tag, to: r.to_tag } satisfies SentRedirect,
       });
-    }
   }
   if (kinds.has('tag')) {
     const rows = (await db.query(sql`
@@ -188,16 +235,15 @@ async function current(c: SettingsContext, kinds: ReadonlySet<SettingKind>): Pro
       tag: string;
       shortcut: SentTag['shortcut'];
     }[];
-    for (const r of rows) {
-      const body: SentTag = { tag: r.tag, shortcut: r.shortcut };
+    for (const r of rows)
       out.push({
         kind: 'tag',
         key: r.tag,
         fingerprint: digest(r.shortcut),
         home: null,
-        send: () => put(remote, '/api/transfer/tags', body, `The tag “${r.tag}”`),
+        path: '/api/transfer/tags',
+        body: { tag: r.tag, shortcut: r.shortcut } satisfies SentTag,
       });
-    }
   }
   if (kinds.has('search')) {
     const rows = (await db.query(sql`
@@ -227,7 +273,8 @@ async function current(c: SettingsContext, kinds: ReadonlySet<SettingKind>): Pro
         key: r.id,
         fingerprint: digest([r.name, r.query, collections]),
         home: body.home ?? null,
-        send: () => put(remote, '/api/transfer/searches', body, `The saved search “${r.name}”`),
+        path: '/api/transfer/searches',
+        body,
       });
     }
   }

@@ -22,8 +22,10 @@ startTrashPurge(app.log);
 startUploadSweep(app.log);
 startKeptSweep(app.log);
 startOAuthSweep(app.log);
-// Transfers to other instances that were running when the server stopped.
+// Transfers to other instances that were running when the server stopped, and links
+// (instances kept in step) on their timer.
 transfers.kick();
+transfers.startLinks();
 // Exports that were running, and the sweep of expired ones.
 exports.start();
 
