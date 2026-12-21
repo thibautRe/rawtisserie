@@ -77,6 +77,9 @@ pub enum MaskPart {
     Red,
     Green,
     Blue,
+    /// The photo's depth (roadmap 4.23): its map, or where the depth range applies. On
+    /// the CPU only (`Developer::gpu_overlay` refuses it).
+    Depth,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]

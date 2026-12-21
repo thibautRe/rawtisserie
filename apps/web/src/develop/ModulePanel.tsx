@@ -102,6 +102,7 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
   const { guides, fittingPerspective } = props;
   const { toneInputs, fittingTone, toneView, rangeView } = props;
   const { luts, missingLuts, missingExposures } = props;
+  const depth = props.depth ?? null;
   // Handlers of a section that didn't re-render must still see the latest recipe and callbacks.
   const latest = useRef(props);
   useLayoutEffect(() => {
@@ -244,6 +245,7 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
         onChange={(p) => latest.current.onChange(p)}
         onCommit={(p, label) => latest.current.onCommit(p, label)}
         onUi={(patch) => latest.current.onShapeUi(patch)}
+        depth={kind === 'multipleExposure' ? null : depth}
         remembered={view.maskRanges}
         onRemember={(key, range) =>
           setViews((v) => {
@@ -302,6 +304,7 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
             rasterFrom.map((s) => `${s.id}:${s.title}`).join('|'),
             isEditing(shapeUi, 'mask', id) ? shapeUi : null,
             shapeUi.maskOverlay?.id === id ? shapeUi.maskOverlay : null,
+            depth,
           ]
         : [];
       // Picking from the image for this instance (a mask range, calibration's neutral area).
@@ -495,7 +498,10 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
                     showing={overlay?.part === 'mask' && !overlay.values}
                     modified={!!mask && !isUnset(mask)}
                     onReset={onMaskReset}
-                    selective={!!mask && (mask.drawn.length > 0 || RANGE_KEYS.some((k) => mask[k]) || mask.opacity < 1)}
+                    selective={
+                      !!mask &&
+                      (mask.drawn.length > 0 || !!mask.depth || RANGE_KEYS.some((k) => mask[k]) || mask.opacity < 1)
+                    }
                     onShow={(show) =>
                       latest.current.onShapeUi({ maskOverlay: show ? { id, part: 'mask', values: false } : null })
                     }

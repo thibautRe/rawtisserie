@@ -7,6 +7,7 @@ import {
   type FocusMap,
   type PhotoMetadata,
   exposurePhotos,
+  usesDepth,
   lutIds,
 } from '@rawtisserie/pipeline';
 import type {
@@ -29,6 +30,7 @@ import type {
 } from './protocol.ts';
 import {
   type DenoiseSource,
+  type DepthSource,
   type ExposureSource,
   type Frame,
   type LutSource,
@@ -76,6 +78,9 @@ export class LocalRenderBackend implements RenderBackend {
   private exposureSource: ExposureSource | null = null;
   /** The other photos sent to the worker, or being fetched for it, by SHA-256. */
   private exposures = new Map<string, Promise<void>>();
+  private depthSource: DepthSource | null = null;
+  /** The open photo's depth map sent to the worker, or being fetched for it. */
+  private depthSent: Promise<void> | null = null;
   private disposed = new AbortController();
   private denoiseSource: DenoiseSource | null = null;
   private denoiseListeners = new Set<(status: DenoiseStatus) => void>();
@@ -141,6 +146,7 @@ export class LocalRenderBackend implements RenderBackend {
     console.warn('The pipeline crashed:', message);
     this.luts.clear();
     this.exposures.clear();
+    this.depthSent = null;
     this.denoiseStatus = null;
     let reopened: Promise<void>;
     if (this.recover && !this.reopening && !this.disposed.signal.aborted) {
@@ -211,6 +217,34 @@ export class LocalRenderBackend implements RenderBackend {
     );
   }
 
+  setDepthSource(source: DepthSource | null) {
+    this.depthSource = source;
+    this.depthSent = null;
+  }
+
+  /**
+   * Send the worker the open photo's depth map, unless it was already (or is on its
+   * way). One that comes once another photo is open is dropped.
+   */
+  private sendDepth(): Promise<void> {
+    if (!this.depthSent) {
+      const source = this.depthSource;
+      const generation = this.generation;
+      const sent = (source ? source() : Promise.resolve(null)).then(async (bytes) => {
+        if (!bytes) throw new Error('No depth map');
+        if (generation !== this.generation) return;
+        // A copy: the source keeps its own.
+        const copy = bytes.slice(0);
+        await this.call({ type: 'depth', bytes: copy }, [copy]);
+      });
+      sent.catch(() => {
+        if (this.depthSent === sent) this.depthSent = null;
+      });
+      this.depthSent = sent;
+    }
+    return this.depthSent;
+  }
+
   /** Send the worker another photo, unless it was already (or is on its way). */
   private sendExposure(sha256: string): Promise<void> {
     let sent = this.exposures.get(sha256);
@@ -228,11 +262,16 @@ export class LocalRenderBackend implements RenderBackend {
     return sent;
   }
 
-  /** What renders of `params` need sent first: its LUTs and other photos. */
-  private prepare(params: EditParams): Promise<unknown> {
+  /**
+   * What renders of `params` need sent first: its LUTs, other photos, and the photo's
+   * depth map if it reads it (or `overlays` show it).
+   */
+  private prepare(params: EditParams, overlays?: Overlays): Promise<unknown> {
+    const depth = usesDepth(params) || overlays?.maskView?.part === 'depth';
     return Promise.all([
       this.sendLuts(params),
       ...exposurePhotos(params).map((sha) => this.sendExposure(sha).catch(() => {})),
+      depth && this.sendDepth().catch(() => {}),
     ]);
   }
 
@@ -380,6 +419,8 @@ export class LocalRenderBackend implements RenderBackend {
     this.keptHere = null;
     this.kept.clear();
     this.generation++;
+    // The new developer has none: sent again as renders need it.
+    this.depthSent = null;
     // A copy kept to open again after a crash (the buffer goes to the worker). A blob:
     // the browser may keep it out of the page's memory.
     const file = this.recover ? new Blob([bytes]) : null;
@@ -400,7 +441,7 @@ export class LocalRenderBackend implements RenderBackend {
     compare = false,
   ): Promise<Frame> {
     full ??= { width: maxWidth, height: maxHeight, region };
-    await this.prepare(params);
+    await this.prepare(params, overlays);
     const display = displaySpace();
     const r = await this.call<Extract<WorkerResponse, { type: 'rendered' }>>({
       type: 'render',

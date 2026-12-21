@@ -104,6 +104,8 @@ export type WorkerRequest =
   | { type: 'lut'; id: number; lutId: string; bytes: ArrayBuffer }
   /** Another photo's file, for the recipes that blend it in (`exposurePhotos`). */
   | { type: 'exposure'; id: number; sha256: string; bytes: ArrayBuffer }
+  /** The open photo's depth map (roadmap 4.23), for the recipes that read it (`usesDepth`). */
+  | { type: 'depth'; id: number; bytes: ArrayBuffer }
   /** Decode a LUT file (`.cube`, Hald CLUT PNG): its id and packed form. */
   | { type: 'parseLut'; id: number; bytes: ArrayBuffer }
   /**
@@ -391,8 +393,8 @@ export interface ToneCurveView {
 
 /** What the mask overlay shows of a mask (`clipping::MaskView`). */
 export interface MaskView {
-  /** The whole mask, or one of its ranges alone. */
-  part: 'mask' | 'luminance' | 'saturation' | 'hue' | 'red' | 'green' | 'blue';
+  /** The whole mask, or one of its ranges alone (depth: the photo's depth map, CPU only). */
+  part: 'mask' | 'luminance' | 'saturation' | 'hue' | 'red' | 'green' | 'blue' | 'depth';
   /** The values the part measures on the module's input, in its slider's colours, instead of where it applies. */
   values: boolean;
 }

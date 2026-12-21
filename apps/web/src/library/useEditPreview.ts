@@ -5,6 +5,7 @@
  */
 import type { EditParams, PhotoMetadata } from '@rawtisserie/pipeline';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { depthMap } from '../api/depth.ts';
 import { fetchDenoised, fetchOriginal, originalByHash } from '../api/originals.ts';
 import type { PhotoDetail } from '@rawtisserie/api';
 import { LocalRenderBackend } from '../develop/localRenderBackend.ts';
@@ -150,6 +151,9 @@ export function useEditPreview(photo: PhotoDetail | undefined, width: number, he
         clearCache();
         s.backend = new LocalRenderBackend();
         s.backend.setExposureSource(originalByHash);
+        // The photo's (its versions share it), for masks' depth ranges.
+        const versionId = detail.id;
+        s.backend.setDepthSource(() => depthMap('/api', versionId));
         s.metadata = null;
         const backend = s.backend;
         const loading = { photoId: detail.photoId, done: openForPreview(backend, detail) };

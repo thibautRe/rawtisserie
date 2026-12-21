@@ -222,6 +222,19 @@ fn upright(orient: Orient, x: usize, y: usize, w: usize, h: usize) -> (usize, us
     }
 }
 
+/// The colours depth is shown in, near (0) to far (1), evenly spaced: the mask editor's
+/// depth track draws the same (`masks.ts`).
+pub const COLORS: [[u8; 3]; 3] = [[0xff, 0xf0, 0xc0], [0xd0, 0x70, 0x3a], [0x26, 0x30, 0x4f]];
+
+/// The colour of depth `d` (0 near … 1 far), between [`COLORS`].
+pub fn color(d: f32) -> [u8; 3] {
+    let t = d.clamp(0.0, 1.0) * (COLORS.len() - 1) as f32;
+    let i = (t as usize).min(COLORS.len() - 2);
+    let f = t - i as f32;
+    let (a, b) = (COLORS[i], COLORS[i + 1]);
+    std::array::from_fn(|c| (f32::from(a[c]) * (1.0 - f) + f32::from(b[c]) * f).round() as u8)
+}
+
 /// A depth range's alpha at depth `d`: 0 below `a`, rising to 1 at `b`, 1 up to `c`,
 /// falling to 0 at `d` (like the mask's other ranges).
 pub fn range_alpha(r: [f32; 4], d: f32) -> f32 {

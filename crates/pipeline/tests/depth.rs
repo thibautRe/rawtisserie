@@ -96,3 +96,44 @@ fn regions_match_the_whole() {
     let off = crop.iter().zip(&part.data).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
     assert!(off <= 1, "a region is {off} levels off the whole render");
 }
+
+#[test]
+fn views_show_the_depth_and_where_its_range_applies() {
+    use rawtisserie_pipeline::ops::clipping::{MaskPart, MaskView, Overlays};
+    let params = recipe();
+    let mut dev = developer();
+    let size = RenderSize::fit(SIZE, SIZE);
+    let view = |values| Overlays {
+        mask: Some("far".into()),
+        mask_view: MaskView { part: MaskPart::Depth, values },
+        ..Overlays::default()
+    };
+    let plain = dev.render(&params, size, Quality::Final).data;
+    // Without a map, nothing to show.
+    assert!(dev.render_with_overlays(&params, size, Quality::Final, &view(true)).data == plain);
+    dev.set_depth(Some(map(&dev, 1.0)));
+    let plain = dev.render(&params, size, Quality::Final).data;
+    let depth = dev.render_with_overlays(&params, size, Quality::Final, &view(true));
+    let applies = dev.render_with_overlays(&params, size, Quality::Final, &view(false));
+    assert!(depth.data != plain && applies.data != plain && depth.data != applies.data);
+    // The map grows to the right: near (light) on the left, far (dark) on the right.
+    let lum = |x: usize| {
+        let k = (depth.height / 2 * depth.width + x) * 4;
+        depth.data[k..k + 3].iter().map(|v| u32::from(*v)).sum::<u32>()
+    };
+    assert!(lum(5) > lum(depth.width - 5));
+    // A region shows what the whole does there.
+    let r = Region { x: 40, y: 30, width: 100, height: 60 };
+    let part = dev.render_with_overlays(&params, size.with_region(r), Quality::Final, &view(true));
+    let k = |x: usize, y: usize, w: usize| (y * w + x) * 4;
+    let off = (0..r.height)
+        .flat_map(|y| (0..r.width).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let a = &depth.data[k(r.x + x, r.y + y, depth.width)..][..3];
+            let b = &part.data[k(x, y, part.width)..][..3];
+            a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap()
+        })
+        .max()
+        .unwrap();
+    assert!(off <= 1, "a region's depth view is {off} levels off the whole's");
+}

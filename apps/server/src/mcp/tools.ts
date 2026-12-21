@@ -28,8 +28,9 @@ is a history entry the user can undo in the app. Read describe_module before set
 Actions on many photos can take a filter instead of ids: they then apply to every photo it matches, so check the count
 with search_photos first.
 Local edits use masks (set_mask): shapes placed in the frame you see (fractions of its width and height: view_photo with
-grid shows them, and a region zooms in), and ranges of luminance, saturation, hue or colour channels measured on the
-module's input. Measure an area with measure_photo, or look at a channel with view_photo's show, to choose the ranges;
+grid shows them, and a region zooms in), a range of the photo's depth (near to far: a background, a foreground), and
+ranges of luminance, saturation, hue or colour channels measured on the module's input. Measure an area with
+measure_photo, or look at a channel or the depth with view_photo's show, to choose the ranges;
 edge-aware feathering makes a rough shape follow the subject's edges. Check the mask with view_photo's show before
 judging the edit.
 Modules always run in this order, whatever their place in a list: raw denoise, multiple exposure, retouch, lens,

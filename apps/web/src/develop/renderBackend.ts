@@ -73,6 +73,12 @@ export type LutSource = (id: string) => Promise<ArrayBuffer | null>;
 /** Another photo's file by the SHA-256 recipes refer to it by (multiple exposure), or null. */
 export type ExposureSource = (sha256: string) => Promise<ArrayBuffer | null>;
 
+/**
+ * The open photo's depth map (roadmap 4.23, `Developer.depthMap`'s bytes), or null when
+ * there's none to be had: masks' depth ranges then select everything.
+ */
+export type DepthSource = () => Promise<ArrayBuffer | null>;
+
 /** A kept raw denoise (`DenoiseSource.kept`). */
 export interface KeptDenoise {
   bytes: ArrayBuffer;
@@ -186,6 +192,12 @@ export interface RenderBackend {
   setExposureSource(source: ExposureSource): void;
   /** Whether the photo `sha256` could be had for renders (asking the source for it if need be). */
   hasExposure(sha256: string): Promise<boolean>;
+  /**
+   * Where the open photo's depth map comes from (the source is the photo's: set it again
+   * for another). Asked for once a recipe reads it (`usesDepth`) or the depth view shows,
+   * once per photo opened, until it could be had.
+   */
+  setDepthSource(source: DepthSource | null): void;
   /** Where raw denoise gets its models (and the RAW file, and where it keeps its results). */
   setDenoiseSource(source: DenoiseSource): void;
   /** Follow where the recipe's raw denoise stands; returns the unsubscribe. */

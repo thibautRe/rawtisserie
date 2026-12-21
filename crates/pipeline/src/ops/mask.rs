@@ -324,16 +324,30 @@ pub fn rasterize(
     Some((region, acc))
 }
 
+/// The depth of `map` (0 near … 1 far) at each pixel of `clip` in a `frame`-sized raster
+/// of the sensor frame: `(region, depth)`, or `None` if `clip` is outside it.
+pub fn depth_raster(map: &DepthMap, frame: (usize, usize), clip: Region) -> Option<(Region, Vec<f32>)> {
+    let region = clip.intersect(&Region::full(frame.0, frame.1))?;
+    let mut values = vec![1.0f32; region.width * region.height];
+    multiply_depth_by(&mut values, region, frame, map, |d| d);
+    Some((region, values))
+}
+
 /// Multiply `acc` (over `region` of a `frame`-sized raster of the sensor frame) by the
 /// depth `range` of `map` at each pixel's centre.
 fn multiply_depth(acc: &mut [f32], region: Region, frame: (usize, usize), map: &DepthMap, range: [f32; 4]) {
+    multiply_depth_by(acc, region, frame, map, |d| depth::range_alpha(range, d));
+}
+
+/// Multiply `acc` by `f` of the depth at each pixel (where it isn't 0 already).
+fn multiply_depth_by(acc: &mut [f32], region: Region, frame: (usize, usize), map: &DepthMap, f: impl Fn(f32) -> f32) {
     let (fw, fh) = (frame.0 as f32, frame.1 as f32);
     for (row, line) in acc.chunks_exact_mut(region.width).enumerate() {
         let v = (region.y + row) as f32 + 0.5;
         for (col, a) in line.iter_mut().enumerate() {
             if *a > 0.0 {
                 let u = (region.x + col) as f32 + 0.5;
-                *a *= depth::range_alpha(range, map.at(u / fw, v / fh));
+                *a *= f(map.at(u / fw, v / fh));
             }
         }
     }

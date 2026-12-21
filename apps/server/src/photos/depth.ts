@@ -76,12 +76,12 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /**
- * Point `source` at its photo's map when its recipe reads one (`usesDepth`), estimating
- * it first if there's none: renders then take it (`RenderSource.depth`). Without one
- * (no model), the recipe renders with depth ranges selecting everything.
+ * Point `source` at its photo's map when its recipe reads one (`usesDepth`), or `always`
+ * (a view of the depth), estimating it first if there's none: renders then take it
+ * (`RenderSource.depth`). Without one (no model), depth ranges select everything.
  */
-export async function withDepth<S extends RenderSource>(zoom: ZoomRenderer, source: S): Promise<S> {
-  if (source.depth || !recipeUsesDepth(source.params)) return source;
+export async function withDepth<S extends RenderSource>(zoom: ZoomRenderer, source: S, always = false): Promise<S> {
+  if (source.depth || !(always || recipeUsesDepth(source.params))) return source;
   const map = await photoDepth(zoom, source);
   return map ? { ...source, depthStored: true, depth: { key: depthKey(source.storageKey) } } : source;
 }

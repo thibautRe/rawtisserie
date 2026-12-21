@@ -40,6 +40,7 @@ import { usePhoneLayout } from '../lib/useNarrow.ts';
 import { startServerExport } from '../export/serverExports.ts';
 import { chooseLocalExposure, localExposure, useExposurePicker } from './ExposurePicker.tsx';
 import type { ExposureSource } from './renderBackend.ts';
+import { depthMap, useDepthState } from '../api/depth.ts';
 import { FilmRoll } from './FilmRoll.tsx';
 import { ZEN_HIDE } from './zen.tsx';
 import { fileExportInfo, photoExportInfo } from './exportInfo.ts';
@@ -529,6 +530,14 @@ function LibraryDeveloper({ id }: { id: string }) {
   const fastChoice = useRef({ phone, fastUrl: photo?.fastUrl ?? null, fileSize: photo?.fileSize ?? 0 });
   fastChoice.current = { phone, fastUrl: photo?.fastUrl ?? null, fileSize: photo?.fileSize ?? 0 };
 
+  // The photo's depth map (roadmap 4.23), which the server estimates the first time.
+  const versionId = photo?.id;
+  useEffect(() => {
+    if (!backend) return;
+    backend.setDepthSource(versionId ? () => depthMap(scope.api, versionId) : null);
+  }, [backend, versionId, scope.api]);
+  const depthState = useDepthState(scope.api, versionId);
+
   useEffect(() => {
     if (!backend || !originalUrl) return;
     backend.setDenoiseSource({
@@ -745,6 +754,7 @@ function LibraryDeveloper({ id }: { id: string }) {
         importedEdits={photo?.importedEdits ?? null}
         fast={fast}
         // Measured on the server from the original, whatever file is open here.
+        depth={photo ? (depthState ?? 'idle') : null}
         focusSource={
           photo ? () => api.get<VersionFocus>(`${scope.api}/versions/${photo.id}/focus`).then((r) => r.map) : undefined
         }

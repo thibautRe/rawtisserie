@@ -749,8 +749,8 @@ export interface VersionFrame {
 /** What the mask overlay shows (as `MaskView` in the developer), of instance `instance`. */
 export interface InspectOverlay {
   instance: string;
-  part: 'mask' | 'luminance' | 'saturation' | 'hue' | 'red' | 'green' | 'blue';
-  /** The values the part measures on the module's input, rather than where it applies. */
+  part: 'mask' | 'luminance' | 'saturation' | 'hue' | 'red' | 'green' | 'blue' | 'depth';
+  /** The values the part measures on the module's input (depth: the photo's), rather than where it applies. */
   values: boolean;
 }
 

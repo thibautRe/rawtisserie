@@ -40,6 +40,7 @@ import {
 } from '@rawtisserie/pipeline';
 import { Check, ChevronDown, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { DepthState } from '../api/depth.ts';
 import { type PhoneLayout, usePhoneLayout } from '../lib/useNarrow.ts';
 import { backendMeasures } from './autoTune.ts';
 import { toaster } from '../components/toaster.tsx';
@@ -187,6 +188,11 @@ interface Props {
    * (a library version). Without it, the backend measures the photo it has.
    */
   focusSource?: () => Promise<FocusMap | null>;
+  /**
+   * Where the photo's depth map stands (roadmap 4.23), when it can have one (a library
+   * version, whose backend has its depth source): masks offer a depth range then.
+   */
+  depth?: DepthState | 'idle' | null;
   /**
    * Export the version on the server (roadmap M6: admins, a library version), with its
    * saved history: offered in the export dialog when given.
@@ -339,6 +345,7 @@ export function DeveloperView({
   importedEdits = null,
   fast = null,
   focusSource,
+  depth,
   serverExport,
   actions,
   versions,
@@ -2485,6 +2492,7 @@ export function DeveloperView({
                   onAddLut={onAddLut}
                   onChooseExposure={onChooseExposure}
                   missingExposures={missingExposures}
+                  depth={depth}
                   onRenameLut={luts.rename}
                   onRemoveLut={onRemoveLut}
                   cropping={!!cropDraft}

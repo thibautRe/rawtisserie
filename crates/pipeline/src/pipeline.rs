@@ -1088,6 +1088,9 @@ impl Developer {
         let nothing = serde_json::json!({ "kind": "none" });
         let overlay = if overlays.mask.is_some() {
             let view = overlays.mask_view;
+            if view.part == MaskPart::Depth {
+                return Err("a depth view".into());
+            }
             if view.values {
                 let colors = mask::ValueColors::new();
                 let (mut json, table) = colors.gpu_json();
@@ -1100,6 +1103,7 @@ impl Developer {
                     MaskPart::Red => 3,
                     MaskPart::Green => 4,
                     MaskPart::Blue => 5,
+                    MaskPart::Depth => unreachable!("refused above"),
                 }
                 .into();
                 json
@@ -2081,6 +2085,10 @@ impl Developer {
     /// within `size`: where it (or one of its ranges alone) applies, in yellow, or the
     /// values a range measures on the instance's input, in its slider's colours.
     fn paint_mask_view(&mut self, params: &EditParams, id: &str, size: RenderSize, view: MaskView, img: &mut Rgba8) {
+        if view.part == MaskPart::Depth {
+            self.paint_depth_view(params, id, size, view.values, img);
+            return;
+        }
         if view.part == MaskPart::Mask && !view.values {
             if let Some(values) = self.mask_values(params, id, size) {
                 clipping::paint_mask(img, &values);
@@ -2098,6 +2106,7 @@ impl Developer {
                     let i = view.part as usize - MaskPart::Red as usize;
                     input.iter().map(|c| colors.channel(*c, i)).collect()
                 }
+                MaskPart::Depth => unreachable!("painted by paint_depth_view"),
             };
             clipping::paint_colors(img, &paint);
             return;
@@ -2116,6 +2125,37 @@ impl Developer {
         if alone.has_ranges() {
             let stage = MaskStage::new(&alone, false);
             clipping::paint_mask(img, &input.iter().map(|c| stage.eval(*c, 1.0)).collect::<Vec<_>>());
+        }
+    }
+
+    /// [`paint_mask_view`](Self::paint_mask_view) of the photo's depth: the map in its
+    /// colours (`values`), or where instance `id`'s depth range applies alone. Nothing
+    /// without a map (or, for where it applies, without a range).
+    fn paint_depth_view(&mut self, params: &EditParams, id: &str, size: RenderSize, values: bool, img: &mut Rgba8) {
+        let Some(map) = self.depth() else { return };
+        let range = params.modules.iter().find(|m| m.id == id).and_then(|m| m.mask.as_ref()?.depth);
+        if !values && range.is_none() {
+            return;
+        }
+        let plan = self.plan(params, size);
+        let transform = self.transform(params);
+        let (width, height) = plan.frame;
+        let frame = mask::raster_frame((self.photo.width, self.photo.height), plan.scale);
+        let bounds = geometry::source_bounds(frame, &transform, width, height, plan.padded);
+        let Some((at, depth)) = mask::depth_raster(&map, frame, bounds) else { return };
+        let plane = geometry::apply_plane_region(&depth, at, frame, &transform, width, height, plan.padded);
+        let (r, p) = (plan.region, plan.padded);
+        let inner = Region { x: r.x - p.x, y: r.y - p.y, ..r };
+        let plane = MaskPlane { id: String::new(), alpha: plane }.crop(p.width, inner).alpha;
+        if plane.len() != img.width * img.height {
+            return;
+        }
+        match range {
+            Some(range) if !values => {
+                let alpha: Vec<f32> = plane.iter().map(|d| depth::range_alpha(range, *d)).collect();
+                clipping::paint_mask(img, &alpha);
+            }
+            _ => clipping::paint_colors(img, &plane.iter().map(|d| depth::color(*d)).collect::<Vec<_>>()),
         }
     }
 

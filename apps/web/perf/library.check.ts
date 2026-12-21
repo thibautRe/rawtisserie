@@ -136,6 +136,8 @@ let flaky = new Set<string>();
 let zoomInfos: Record<string, ZoomInfo> = {};
 /** Focus maps the server measured (`/api/versions/:id/focus`), by version id. */
 let focusMaps: Record<string, FocusMap> = {};
+/** Depth maps the server gives (`/api/versions/:id/depth`), by version id; null: it can't make one. */
+let depthMaps: Record<string, Uint8Array | null> = {};
 /** Until it settles, a version's details (`/api/versions/:id`) aren't given. */
 let detailsHeld: Promise<void> | null = null;
 /** The account was deleted (`DELETE /api/account`): signed out from then on. */
@@ -292,6 +294,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   flaky = new Set();
   zoomInfos = {};
   focusMaps = {};
+  depthMaps = {};
   zoomHeld = null;
   detailsHeld = null;
   accountDeleted = false;
@@ -585,6 +588,13 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
           { value: null, count: 1 },
         ],
       });
+    const depthOf = /^\/api\/versions\/(v\d+)\/depth$/.exec(path)?.[1];
+    if (depthOf && depthOf in depthMaps) {
+      const map = depthMaps[depthOf];
+      return map
+        ? route.fulfill({ body: Buffer.from(map), contentType: 'application/octet-stream' })
+        : route.fulfill({ status: 204 });
+    }
     const focusOf = /^\/api\/versions\/(v\d+)\/focus$/.exec(path)?.[1];
     if (focusOf) return json({ map: focusMaps[focusOf] ?? null });
     const zoomed = /^\/api\/versions\/(v\d+)\/zoom$/.exec(path)?.[1];
@@ -2197,6 +2207,103 @@ test('a multiple exposure blends in a photo picked from the library (4.16)', { s
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await dialog.waitFor({ state: 'detached' });
 });
+
+/**
+ * A depth map of the golden RAW, as the server makes one (`photos/depth.ts`), from a
+ * made-up answer of the net: nearest on the left, farthest on the right.
+ */
+async function depthMapOfRaw(): Promise<Uint8Array> {
+  const { Developer, initPipeline } = await import('@rawtisserie/pipeline/node');
+  initPipeline();
+  const dev = new Developer(new Uint8Array(readFileSync(RAW)));
+  try {
+    const input = dev.depthInput();
+    const { width, height } = input;
+    input.free();
+    const nearness = Float32Array.from({ length: width * height }, (_, i) => width - (i % width));
+    return dev.depthMap(nearness, width, height);
+  } finally {
+    dev.free();
+  }
+}
+
+test(
+  "a mask's depth range reads the photo's depth map, asked of the server once needed (4.23)",
+  { skip: !existsSync(RAW) },
+  async () => {
+    await open('/');
+    originals = { p1: RAW };
+    depthMaps = { v1: await depthMapOfRaw() };
+    const asked: string[] = [];
+    page.on('request', (r) => {
+      const path = new URL(r.url()).pathname;
+      if (path.endsWith('/depth')) asked.push(path);
+    });
+    await page.goto(`${URL_}/versions/v1/develop`);
+    await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+    const control = (label: string) =>
+      page
+        .locator('[data-scope="switch"][data-part="root"]')
+        .filter({ has: page.locator(`input[aria-label="${label}"]`) })
+        .first()
+        .locator('[data-part="control"]');
+    await control('Exposure mask').click();
+    // Nothing reads it yet.
+    await page.waitForTimeout(1000);
+    assert.deepEqual(asked, []);
+
+    // The edited image's left and right thirds: their mean RGB.
+    const thirds = () =>
+      page.locator('canvas[data-image="edited"]').evaluate((c: HTMLCanvasElement) => {
+        const ctx = Object.assign(document.createElement('canvas'), { width: 60, height: 40 }).getContext('2d')!;
+        ctx.drawImage(c, 0, 0, 60, 40);
+        const d = ctx.getImageData(0, 0, 60, 40).data;
+        const mean = (x0: number, x1: number) => {
+          const sum = [0, 0, 0];
+          for (let y = 0; y < 40; y++)
+            for (let x = x0; x < x1; x++) for (let k = 0; k < 3; k++) sum[k]! += d[(y * 60 + x) * 4 + k]!;
+          return sum.map((v) => v / (40 * (x1 - x0)));
+        };
+        return { left: mean(0, 20), right: mean(40, 60) };
+      });
+    const settled = async (until: (t: Awaited<ReturnType<typeof thirds>>) => boolean) => {
+      for (let i = 0; i < 100; i++) {
+        const t = await thirds();
+        if (until(t)) return t;
+        await page.waitForTimeout(100);
+      }
+      return thirds();
+    };
+
+    // The photo's depth, shown: cream near (the left), dark blue far (the right).
+    await page.getByRole('button', { name: 'Show the image’s depth' }).click();
+    const sum = (rgb: number[]) => rgb[0]! + rgb[1]! + rgb[2]!;
+    // Bluer: blue's share of the pixel.
+    const blueness = (rgb: number[]) => rgb[2]! / sum(rgb);
+    const shown = await settled(({ left, right }) => sum(left) > sum(right) + 200);
+    const said = `near ${shown.left.map(Math.round)}, far ${shown.right.map(Math.round)}`;
+    assert.ok(shown.left[0]! > 200 && sum(shown.left) > sum(shown.right) + 200, said);
+    assert.ok(blueness(shown.right) > blueness(shown.left), said);
+    await page.getByRole('button', { name: 'Show the image’s depth' }).click();
+
+    // A range (the nearest quarter at first), shown where it applies: yellow on the left only.
+    await control('Select by depth').click();
+    await page.getByRole('button', { name: 'Show where the depth range applies' }).click();
+    const yellow = (rgb: number[]) => (rgb[0]! + rgb[1]!) / 2 - rgb[2]!;
+    const applies = await settled(({ left, right }) => yellow(left) > yellow(right) + 40);
+    assert.ok(
+      yellow(applies.left) > yellow(applies.right) + 40,
+      `yellow ${yellow(applies.left)} on the left, ${yellow(applies.right)} on the right`,
+    );
+    // Saved in the history; the map asked for once.
+    const saved = () => JSON.stringify(sent.filter((r) => r.path === '/api/versions/v1/history').map((r) => r.body));
+    for (let i = 0; i < 100 && !saved().includes('"depth":[0,0,0.25,0.4]'); i++) await page.waitForTimeout(100);
+    assert.ok(saved().includes('"depth":[0,0,0.25,0.4]'), saved());
+    assert.deepEqual([...new Set(asked)], ['/api/versions/v1/depth']);
+    assert.equal(asked.length, 1);
+    assert.equal(await page.getByText('Estimating the photo’s depth').count(), 0);
+  },
+);
 
 test("on a phone, the photo picker's filters open their presets", { skip: !existsSync(RAW) }, async () => {
   await open('/', PHONE);

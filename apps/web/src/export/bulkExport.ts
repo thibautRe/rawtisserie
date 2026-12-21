@@ -17,6 +17,7 @@ import {
 } from '@rawtisserie/pipeline';
 import { useSyncExternalStore } from 'react';
 import { ApiError, api } from '../api/client.ts';
+import { depthMap } from '../api/depth.ts';
 import { fetchDenoised, fetchOriginal, originalByHash, originalByHashAt } from '../api/originals.ts';
 import type { Photo, PhotoDetail } from '@rawtisserie/api';
 import { toaster } from '../components/toaster.tsx';
@@ -44,9 +45,16 @@ export interface ExportSource {
   recipe: (id: string) => Promise<EditParams | null>;
   luts: (id: string) => Promise<ArrayBuffer | null>;
   exposures: (sha256: string) => Promise<ArrayBuffer | null>;
+  /** A version's photo's depth map (masks' depth ranges), or null without one. */
+  depth: (versionId: string) => Promise<ArrayBuffer | null>;
 }
 
-export const OWN_EXPORT_SOURCE: ExportSource = { recipe: fetchRecipe, luts: lutTable, exposures: originalByHash };
+export const OWN_EXPORT_SOURCE: ExportSource = {
+  recipe: fetchRecipe,
+  luts: lutTable,
+  exposures: originalByHash,
+  depth: (id) => depthMap('/api', id),
+};
 
 /** A share's photos, read through its routes (`/api/shared/<key>`): the owner's current recipes. */
 export const sharedExportSource = (base: string): ExportSource => ({
@@ -56,6 +64,7 @@ export const sharedExportSource = (base: string): ExportSource => ({
   },
   luts: lutTableAt(base),
   exposures: originalByHashAt(base),
+  depth: (id) => depthMap(base, id),
 });
 
 export interface ExportRun {
@@ -314,6 +323,8 @@ async function exportAll(
             const kept = got.value.bytes;
             got.value.bytes = null;
             metadata = await backend.load(kept ?? (await download(photo.originalUrl, signal)));
+            // The photo's, which its versions share.
+            backend.setDepthSource(() => source.depth(photo.id));
           }
           // Pending auto-tunes are measured as the server's previews measure them.
           // Not rendered yet: what the server will start it with.

@@ -138,7 +138,7 @@ export const Region = z
   .refine(([x0, y0, x1, y1]) => x1 > x0 && y1 > y0, 'x1 > x0 and y1 > y0')
   .describe('[x0, y0, x1, y1] in fractions of the frame');
 
-export const MASK_PARTS = ['mask', 'luminance', 'saturation', 'hue', 'red', 'green', 'blue'] as const;
+export const MASK_PARTS = ['mask', 'luminance', 'saturation', 'hue', 'red', 'green', 'blue', 'depth'] as const;
 
 export const Show = z
   .object({
@@ -156,7 +156,8 @@ export const Show = z
     'Paint the mask over the photo, as the app does: where it applies in yellow; or with values, what a range ' +
       'measures on the module\'s input (the app\'s "show the module input"): luminance and each channel from black ' +
       "(−8 EV) to white or the channel's colour (+3 EV), saturation from grey (0) through rust (0.9) to red-orange " +
-      '(2 and above), hue in its own colour, fading to grey where there is none',
+      "(2 and above), hue in its own colour, fading to grey where there is none; depth (the photo's, not the " +
+      "module input's) from cream (nearest, 0) through rust (0.5) to dark blue (farthest, 1)",
   );
 
 export const Range = z

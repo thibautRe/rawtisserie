@@ -146,7 +146,7 @@ export function viewRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRenderer 
 
   const InspectOverlay = z.object({
     instance: z.string().max(100),
-    part: z.enum(['mask', 'luminance', 'saturation', 'hue', 'red', 'green', 'blue']),
+    part: z.enum(['mask', 'luminance', 'saturation', 'hue', 'red', 'green', 'blue', 'depth']),
     values: z.boolean(),
   });
   /**
@@ -199,7 +199,9 @@ export function viewRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRenderer 
     const { id } = Id.parse(request.params);
     const body = InspectView.parse(request.body);
     const current = await zoomSource(currentUser(request).id, id);
-    const source = body.step === undefined ? current : await atStep(current, id, body.step);
+    const at = body.step === undefined ? current : await atStep(current, id, body.step);
+    // Another step's recipe may read the depth map, and the depth view always does.
+    const source = await withDepth(zoom, at, body.overlay?.part === 'depth').catch(() => at);
     const region = body.region ?? null;
     const { rgba, width, height } = await zoom
       .view(source, body.size, region, body.overlay ?? null, clientGone(reply))

@@ -57,6 +57,7 @@ export class GatedBackend implements RenderBackend {
 
   setLutSource: RenderBackend['setLutSource'] = (source) => this.#backend.setLutSource(source);
   setExposureSource: RenderBackend['setExposureSource'] = (source) => this.#backend.setExposureSource(source);
+  setDepthSource: RenderBackend['setDepthSource'] = (source) => this.#backend.setDepthSource(source);
   hasExposure: RenderBackend['hasExposure'] = (sha256) => this.#backend.hasExposure(sha256);
   setDenoiseSource: RenderBackend['setDenoiseSource'] = (source) => this.#backend.setDenoiseSource(source);
   onDenoiseStatus: RenderBackend['onDenoiseStatus'] = (listener) => this.#backend.onDenoiseStatus(listener);

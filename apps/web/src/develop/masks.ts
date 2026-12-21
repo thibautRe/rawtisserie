@@ -151,6 +151,33 @@ function channel(name: string, color: string): RangeConfig {
   };
 }
 
+/**
+ * The depth range (roadmap 4.23, `Mask.depth`): how far from the camera, from the photo's
+ * depth map, 0 nearest … 1 farthest. Not one of the parametric tabs: it's measured on
+ * the photo, not on the module's input. Its track shows depth in the colours the depth
+ * view paints (`depth::COLORS`).
+ */
+export const DEPTH_RANGE: RangeConfig = {
+  label: 'Depth',
+  tab: 'Depth',
+  min: 0,
+  max: 1,
+  hardMin: 0,
+  hardMax: 1,
+  step: 0.01,
+  // The nearest quarter.
+  initial: [0, 0, 0.25, 0.4],
+  wrap: false,
+  format: (v) => `${Math.round(v * 100)} %`,
+  track: (min, max) =>
+    gradient(min, max, [
+      [0, '#fff0c0'],
+      [0.5, '#d0703a'],
+      [1, '#26304f'],
+    ]),
+  hint: 'Distance from the camera, as estimated for the photo: 0 % is its nearest part, 100 % its farthest',
+};
+
 /** Index of a range's handles: `a`, `b`, `c`, `d`. */
 export type Handle = 0 | 1 | 2 | 3;
 
@@ -374,6 +401,7 @@ export function maskSummary(mask: Mask): string {
   const n = mask.drawn.length;
   const parts = [
     n ? `${n} shape${n === 1 ? '' : 's'}` : null,
+    mask.depth ? 'depth' : null,
     ...RANGE_KEYS.filter((k) => mask[k]).map((k) => RANGES[k].label.toLowerCase()),
     mask.invert ? 'inverted' : null,
     mask.opacity < 1 ? `${Math.round(mask.opacity * 100)} %` : null,

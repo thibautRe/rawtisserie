@@ -83,8 +83,8 @@ export function registerMasks({ server, api, has, labelled, read }: ToolContext)
       {
         title: "Set a module's mask",
         description:
-          'Make a module instance apply only somewhere: its mask is the shapes (combined in order) times the ranges ' +
-          "measured on the module's input, feathered, inverted if asked, times opacity. Only the fields given change; " +
+          'Make a module instance apply only somewhere: its mask is the shapes (combined in order) times the depth ' +
+          "range times the ranges measured on the module's input, feathered, inverted if asked, times opacity. Only the fields given change; " +
           'shapes, if given, replace the shapes (keep one with {type: "existing"}); clear removes the mask. For a ' +
           "local edit, mask a new instance (newInstance) rather than the photo's own. A new history entry; answers " +
           'the photo rendered and the mask (yellow where it applies).',
@@ -104,6 +104,11 @@ export function registerMasks({ server, api, has, labelled, read }: ToolContext)
           red: Range.optional().describe('EV from middle grey'),
           green: Range.optional(),
           blue: Range.optional(),
+          depth: Range.optional().describe(
+            "Distance from the camera, from the photo's depth map: 0 its nearest part, 1 its farthest. Spatial, " +
+              'not measured on the module input; estimated the first time a photo needs it (seconds). See it with ' +
+              "view_photo's show (part depth, values). Not on multiple exposure",
+          ),
           feather: z
             .number()
             .min(0)
@@ -148,6 +153,8 @@ export function registerMasks({ server, api, has, labelled, read }: ToolContext)
             const resolved = resolveInstance(recipe, module, newInstance);
             const { kind, instanceId } = resolved;
             if (!MASKABLE_KINDS.includes(kind)) throw new ApiError(400, `${MODULE_TITLES[kind]} can't be masked`);
+            if (fields.depth && kind === 'multipleExposure')
+              throw new ApiError(400, "Multiple exposure's mask is made on the sensor, of this photo alone: no depth");
             if (fields.source && !SOURCE_MASK_KINDS.includes(kind))
               throw new ApiError(400, `Only glow and diffuse can mask their source, not ${MODULE_TITLES[kind]}`);
             masked = instanceId;

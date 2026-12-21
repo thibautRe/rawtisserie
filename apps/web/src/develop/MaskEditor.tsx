@@ -33,7 +33,9 @@ import {
 } from '@rawtisserie/pipeline';
 import { Contrast, Eye, Layers, Pipette, ScanEye, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
+import type { DepthState } from '../api/depth.ts';
 import {
+  DEPTH_RANGE,
   type Handle,
   RANGES,
   RANGE_KEYS,
@@ -166,7 +168,8 @@ function RangeSlider({
   onView: (view: 'selection' | 'values' | null) => void;
   /** Clicks on the image pick this range from it. */
   picking: boolean;
-  onPicking: (on: boolean) => void;
+  /** Turn picking on or off; without it, the range isn't picked from the image. */
+  onPicking: ((on: boolean) => void) | null;
   onChange: (r: MaskRange | null) => void;
   onCommit: (r: MaskRange | null) => void;
 }) {
@@ -277,21 +280,23 @@ function RangeSlider({
           <Text textStyle="2xs" color="fg.muted" fontFamily="numeric" fontVariantNumeric="tabular-nums" mr="1">
             {value ? `${c.format(value[1])} … ${c.format(value[2])}` : 'All'}
           </Text>
-          <IconButton
-            size="2xs"
-            variant={picking ? 'solid' : 'ghost'}
-            colorPalette={picking ? 'orange' : 'gray'}
-            aria-pressed={picking}
-            aria-label={`Pick the ${c.label.toLowerCase()} from the image`}
-            title={
-              picking
-                ? 'Click or drag over the image to pick; Shift widens the range (Esc to stop)'
-                : `Pick the ${c.label.toLowerCase()} from the image: click or drag over it`
-            }
-            onClick={() => onPicking(!picking)}
-          >
-            <Pipette />
-          </IconButton>
+          {onPicking && (
+            <IconButton
+              size="2xs"
+              variant={picking ? 'solid' : 'ghost'}
+              colorPalette={picking ? 'orange' : 'gray'}
+              aria-pressed={picking}
+              aria-label={`Pick the ${c.label.toLowerCase()} from the image`}
+              title={
+                picking
+                  ? 'Click or drag over the image to pick; Shift widens the range (Esc to stop)'
+                  : `Pick the ${c.label.toLowerCase()} from the image: click or drag over it`
+              }
+              onClick={() => onPicking(!picking)}
+            >
+              <Pipette />
+            </IconButton>
+          )}
           {value && (
             <IconButton
               size="2xs"
@@ -311,7 +316,11 @@ function RangeSlider({
             colorPalette={view === 'values' ? 'orange' : 'gray'}
             aria-pressed={view === 'values'}
             aria-label={`Show the image’s ${c.label.toLowerCase()}`}
-            title={`Show the module’s input as ${c.label.toLowerCase()}, in the colours of this track`}
+            title={
+              c === DEPTH_RANGE
+                ? 'Show the photo’s depth, in the colours of this track'
+                : `Show the module’s input as ${c.label.toLowerCase()}, in the colours of this track`
+            }
             onClick={() => onView(view === 'values' ? null : 'values')}
           >
             <Eye />
@@ -404,9 +413,21 @@ interface Props {
   onCommit: (p: EditParams, label?: string) => void;
   onUi: (patch: Partial<ShapeUi>) => void;
   /** Ranges as they were when switched off (kept by the panel, not in the recipe). */
-  remembered: Partial<Record<RangeKey, MaskRange>>;
-  onRemember: (key: RangeKey, range: MaskRange) => void;
+  remembered: Partial<Record<RangeKey | 'depth', MaskRange>>;
+  onRemember: (key: RangeKey | 'depth', range: MaskRange) => void;
+  /**
+   * Where the photo's depth map stands (`idle`: not asked for yet), when it can have one:
+   * the depth range is offered then.
+   */
+  depth: DepthState | 'idle' | null;
 }
+
+/** What the depth range's map is doing, when it's not simply there. */
+const DEPTH_NOTES: Partial<Record<DepthState, string>> = {
+  loading: 'Estimating the photo’s depth… (seconds, the first time)',
+  unavailable: 'This server can’t estimate depth: the range selects everything.',
+  failed: 'The photo’s depth couldn’t be estimated: it’s asked again with the next change.',
+};
 
 /** A group's header, as colour balance's (Saturation, Brilliance). */
 function GroupTitle({ children, hint, first }: { children: string; hint: string; first?: boolean }) {
@@ -447,6 +468,7 @@ export function MaskEditor({
   onUi,
   remembered,
   onRemember,
+  depth,
 }: Props) {
   const editing = isEditing(ui, 'mask', id);
   const sel = editing && ui.selected !== null && ui.selected < mask.drawn.length ? ui.selected : null;
@@ -454,6 +476,7 @@ export function MaskEditor({
   const picking = ui.pick?.kind === 'maskRange' && ui.pick.id === id ? ui.pick.key : null;
   const show = (view: MaskView | null) => onUi({ maskOverlay: view && { id, ...view } });
   const hasRanges = RANGE_KEYS.some((k) => mask[k]);
+  const depthNote = depth && depth !== 'idle' && (mask.depth || overlay?.part === 'depth') ? DEPTH_NOTES[depth] : null;
   // The range tab shown: the first range in use when the editor opens.
   const [rangeTab, setRangeTab] = useState<RangeKey>(() => RANGE_KEYS.find((k) => mask[k]) ?? 'luminance');
   /**
@@ -767,6 +790,34 @@ export function MaskEditor({
             ))}
           </Stack>
         )}
+        {depth && (
+          <>
+            <GroupTitle hint="Where the module applies by distance from the camera, from the photo's depth (estimated once per photo)">
+              Depth
+            </GroupTitle>
+            <RangeSlider
+              config={DEPTH_RANGE}
+              value={mask.depth}
+              restore={remembered.depth}
+              view={overlay?.part === 'depth' ? (overlay.values ? 'values' : 'selection') : null}
+              onView={(v) => show(v && { part: 'depth', values: v === 'values' })}
+              picking={false}
+              onPicking={null}
+              onChange={(r) => onChange(edit({ depth: r }))}
+              onCommit={(r) => {
+                const was = params().modules.find((m) => m.id === id)?.mask?.depth;
+                if (!r && was) onRemember('depth', was);
+                if (!r && overlay?.part === 'depth' && !overlay.values) show(null);
+                onCommit(edit({ depth: r }));
+              }}
+            />
+            {depthNote && (
+              <Text textStyle="2xs" color="fg.muted">
+                {depthNote}
+              </Text>
+            )}
+          </>
+        )}
         <GroupTitle hint="Where the module applies by the image's own values: luminance, saturation, hue and channels">
           Parametric
         </GroupTitle>
@@ -810,7 +861,7 @@ export function MaskEditor({
             view={overlay?.part === key ? (overlay.values ? 'values' : 'selection') : null}
             onView={(v) => show(v && { part: key, values: v === 'values' })}
             picking={picking === key}
-            onPicking={(on) => onUi({ pick: on ? { kind: 'maskRange', id, key } : null })}
+            onPicking={(on: boolean) => onUi({ pick: on ? { kind: 'maskRange', id, key } : null })}
             onChange={(r) => onChange(edit({ [key]: r }))}
             onCommit={(r) => {
               // Switched off: remember it, to bring it back when switched on.
@@ -823,7 +874,7 @@ export function MaskEditor({
           />
         ))}
         {/* Nothing to refine without shapes or ranges (an inverted one stays reachable). */}
-        {(mask.drawn.length > 0 || hasRanges || mask.invert) && (
+        {(mask.drawn.length > 0 || hasRanges || !!mask.depth || mask.invert) && (
           <>
             <GroupTitle hint="The mask's edge and which side of it the module applies to, shapes and ranges together">
               Refine

@@ -383,7 +383,7 @@ export interface InstanceView {
   /** The mask editor is open (when the instance has a mask): folded until opened, or a mask is added. */
   maskOpen: boolean;
   /** Mask ranges as they were when switched off, to bring back when switched on. */
-  maskRanges: Partial<Record<RangeKey, MaskRange>>;
+  maskRanges: Partial<Record<RangeKey | 'depth', MaskRange>>;
   /**
    * Folded or unfolded by hand; null: as by default (folded when off and unchanged, or
    * a kind whose settings rarely matter, as Lens correction).

@@ -9,6 +9,7 @@
  * `usePanel()`.
  */
 import type { ComponentType } from 'react';
+import type { DepthState } from '../../api/depth.ts';
 import { createContext, useContext, useRef } from 'react';
 import type {
   EditParams,
@@ -120,6 +121,11 @@ export interface ModulePanelProps {
   onChooseExposure: (current: PhotoRef | null) => Promise<PhotoRef | null>;
   /** The other photos recipes refer to that can't be had, by SHA-256. */
   missingExposures: ReadonlySet<string>;
+  /**
+   * Where the photo's depth map stands (roadmap 4.23; `idle`: not asked for yet), when it
+   * can have one (a library version): masks offer a depth range then.
+   */
+  depth?: DepthState | 'idle' | null;
   /**
    * Only this instance (the kind, for its future one), showing these views (tabs): the
    * spotlight's (roadmap 2.6).

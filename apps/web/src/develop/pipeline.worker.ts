@@ -763,6 +763,17 @@ async function handle(msg: WorkerRequest) {
       post({ type: 'lutLoaded', id: msg.id });
       return;
     }
+    if (msg.type === 'depth') {
+      try {
+        developer?.loadDepth(new Uint8Array(msg.bytes));
+      } catch (err) {
+        rethrowTrap(err);
+        // Damaged: depth ranges select everything, as without one.
+        console.warn('A depth map was refused', err);
+      }
+      post({ type: 'done', id: msg.id });
+      return;
+    }
     if (msg.type === 'exposure') {
       exposureBytes.set(msg.sha256, new Uint8Array(msg.bytes));
       // Sent again (its high-res file after its fast copy, roadmap 10.4): decoded again.
