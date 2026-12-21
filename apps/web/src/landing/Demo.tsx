@@ -164,7 +164,7 @@ export function Demo() {
   const [tab, setTab] = useState('light');
 
   useEffect(() => {
-    const b = new LocalRenderBackend();
+    const b = LocalRenderBackend.create();
     setBackend(b);
     return () => b.dispose();
   }, []);

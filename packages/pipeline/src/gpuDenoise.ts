@@ -273,7 +273,11 @@ export class GpuDenoiser {
     this.pipeline = pipeline!;
     this.pipeline3 = pipeline3!;
     this.empty = device.createBuffer({ size: 16, usage: USAGE.STORAGE });
-    void device.lost.then(() => {
+  }
+
+  /** Marks it unusable once its device is lost. */
+  private watchDevice() {
+    void this.device.lost.then(() => {
       this.usable = false;
     });
   }
@@ -302,7 +306,9 @@ export class GpuDenoiser {
         device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } }),
       ),
     );
-    return new GpuDenoiser(device, pipelines);
+    const denoiser = new GpuDenoiser(device, pipelines);
+    denoiser.watchDevice();
+    return denoiser;
   }
 
   /** The model to run (`DenoiseRunner.gpu` and `.weights`), under its id. */

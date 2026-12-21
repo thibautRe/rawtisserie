@@ -56,7 +56,8 @@ type Opened = { file: Blob };
  */
 export class LocalRenderBackend implements RenderBackend {
   /** The pipeline worker, once it said it's alive (and, after a crash, reopened the photo). */
-  private worker: Promise<Worker>;
+  /** Set by `create`, which starts it. */
+  private worker!: Promise<Worker>;
   /** The worker whose answers count: another one's (crashed) are dropped. */
   private current: Worker | null = null;
   private readonly pool: boolean;
@@ -87,15 +88,21 @@ export class LocalRenderBackend implements RenderBackend {
   private denoiseStatus: DenoiseStatus | null = null;
   private sampleListeners = new Set<(sample: PixelSample | null, pins: (PixelSample | null)[]) => void>();
 
-  /**
-   * Without `pool`, renders run on the pipeline worker alone (exports, several at once).
-   * Without `recover`, a crash only fails what's in flight, and every call after it
-   * (library exports start another backend instead: nothing kept to open again).
-   */
-  constructor({ pool = true, recover = true }: { pool?: boolean; recover?: boolean } = {}) {
+  private constructor({ pool = true, recover = true }: { pool?: boolean; recover?: boolean }) {
     this.pool = pool;
     this.recover = recover;
-    this.worker = this.start();
+  }
+
+  /**
+   * A backend, its worker starting at once. Without `pool`, renders run on the pipeline
+   * worker alone (exports, several at once). Without `recover`, a crash only fails what's
+   * in flight, and every call after it (library exports start another backend instead:
+   * nothing kept to open again).
+   */
+  static create(options: { pool?: boolean; recover?: boolean } = {}): LocalRenderBackend {
+    const backend = new LocalRenderBackend(options);
+    backend.worker = backend.start();
+    return backend;
   }
 
   private start(): Promise<Worker> {

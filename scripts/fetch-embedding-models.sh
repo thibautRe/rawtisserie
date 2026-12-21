@@ -15,7 +15,7 @@ rev=dedd1e35000301332db9d8d769b3c0f9d5af72ad
 
 while read -r sha file; do
   name=$(basename "$file")
-  if [ ! -f "$dir/$name" ]; then
+  if [[ ! -f "$dir/$name" ]]; then
     echo "fetching $name"
     curl -fsSL --proto '=https' --retry 3 -o "$dir/$name.part" "$repo/$rev/$file"
     mv "$dir/$name.part" "$dir/$name"

@@ -47,7 +47,8 @@ export function shareable(shared: Shared): Shared {
 export function mergeTags(base: readonly string[], here: readonly string[], sent: readonly string[]): string[] {
   const removed = new Set(base.filter((t) => !sent.includes(t)));
   const added = sent.filter((t) => !base.includes(t));
-  return [...new Set([...here.filter((t) => !removed.has(t)), ...added])].sort();
+  // By UTF-16 code units, as versions keep them (not by locale).
+  return [...new Set([...here.filter((t) => !removed.has(t)), ...added])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /**

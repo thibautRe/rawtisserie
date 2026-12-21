@@ -21,7 +21,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type Sharp from 'sharp';
 import {
@@ -38,7 +38,11 @@ import { VERSIONS } from '../src/landing/showcase.ts';
 
 // sharp is the server's (hoisted to the root's node_modules).
 const sharp = createRequire(import.meta.url)('sharp') as typeof Sharp;
-const out = process.argv[2] ?? fileURLToPath(new URL('../src/landing/modules/', import.meta.url));
+const repository = fileURLToPath(new URL('../../../', import.meta.url));
+const out = resolve(process.argv[2] ?? fileURLToPath(new URL('../src/landing/modules/', import.meta.url)));
+// Files are written under it: keep them in the repository.
+if (relative(repository, out).startsWith('..') || isAbsolute(relative(repository, out)))
+  throw new Error(`${out} isn't in the repository (${repository})`);
 // As the server's (`DENOISE_MODELS_DIR`), `models/denoise` by default (`scripts/fetch-denoise-models.sh`).
 const models = process.env.DENOISE_MODELS_DIR ?? fileURLToPath(new URL('../../../models/denoise/', import.meta.url));
 const cache = join(tmpdir(), 'rawtisserie-landing-originals');

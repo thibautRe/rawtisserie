@@ -149,7 +149,7 @@ export function useEditPreview(photo: PhotoDetail | undefined, width: number, he
       if (s.loading?.photoId !== detail.photoId) {
         s.backend?.dispose();
         clearCache();
-        s.backend = new LocalRenderBackend();
+        s.backend = LocalRenderBackend.create();
         s.backend.setExposureSource(originalByHash);
         // The photo's (its versions share it), for masks' depth ranges.
         const versionId = detail.id;

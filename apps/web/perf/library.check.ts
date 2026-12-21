@@ -138,6 +138,8 @@ let zoomInfos: Record<string, ZoomInfo> = {};
 let focusMaps: Record<string, FocusMap> = {};
 /** Depth maps the server gives (`/api/versions/:id/depth`), by version id; null: it can't make one. */
 let depthMaps: Record<string, Uint8Array | null> = {};
+/** How many of the next depth map requests fail with a server error. */
+let depthFailures = 0;
 /** Until it settles, a version's details (`/api/versions/:id`) aren't given. */
 let detailsHeld: Promise<void> | null = null;
 /** The account was deleted (`DELETE /api/account`): signed out from then on. */
@@ -295,6 +297,7 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
   zoomInfos = {};
   focusMaps = {};
   depthMaps = {};
+  depthFailures = 0;
   zoomHeld = null;
   detailsHeld = null;
   accountDeleted = false;
@@ -589,6 +592,10 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
         ],
       });
     const depthOf = /^\/api\/versions\/(v\d+)\/depth$/.exec(path)?.[1];
+    if (depthOf && depthFailures > 0) {
+      depthFailures--;
+      return route.fulfill({ status: 500, json: { error: 'failed' } });
+    }
     if (depthOf && depthOf in depthMaps) {
       const map = depthMaps[depthOf];
       return map
@@ -686,12 +693,13 @@ async function open(path: string, viewport = { width: 1600, height: 1000 }) {
       });
     }
     // By hash (multiple exposure): photo `pN`'s is N padded with zeros.
-    const byHash = /^\/api\/originals\/0*(\d+)$/.exec(path)?.[1];
+    // Linear (`0*(\d+)` backtracks): the hash's digits, then its leading zeros dropped.
+    const byHash = /^\/api\/originals\/(\d+)$/.exec(path)?.[1]?.replace(/^0+(?=\d)/, '');
     if (byHash && originals[`p${byHash}`]) return route.fulfill({ path: originals[`p${byHash}`] });
     const fastCopy = /^\/api\/photos\/(p\d+)\/fast$/.exec(path)?.[1];
     if (fastCopy && fastCopies[fastCopy])
       return route.fulfill({ body: Buffer.from(fastCopies[fastCopy]), contentType: 'application/octet-stream' });
-    const fastByHash = /^\/api\/originals\/0*(\d+)\/fast$/.exec(path)?.[1];
+    const fastByHash = /^\/api\/originals\/(\d+)\/fast$/.exec(path)?.[1]?.replace(/^0+(?=\d)/, '');
     if (fastByHash && fastCopies[`p${fastByHash}`])
       return route.fulfill({
         body: Buffer.from(fastCopies[`p${fastByHash}`]!),
@@ -2304,6 +2312,34 @@ test(
     assert.equal(await page.getByText('Estimating the photo’s depth').count(), 0);
   },
 );
+
+test('a depth map that failed is asked for again with Retry (4.23)', { skip: !existsSync(RAW) }, async () => {
+  await open('/');
+  originals = { p1: RAW };
+  depthMaps = { v1: await depthMapOfRaw() };
+  depthFailures = 1;
+  let asked = 0;
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/versions/v1/depth') asked++;
+  });
+  await page.goto(`${URL_}/versions/v1/develop`);
+  await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
+  const control = (label: string) =>
+    page
+      .locator('[data-scope="switch"][data-part="root"]')
+      .filter({ has: page.locator(`input[aria-label="${label}"]`) })
+      .first()
+      .locator('[data-part="control"]');
+  await control('Exposure mask').click();
+  await control('Select by depth').click();
+  const note = page.getByText('Cannot estimate depth');
+  await note.waitFor();
+  assert.equal(asked, 1);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await note.waitFor({ state: 'detached' });
+  assert.equal(asked, 2);
+  assert.equal(await page.getByText('Estimating depth…').count(), 0);
+});
 
 test("on a phone, the photo picker's filters open their presets", { skip: !existsSync(RAW) }, async () => {
   await open('/', PHONE);

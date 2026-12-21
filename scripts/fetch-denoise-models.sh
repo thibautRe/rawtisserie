@@ -16,7 +16,7 @@ repo=https://raw.githubusercontent.com/aurelienpierreeng/ansel-denoise
 
 while read -r sha rev id; do
   case "$id" in *"$only"*) ;; *) continue ;; esac
-  if [ ! -f "$dir/$id.anselnn" ]; then
+  if [[ ! -f "$dir/$id.anselnn" ]]; then
     echo "fetching $id"
     curl -fsSL --proto '=https' --retry 3 -o "$dir/$id.anselnn.part" "$repo/$rev/models/$id.anselnn"
     mv "$dir/$id.anselnn.part" "$dir/$id.anselnn"

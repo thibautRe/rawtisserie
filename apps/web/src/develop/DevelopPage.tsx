@@ -64,7 +64,7 @@ import { SAMPLES, type Sample } from '../landing/samples.ts';
 function useLocalBackend(exposures: ExposureSource, luts: (id: string) => Promise<ArrayBuffer | null> = lutTable) {
   const [backend, setBackend] = useState<LocalRenderBackend | null>(null);
   useEffect(() => {
-    const b = new LocalRenderBackend();
+    const b = LocalRenderBackend.create();
     b.setLutSource(luts);
     b.setExposureSource(exposures);
     setBackend(b);
@@ -755,6 +755,7 @@ function LibraryDeveloper({ id }: { id: string }) {
         fast={fast}
         // Measured on the server from the original, whatever file is open here.
         depth={photo ? (depthState ?? 'idle') : null}
+        onRetryDepth={versionId ? () => void depthMap(scope.api, versionId) : undefined}
         focusSource={
           photo ? () => api.get<VersionFocus>(`${scope.api}/versions/${photo.id}/focus`).then((r) => r.map) : undefined
         }

@@ -11,7 +11,7 @@ mkdir -p nn/fixtures/ms
 repo=https://raw.githubusercontent.com/aurelienpierreeng/ansel-denoise
 
 while read -r sha rev path name; do
-  if [ ! -f "nn/$name" ]; then
+  if [[ ! -f "nn/$name" ]]; then
     echo "fetching $name"
     curl -fL --proto '=https' --retry 3 -o "nn/$name.part" "$repo/$rev/$path"
     mv "nn/$name.part" "nn/$name"

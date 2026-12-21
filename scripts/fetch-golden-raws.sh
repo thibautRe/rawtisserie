@@ -7,8 +7,8 @@ cd "$(dirname "$0")/../crates/pipeline/tests/golden"
 mkdir -p raws
 
 grep -v '^#' raws.txt | while read -r sha name url; do
-  [ -n "$sha" ] || continue
-  if [ ! -f "raws/$name" ]; then
+  [[ -n "$sha" ]] || continue
+  if [[ ! -f "raws/$name" ]]; then
     echo "fetching $name"
     curl -fL --proto '=https' --retry 3 -o "raws/$name.part" "$url"
     mv "raws/$name.part" "raws/$name"

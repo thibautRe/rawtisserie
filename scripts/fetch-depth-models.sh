@@ -12,7 +12,7 @@ mkdir -p "$dir"
 release=https://github.com/thibautRe/rawtisserie/releases/download/depth-models-v1
 
 while read -r sha name; do
-  if [ ! -f "$dir/$name" ]; then
+  if [[ ! -f "$dir/$name" ]]; then
     echo "fetching $name"
     curl -fsSL --proto '=https' --retry 3 -o "$dir/$name.part" "$release/$name"
     mv "$dir/$name.part" "$dir/$name"

@@ -229,9 +229,6 @@ export class GpuDiffuser {
 
   private constructor(device: GPUDevice, pipelines: GPUComputePipeline[]) {
     this.device = device;
-    void device.lost.then(() => {
-      this.usable = false;
-    });
     [this.decomposeV, this.decomposeH, this.band] = pipelines as [
       GPUComputePipeline,
       GPUComputePipeline,
@@ -264,7 +261,12 @@ export class GpuDiffuser {
         device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } }),
       ),
     );
-    return new GpuDiffuser(device, pipelines);
+    const diffuser = new GpuDiffuser(device, pipelines);
+    // Unusable once the device is lost.
+    void device.lost.then(() => {
+      diffuser.usable = false;
+    });
+    return diffuser;
   }
 
   /** What the GPU is, for diagnostics. */

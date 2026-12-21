@@ -266,7 +266,7 @@ async function exportAll(
    * (roadmap 3.12); `original` is the URL of the RAW file it has.
    */
   const newBackend = (original: () => string | null) => {
-    const b = new LocalRenderBackend({ pool: false, recover: false });
+    const b = LocalRenderBackend.create({ pool: false, recover: false });
     b.setLutSource(source.luts);
     b.setExposureSource(source.exposures);
     b.setDenoiseSource({
