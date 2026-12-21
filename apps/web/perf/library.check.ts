@@ -3184,8 +3184,9 @@ test('collections: a tree in the filters, newest first, picked with those under 
   await page.waitForURL((u) => u.searchParams.getAll('collection').includes('none'));
   // A search finds one under a folded parent.
   await page.getByLabel('Find a collection').fill('11-10');
+  // The rows follow the box deferred: c1110 was already shown, Japan goes once they do.
+  await row('cjapan').waitFor({ state: 'detached' });
   await row('c1110').waitFor();
-  assert.equal(await row('cjapan').count(), 0);
   await page.getByLabel('Find a collection').press('Escape');
 
   // Renamed from its menu.
