@@ -13,7 +13,7 @@ then built on it in milestones that each ship something usable.
 ```
 M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-driven editing (1.0), 2.8 GPU display
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
-                 ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.22 mask overhaul, then 4.23 smart masks
+                 ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.22 mask overhaul, then 4.23 smart masks (depth done)
                  ├─▶ M5 Compare ............ developer done; the library later
                  └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands, 8.24 partial copies, 8.25 a desktop app
 M6 Cloud processing ── independent; exports on the server (admins) done; step 1 (native renderer) useful on its own
@@ -554,7 +554,29 @@ on the GPU's `measureMask`); the migration of every stored mask, preset and styl
 (`Mask` in both languages, `normalizeModulePreset`/`normalizeStyle`), the shapes' refs
 (`maskShapeRefs`/`shape_refs`), the MCP `set_mask` tool and its masks in the frame.
 
-### 4.23 Smart masks: subject, sky, depth (XL, after 4.22)
+### 4.23 Smart masks: subject, sky, depth (XL, after 4.22) — depth done
+
+> **Depth done** 2026-12-21, before 4.22 (a range of the mask, beside the others, rather
+> than a part of 4.22's list: it moves there with the rest). Model: Distill-Any-Depth
+> Small (MIT, 25M parameters, ~99 MB in fp32 ONNX), at 770 px on the photo's short side,
+> chosen after comparing it with Depth Anything 3 and the other Distill-Any-Depth sizes
+> on quality, size and speed (about 2.5 s a photo on the VPS's CPU). It runs on the server (onnxruntime-node, as
+> 8.16's embeddings: `apps/server/src/depth/`), on what the zoom worker renders of the
+> photo upright with the default recipe (`Developer::depth_input`); the map is a property
+> of the capture, in the sensor frame (`depth.rs`: 10 bits normalised between the 1st
+> and 99th percentiles, far = 1, left-predicted and deflated: 200–460 KB), stored at
+> `depth/<storage key>.rtdepth` and estimated once, when a recipe or a view first needs
+> it (`photos/depth.ts`; `photos.depth_version`, `DEPTH_VERSION`, `DEPTH_MODEL`). The
+> mask's `depth` range is spatial: in the drawn part's raster (`ops/mask.rs`, keyed by
+> the map's fingerprint), multiplying the shapes, or alone; never on multiple exposure.
+> Every renderer loads the map when its recipe uses depth (`usesDepth`): the developer,
+> library previews and exports (`setDepthSource`, `/api/versions/:id/depth`), the
+> server's render, zoom and export workers (`RenderSource.depth`). The mask editor shows
+> the map in its colours or where the range applies (CPU-painted: the GPU refuses depth
+> views); agents set it with `set_mask` and see it with `view_photo`'s `show`. Not done:
+> running the net in the browser (WebGPU, as raw denoise: the public `/develop` and
+> photos without a server have no depth meanwhile), refining the map to the image's
+> edges beyond the edge-aware feather, picking a range from the image.
 
 Masks made by neural nets, as parts of 4.22's list: the subject (a person, an animal),
 the sky, depth (near to far, a range of it), later people's parts (skin, hair, eyes)

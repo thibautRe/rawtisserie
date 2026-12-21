@@ -214,6 +214,9 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
   of luminance, saturation, hue or a channel (picked from the image with a click or a
   rectangle), another module's mask, feathering that follows edges, opacity and blend
   modes.
+- Masks by depth: a range of the photo's distance from the camera, from near to far, to
+  darken a background or warm a foreground. The depth is estimated by a neural network on
+  the server the first time a mask asks for it (a few seconds), then kept with the photo.
 - Glow and diffuse can mask their source instead: the light (or what diffuses) comes from
   the masked part only and spreads past its edge, for bloom and halos around a subject.
 

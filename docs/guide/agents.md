@@ -126,6 +126,8 @@ instance and masks it, as you would in the developer.
   input, as "Show the module input" lets you see it. It can look at those views, or
   measure areas it names (the face, the wall behind it) to find the values that tell
   them apart.
+- It can mask by depth (near to far: a background, a foreground), looking at the photo's
+  depth map first, as the mask editor's view of it shows it.
 - Edge-aware feathering makes a rough shape follow the subject's edges, and a mask can
   reuse another instance's mask, inverted or not, as the developer's can.
 - After each change it sees the photo rendered and the mask in yellow, and corrects it.

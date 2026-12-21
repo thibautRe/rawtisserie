@@ -699,6 +699,18 @@ documentation site) are in docs/guide/.
   with the recipe's `SensorMapping` (`focusView`, `useFocusView`). The overlay's opacity
   curve is in `focusOverlay.ts` and `examples/focus.rs`, which draws it over photos:
   look at them after changing the measure.
+- Depth maps (roadmap 4.23): a mask's `depth` range (both languages) reads the photo's
+  depth map, a property of the capture in the sensor frame (`depth.rs`, `RTDEPTH1`),
+  estimated by Distill-Any-Depth Small on the server (`apps/server/src/depth/`, models in
+  `models/depth`, `scripts/fetch-depth-models.sh`) from what the zoom worker renders
+  (`Developer::depth_input`, then `depth_from_nearness`), once, when a recipe or a view
+  first needs it (`photos/depth.ts`: `withDepth`, `depth/<storage key>.rtdepth`). It's
+  spatial, in the drawn part's raster keyed by the map's fingerprint (`Drawn::with_map`):
+  a renderer without the map renders depth ranges as selecting everything. Every renderer
+  that may render a recipe using it (`usesDepth`) gets it: the developer, library previews
+  and exports (`setDepthSource`), the server's workers (`RenderSource.depth`). A new
+  model or a change to the measure is a new `DEPTH_MODEL`/`DEPTH_VERSION`, with maps made
+  again; never on multiple exposure (its mask is on the other photo's frame).
 - Fast mode (roadmap 10.4): a RAW file's fast copy (`fast.rs`, `RTFAST1`, a few MB: the
   mosaic binned by `fast::block`, 10 bits, predicted and deflated, with a `PhotoHeader` of
   what decoding read) opens at the original's size (`Source::Fast`: each photosite reads
