@@ -246,6 +246,7 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
         onCommit={(p, label) => latest.current.onCommit(p, label)}
         onUi={(patch) => latest.current.onShapeUi(patch)}
         depth={kind === 'multipleExposure' ? null : depth}
+        onRetryDepth={() => latest.current.onRetryDepth?.()}
         remembered={view.maskRanges}
         onRemember={(key, range) =>
           setViews((v) => {

@@ -193,6 +193,8 @@ interface Props {
    * version, whose backend has its depth source): masks offer a depth range then.
    */
   depth?: DepthState | 'idle' | null;
+  /** Ask for the depth map again, after it failed. */
+  onRetryDepth?: () => void;
   /**
    * Export the version on the server (roadmap M6: admins, a library version), with its
    * saved history: offered in the export dialog when given.
@@ -346,6 +348,7 @@ export function DeveloperView({
   fast = null,
   focusSource,
   depth,
+  onRetryDepth,
   serverExport,
   actions,
   versions,
@@ -468,6 +471,9 @@ export function DeveloperView({
   // Fast mode (roadmap 10.4): the photo underneath changes when the high-res file comes
   // in. Everything rendered renders again (`fastShown` in the jobs).
   const fastShown = fast?.shown ?? false;
+  // Once the depth map arrives after a render went without it (it failed, then was
+  // asked again), everything rendered renders again (`depthReady` in the jobs).
+  const depthReady = depth === 'ready';
   const measureFocus = useStableCallback(() => (focusSource ? focusSource() : backend.focusMap()));
   // Raw denoise needs the high-res file (`needsHighRes`).
   const highRes = useStableCallback(() => void fast?.highRes().catch(() => {}));
@@ -728,11 +734,12 @@ export function DeveloperView({
       toneRange: comparing || framing ? null : rangeOverlay,
     };
     return { params: fitEffective, width, height, scale, overlays, scope: scopeRequest };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `displaySpace`: render again once denoised or high-res, or for another space.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `depthReady`, `displaySpace`: render again once denoised, high-res or with depth, or for another space.
   }, [
     displaySpace,
     denoisedRenders,
     fastShown,
+    depthReady,
     fitEffective,
     pane.width,
     pane.height,
@@ -813,8 +820,19 @@ export function DeveloperView({
         },
         compare: true,
       },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `displaySpace`: render again once denoised or high-res, or for another space.
-    [compareParams, job.width, job.height, clipping, dpr, denoisedRenders, fastShown, comparedOverlays, displaySpace],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `depthReady`, `displaySpace`: render again once denoised, high-res or with depth, or for another space.
+    [
+      compareParams,
+      job.width,
+      job.height,
+      clipping,
+      dpr,
+      denoisedRenders,
+      fastShown,
+      depthReady,
+      comparedOverlays,
+      displaySpace,
+    ],
   );
   const { frame: compareFrame, pending: comparePending } = useRenderLoop(renderer, compareJob, (f) =>
     drawBitmap(compareCanvas.current, f.image, f.space),
@@ -860,7 +878,7 @@ export function DeveloperView({
     dpr,
   };
   const layout = zoomLayout.current;
-  /* eslint-disable react-hooks/exhaustive-deps -- by layout's value; `fastShown`, `displaySpace`: render again once high-res, or for another space. */
+  /* eslint-disable react-hooks/exhaustive-deps -- by layout's value; `fastShown`, `depthReady`, `displaySpace`: render again once high-res or with depth, or for another space. */
   const regionJob = useMemo(() => {
     const visible = layout && visibleRegion(layout, zoom);
     if (!zoom || !visible) return null;
@@ -889,6 +907,7 @@ export function DeveloperView({
     toneOverlay,
     rangeOverlay,
     fastShown,
+    depthReady,
     displaySpace,
   ]);
   /* eslint-enable react-hooks/exhaustive-deps */
@@ -2493,6 +2512,7 @@ export function DeveloperView({
                   onChooseExposure={onChooseExposure}
                   missingExposures={missingExposures}
                   depth={depth}
+                  onRetryDepth={onRetryDepth}
                   onRenameLut={luts.rename}
                   onRemoveLut={onRemoveLut}
                   cropping={!!cropDraft}

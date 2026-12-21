@@ -126,6 +126,8 @@ export interface ModulePanelProps {
    * can have one (a library version): masks offer a depth range then.
    */
   depth?: DepthState | 'idle' | null;
+  /** Ask for the depth map again, after it failed. */
+  onRetryDepth?: () => void;
   /**
    * Only this instance (the kind, for its future one), showing these views (tabs): the
    * spotlight's (roadmap 2.6).

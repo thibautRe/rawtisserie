@@ -420,13 +420,15 @@ interface Props {
    * the depth range is offered then.
    */
   depth: DepthState | 'idle' | null;
+  /** Ask for the depth map again, after it failed. */
+  onRetryDepth: () => void;
 }
 
 /** What the depth range's map is doing, when it's not simply there. */
 const DEPTH_NOTES: Partial<Record<DepthState, string>> = {
-  loading: 'Estimating the photo’s depth… (seconds, the first time)',
-  unavailable: 'This server can’t estimate depth: the range selects everything.',
-  failed: 'The photo’s depth couldn’t be estimated: it’s asked again with the next change.',
+  loading: 'Estimating depth…',
+  unavailable: 'Cannot estimate depth',
+  failed: 'Cannot estimate depth',
 };
 
 /** A group's header, as colour balance's (Saturation, Brilliance). */
@@ -469,6 +471,7 @@ export function MaskEditor({
   remembered,
   onRemember,
   depth,
+  onRetryDepth,
 }: Props) {
   const editing = isEditing(ui, 'mask', id);
   const sel = editing && ui.selected !== null && ui.selected < mask.drawn.length ? ui.selected : null;
@@ -812,9 +815,16 @@ export function MaskEditor({
               }}
             />
             {depthNote && (
-              <Text textStyle="2xs" color="fg.muted">
-                {depthNote}
-              </Text>
+              <HStack gap="2">
+                <Text textStyle="2xs" color="fg.muted">
+                  {depthNote}
+                </Text>
+                {depth === 'failed' && (
+                  <Button size="2xs" variant="ghost" onClick={onRetryDepth}>
+                    Retry
+                  </Button>
+                )}
+              </HStack>
             )}
           </>
         )}
