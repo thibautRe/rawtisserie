@@ -32,7 +32,9 @@ terminates HTTPS. It ships as a [container image](#container-image), run on a VP
    │                  (wasm, AVIF by sharp), stopped    │  auto-tune write-back
    │                  after 2 min idle                  │
    │  zoom worker ─▶ 1 thread, last RAW kept decoded    │  loupe tiles at 100 %,
-   │                                                    │  fast copies (10.4)
+   │                                                    │  fast copies (10.4),
+   │  ONNX models (onnxruntime, this process)           │  depth maps (4.23),
+   │                                                    │  search embeddings
    │  export worker ─▶ 1 thread, one photo at a time    │  exports on the server
    │                   (admins), stopped after 2 min    │  (kept 24 h, swept hourly)
    └─────────────┬──────────────────────┬───────────────┘
@@ -44,6 +46,7 @@ terminates HTTPS. It ships as a [container image](#container-image), run on a VP
    │                       │  │   (.jpg: made before AVIF)          │
    │ presets, LUT rows,    │  │ luts/<xx>/<id>.clut                 │
    │                       │  │ fast/<storage_key>.<format>         │
+   │                       │  │ depth/<storage_key>.rtdepth         │
    │                       │  │ denoised/<photo>                    │
    │ export jobs           │  │ exports/<export>/<position>         │
    └───────────────────────┘  └─────────────────────────────────────┘
@@ -156,18 +159,23 @@ too.
 3. **embedding-models** (`debian:stable-slim`): `scripts/fetch-embedding-models.sh`,
    SigLIP 2 as ONNX (search by description, roadmap 8.16; ~0.9 GB, pinned by revision
    and SHA-256) into `models/embeddings` (`EMBEDDING_MODELS_DIR`).
-4. **web** (`node:26-slim`): `npm ci`, then the Vite build.
-5. **runtime** (`node:26-slim`): the server's production dependencies only
+4. **depth-models** (`debian:stable-slim`): `scripts/fetch-depth-models.sh`,
+   Distill-Any-Depth Small as ONNX (masks' depth ranges, roadmap 4.23; ~100 MB, pinned
+   by SHA-256, an asset of this repository's `depth-models-v1` release, made by
+   `scripts/export-depth-model.py`) into `models/depth` (`DEPTH_MODELS_DIR`).
+5. **web** (`node:26-slim`): `npm ci`, then the Vite build.
+6. **runtime** (`node:26-slim`): the server's production dependencies only
    (`npm ci --omit=dev -w @rawtisserie/server`; onnxruntime-node's libraries for other
    platforms than Linux removed), the whole of `packages/pipeline`
    (sources, built-in LUTs, lensfun's database; its wasm from stage 1) and of
    `packages/api` (the API's types, and values like `COLOR_LABELS`), the server's
    sources and migrations, `apps/web/dist` and `models/denoise` (served at
    `/api/denoise-models/:id`, `DENOISE_MODELS_DIR`; browsers download a model the first
-   time a recipe uses it) and `models/embeddings`. Its last step runs `apps/server/src/scripts/check-image.ts`:
+   time a recipe uses it), `models/embeddings` and `models/depth`. Its last step runs `apps/server/src/scripts/check-image.ts`:
    what the server reads at run time, used as it uses it (an image decoded, its default
    recipe with lensfun's database, rendered and encoded by sharp; the LUTs, the models
-   (both encoders of the embedding model run),
+   (both encoders of the embedding model run; the depth model makes a map, as
+   `photos/depth.ts` does),
    the web app, the migrations, the API package). An image missing a file fails to build, in CI before
    it's published, rather than in production (lensfun's database did, 2026-11-19).
    Runs as `node`.
@@ -287,7 +295,7 @@ back that commit's files too. `.env` is the machine's own: only `RAWTISSERIE_IMA
 written there. Images from before 2026-12-07 have no `deploy/`: deploying one leaves the
 files as they are. Once the app answers, `deploy.sh` removes the app's other images but
 the one it replaced (each is ~3 GB; an older one is pulled again to roll back to it). The
-image's models (~1.1 GB) are its first layers after Node's, with fixed file times, so
+image's models (~1.2 GB) are its first layers after Node's, with fixed file times, so
 images share them and a deploy doesn't download or store them again.
 
 **Deploying from CI:** the workflow's last job, **Deploy**, after the image is

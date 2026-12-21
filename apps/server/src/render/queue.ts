@@ -23,9 +23,11 @@ import type { FastifyBaseLogger } from 'fastify';
 import { AUTO_RECIPE_LABEL, type EditParams, type PhotoMetadata } from '@rawtisserie/pipeline';
 import { config } from '../config.ts';
 import { db, photos, sql, versions } from '../db.ts';
+import { withDepth } from '../photos/depth.ts';
 import { storeFocus } from '../photos/focus.ts';
 import { RENDER_SIZES, deleteRenders, renderKey, type RenderFormat, type RenderSize } from '../photos/storage.ts';
 import { renderSource } from './source.ts';
+import type { ZoomRenderer } from './zoom.ts';
 import { RenderStats, writeRenderStats } from './stats.ts';
 import type { RenderJob, RenderResult } from './types.ts';
 
@@ -112,10 +114,16 @@ export class RenderQueue {
   private log: FastifyBaseLogger;
   /** Told of each render stored (the embedding queue: a new render is embedded again). */
   private readonly afterRender: ((versionId: string) => void) | undefined;
+  /** What estimates a photo's depth map, for recipes with depth ranges (roadmap 4.23). */
+  private readonly zoom: ZoomRenderer | undefined;
 
-  constructor(log: FastifyBaseLogger, { afterRender }: { afterRender?: (versionId: string) => void } = {}) {
+  constructor(
+    log: FastifyBaseLogger,
+    { afterRender, zoom }: { afterRender?: (versionId: string) => void; zoom?: ZoomRenderer } = {},
+  ) {
     this.log = log;
     this.afterRender = afterRender;
+    this.zoom = zoom;
     this.stats = new RenderStats(writeRenderStats(db), {
       onError: (err) => log.warn({ err }, 'could not write render stats'),
     });
@@ -295,8 +303,16 @@ export class RenderQueue {
   }
 
   private async process(entry: PoolWorker, versionId: string) {
-    const job = await renderSource(versionId);
-    if (!job) return;
+    const source = await renderSource(versionId);
+    if (!source) return;
+    // A recipe with depth ranges: the photo's map, estimated first if need be.
+    // Without it, depth ranges select everything, as in the developer.
+    const job = this.zoom
+      ? await withDepth(this.zoom, source).catch((err: unknown) => {
+          this.log.warn({ err, versionId }, 'could not estimate the depth map');
+          return source;
+        })
+      : source;
     const started = Date.now();
     const result = await this.run(entry, {
       sourceKey: job.sourceKey,
@@ -309,6 +325,7 @@ export class RenderQueue {
       luts: job.luts,
       exposures: job.exposures,
       kept: job.kept,
+      depth: job.depth,
       outputs: (Object.entries(RENDER_SIZES) as [RenderSize, number][]).map(([size, maxSize]) => ({
         key: renderKey(versionId, size, FORMAT),
         maxSize,

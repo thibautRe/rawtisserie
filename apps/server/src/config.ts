@@ -49,6 +49,11 @@ export const config = {
    * it, photos aren't embedded and searches match text only.
    */
   embeddingModelsDir: path.resolve(repoRoot, process.env.EMBEDDING_MODELS_DIR ?? 'models/embeddings'),
+  /**
+   * The depth model (`scripts/fetch-depth-models.sh`) behind masks' depth ranges (roadmap
+   * 4.23). Without it, photos get no depth map and depth ranges select everything.
+   */
+  depthModelsDir: path.resolve(repoRoot, process.env.DEPTH_MODELS_DIR ?? 'models/depth'),
   /** Raw denoise models (`scripts/fetch-denoise-models.sh`), served as they are. */
   denoiseModelsDir: path.resolve(repoRoot, process.env.DENOISE_MODELS_DIR ?? 'models/denoise'),
   /** Sign-up without an invitation. */

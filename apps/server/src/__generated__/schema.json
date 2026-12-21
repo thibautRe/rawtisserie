@@ -865,6 +865,13 @@
         "typeName": "TIMESTAMPTZ"
       },
       {
+        "name": "depth_version",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 23,
+        "typeName": "INTEGER"
+      },
+      {
         "name": "exif",
         "isNullable": true,
         "hasDefault": false,

@@ -2,6 +2,7 @@
 
 use crate::decode::{self, RawPhoto};
 use crate::demosaic;
+use crate::depth::{self, DepthMap};
 use crate::image::{Image, Mask, Region, Rgb, Rgba8};
 use crate::metadata::PhotoMetadata;
 use crate::output::ColorSpace;
@@ -126,6 +127,9 @@ pub struct Developer {
     base_layer: u64,
     /// The photos multiple exposures may blend in; shared with [`sibling`](Self::sibling)s.
     exposures: Rc<RefCell<ExposureStore>>,
+    /// The photo's depth map, which masks' depth ranges read (see [`set_depth`](Self::set_depth));
+    /// shared with [`sibling`](Self::sibling)s.
+    depth: Rc<RefCell<Option<Rc<DepthMap>>>>,
     /// The spots applied to the base.
     base_retouch: Retouched,
     /// Part of a base image, for region renders.
@@ -748,6 +752,7 @@ impl Developer {
             base: None,
             base_layer: 0,
             exposures: Rc::default(),
+            depth: Rc::default(),
             base_retouch: Retouched::default(),
             patch: None,
             slots: Vec::new(),
@@ -781,6 +786,7 @@ impl Developer {
         let mut dev = Self::with_photo(Rc::clone(&self.photo));
         dev.denoising = self.denoising.share();
         dev.exposures = Rc::clone(&self.exposures);
+        dev.depth = Rc::clone(&self.depth);
         dev
     }
 
@@ -844,6 +850,49 @@ impl Developer {
 
     pub fn exposures_mut(&self) -> std::cell::RefMut<'_, ExposureStore> {
         self.exposures.borrow_mut()
+    }
+
+    /// The photo's depth map (`crate::depth`), which masks' depth ranges read: without
+    /// one they select everything. Kept by [`release_cache`](Self::release_cache); the
+    /// planes reading it are keyed by its fingerprint, so they're made again.
+    pub fn set_depth(&self, map: Option<DepthMap>) {
+        *self.depth.borrow_mut() = map.map(Rc::new);
+    }
+
+    pub fn depth(&self) -> Option<Rc<DepthMap>> {
+        self.depth.borrow().clone()
+    }
+
+    /// What the depth net reads (`crate::depth`): the photo as a new import develops it,
+    /// but without lens correction, upright, at the net's size, without raw denoise.
+    /// Rendered by a [`sibling`](Self::sibling), so this developer's caches stay.
+    pub fn depth_input(&self) -> depth::ModelInput {
+        let mut params = EditParams::default_for(self.metadata());
+        params.remove(ModuleKind::Lens);
+        params.modules.iter_mut().for_each(|m| m.auto_tune = false);
+        let orient = self.photo.orientation;
+        let (w, h) = (self.photo.width, self.photo.height);
+        let (w, h) = if orient.swaps_axes() { (h, w) } else { (w, h) };
+        let (mw, mh) = depth::model_size(w, h);
+        let mut dev = self.sibling();
+        let img = dev.render(&params, RenderSize::fit(mw as u32, mh as u32), Quality::Final);
+        depth::model_image(&img)
+    }
+
+    /// The depth map from the net's answer to [`depth_input`](Self::depth_input):
+    /// `nearness` over its `width × height`.
+    pub fn depth_from_nearness(
+        &self,
+        nearness: &[f32],
+        width: usize,
+        height: usize,
+    ) -> std::result::Result<DepthMap, String> {
+        DepthMap::from_nearness(nearness, width, height, self.photo.orientation)
+    }
+
+    /// What depth ranges' keys hold: the map's fingerprint, 0 without one.
+    fn depth_fingerprint(&self) -> u64 {
+        self.depth.borrow().as_ref().map_or(0, |m| m.fingerprint)
     }
 
     /// What `params` blends into the base, if anything.
@@ -955,8 +1004,9 @@ impl Developer {
     fn plan(&self, params: &EditParams, size: RenderSize) -> Plan {
         let (width, height, scale) = self.output_size(params, size);
         let region = clip_region(size.region, width, height);
-        let steps = detail_steps(params, scale);
-        let drawn = mask::drawn_masks(params);
+        let depth = self.depth_fingerprint();
+        let steps = detail_steps(params, scale, depth);
+        let drawn = mask::drawn_masks(params, depth);
         let patch = size.region.is_some();
         let padding = if patch {
             let detail = steps.iter().map(|s| s.margin((width, height))).sum::<usize>();
@@ -2021,7 +2071,7 @@ impl Developer {
         let (width, height) = plan.frame;
         let frame = mask::raster_frame((self.photo.width, self.photo.height), plan.scale);
         let bounds = geometry::source_bounds(frame, transform, width, height, plan.padded);
-        match mask::rasterize(drawn, frame, bounds) {
+        match mask::rasterize(drawn, frame, bounds, self.depth().as_deref()) {
             Some((at, alpha)) => geometry::apply_plane_region(&alpha, at, frame, transform, width, height, plan.padded),
             None => vec![0.0; plan.padded.width * plan.padded.height],
         }
@@ -2646,7 +2696,7 @@ fn step_key(gkey: &GeometryKey, plan: &Plan, i: usize) -> u64 {
 
 /// The active diffuse, equalizer, glow and grain instances, with their parameters at `scale`
 /// (spatial parameters are expressed in full-resolution pixels) and their masks.
-fn detail_steps(params: &EditParams, scale: f32) -> Vec<DetailStep> {
+fn detail_steps(params: &EditParams, scale: f32, depth_map: u64) -> Vec<DetailStep> {
     // The instances raster shapes of later masks read.
     let read = |i: usize| {
         let id = &params.modules[i].id;
@@ -2676,7 +2726,8 @@ fn detail_steps(params: &EditParams, scale: f32) -> Vec<DetailStep> {
                 DetailOp::Diffuse { params, scale } => DiffuseOp::new(&params, scale).active(),
             };
             let mask = mask::active(m).map(|mask| {
-                Box::new(StepMask { id: m.id.clone(), mask: mask.clone(), drawn: Drawn::of(params, mask) })
+                let drawn = Drawn::of(params, mask).map(|d| d.with_map(depth_map));
+                Box::new(StepMask { id: m.id.clone(), mask: mask.clone(), drawn })
             });
             let source = read(i);
             (active || source).then_some(DetailStep { op, mask, active, source, id: m.id.clone() })

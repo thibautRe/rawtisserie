@@ -18,6 +18,7 @@ import {
 import { Developer, initPipeline } from '@rawtisserie/pipeline/node';
 import { readLut } from '../luts/files.ts';
 import { storage } from '../storage/index.ts';
+import { loadDepth } from './depth.ts';
 import { loadExposures } from './exposures.ts';
 import { takeKept } from './kept.ts';
 import { startingRecipe } from './starting.ts';
@@ -57,6 +58,8 @@ async function prepare(source: ZoomSource) {
     if (lut) dev.loadLut(lut);
   }
   await loadExposures(dev, source.exposures);
+  // The photo's, once per file (recipes without depth ranges don't read it).
+  if (source.depth && !dev.hasDepth()) await loadDepth(dev, source.depth);
   const recipe = source.autoDefaults ? await startingRecipe(dev, source.importedEdits, source.userLuts) : source.params;
   // Once per file and key: renders of other recipes read the original still.
   if (source.kept && current && current.kept !== source.kept.key && (await takeKept(dev, recipe, source.kept)))
@@ -128,6 +131,24 @@ parentPort!.on('message', async (req: ZoomRequest) => {
       res = { jobId: req.jobId, ok: true, fast: dev.fastCopy() ?? null };
       const transfer = res.fast ? [res.fast.buffer as ArrayBuffer] : [];
       parentPort!.postMessage(res, transfer);
+      return;
+    }
+    if (req.kind === 'depthInput') {
+      const dev = await developer(req.source.sourceKey);
+      const input = dev.depthInput();
+      const depthInput = { width: input.width, height: input.height, pixels: input.pixels };
+      input.free();
+      res = { jobId: req.jobId, ok: true, depthInput };
+      parentPort!.postMessage(res, [depthInput.pixels.buffer as ArrayBuffer]);
+      return;
+    }
+    if (req.kind === 'depthMap') {
+      const dev = await developer(req.source.sourceKey);
+      const depthMap = dev.depthMap(req.nearness, req.width, req.height);
+      // Renders of this file read it from now on.
+      dev.loadDepth(depthMap);
+      res = { jobId: req.jobId, ok: true, depthMap };
+      parentPort!.postMessage(res, [depthMap.buffer as ArrayBuffer]);
       return;
     }
     const { dev, params } = await prepare(req.source);

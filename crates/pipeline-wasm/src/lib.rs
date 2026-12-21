@@ -1485,6 +1485,60 @@ impl Developer {
     pub fn unload_exposure(&mut self, sha256: &str) -> bool {
         self.inner.exposures_mut().remove(sha256)
     }
+
+    /// Give the photo's depth map (`depthMap`'s bytes, roadmap 4.23) to masks' depth
+    /// ranges, which select everything without one. Kept by `releaseCache`.
+    #[wasm_bindgen(js_name = loadDepth)]
+    pub fn load_depth(&mut self, bytes: &[u8]) -> Result<(), JsError> {
+        let map = pipeline::depth::DepthMap::from_bytes(bytes).map_err(js_err)?;
+        self.inner.set_depth(Some(map));
+        Ok(())
+    }
+
+    #[wasm_bindgen(js_name = unloadDepth)]
+    pub fn unload_depth(&mut self) {
+        self.inner.set_depth(None);
+    }
+
+    #[wasm_bindgen(js_name = hasDepth)]
+    pub fn has_depth(&self) -> bool {
+        self.inner.depth().is_some()
+    }
+
+    /// What the depth net reads: the photo upright, ImageNet-normalised RGB planes
+    /// `(1, 3, height, width)`.
+    #[wasm_bindgen(js_name = depthInput)]
+    pub fn depth_input(&self) -> DepthInput {
+        let i = self.inner.depth_input();
+        DepthInput { width: i.width as u32, height: i.height as u32, pixels: i.pixels }
+    }
+
+    /// The photo's depth map, encoded, from the net's answer to `depthInput`: its
+    /// `nearness` over `width × height`.
+    #[wasm_bindgen(js_name = depthMap)]
+    pub fn depth_map(&self, nearness: &[f32], width: u32, height: u32) -> Result<Vec<u8>, JsError> {
+        let map = self.inner.depth_from_nearness(nearness, width as usize, height as usize).map_err(js_err)?;
+        Ok(map.to_bytes())
+    }
+}
+
+/// The depth net's input (`Developer.depthInput`).
+#[wasm_bindgen]
+pub struct DepthInput {
+    #[wasm_bindgen(readonly)]
+    pub width: u32,
+    #[wasm_bindgen(readonly)]
+    pub height: u32,
+    pixels: Vec<f32>,
+}
+
+#[wasm_bindgen]
+impl DepthInput {
+    /// `(1, 3, height, width)`, row-major.
+    #[wasm_bindgen(getter)]
+    pub fn pixels(&self) -> Vec<f32> {
+        self.pixels.clone()
+    }
 }
 
 /// The point operations over a fixed strip of a spatial image (`Developer.spatialRows`),

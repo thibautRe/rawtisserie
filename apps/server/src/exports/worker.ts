@@ -20,6 +20,7 @@ import {
 import { Developer, initPipeline } from '@rawtisserie/pipeline/node';
 import { config } from '../config.ts';
 import { readLut } from '../luts/files.ts';
+import { loadDepth } from '../render/depth.ts';
 import { loadExposures } from '../render/exposures.ts';
 import { startingRecipe } from '../render/starting.ts';
 import { storage } from '../storage/index.ts';
@@ -70,6 +71,7 @@ async function exportFile(job: ExportJob): Promise<Omit<Extract<ExportJobResult,
       if (lut) dev.loadLut(lut);
     }
     await loadExposures(dev, job.exposures);
+    await loadDepth(dev, job.depth);
     let recipe: EditParams | null = job.autoDefaults
       ? await startingRecipe(dev, job.importedEdits, job.userLuts)
       : job.params;

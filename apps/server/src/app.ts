@@ -49,8 +49,8 @@ export async function buildApp() {
   requireMcpExposure(app);
   // Each render stored is embedded again (search by description, roadmap 8.16).
   const embeddings = new EmbeddingQueue(app.log);
-  const renderQueue = new RenderQueue(app.log, { afterRender: (id) => embeddings.rendered(id) });
   const zoom = new ZoomRenderer(app.log);
+  const renderQueue = new RenderQueue(app.log, { afterRender: (id) => embeddings.rendered(id), zoom });
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error instanceof ZodError) {
@@ -104,7 +104,7 @@ export async function buildApp() {
   await app.register(filterPresetRoutes);
   await app.register(exportRoutes);
   // Exports rendered on the server (admins), and their files' addresses (signed out).
-  const exports = new ExportRunner(app.log, (versions) => versions.forEach((id) => renderQueue.enqueue(id)));
+  const exports = new ExportRunner(app.log, (versions) => versions.forEach((id) => renderQueue.enqueue(id)), zoom);
   await app.register(serverExportRoutes, { runner: exports });
   await app.register(exportLinkRoutes);
   await app.register(lutRoutes, { renderQueue });

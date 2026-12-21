@@ -27,6 +27,7 @@ import { paintFocus, sharpnessOf } from './sharpness.ts';
 import { outputMeasures } from '../render/measure.ts';
 import { clientGone, zoomFailed } from './library.ts';
 
+import { sendDepth, withDepth } from './depth.ts';
 import { photoFocus, storeFocus } from './focus.ts';
 import { RATE_LIMITS } from '../limits.ts';
 import { type McpExposure, agents, notForAgents } from '../mcp/exposure.ts';
@@ -40,7 +41,8 @@ export function viewRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRenderer 
     await findVersion(ownerId, id, { inTrash: true });
     const source = await renderSource(id);
     if (!source) throw notFound('Photo not found');
-    return source;
+    // A recipe with depth ranges reads the photo's map (estimated first if need be).
+    return withDepth(zoom, source).catch(() => source);
   };
   /**
    * The zoom levels of a version's current recipe (level 0 is 100 %, each next one half
@@ -74,6 +76,20 @@ export function viewRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRenderer 
         throw zoomFailed(err);
       });
       return { map } satisfies VersionFocus;
+    },
+  );
+
+  /**
+   * The photo's depth map (roadmap 4.23), which masks' depth ranges read: estimated the
+   * first time it's asked for, then stored (`photos/depth.ts`).
+   */
+  app.get(
+    '/api/versions/:id/depth',
+    { config: { mcp: notForAgents('the developer’s depth map: agents set depth ranges with set_mask') } },
+    async (request, reply) => {
+      const { id } = Id.parse(request.params);
+      const source = await zoomSource(currentUser(request).id, id);
+      return sendDepth(reply, zoom, source);
     },
   );
 

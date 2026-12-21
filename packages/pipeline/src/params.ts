@@ -817,6 +817,13 @@ export interface Mask {
   green: MaskRange | null;
   blue: MaskRange | null;
   /**
+   * The photo's depth (roadmap 4.23), 0 nearest … 1 farthest, from its depth map. Spatial
+   * rather than measured on the module's input: part of the drawn part (multiplied with
+   * the shapes) and feathered like it. Left out while the map isn't loaded, and on
+   * multiple exposure.
+   */
+  depth: MaskRange | null;
+  /**
    * Softens the mask's edges, full-resolution pixels. With ranges, the whole mask is
    * computed with the spatial stages, so its ranges and the point modules before it
    * re-render like spatial edits.
@@ -852,6 +859,7 @@ export const defaultMask: Readonly<Mask> = Object.freeze<Mask>({
   red: null,
   green: null,
   blue: null,
+  depth: null,
   feather: 0,
   edgeAware: true,
   invert: false,
@@ -1384,6 +1392,7 @@ export function maskApplies(m: Pick<ModuleInstance, 'kind' | 'mask'>): boolean {
   if (!mask || !MASKABLE_KINDS.includes(m.kind) || !mask.enabled) return false;
   return (
     mask.drawn.length > 0 ||
+    mask.depth !== null ||
     RANGE_FIELDS.some((k) => mask[k] !== null) ||
     mask.invert ||
     mask.opacity < 1 ||
@@ -1472,6 +1481,7 @@ export function maskParams(input: unknown): Mask {
     red: range(p.red),
     green: range(p.green),
     blue: range(p.blue),
+    depth: range(p.depth),
     feather: num(p.feather, defaultMask.feather),
     edgeAware: typeof p.edgeAware === 'boolean' ? p.edgeAware : defaultMask.edgeAware,
     invert: typeof p.invert === 'boolean' ? p.invert : defaultMask.invert,

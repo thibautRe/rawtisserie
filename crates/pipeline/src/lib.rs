@@ -20,6 +20,7 @@ pub mod color;
 pub mod decode;
 pub mod demosaic;
 pub mod denoise;
+pub mod depth;
 pub mod encode;
 pub mod export;
 pub mod fast;

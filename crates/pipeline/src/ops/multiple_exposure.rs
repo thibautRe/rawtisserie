@@ -134,7 +134,9 @@ impl LayerMask {
     /// The mask of `instance` (a multiple exposure of `params`), if it has one that does anything.
     pub fn of(params: &EditParams, instance: &params::ModuleInstance) -> Option<Self> {
         let m = mask::active(instance)?;
-        Some(Self { mask: m.clone(), drawn: Drawn::of(params, m) })
+        // No depth: its mask is made on the base, of this photo alone.
+        let drawn = Drawn::of(params, &params::Mask { depth: None, ..m.clone() });
+        Some(Self { mask: m.clone(), drawn })
     }
 
     /// How far its feather reads around each pixel, in base pixels at `scale`.
@@ -165,7 +167,7 @@ impl LayerMask {
         let n = padded.width * padded.height;
         let mut plane = self.drawn.as_ref().map(|d| {
             let mut p = vec![0.0f32; n];
-            if let Some((r, alpha)) = mask::rasterize(d, frame, padded) {
+            if let Some((r, alpha)) = mask::rasterize(d, frame, padded, None) {
                 for (row, src) in alpha.chunks_exact(r.width).enumerate() {
                     let k = (r.y - padded.y + row) * padded.width + (r.x - padded.x);
                     p[k..k + r.width].copy_from_slice(src);

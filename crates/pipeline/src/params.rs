@@ -781,6 +781,11 @@ pub struct Mask {
     pub red: Option<[f32; 4]>,
     pub green: Option<[f32; 4]>,
     pub blue: Option<[f32; 4]>,
+    /// The same on the photo's depth (roadmap 4.23, [`crate::depth`]): 0 nearest … 1
+    /// farthest. Spatial rather than measured on the module's input: it's part of the
+    /// drawn part (multiplied with the shapes), feathered like them. Left out (1) while
+    /// the photo's depth map isn't loaded, and on multiple exposure.
+    pub depth: Option<[f32; 4]>,
     /// Softens the mask's edges, in full-resolution pixels (0 = none).
     pub feather: f32,
     /// Feathering follows the image's edges (a guided filter), rather than a blur.
@@ -871,6 +876,7 @@ impl Default for Mask {
             red: None,
             green: None,
             blue: None,
+            depth: None,
             feather: 0.0,
             edge_aware: true,
             invert: false,
@@ -888,6 +894,7 @@ impl Mask {
     pub fn is_identity(&self) -> bool {
         !self.enabled
             || (self.drawn.is_empty()
+                && self.depth.is_none()
                 && !self.has_ranges()
                 && !self.invert
                 && self.opacity >= 1.0

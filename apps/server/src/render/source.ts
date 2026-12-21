@@ -3,6 +3,7 @@ import { type EditParams, exposurePhotos, lutIds, normalizeEditParams } from '@r
 import type { Queryable } from '@databases/pg';
 import { db, sql } from '../db.ts';
 import { usableLuts, userLutNames } from '../luts/storage.ts';
+import { depthKey, hasCurrentDepth, recipeUsesDepth } from '../photos/depth.ts';
 import { hasCurrentFocus } from '../photos/focus.ts';
 import { originalKey } from '../photos/storage.ts';
 import { keptSource } from '../photos/keptDenoise.ts';
@@ -34,6 +35,15 @@ export interface RenderSource {
   exposures: ExposureSource[];
   /** The photo's kept raw denoise (roadmap 3.12), when it's the recipe's. */
   kept: KeptSource | null;
+  /** The photo's depth map (roadmap 4.23) is stored, by the current model. */
+  depthStored: boolean;
+  /** Where it is, when the recipe reads it (`withDepth` estimates it if need be). */
+  depth: DepthSource | null;
+}
+
+/** A photo's depth map in the object store. */
+export interface DepthSource {
+  key: string;
 }
 
 /** A photo a recipe blends in: the SHA-256 it's referred to by, and its original's key. */
@@ -56,7 +66,7 @@ export async function exposureSources(tx: Queryable, ownerId: string, recipe: Ed
 
 export async function renderSource(versionId: string): Promise<RenderSource | null> {
   const [row] = (await db.query(sql`
-    SELECT v.photo_id, v.revision, v.imported_edits, p.owner_id, p.storage_key, p.exif IS NULL AS needs_metadata, p.focus_version, h.recipe,
+    SELECT v.photo_id, v.revision, v.imported_edits, p.owner_id, p.storage_key, p.exif IS NULL AS needs_metadata, p.focus_version, p.depth_version, h.recipe,
       NOT EXISTS (SELECT 1 FROM history_entries e WHERE e.version_id = v.id) AS no_history
     FROM versions v
     JOIN photos p ON p.id = v.photo_id
@@ -69,11 +79,13 @@ export async function renderSource(versionId: string): Promise<RenderSource | nu
     storage_key: string;
     needs_metadata: boolean;
     focus_version: number | null;
+    depth_version: number | null;
     recipe: EditParams | null;
     no_history: boolean;
   }[];
   if (!row) return null;
   const recipe = row.recipe && normalizeEditParams(row.recipe);
+  const depthStored = hasCurrentDepth(row.depth_version);
   return {
     photoId: row.photo_id,
     ownerId: row.owner_id,
@@ -89,5 +101,7 @@ export async function renderSource(versionId: string): Promise<RenderSource | nu
     luts: recipe ? await usableLuts(db, row.owner_id, lutIds(recipe)) : [],
     exposures: recipe ? await exposureSources(db, row.owner_id, recipe) : [],
     kept: await keptSource(row.photo_id, recipe),
+    depthStored,
+    depth: depthStored && recipeUsesDepth(recipe) ? { key: depthKey(row.storage_key) } : null,
   };
 }

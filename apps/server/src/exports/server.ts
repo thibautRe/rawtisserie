@@ -33,7 +33,9 @@ import { agents, notForAgents } from '../mcp/exposure.ts';
 import { VERSIONS_FROM, versionDto } from '../photos/dto.ts';
 import { findInScope } from '../photos/library.ts';
 import { type Fits, Target, orderBy, parseLibraryQuery, targetClause } from '../photos/query.ts';
+import { withDepth } from '../photos/depth.ts';
 import { renderSource } from '../render/source.ts';
+import type { ZoomRenderer } from '../render/zoom.ts';
 import { storage } from '../storage/index.ts';
 import type { ExportJob, ExportJobResult } from './types.ts';
 
@@ -347,10 +349,13 @@ export class ExportRunner {
 
   /** Versions to render again (a raw denoise kept here, which their previews then read). */
   private rerender: (versions: string[]) => void;
+  /** What estimates a photo's depth map, for recipes with depth ranges (roadmap 4.23). */
+  private zoom: ZoomRenderer | undefined;
 
-  constructor(log: FastifyBaseLogger, rerender: (versions: string[]) => void = () => {}) {
+  constructor(log: FastifyBaseLogger, rerender: (versions: string[]) => void = () => {}, zoom?: ZoomRenderer) {
     this.log = log;
     this.rerender = rerender;
+    this.zoom = zoom;
     this.worker = new ExportWorker(log);
   }
 
@@ -456,8 +461,15 @@ export class ExportRunner {
     const gone: ExportJobResult = { jobId: 0, ok: false, error: 'The photo is no longer in the library' };
     if (!item.version_id) return gone;
     const row = await findInScope({ ownerId: item.owner_id }, item.version_id).catch(() => null);
-    const source = row && (await renderSource(item.version_id));
-    if (!row || !source) return gone;
+    const found = row && (await renderSource(item.version_id));
+    if (!row || !found) return gone;
+    // Without its depth map, depth ranges select everything (as in the developer).
+    const source = this.zoom
+      ? await withDepth(this.zoom, found).catch((err: unknown) => {
+          this.log.warn({ err }, 'could not estimate the depth map');
+          return found;
+        })
+      : found;
     const photo = await photos(db).findOne({ id: row.photo_id });
     if (!photo) return gone;
     const result = await this.worker.run({
@@ -472,6 +484,7 @@ export class ExportRunner {
       photo: versionDto(row),
       key: fileKey(item.id, item.position),
       kept: source.kept,
+      depth: source.depth,
       maxKept: maxKeptBytes(photo),
     });
     // Raw denoise read, or made here: kept for the next (roadmap 3.12).

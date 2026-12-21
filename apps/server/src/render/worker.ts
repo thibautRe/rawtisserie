@@ -18,6 +18,7 @@ import {
 import { Developer, initPipeline, lensfun, readMetadata } from '@rawtisserie/pipeline/node';
 import { readLut } from '../luts/files.ts';
 import { storage } from '../storage/index.ts';
+import { loadDepth } from './depth.ts';
 import { loadExposures } from './exposures.ts';
 import { takeKept } from './kept.ts';
 import type { RenderJob, RenderResult } from './types.ts';
@@ -42,6 +43,7 @@ parentPort!.on('message', async (job: RenderJob) => {
         if (lut) dev.loadLut(lut);
       }
       await loadExposures(dev, job.exposures);
+      await loadDepth(dev, job.depth);
       // Auto-tunes the default recipe or a preset or style asked for (roadmap 8.7):
       // measured first, at the preview's size, so the renders below reuse the cached base.
       if (job.autoDefaults) {

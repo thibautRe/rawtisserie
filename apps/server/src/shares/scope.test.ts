@@ -26,6 +26,7 @@ const COVERED = [
   'GET /api/shared/:key/versions/:id/render/:size',
   'GET /api/shared/:key/versions/:id/zoom',
   'GET /api/shared/:key/versions/:id/focus',
+  'GET /api/shared/:key/versions/:id/depth',
   'GET /api/shared/:key/versions/:id/zoom/:level/:col/:row',
   'GET /api/shared/:key/photos/:id/original',
   'GET /api/shared/:key/photos/:id/fast',
@@ -326,6 +327,7 @@ test(
         await get(`${base}/versions/${outside.versionId}/zoom`, 404);
         await get(`${base}/versions/${outside.versionId}/zoom/0/0/0`, 404);
         await get(`${base}/versions/${outside.versionId}/focus`, 404);
+        await get(`${base}/versions/${outside.versionId}/depth`, 404);
 
         // Originals: refused while the share doesn't give them, then only those in it.
         await get(`${base}/photos/${inside.photoId}/original`, 403);

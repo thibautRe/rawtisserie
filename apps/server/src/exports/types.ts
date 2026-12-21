@@ -1,7 +1,7 @@
 /** Messages between the export runner (`serverExports.ts`) and its worker (`worker.ts`). */
 import type { Photo } from '@rawtisserie/api';
 import type { EditParams, ExportOptions } from '@rawtisserie/pipeline';
-import type { ExposureSource } from '../render/source.ts';
+import type { DepthSource, ExposureSource } from '../render/source.ts';
 import type { KeptSource } from '../render/kept.ts';
 
 export interface ExportJob {
@@ -25,6 +25,8 @@ export interface ExportJob {
   kept: KeptSource | null;
   /** The most a kept denoise made here may weigh (`maxKeptBytes`). */
   maxKept: number;
+  /** The photo's depth map, when the recipe reads it (roadmap 4.23). */
+  depth: DepthSource | null;
 }
 
 export type ExportJobResult =

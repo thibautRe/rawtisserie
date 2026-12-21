@@ -33,6 +33,20 @@ export class ZoomError extends Error {
 
 const CANCELLED = 'Cancelled';
 
+/** What a job on the file alone reads: no recipe, LUTs or photos blended in. */
+const fileSource = (sourceKey: string): ZoomSource => ({
+  sourceKey,
+  params: null,
+  autoDefaults: false,
+  importedEdits: null,
+  userLuts: [],
+  luts: [],
+  exposures: [],
+  focus: null,
+  kept: null,
+  depth: null,
+});
+
 export class ZoomRenderer {
   private worker: Worker | null = null;
   private queue: Job[] = [];
@@ -103,20 +117,25 @@ export class ZoomRenderer {
    * none. Made from the RAW decoded here, which a photo looked at in the loupe already is.
    */
   async fast(sourceKey: string, signal?: AbortSignal): Promise<Uint8Array | null> {
-    const source: ZoomSource = {
-      sourceKey,
-      params: null,
-      autoDefaults: false,
-      importedEdits: null,
-      userLuts: [],
-      luts: [],
-      exposures: [],
-      focus: null,
-      kept: null,
-    };
+    const source = fileSource(sourceKey);
     const res = await this.queued({ kind: 'fast' }, source, signal);
     if (!('fast' in res)) throw new Error('Unexpected zoom response');
     return res.fast;
+  }
+
+  /** What the depth net reads of the original at `sourceKey` (`photos/depth.ts`). */
+  async depthInput(sourceKey: string, signal?: AbortSignal) {
+    const res = await this.queued({ kind: 'depthInput' }, fileSource(sourceKey), signal);
+    if (!('depthInput' in res)) throw new Error('Unexpected zoom response');
+    return res.depthInput;
+  }
+
+  /** The depth map of the original at `sourceKey`, encoded, from the net's answer to `depthInput`. */
+  async depthMap(sourceKey: string, nearness: Float32Array, width: number, height: number, signal?: AbortSignal) {
+    const job = { kind: 'depthMap', nearness, width, height } as const;
+    const res = await this.queued(job, fileSource(sourceKey), signal);
+    if (!('depthMap' in res)) throw new Error('Unexpected zoom response');
+    return res.depthMap;
   }
 
   async stop() {
@@ -136,6 +155,7 @@ export class ZoomRenderer {
       luts: src.luts,
       exposures: src.exposures,
       kept: src.kept,
+      depth: src.depth,
       // Only the levels show it; read from the object store for them alone.
       focus: body.kind === 'levels' && src.focusStored ? await readFocus(src.storageKey) : null,
     };
