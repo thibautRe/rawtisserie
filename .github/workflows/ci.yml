@@ -42,7 +42,13 @@ jobs:
           path: crates/pipeline/tests/nn
           key: nn-fixtures-${{ hashFiles('scripts/fetch-nn-fixtures.sh') }}
       - run: ./scripts/fetch-nn-fixtures.sh
-      - run: cargo test --workspace --locked
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-nextest
+      # Every test binary at once over the runner's cores (cargo test runs them one after
+      # another), optimised (`ci` profile: release without LTO). nextest doesn't run doc
+      # tests: the crates have none (add `cargo test --doc` with the first).
+      - run: cargo nextest run --workspace --locked --cargo-profile ci
       - name: Upload golden failures
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -110,10 +116,23 @@ jobs:
       - run: npm run build --workspaces --if-present
 
   # The web app's checks in a real browser (apps/web/perf/*.check.ts), on the production
-  # build, the API mocked. `test:perf`'s budgets depend on the machine: not here.
+  # build, the API mocked. `test:perf`'s budgets depend on the machine: not here. Split
+  # over runners, by time (each file's checks run one at a time on its runner): the
+  # last part has every file the others don't name, so a new one runs there.
   browser:
-    name: Browser checks (Playwright)
+    name: Browser checks (Playwright, ${{ matrix.part.name }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          # SwiftShader's GPU parity: ~7 min.
+          - { name: GPU, files: gpu gpuDetail gpuDenoise present }
+          # ~8.5 min.
+          - { name: library, files: library }
+          # ~6.5 min.
+          - { name: diffuse and crashes, files: gpuDiffuse crash spotlight }
+          - { name: the rest, files: '' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -153,7 +172,21 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
       - run: npx playwright install-deps chromium
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-      - run: npm run test:browser -w @rawtisserie/web
+      - name: Run the checks
+        working-directory: apps/web
+        env:
+          FILES: ${{ matrix.part.files }}
+          # Every file a part names: the last part runs the others.
+          NAMED: gpu gpuDetail gpuDenoise present library gpuDiffuse crash spotlight
+        run: |
+          if [[ -n "$FILES" ]]; then
+            files=$(for f in $FILES; do echo "perf/$f.check.ts"; done)
+          else
+            files=$(ls perf/*.check.ts | grep -vxF -f <(for f in $NAMED; do echo "perf/$f.check.ts"; done))
+          fi
+          for f in $files; do [[ -f "$f" ]] || { echo "no $f"; exit 1; }; done
+          echo "$files"
+          node --test --test-concurrency=1 $files
 
   image:
     name: Container image

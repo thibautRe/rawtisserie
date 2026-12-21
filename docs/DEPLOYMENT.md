@@ -414,7 +414,8 @@ For the same reason, `git clone` on the VPS needs a read-only deploy key; copyin
 GitHub Actions (`.github/workflows/ci.yml`), on every push to `main` and every pull
 request. Five jobs run in parallel:
 
-- **Rust:** `cargo test --workspace`, golden-image tests included. The golden RAWs are
+- **Rust:** `cargo nextest run --workspace --cargo-profile ci` (every test binary at once,
+  in the `ci` profile: release without LTO), golden-image tests included. The golden RAWs are
   cached by `raws.txt`'s hash; when the golden test fails, its renders and ΔE heatmaps
   (`target/tmp/golden/`) are uploaded as an artifact. The raw denoise executor is
   checked against ansel-denoise's PyTorch fixtures (`scripts/fetch-nn-fixtures.sh`,
@@ -426,9 +427,11 @@ request. Five jobs run in parallel:
 - **Browser checks:** builds the wasm and fetches the golden RAWs as above and the
   quarter raw denoise models (`fetch-denoise-models.sh models/denoise quarter`, cached
   by that script's hash, for the GPU denoise check on SwiftShader), installs
-  Playwright's Chromium (cached by the lockfile's hash), and runs `test:browser`: every
+  Playwright's Chromium (cached by the lockfile's hash), and runs every
   `apps/web/perf/*.check.ts`, one file at a time (each builds the app and serves it on its
-  port), the API mocked.
+  port), the API mocked. They're split over four runners by time (the job's matrix: GPU
+  parity, the library, diffuse and crashes, and the rest, which runs every file the others
+  don't name): move a file between parts when one grows past the others.
 - **Container image:** builds the `Dockerfile`, with Buildx's GitHub Actions cache; its
   last step checks the image (`check-image.ts`, above).
 - **Deploy configuration:** `docker compose config` on `deploy/compose.yaml`,

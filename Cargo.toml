@@ -28,6 +28,14 @@ opt-level = 3
 strip = "debuginfo"
 panic = "abort"
 
+# CI's tests (`cargo nextest run --cargo-profile ci`): release's optimisations without
+# its link-time ones, so the tests run as fast as in release and build in a fraction of
+# the time (the dev profile's opt-level 1 made the pixel tests several times slower).
+[profile.ci]
+inherits = "release"
+lto = false
+codegen-units = 16
+
 # Pixel loops are unbearably slow unoptimised; keep dev builds usable.
 [profile.dev.package."*"]
 opt-level = 3
