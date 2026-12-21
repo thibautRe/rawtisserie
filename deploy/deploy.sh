@@ -25,6 +25,7 @@ if [ ${#sha} -ne 40 ]; then
 fi
 
 cd "$(dirname "$0")"
+previous=$(sed -n 's/^RAWTISSERIE_IMAGE=//p' .env)
 image=ghcr.io/thibautre/rawtisserie:sha-$sha
 docker pull -q "$image" >/dev/null
 
@@ -68,6 +69,11 @@ health="fetch('http://127.0.0.1:4000/api/health').then((r) => process.exit(r.ok 
 for _ in $(seq 1 60); do
   if docker compose exec -T app node -e "$health" 2>/dev/null; then
     echo "deployed $sha"
+    # Each deploy pulls an image of its own tag, which `prune` leaves (it isn't dangling):
+    # all but this one and the previous (a quick rollback) go. Any other is pulled again.
+    docker images --format '{{.Repository}}:{{.Tag}}' ghcr.io/thibautre/rawtisserie |
+      grep -v -x -F -e "$image" -e "${previous:-$image}" |
+      xargs -r docker rmi >/dev/null || true
     docker image prune -f >/dev/null
     exit 0
   fi

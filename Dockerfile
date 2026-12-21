@@ -32,7 +32,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY scripts/fetch-denoise-models.sh scripts/
-RUN ./scripts/fetch-denoise-models.sh models/denoise
+# Fixed times, so the layer is the same whenever this stage is built again.
+RUN ./scripts/fetch-denoise-models.sh models/denoise \
+  && find models -exec touch -h -d @0 {} +
 
 # The model behind search by description (models/embeddings, roadmap 8.16), pinned by
 # revision and hash: ~0.9 GB, fetched once per change of the script.
@@ -41,7 +43,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY scripts/fetch-embedding-models.sh scripts/
-RUN ./scripts/fetch-embedding-models.sh models/embeddings
+RUN ./scripts/fetch-embedding-models.sh models/embeddings \
+  && find models -exec touch -h -d @0 {} +
 
 # The web app (apps/web/dist).
 FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-slim AS web
@@ -63,6 +66,10 @@ RUN npm run build -w @rawtisserie/web
 FROM docker.io/library/node:${NODE_VERSION}-slim
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=4000 STORAGE_DIR=/data
 WORKDIR /app
+# The models first (~1.1 GB): they change least, and a layer is shared between images
+# only if every layer below it is too, so here each deploy doesn't store them again.
+COPY --from=denoise-models /src/models/denoise models/denoise
+COPY --from=embedding-models /src/models/embeddings models/embeddings
 COPY package.json package-lock.json ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
@@ -83,8 +90,6 @@ COPY packages/api packages/api
 COPY apps/server/migrations apps/server/migrations
 COPY apps/server/src apps/server/src
 COPY --from=web /src/apps/web/dist apps/web/dist
-COPY --from=denoise-models /src/models/denoise models/denoise
-COPY --from=embedding-models /src/models/embeddings models/embeddings
 # What the server reads at runtime, read the way it does (render included): an image
 # missing one of its files fails to build here, not in production.
 RUN node apps/server/src/scripts/check-image.ts

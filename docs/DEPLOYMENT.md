@@ -285,7 +285,10 @@ refusing if the new compose file doesn't work with the machine's `.env`. Then
 monitor are rebuilt if theirs did, and Caddy reloads a new Caddyfile. A rollback puts
 back that commit's files too. `.env` is the machine's own: only `RAWTISSERIE_IMAGE` is
 written there. Images from before 2026-12-07 have no `deploy/`: deploying one leaves the
-files as they are.
+files as they are. Once the app answers, `deploy.sh` removes the app's other images but
+the one it replaced (each is ~3 GB; an older one is pulled again to roll back to it). The
+image's models (~1.1 GB) are its first layers after Node's, with fixed file times, so
+images share them and a deploy doesn't download or store them again.
 
 **Deploying from CI:** the workflow's last job, **Deploy**, after the image is
 published, connects to the VPS over SSH and runs `deploy.sh` with the commit's SHA:
