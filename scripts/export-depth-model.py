@@ -80,5 +80,14 @@ def main(out: str) -> None:
     print(f"{out}: {hashlib.sha256(Path(out).read_bytes()).hexdigest()}")
 
 
+def output(arg: str) -> str:
+    """The output file, which must be in the repository."""
+    repository = Path(__file__).resolve().parent.parent
+    path = (Path.cwd() / arg).resolve()
+    if not path.is_relative_to(repository):
+        sys.exit(f"{path} isn't in the repository ({repository})")
+    return str(path)
+
+
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "distill-any-depth-small.onnx")
+    main(output(sys.argv[1] if len(sys.argv) > 1 else "distill-any-depth-small.onnx"))
