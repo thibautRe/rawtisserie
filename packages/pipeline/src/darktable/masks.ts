@@ -21,7 +21,17 @@
  * blends everywhere (nowhere inverted), which is an opacity alone here; a source we don't
  * import leaves the instance switched off.
  */
-import { type BlendMode, type DrawnShape, type Mask, type MaskRange, type ShapeOp, defaultMask } from '../params.ts';
+import {
+  type BlendMode,
+  type Mask,
+  type MaskOp,
+  type MaskPart,
+  type MaskRange,
+  RANGE_KINDS,
+  type RangeKind,
+  defaultMask,
+  maskPart,
+} from '../params.ts';
 import type { Shape } from '../shapes.ts';
 import { Layout } from './struct.ts';
 import { type DarktableMaskEntry, decodeBlob } from './xmp.ts';
@@ -239,15 +249,13 @@ function toRange(
 
 const evOf = (v: number) => (v > 0 ? Math.log2(v / GREY) : -OPEN);
 
-function parametric(p: Record<string, unknown>, notes: string[]): Partial<Mask> {
+/** Their parametric ranges as our range parts (intersected, in `RANGE_KINDS`' order). */
+function parametric(p: Record<string, unknown>, notes: string[]): MaskPart[] {
   const blendif = p.blendif as number;
   const on = (i: number) => (blendif & (1 << i)) !== 0;
   const inverted = (i: number) => (blendif & (1 << (16 + i))) !== 0;
-  const out: Partial<Mask> = {};
-  const set = (
-    key: 'luminance' | 'saturation' | 'hue' | 'red' | 'green' | 'blue',
-    range: MaskRange | null | 'unmapped',
-  ) => {
+  const out: Partial<Record<RangeKind, MaskRange | null>> = {};
+  const set = (key: RangeKind, range: MaskRange | null | 'unmapped') => {
     if (range === 'unmapped') return notes.push('A two-sided inverted range left out');
     // Two channels on one of ours (grey and Jz): their intersection.
     const prev = out[key];
@@ -293,7 +301,10 @@ function parametric(p: Record<string, unknown>, notes: string[]): Partial<Mask> 
   }
   if (OUTPUT_CHANNELS.some(on)) notes.push("Ranges on the module's output read on its input");
   if (blendif & 0xffff) notes.push('Parametric ranges converted');
-  return out;
+  return RANGE_KINDS.flatMap((kind) => {
+    const range = out[kind];
+    return range ? [maskPart({ kind, range })] : [];
+  });
 }
 
 // ── Drawn shapes ──────────────────────────────────────────────────────────────
@@ -305,7 +316,7 @@ const TYPE_GRADIENT = 16;
 const TYPE_ELLIPSE = 32;
 const STATE_USE = 1;
 const STATE_INVERSE = 4;
-const OPS: [number, ShapeOp][] = [
+const OPS: [number, MaskOp][] = [
   [8, 'union'],
   [16, 'intersection'],
   [32, 'difference'],
@@ -467,7 +478,6 @@ export async function sourceOffset(form: DarktableMaskEntry, shape: Shape): Prom
   if (!src || src.length < 8) return [0, 0];
   const view = new DataView(src.buffer, src.byteOffset, src.byteLength);
   const [sx, sy] = [view.getFloat32(0, true), view.getFloat32(4, true)];
-  if (shape.type === 'raster') return [0, 0];
   const anchor =
     shape.type === 'ellipse'
       ? shape.center
@@ -477,14 +487,14 @@ export async function sourceOffset(form: DarktableMaskEntry, shape: Shape): Prom
   return [sx - anchor[0]!, sy - anchor[1]!];
 }
 
-/** Their drawn mask (the group `id` in the forms as they stood) as our shapes and how they combine. */
+/** Their drawn mask (the group `id` in the forms as they stood) as our shapes and the parts combining them. */
 async function drawn(
   id: number,
   forms: readonly DarktableMaskEntry[],
   aspect: number,
   notes: string[],
-): Promise<{ shapes: Record<string, Shape>; drawn: DrawnShape[]; invert: boolean }> {
-  const out = { shapes: {} as Record<string, Shape>, drawn: [] as DrawnShape[], invert: false };
+): Promise<{ shapes: Record<string, Shape>; parts: MaskPart[] }> {
+  const out = { shapes: {} as Record<string, Shape>, parts: [] as MaskPart[] };
   const byId = new Map(forms.map((f) => [f.id, f]));
   const root = byId.get(id);
   if (!root) {
@@ -510,14 +520,11 @@ async function drawn(
       notes.push(s.why);
       continue;
     }
-    if (state & STATE_INVERSE) {
-      // Inverting the only shape is inverting the drawn part.
-      if (members.length === 1) out.invert = true;
-      else notes.push('An inverted shape within a group drawn as it is');
-    }
     const key = `dt${form.id}`;
     out.shapes[key] = s.shape;
-    out.drawn.push({ shape: key, op: OPS.find(([bit]) => state & bit)?.[1] ?? 'union' }); // Darktable's default mode, the first member's too.
+    // Darktable's default mode, the first member's too.
+    const part = maskPart({ kind: 'shape', shape: key }, OPS.find(([bit]) => state & bit)?.[1] ?? 'union');
+    out.parts.push({ ...part, invert: (state & STATE_INVERSE) !== 0 });
   }
   return out;
 }
@@ -589,29 +596,26 @@ export async function blending(
         notes: [`Its raster mask's module is off: it blends ${invert ? 'nowhere' : 'everywhere'}, as there`, ...notes],
       };
     if ((p.raster_mask_id as number) !== 0) notes.push("Their raster mask other than the module's own as its own");
-    const id = `raster:${source}`;
-    return {
-      mask: { ...mask, drawn: [{ shape: id, op: 'union' }] },
-      shapes: { [id]: { type: 'raster', source, invert, opacity: 1 } },
-      notes,
-    };
+    return { mask: { ...mask, parts: [{ ...maskPart({ kind: 'raster', source }), invert }] }, notes };
   }
   let shapes: Record<string, Shape> | undefined;
   const combine = p.mask_combine as number;
   if (mode & MASK_DRAWN && (p.mask_id as number) > 0) {
     const d = await drawn(p.mask_id as number, forms, aspect, notes);
-    if (d.drawn.length) {
+    if (d.parts.length) {
       shapes = d.shapes;
-      mask.drawn = d.drawn;
+      mask.parts = d.parts;
     }
-    // Their drawn mask's polarity, or an inverted lone shape.
-    const drawnInverted = d.invert !== ((combine & COMBINE_MASKS_POS) !== 0);
+    // Their drawn mask's polarity.
+    const drawnInverted = (combine & COMBINE_MASKS_POS) !== 0;
     if (drawnInverted) {
-      if (mode & MASK_CONDITIONAL) notes.push('An inverted drawn mask with ranges drawn as it is');
-      else mask.invert = !mask.invert;
+      // With ranges, only a lone shape can be inverted on its own.
+      if (!(mode & MASK_CONDITIONAL)) mask.invert = !mask.invert;
+      else if (mask.parts.length === 1) mask.parts[0] = { ...mask.parts[0]!, invert: !mask.parts[0]!.invert };
+      else notes.push('An inverted drawn mask with ranges drawn as it is');
     }
   }
-  if (mode & MASK_CONDITIONAL) Object.assign(mask, parametric(p, notes));
+  if (mode & MASK_CONDITIONAL) mask.parts = [...mask.parts, ...parametric(p, notes)];
   if (mode & MASK_CONDITIONAL && combine & COMBINE_INCL) notes.push('Ranges combined inclusively read as exclusive');
   if (combine & COMBINE_INV) mask.invert = !mask.invert;
   const [feather, blur] = [p.feathering_radius as number, p.blur_radius as number];

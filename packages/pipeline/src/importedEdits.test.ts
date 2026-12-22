@@ -880,18 +880,12 @@ test('raster masks: a raster shape of the instance their source became', async (
   assert.equal(second!.enabled, true);
   const mask = second!.mask!;
   assert.equal(mask.opacity, 0.5);
-  assert.equal(mask.drawn.length, 1);
-  assert.deepEqual(recipe.shapes![mask.drawn[0]!.shape], {
-    type: 'raster',
-    source: first!.id,
-    invert: true,
-    opacity: 1,
-  });
+  assert.deepEqual(mask.parts, [{ kind: 'raster', source: first!.id, op: 'union', invert: true, opacity: 1 }]);
   assert.equal(report.items.at(-1)!.note, null);
 
   // Their source off: no raster mask there, so it blends everywhere (nowhere, inverted).
   const off = (await run(false)).recipe.modules.filter((m) => m.kind === 'exposure')[1]!;
-  assert.deepEqual([off.enabled, off.mask!.drawn, off.mask!.invert, off.mask!.opacity], [true, [], true, 0.5]);
+  assert.deepEqual([off.enabled, off.mask!.parts, off.mask!.invert, off.mask!.opacity], [true, [], true, 0.5]);
   // A source we don't import: switched off.
   const unknown = await run(true, 'censorize');
   assert.equal(unknown.recipe.modules.filter((m) => m.kind === 'exposure')[1]!.enabled, false);

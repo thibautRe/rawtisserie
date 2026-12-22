@@ -13,8 +13,10 @@ import {
   addSpot,
   spotsOf,
   addMaskShape,
+  addMaskPart,
+  type MaskPart,
   maskOf,
-  updateMask,
+  maskPart,
   type ModuleKind,
   type ModuleParams,
   type LensfunProfile,
@@ -68,7 +70,8 @@ test('the vignette darkens outside an ellipse: as a preset onto exposure, as a s
   const exposure = findModule(onExposure, 'exposure')!;
   assert.equal(exposure.params.ev, -0.6);
   assert.equal(exposure.mask?.invert, true);
-  const shape = onExposure.shapes?.[exposure.mask!.drawn[0]!.shape];
+  const part = exposure.mask!.parts[0]!;
+  const shape = part.kind === 'shape' ? onExposure.shapes?.[part.shape] : undefined;
   assert.deepEqual(shape && 'center' in shape && shape.center, [0.5, 0.5]);
 
   const style = BUILTIN_STYLES.find((s) => s.id === 'builtin:style:vignette')!;
@@ -77,7 +80,7 @@ test('the vignette darkens outside an ellipse: as a preset onto exposure, as a s
   assert.equal(exposures.length, 2);
   assert.deepEqual(exposures[0], defaultEditParams.modules[0]);
   assert.equal(exposures[1]!.label, 'Vignette');
-  assert.equal(exposures[1]!.mask?.drawn.length, 1);
+  assert.equal(exposures[1]!.mask?.parts.length, 1);
   assert.equal(Object.keys(styled.shapes ?? {}).length, 1);
 });
 
@@ -279,9 +282,10 @@ test('masks travel with styles, and with presets when asked', () => {
   });
   const [spotted] = addSpot(defaultEditParams, 'retouch', at(0.9), {});
   const [masked] = addMaskShape(spotted, 'exposure', 'exposure', at(0.3));
-  const recipe = updateMask(masked, 'exposure', 'exposure', { luminance: [-2, -1, 1, 2] });
+  const luminance = maskPart({ kind: 'luminance', range: [-2, -1, 1, 2] });
+  const recipe = addMaskPart(masked, 'exposure', 'exposure', luminance);
   const mask = maskOf(recipe, 'exposure')!;
-  assert.deepEqual(mask.drawn, [{ shape: 's2', op: 'union' }]);
+  assert.deepEqual(mask.parts, [maskPart({ kind: 'shape', shape: 's2' }), luminance]);
 
   // A style keeps the mask and its shape; appended to a recipe using `s2`, it's renamed.
   const style = styleFromRecipe(recipe, ['exposure']);
@@ -296,9 +300,8 @@ test('masks travel with styles, and with presets when asked', () => {
   const [taken] = addMaskShape(other, 'colorBalance', 'colorBalance', at(0.6));
   const appended = applyStyle(taken, style, true);
   const added = appended.modules.filter((m) => m.kind === 'exposure').at(-1)!;
-  assert.equal(added.mask!.drawn[0]!.shape, 's3');
+  assert.deepEqual(added.mask!.parts, [maskPart({ kind: 'shape', shape: 's3' }), luminance]);
   assert.deepEqual(appended.shapes!.s3, at(0.3));
-  assert.deepEqual(added.mask!.luminance, [-2, -1, 1, 2]);
 
   // A preset leaves the mask out unless asked.
   const exposure = findModule(recipe, 'exposure')!;
@@ -311,7 +314,7 @@ test('masks travel with styles, and with presets when asked', () => {
   assert.deepEqual(normalizeModulePreset('exposure', JSON.parse(JSON.stringify(withMask))), withMask);
   // Applied elsewhere: the mask comes with its shape, renamed if its id is taken there.
   const applied = applyModulePreset(taken, 'colorBalance', 'colorBalance', { ...withMask, params: {} });
-  assert.deepEqual(maskOf(applied, 'colorBalance')!.drawn, [{ shape: 's3', op: 'union' }]);
+  assert.deepEqual(maskOf(applied, 'colorBalance')!.parts, [maskPart({ kind: 'shape', shape: 's3' }), luminance]);
   assert.deepEqual(applied.shapes, { s3: at(0.3) }, 'the old mask shapes go');
   // Not on kinds that can't be masked.
   assert.equal(
@@ -320,7 +323,7 @@ test('masks travel with styles, and with presets when asked', () => {
   );
 });
 
-test("a style's raster shapes follow their source instances", () => {
+test("a style's raster parts follow their source instances", () => {
   // exposure-2 masked by where exposure applies (inverted), and by colour balance's mask.
   const two = addInstance(defaultEditParams, 'exposure');
   const [masked] = addMaskShape(two, 'exposure', 'exposure', {
@@ -331,23 +334,19 @@ test("a style's raster shapes follow their source instances", () => {
     feather: 0,
     opacity: 1,
   });
-  const [withRaster] = addMaskShape(masked, 'exposure', 'exposure-2', {
-    type: 'raster',
-    source: 'exposure',
+  const withRaster = addMaskPart(masked, 'exposure', 'exposure-2', {
+    ...maskPart({ kind: 'raster', source: 'exposure' }),
     invert: true,
-    opacity: 1,
   });
-  const recipe = addMaskShape(withRaster, 'exposure', 'exposure-2', {
-    type: 'raster',
-    source: 'colorCalibration',
-    invert: false,
+  const recipe = addMaskPart(withRaster, 'exposure', 'exposure-2', {
+    ...maskPart({ kind: 'raster', source: 'colorCalibration' }),
     opacity: 0.5,
-  })[0];
+  });
   const style = styleFromRecipe(recipe, ['exposure', 'exposure-2'], { modes: { exposure: 'append' } });
-  const sources = (shapes: Record<string, Shape> | undefined) =>
-    Object.values(shapes ?? {}).flatMap((s) => (s.type === 'raster' ? [s.source] : []));
+  const sources = (modules: readonly { mask?: { parts: MaskPart[] } }[]) =>
+    modules.flatMap((m) => m.mask?.parts.flatMap((p) => (p.kind === 'raster' ? [p.source] : [])) ?? []);
   // Its own instance by place; others by id.
-  assert.deepEqual(sources(style.shapes), ['style-0', 'colorCalibration']);
+  assert.deepEqual(sources(style.modules), ['style-0', 'colorCalibration']);
   assert.deepEqual(normalizeStyle(JSON.parse(JSON.stringify(style))), style);
 
   // Appended to a recipe with an exposure already: the raster shape names the new one.
@@ -355,11 +354,22 @@ test("a style's raster shapes follow their source instances", () => {
   const exposures = applied.modules.filter((m) => m.kind === 'exposure').map((m) => m.id);
   assert.deepEqual(exposures, ['exposure', 'exposure-2', 'exposure-3']);
   const last = applied.modules.find((m) => m.id === 'exposure-3')!;
-  const shapes = last.mask!.drawn.map((d) => applied.shapes![d.shape]!);
-  assert.deepEqual(sources(Object.fromEntries(shapes.map((s, i) => [i, s]))), ['exposure-2', 'colorCalibration']);
+  assert.deepEqual(sources([last]), ['exposure-2', 'colorCalibration']);
   // Replacing: the instances keep the recipe's ids.
   const replaced = applyStyle(recipe, { ...style, modules: style.modules.map((m) => ({ ...m, mode: 'replace' })) });
-  assert.deepEqual(sources(replaced.shapes), ['exposure', 'colorCalibration']);
+  assert.deepEqual(sources(replaced.modules), ['exposure', 'colorCalibration']);
+  // Stored before v10, as raster shapes: the same parts.
+  const legacy = {
+    version: 9,
+    modules: [
+      { kind: 'exposure', mode: 'append', params: {} },
+      { kind: 'exposure', mode: 'replace', params: {}, mask: { drawn: [{ shape: 'r' }] } },
+    ],
+    shapes: { r: { type: 'raster', source: 'style-0', invert: true } },
+  };
+  const migrated = normalizeStyle(legacy);
+  assert.deepEqual(sources(migrated.modules), ['style-0']);
+  assert.equal(migrated.shapes, undefined);
 });
 
 test('style instances replace by rank or append, each by its own mode', () => {

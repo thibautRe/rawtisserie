@@ -28,11 +28,16 @@ import {
   updateShape,
   updateSpot,
   addMaskShape,
+  addMaskPart,
+  moveMaskPart,
+  updateMaskPart,
   defaultMask,
   maskOf,
   maskParams,
   removeMask,
-  removeMaskShape,
+  removeMaskPart,
+  maskPart,
+  maskSplits,
   updateMask,
   exposurePhotos,
   lutIds,
@@ -866,7 +871,7 @@ test('invalid shapes and spots are dropped or defaulted', () => {
   });
   assert.deepEqual(spotsOf(p, 'retouch'), [{ ...defaultSpot, shape: 'ok' }]);
   assert.deepEqual(Object.keys(p.shapes!), ['ok']);
-  // Raster shapes have no place on the sensor for a spot.
+  // Raster shapes (before v10) aren't shapes: a spot can't use one.
   const raster = normalizeEditParams({
     version: 8,
     modules: [{ kind: 'retouch', params: { spots: [{ shape: 'r' }] } }],
@@ -882,20 +887,34 @@ test('masks carry their shapes', () => {
   const [a, s1] = addMaskShape(two, 'exposure', 'exposure-2', circle);
   const [b, s2] = addMaskShape(a, 'exposure', 'exposure-2', { ...circle, center: [0.3, 0.3] }, 'difference');
   assert.deepEqual([s1, s2], ['s1', 's2']);
-  assert.deepEqual(maskOf(b, 'exposure-2')!.drawn, [
-    { shape: 's1', op: 'union' },
-    { shape: 's2', op: 'difference' },
+  assert.deepEqual(maskOf(b, 'exposure-2')!.parts, [
+    maskPart({ kind: 'shape', shape: 's1' }),
+    maskPart({ kind: 'shape', shape: 's2' }, 'difference'),
   ]);
   assert.deepEqual(normalizeEditParams(JSON.parse(JSON.stringify(b))), b);
   assert.ok(isInstanceModified(b, 'exposure', 'exposure-2'), 'a mask is a change');
 
-  // Parametric parts and settings; the drawn part stays.
-  const c = updateMask(b, 'exposure', 'exposure-2', { luminance: [-1, 0, 2, 3], invert: true });
+  // Range parts and settings; the shape parts stay.
+  const luminance = maskPart({ kind: 'luminance', range: [-1, 0, 2, 3] });
+  const c = updateMask(addMaskPart(b, 'exposure', 'exposure-2', luminance), 'exposure', 'exposure-2', {
+    invert: true,
+  });
   assert.deepEqual(maskOf(c, 'exposure-2'), {
     ...defaultMask,
-    drawn: maskOf(b, 'exposure-2')!.drawn,
-    luminance: [-1, 0, 2, 3],
+    parts: [...maskOf(b, 'exposure-2')!.parts, luminance],
     invert: true,
+  });
+  // Parts change and move in place.
+  const moved = moveMaskPart(c, 'exposure', 'exposure-2', 2, 0);
+  assert.deepEqual(
+    maskOf(moved, 'exposure-2')!.parts.map((p) => p.kind),
+    ['luminance', 'shape', 'shape'],
+  );
+  const inverted = updateMaskPart(c, 'exposure', 'exposure-2', 1, { invert: true, op: 'exclusion' });
+  assert.deepEqual(maskOf(inverted, 'exposure-2')!.parts[1], {
+    ...maskOf(c, 'exposure-2')!.parts[1]!,
+    invert: true,
+    op: 'exclusion',
   });
   // Editing a mask switches its instance on; so does moving one of its shapes.
   const off = updateInstance(c, 'exposure', 'exposure-2', { enabled: false });
@@ -903,7 +922,7 @@ test('masks carry their shapes', () => {
   assert.equal(updateShape(off, 's1', { ...circle, center: [0.6, 0.6] }).modules[1]!.enabled, true);
 
   // Removing a drawn part drops its shape; removing the mask drops them all.
-  assert.deepEqual(Object.keys(removeMaskShape(c, 'exposure', 'exposure-2', 0).shapes!), ['s2']);
+  assert.deepEqual(Object.keys(removeMaskPart(c, 'exposure', 'exposure-2', 0).shapes!), ['s2']);
   const gone = removeMask(c, 'exposure-2');
   assert.equal(maskOf(gone, 'exposure-2'), undefined);
   assert.equal('shapes' in gone, false);
@@ -930,12 +949,65 @@ test('invalid masks get their defaults', () => {
     }),
     {
       ...defaultMask,
-      drawn: [
-        { shape: 'a', op: 'union' },
-        { shape: '', op: 'union' },
-      ],
+      parts: [maskPart({ kind: 'shape', shape: 'a' })],
     },
   );
+  assert.deepEqual(
+    maskParams({
+      parts: [{ kind: 'hue', range: [1, 2, 3, 4], op: 'union', opacity: 0.5 }, { kind: 'teleport' }, 'junk'],
+    }).parts,
+    [{ ...maskPart({ kind: 'hue', range: [1, 2, 3, 4] }, 'union'), opacity: 0.5 }],
+  );
+});
+
+test('masks stored before parts become parts, raster shapes among them', () => {
+  const p = normalizeEditParams({
+    version: 9,
+    modules: [
+      { id: 'source', kind: 'exposure', mask: { hue: [1, 2, 3, 4] } },
+      {
+        kind: 'exposure',
+        mask: {
+          drawn: [
+            { shape: 'r', op: 'union' },
+            { shape: 'a', op: 'exclusion' },
+          ],
+          saturation: [0, 1, 2, 3],
+          depth: [0.5, 0.6, 1, 1],
+          invert: true,
+        },
+      },
+      { kind: 'exposure', mask: { parts: [], luminance: [0, 1, 2, 3] } },
+    ],
+    shapes: {
+      a: { type: 'ellipse', center: [0.5, 0.5], radii: [0.1, 0.1] },
+      r: { type: 'raster', source: 'source', invert: true, opacity: 0.5 },
+    },
+  });
+  // As `masks_before_parts_are_migrated` in Rust.
+  assert.deepEqual(p.modules[1]!.mask!.parts, [
+    { ...maskPart({ kind: 'raster', source: 'source' }, 'union'), invert: true, opacity: 0.5 },
+    maskPart({ kind: 'shape', shape: 'a' }, 'exclusion'),
+    maskPart({ kind: 'depth', range: [0.5, 0.6, 1, 1] }, 'intersection'),
+    maskPart({ kind: 'saturation', range: [0, 1, 2, 3] }),
+  ]);
+  assert.equal(p.modules[1]!.mask!.invert, true);
+  assert.deepEqual(Object.keys(p.shapes!), ['a']);
+  assert.deepEqual(p.modules[2]!.mask!.parts, []);
+  assert.equal(p.version, EDIT_PARAMS_VERSION);
+});
+
+test('masks split unless their ranges combine otherwise (as Rust)', () => {
+  const shape = maskPart({ kind: 'shape', shape: 'a' });
+  const l = maskPart({ kind: 'luminance', range: [-1, 0, 2, 3] });
+  const h = maskPart({ kind: 'hue', range: [350, 0, 25, 40] });
+  assert.ok(maskSplits({ parts: [shape, l, h] }));
+  assert.ok(maskSplits({ parts: [l, { ...shape, op: 'intersection' }] }));
+  assert.ok(maskSplits({ parts: [l, { ...l, invert: true }] }));
+  assert.ok(!maskSplits({ parts: [l, { ...h, op: 'union' }] }));
+  assert.ok(!maskSplits({ parts: [l, shape] }));
+  assert.ok(!maskSplits({ parts: [{ ...h, invert: true }] }));
+  assert.ok(!maskSplits({ parts: [h, h] }));
 });
 
 test('colour balance range weights add up to 1, like Rust', () => {

@@ -133,7 +133,7 @@ export async function importDarktable(
     const id = freshId(result.instance.kind, (x) => taken.has(x));
     taken.add(id);
     ours.set(theirs(entry.operation, entry.multiPriority), entry.enabled ? id : null);
-    const raster = Object.values(blend?.shapes ?? {}).find((x) => x.type === 'raster');
+    const raster = blend?.mask?.parts.find((x) => x.kind === 'raster');
     if (raster && report) rasters.push({ id, source: raster.source, report });
     imported.push({
       ...result.instance,

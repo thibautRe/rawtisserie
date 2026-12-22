@@ -32,14 +32,8 @@ test('normalizeShape fills optional fields and refuses junk', () => {
   assert.equal(normalizeShape({ type: 'blob' }), null);
   assert.equal(normalizeShape({ type: 'brush', points: [[0, 0, 0.1]] }), null);
   assert.deepEqual(normalizeShape({ type: 'brush', points: [] }), { type: 'brush', points: [], opacity: 1 });
-  assert.deepEqual(normalizeShape({ type: 'raster', source: 'exposure' }), {
-    type: 'raster',
-    source: 'exposure',
-    invert: false,
-    opacity: 1,
-  });
-  assert.equal(normalizeShape({ type: 'raster' }), null);
-  assert.equal(normalizeShape({ type: 'raster', source: 'exposure', invert: 1 }), null);
+  // Raster shapes became mask parts (v10).
+  assert.equal(normalizeShape({ type: 'raster', source: 'exposure' }), null);
 });
 
 test('translateShape moves every point', () => {

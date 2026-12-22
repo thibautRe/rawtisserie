@@ -42,8 +42,10 @@ import {
   defaultModuleParams,
   freshId,
   mapMaskShapeRefs,
+  mapRasterSources,
   maskApplies,
   maskParams,
+  maskPart,
   maskShapeRefs,
   moduleParams,
   normalizeEditParams,
@@ -51,11 +53,12 @@ import {
   paramShapeRefs,
   shapeRefs,
   sortedShapes,
+  takeRasterShapes,
   updateInstance,
   withUsedShapes,
   withoutPush,
 } from './params.ts';
-import { type Shape, freshShapeId, isRasterShape, normalizeShape } from './shapes.ts';
+import { type Shape, freshShapeId, normalizeShape } from './shapes.ts';
 import { type MixerPrimaries, RGB_WHITE, mixerRows, primariesToMatrix } from './mixer.ts';
 import { BUILTIN_LUTS } from './luts.ts';
 
@@ -269,11 +272,14 @@ export function normalizeModulePreset<K extends ModuleKind>(kind: K, input: unkn
     params = typeof ev === 'number' && !('balance' in rest) ? { ...rest, balance: ev } : rest;
   }
   const shapes: Record<string, Shape> = {};
-  for (const [id, value] of Object.entries(isObject(input) && isObject(input.shapes) ? input.shapes : {})) {
+  const rawShapes = isObject(input) && isObject(input.shapes) ? structuredClone(input.shapes) : {};
+  // v10: raster shapes became mask parts.
+  const rasters = takeRasterShapes(rawShapes);
+  for (const [id, value] of Object.entries(rawShapes)) {
     const shape = normalizeShape(value);
     if (shape) shapes[id] = shape;
   }
-  const mask = isObject(input) && isObject(input.mask) ? maskParams(input.mask) : undefined;
+  const mask = isObject(input) && isObject(input.mask) ? maskParams(input.mask, rasters) : undefined;
   const version = isObject(input) && typeof input.version === 'number' ? input.version : EDIT_PARAMS_VERSION;
   // v8: an unmasked exposure's was a first instance's, push included (`withoutPush`); a
   // masked one, most likely another instance's, started at 0.
@@ -402,10 +408,10 @@ export function normalizeStyle(input: unknown): StylePayload {
   // (`withoutPush`); appended ones started at 0.
   const first = version < 9 ? styled.find((m) => m.kind === 'exposure' && m.mode === 'replace') : undefined;
   if (first?.kind === 'exposure') first.params = withoutPush(first.params);
-  const payload: StylePayload = { version: EDIT_PARAMS_VERSION, modules: styled };
-  // Raster shapes name instances by their place, which normalising may have changed.
+  // Raster parts name instances by their place, which normalising may have changed.
   const places = new Map(modules.map((m, i) => [m.id, styleSource(i)]));
-  const kept = withRasterSources(styleShapes(styled, shapes), places);
+  const payload: StylePayload = { version: EDIT_PARAMS_VERSION, modules: withRasterSources(styled, places) };
+  const kept = styleShapes(styled, shapes);
   if (kept) payload.shapes = kept;
   return payload;
 }
@@ -440,28 +446,23 @@ export function styleFromRecipe(recipe: EditParams, ids: Iterable<string>, pick:
       else delete instance.autoTune;
       return instance;
     });
-  const payload: StylePayload = { version: EDIT_PARAMS_VERSION, modules };
   const picked = recipe.modules.filter((m) => wanted.has(m.id)).map((m, i) => [m.id, styleSource(i)] as const);
-  const shapes = withRasterSources(styleShapes(modules, recipe.shapes), new Map(picked));
+  const payload: StylePayload = { version: EDIT_PARAMS_VERSION, modules: withRasterSources(modules, new Map(picked)) };
+  const shapes = styleShapes(modules, recipe.shapes);
   if (shapes) payload.shapes = shapes;
   return payload;
 }
 
-/** How a style's raster shape names instance `index` of the style as its source. */
+/** How a style's raster part names instance `index` of the style as its source. */
 const styleSource = (index: number) => `style-${index}`;
 
-/**
- * `shapes` with the sources of raster shapes renamed by `to` (those it doesn't have
- * stay). The same object if nothing changes.
- */
-function withRasterSources<S extends Record<string, Shape> | undefined>(shapes: S, to: ReadonlyMap<string, string>): S {
-  if (!shapes || !Object.values(shapes).some((s) => isRasterShape(s) && to.has(s.source))) return shapes;
-  return Object.fromEntries(
-    Object.entries(shapes).map(([id, s]) => [
-      id,
-      isRasterShape(s) && to.has(s.source) ? { ...s, source: to.get(s.source)! } : s,
-    ]),
-  ) as S;
+/** `modules` with the sources of their masks' raster parts renamed by `to` (those it doesn't have stay). */
+function withRasterSources<M extends { mask?: Mask }>(modules: M[], to: ReadonlyMap<string, string>): M[] {
+  return modules.map((m) => {
+    if (!m.mask) return m;
+    const mask = mapRasterSources(m.mask, (source) => to.get(source) ?? source);
+    return mask === m.mask ? m : { ...m, mask };
+  });
 }
 
 /**
@@ -575,7 +576,7 @@ export function applyStyle(recipe: EditParams, style: StylePayload, appendAll = 
     const m = replacing.get(t.id);
     return m ? instance(m, t) : t;
   });
-  // Added instances get their ids here, for the style's raster shapes to name them.
+  // Added instances get their ids here, for the style's raster parts to name them.
   const usedIds = new Set(kept.map((t) => t.id));
   const fresh = added.map((m) => {
     const made = instance(m, undefined);
@@ -588,18 +589,9 @@ export function applyStyle(recipe: EditParams, style: StylePayload, appendAll = 
     ...added.map((m, i) => [m, fresh[i]!.id] as const),
   ]);
   const sources = new Map(style.modules.map((m, i) => [styleSource(i), ids.get(m) ?? ''] as const));
-  const styleShapeIds = new Set(Object.keys(style.shapes ?? {}).map(rename));
-  const renamed = withRasterSources(
-    Object.fromEntries(Object.entries(shapes).filter(([id]) => styleShapeIds.has(id))),
-    sources,
-  );
-  const modules = [...kept, ...fresh];
-  return normalizeEditParams({
-    version: EDIT_PARAMS_VERSION,
-    modules,
-    shapes: { ...shapes, ...renamed },
-    exposurePush: recipe.exposurePush,
-  });
+  const fromStyle = new Set([...ids.values()]);
+  const modules = [...kept, ...fresh].map((m) => (fromStyle.has(m.id) ? withRasterSources([m], sources)[0]! : m));
+  return normalizeEditParams({ version: EDIT_PARAMS_VERSION, modules, shapes, exposurePush: recipe.exposurePush });
 }
 
 const builtIn = <K extends ModuleKind>(
@@ -910,7 +902,12 @@ const VIGNETTE = {
   shapes: {
     vignette: { type: 'ellipse', center: [0.5, 0.5], radii: [0.55, 0.3], rotation: 0, feather: 0.35, opacity: 1 },
   } satisfies Record<string, Shape>,
-  mask: { ...defaultMask, drawn: [{ op: 'union', shape: 'vignette' }], invert: true, feather: 150 } satisfies Mask,
+  mask: {
+    ...defaultMask,
+    parts: [maskPart({ kind: 'shape', shape: 'vignette' })],
+    invert: true,
+    feather: 150,
+  } satisfies Mask,
 };
 
 /** Presets shipped with the app. Most only set some parameters, and keep the rest. */

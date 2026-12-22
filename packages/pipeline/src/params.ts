@@ -8,7 +8,7 @@
 
 import type { Lensfun } from './lensfun.ts';
 import type { PhotoMetadata } from './metadata.ts';
-import { type Shape, freshShapeId, isRasterShape, normalizeShape } from './shapes.ts';
+import { type Shape, freshShapeId, normalizeShape } from './shapes.ts';
 
 export interface ModuleParams {
   /**
@@ -777,56 +777,78 @@ export const FULCRUM_BLEND_MODES: readonly BlendMode[] = [
   'hardLight',
 ];
 
-export const SHAPE_OPS = ['union', 'intersection', 'difference', 'exclusion'] as const;
+export const MASK_OPS = ['union', 'intersection', 'difference', 'exclusion'] as const;
 /**
- * How a drawn shape combines with what the shapes before it give (`a`, with the shape's
+ * How a mask part combines with what the parts before it give (`a`, with the part's
  * alpha `b`): union `max(a, b)`, intersection `a·b`, difference `a·(1 − b)`, exclusion
- * `a + b − 2ab`.
+ * `a + b − 2ab`. Mirrors `MaskOp`.
  */
-export type ShapeOp = (typeof SHAPE_OPS)[number];
-
-/** A shape of a mask's drawn part. */
-export interface DrawnShape {
-  /** Id of the shape in `EditParams.shapes`. */
-  shape: string;
-  /** Ignored for the first shape. */
-  op: ShapeOp;
-}
+export type MaskOp = (typeof MASK_OPS)[number];
 
 /** A feathered range `[a, b, c, d]`: 0 below `a`, rising to 1 at `b`, 1 up to `c`, falling to 0 at `d`. */
 export type MaskRange = [number, number, number, number];
 
 /**
- * Where a module instance applies (roadmap 4.5), 0 … 1 per pixel: the drawn part
- * (shapes) times the parametric part (ranges measured on the module's input), feathered,
- * inverted if asked, times `opacity`. Mirrors `params::Mask`; see `ops/mask.rs`.
+ * Ranges measured on the module's input, pixel by pixel. Luminance and the channels
+ * (of the working space, linear Rec.2020) in EV relative to middle grey; saturation as
+ * the distance from white in CIE u′v′ ×13 (skin ≈ 0.5–0.7, a blue sky ≈ 1, greys 0); hue
+ * in degrees around white in u′v′ (red ≈ 12, yellow ≈ 86, green ≈ 128, blue ≈ 266),
+ * wrapping around.
+ */
+export const RANGE_KINDS = ['luminance', 'saturation', 'hue', 'red', 'green', 'blue'] as const;
+export type RangeKind = (typeof RANGE_KINDS)[number];
+
+/** What a mask part selects. Mirrors `PartKind`. */
+export type MaskPartKind =
+  /** Shape `shape` of the recipe (`EditParams.shapes`). */
+  | { kind: 'shape'; shape: string }
+  | { kind: RangeKind; range: MaskRange }
+  /**
+   * The photo's depth (roadmap 4.23), 0 nearest … 1 farthest, from its depth map. Placed
+   * like shapes rather than measured on the module's input. Selects everything while the
+   * map isn't loaded; never on multiple exposure.
+   */
+  | { kind: 'depth'; range: MaskRange }
+  /**
+   * The mask of instance `source` as it applies it (roadmap 4.15): 0 where the source
+   * applies nowhere (disabled, missing, or not before the mask's instance in the
+   * pipeline), 1 everywhere if it has no mask. Never on multiple exposure.
+   */
+  | { kind: 'raster'; source: string };
+
+/**
+ * A part of a mask: what it selects, inverted if asked, times `opacity`, then combined
+ * with what the parts before it give by `op` (ignored for the first part). Mirrors
+ * `MaskPart`.
+ */
+export type MaskPart = MaskPartKind & { op: MaskOp; invert: boolean; opacity: number };
+export type MaskPartKindName = MaskPart['kind'];
+export type RangePart = Extract<MaskPart, { range: MaskRange }>;
+
+export const isRangeKind = (kind: MaskPartKindName): kind is RangeKind => RANGE_KINDS.includes(kind as RangeKind);
+
+/** A part selecting `kind`, combined by `op` (ranges intersect by default), neither inverted nor faded. */
+export function maskPart(kind: MaskPartKind, op: MaskOp = isRangeKind(kind.kind) ? 'intersection' : 'union'): MaskPart {
+  return { ...kind, op, invert: false, opacity: 1 };
+}
+
+/**
+ * Where a module instance applies (roadmap 4.5), 0 … 1 per pixel: its parts (roadmap
+ * 4.22: shapes, ranges measured on the module's input, the photo's depth, other
+ * instances' masks), each combined in order with what the parts before it give,
+ * feathered, inverted if asked, times `opacity`. Without parts it's 1 everywhere.
+ * Mirrors `params::Mask`; see `ops/mask.rs`.
  */
 export interface Mask {
   /** Off, the instance applies everywhere. */
   enabled: boolean;
-  /** Shapes of the recipe, combined in order (none: the drawn part is 1 everywhere). */
-  drawn: DrawnShape[];
-  /** Luminance, EV relative to middle grey; null selects everything. */
-  luminance: MaskRange | null;
-  /** Saturation: distance from white in CIE u′v′ ×13 (skin ≈ 0.5–0.7, a blue sky ≈ 1, greys 0). */
-  saturation: MaskRange | null;
-  /** Hue, degrees around white in u′v′ (red ≈ 12, yellow ≈ 86, green ≈ 128, blue ≈ 266); wraps around. */
-  hue: MaskRange | null;
-  /** Each channel of the working space (linear Rec.2020), EV relative to middle grey. */
-  red: MaskRange | null;
-  green: MaskRange | null;
-  blue: MaskRange | null;
-  /**
-   * The photo's depth (roadmap 4.23), 0 nearest … 1 farthest, from its depth map. Spatial
-   * rather than measured on the module's input: part of the drawn part (multiplied with
-   * the shapes) and feathered like it. Left out while the map isn't loaded, and on
-   * multiple exposure.
-   */
-  depth: MaskRange | null;
+  /** Combined in order. */
+  parts: MaskPart[];
   /**
    * Softens the mask's edges, full-resolution pixels. With ranges, the whole mask is
    * computed with the spatial stages, so its ranges and the point modules before it
-   * re-render like spatial edits.
+   * re-render like spatial edits (as for ranges combined otherwise than intersected
+   * after the placed parts: `maskSplits`).
    */
   feather: number;
   /** Feathering follows the image's edges (guided filter) rather than a blur. */
@@ -850,16 +872,27 @@ export interface Mask {
   source: boolean;
 }
 
+/**
+ * Whether a mask is its placed parts times its ranges, which the point pass evaluates
+ * per pixel; any other with ranges is computed whole, like one feathered. Mirrors
+ * `Mask::splits`.
+ */
+export function maskSplits(mask: Pick<Mask, 'parts'>): boolean {
+  const first = mask.parts.findIndex((p) => isRangeKind(p.kind));
+  if (first < 0) return true;
+  const plain = (p: MaskPart) => !p.invert && p.opacity >= 1;
+  const lone = (kind: RangeKind) => {
+    const of = mask.parts.filter((p) => p.kind === kind);
+    return of.length <= 1 && of.every(plain);
+  };
+  return (
+    mask.parts.slice(Math.max(first, 1)).every((p) => p.op === 'intersection') && lone('saturation') && lone('hue')
+  );
+}
+
 export const defaultMask: Readonly<Mask> = Object.freeze<Mask>({
   enabled: true,
-  drawn: [],
-  luminance: null,
-  saturation: null,
-  hue: null,
-  red: null,
-  green: null,
-  blue: null,
-  depth: null,
+  parts: [],
   feather: 0,
   edgeAware: true,
   invert: false,
@@ -934,8 +967,9 @@ export type Bleach = (typeof BLEACH_LEVELS)[number];
  *     range's (the ranges' weights add up to 1, so it looks the same).
  * v9: a RAW file's +0.7 EV push is the recipe's hidden `exposurePush`, no longer in the
  *     first exposure instance's `ev` (which now starts at the camera's compensation).
+ * v10: a mask is a list of parts (roadmap 4.22), raster shapes among them (`migrateMasks`).
  */
-export const EDIT_PARAMS_VERSION = 9;
+export const EDIT_PARAMS_VERSION = 10;
 
 /**
  * The push a RAW file's recipe starts with (Ansel's default exposure for RAW files:
@@ -1349,11 +1383,12 @@ export function normalizeEditParams(input: unknown, keepExposures = false): Edit
   const raw = isObject(input) ? structuredClone(input) : {};
   migrateFilmic(raw);
   migrateMultipleExposure(raw);
+  const rasters = takeRasterShapes(raw.shapes);
   const version = typeof raw.version === 'number' ? raw.version : 0;
   if (version < 9) legacyExposureEv(raw);
   const whiteBalance = version < 6 ? takeWhiteBalance(raw) : [];
   if (version < 7) migrateColorBalance(raw);
-  const modules = version < 3 && !('modules' in raw) ? migrateV2(raw) : v3Modules(raw);
+  const modules = version < 3 && !('modules' in raw) ? migrateV2(raw) : v3Modules(raw, rasters);
   // The base image used to be balanced as shot; now colour calibration does it.
   if (version < 6) modules.push({ ...instance('colorCalibration'), params: fromWhiteBalance(whiteBalance) });
   // A fragment (a style: `keepExposures`) has its own rule for v8 exposures.
@@ -1390,17 +1425,8 @@ function legacyExposureEv(raw: Record<string, unknown>) {
 export function maskApplies(m: Pick<ModuleInstance, 'kind' | 'mask'>): boolean {
   const mask = m.mask;
   if (!mask || !MASKABLE_KINDS.includes(m.kind) || !mask.enabled) return false;
-  return (
-    mask.drawn.length > 0 ||
-    mask.depth !== null ||
-    RANGE_FIELDS.some((k) => mask[k] !== null) ||
-    mask.invert ||
-    mask.opacity < 1 ||
-    mask.blend !== 'normal'
-  );
+  return mask.parts.length > 0 || mask.invert || mask.opacity < 1 || mask.blend !== 'normal';
 }
-
-const RANGE_FIELDS = ['luminance', 'saturation', 'hue', 'red', 'green', 'blue'] as const;
 
 /**
  * v9: a RAW recipe (one with filmic, which other images never have) whose first
@@ -1442,7 +1468,7 @@ function readShapes(input: unknown): Record<string, Shape> {
   return out;
 }
 
-function v3Modules(raw: Record<string, unknown>): ModuleInstance[] {
+function v3Modules(raw: Record<string, unknown>, rasters: Record<string, unknown>): ModuleInstance[] {
   const modules: ModuleInstance[] = [];
   for (const m of Array.isArray(raw.modules) ? raw.modules : []) {
     if (!isObject(m) || !isKind(m.kind)) continue;
@@ -1453,35 +1479,89 @@ function v3Modules(raw: Record<string, unknown>): ModuleInstance[] {
       kind: m.kind,
       params: moduleParams(m.kind, m.params),
     } as ModuleInstance;
-    if (isObject(m.mask)) instance.mask = maskParams(m.mask);
+    if (isObject(m.mask)) instance.mask = maskParams(m.mask, rasters);
     if (m.autoTune === true) instance.autoTune = true;
     modules.push(instance);
   }
   return modules;
 }
 
-/** A mask from untrusted input: missing or invalid fields get their defaults (Rust refuses those). */
-export function maskParams(input: unknown): Mask {
+/**
+ * The raster shapes of a recipe's (or a preset's) shapes as stored before v10, by id,
+ * taken out of `shapes` (an untrusted object, changed in place): they became mask parts.
+ * Mirrors `migrate_masks`.
+ */
+export function takeRasterShapes(shapes: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!isObject(shapes)) return out;
+  for (const [id, shape] of Object.entries(shapes)) {
+    if (isObject(shape) && shape.type === 'raster') {
+      out[id] = shape;
+      delete shapes[id];
+    }
+  }
+  return out;
+}
+
+const LEGACY_RANGES = ['depth', ...RANGE_KINDS] as const;
+
+/**
+ * A mask stored before v10 (its shapes in `drawn`, each with an `op`, then a range per
+ * channel and `depth`) as the parts giving the same mask: its shapes in order (a raster
+ * shape of `rasters` becoming a raster part, its invert and opacity the part's), then
+ * its depth range and its other ranges, intersected. Mirrors `migrate_mask`.
+ */
+function legacyParts(p: Record<string, unknown>, rasters: Record<string, unknown>): unknown[] {
+  const parts: unknown[] = [];
+  for (const d of Array.isArray(p.drawn) ? p.drawn : []) {
+    if (!isObject(d) || typeof d.shape !== 'string') continue;
+    const op = d.op ?? 'union';
+    const r = rasters[d.shape];
+    parts.push(
+      isObject(r)
+        ? { kind: 'raster', source: r.source ?? '', op, invert: r.invert ?? false, opacity: r.opacity ?? 1 }
+        : { kind: 'shape', shape: d.shape, op },
+    );
+  }
+  for (const kind of LEGACY_RANGES)
+    if (Array.isArray(p[kind])) parts.push({ kind, range: p[kind], op: 'intersection' });
+  return parts;
+}
+
+/** A mask part from untrusted input, or null if it isn't one (Rust refuses those). */
+function maskPartParams(input: unknown): MaskPart | null {
+  if (!isObject(input)) return null;
+  const common = {
+    op: MASK_OPS.includes(input.op as MaskOp) ? (input.op as MaskOp) : ('union' as MaskOp),
+    invert: typeof input.invert === 'boolean' ? input.invert : false,
+    opacity: typeof input.opacity === 'number' && Number.isFinite(input.opacity) ? input.opacity : 1,
+  };
+  const kind = input.kind;
+  if (kind === 'shape') return typeof input.shape === 'string' ? { kind, shape: input.shape, ...common } : null;
+  if (kind === 'raster') return typeof input.source === 'string' ? { kind, source: input.source, ...common } : null;
+  if (kind === 'depth' || RANGE_KINDS.includes(kind as RangeKind)) {
+    const v = input.range;
+    if (!(Array.isArray(v) && v.length === 4 && v.every((x) => typeof x === 'number' && Number.isFinite(x)))) {
+      return null;
+    }
+    return { kind: kind as RangeKind | 'depth', range: [...v] as MaskRange, ...common };
+  }
+  return null;
+}
+
+/**
+ * A mask from untrusted input: missing or invalid fields get their defaults, invalid
+ * parts are dropped (Rust refuses those). One stored before v10 is migrated, its raster
+ * shapes looked up in `rasters` (`takeRasterShapes`).
+ */
+export function maskParams(input: unknown, rasters: Record<string, unknown> = {}): Mask {
   const p = isObject(input) ? input : {};
-  const range = (v: unknown): MaskRange | null =>
-    Array.isArray(v) && v.length === 4 && v.every((x) => typeof x === 'number' && Number.isFinite(x))
-      ? ([...v] as MaskRange)
-      : null;
   const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
-  const drawn = (Array.isArray(p.drawn) ? p.drawn : []).filter(isObject).map((d): DrawnShape => ({
-    shape: typeof d.shape === 'string' ? d.shape : '',
-    op: SHAPE_OPS.includes(d.op as ShapeOp) ? (d.op as ShapeOp) : 'union',
-  }));
+  const legacy = 'drawn' in p || LEGACY_RANGES.some((k) => k in p);
+  const rawParts = Array.isArray(p.parts) ? p.parts : legacy && !('parts' in p) ? legacyParts(p, rasters) : [];
   return {
     enabled: typeof p.enabled === 'boolean' ? p.enabled : defaultMask.enabled,
-    drawn,
-    luminance: range(p.luminance),
-    saturation: range(p.saturation),
-    hue: range(p.hue),
-    red: range(p.red),
-    green: range(p.green),
-    blue: range(p.blue),
-    depth: range(p.depth),
+    parts: rawParts.map(maskPartParams).filter((x): x is MaskPart => x !== null),
     feather: num(p.feather, defaultMask.feather),
     edgeAware: typeof p.edgeAware === 'boolean' ? p.edgeAware : defaultMask.edgeAware,
     invert: typeof p.invert === 'boolean' ? p.invert : defaultMask.invert,
@@ -1872,10 +1952,8 @@ function normalize(input: ModuleInstance[], push = 0, shapes: Record<string, Sha
   }
 
   const exists = (id: string) => (id in shapes ? id : null);
-  // Parameters refer to shapes for retouch spots, which raster shapes have no place for.
-  const drawnShape = (id: string) => (shapes[id] && !isRasterShape(shapes[id]) ? id : null);
   for (const [i, m] of modules.entries()) {
-    const params = mapShapeRefs(m.kind, m.params, drawnShape);
+    const params = mapShapeRefs(m.kind, m.params, exists);
     if (params !== m.params) modules[i] = { ...m, params } as ModuleInstance;
     if (m.autoTune && !AUTO_TUNE_KINDS.includes(m.kind)) {
       const { autoTune: _, ...rest } = modules[i]!;
@@ -1885,8 +1963,11 @@ function normalize(input: ModuleInstance[], push = 0, shapes: Record<string, Sha
       const { mask: _, ...rest } = modules[i]!;
       modules[i] = rest as ModuleInstance;
     } else if (m.mask) {
+      let mask = mapMaskShapeRefs(m.mask, exists);
       // Multiple exposure's mask is made on the sensor, before any other mask.
-      let mask = mapMaskShapeRefs(m.mask, m.kind === 'multipleExposure' ? drawnShape : exists);
+      if (m.kind === 'multipleExposure' && mask.parts.some((p) => p.kind === 'raster')) {
+        mask = { ...mask, parts: mask.parts.filter((p) => p.kind !== 'raster') };
+      }
       if (mask.source && !SOURCE_MASK_KINDS.includes(m.kind)) mask = { ...mask, source: false };
       if (mask !== m.mask) modules[i] = { ...modules[i]!, mask };
     }
@@ -1906,21 +1987,34 @@ export function shapeRefs(modules: readonly ModuleInstance[]): string[] {
   return modules.flatMap((m) => [...paramShapeRefs(m.kind, m.params), ...maskShapeRefs(m.mask)]);
 }
 
-/** The ids of the shapes a mask's drawn part uses, with repeats. */
+/** The ids of the shapes a mask's parts use, with repeats. */
 export function maskShapeRefs(mask: Mask | null | undefined): string[] {
-  return mask ? mask.drawn.map((d) => d.shape) : [];
+  return mask ? mask.parts.flatMap((p) => (p.kind === 'shape' ? [p.shape] : [])) : [];
 }
 
-/** `mask` with each drawn shape `id` replaced by `f(id)`, or dropped if that is null. The same object if nothing changes. */
+/**
+ * `mask` with each shape part's `id` replaced by `f(id)`, or the part dropped if that is
+ * null. The same object if nothing changes.
+ */
 export function mapMaskShapeRefs(mask: Mask, f: (id: string) => string | null): Mask {
-  if (mask.drawn.every((d) => f(d.shape) === d.shape)) return mask;
+  if (mask.parts.every((p) => p.kind !== 'shape' || f(p.shape) === p.shape)) return mask;
   return {
     ...mask,
-    drawn: mask.drawn.flatMap((d) => {
-      const to = f(d.shape);
-      return to === null ? [] : [{ ...d, shape: to }];
+    parts: mask.parts.flatMap((p): MaskPart[] => {
+      if (p.kind !== 'shape') return [p];
+      const to = f(p.shape);
+      return to === null ? [] : [{ ...p, shape: to }];
     }),
   };
+}
+
+/**
+ * `mask` with each raster part's source replaced by `f(source)`. The same object if
+ * nothing changes.
+ */
+export function mapRasterSources(mask: Mask, f: (source: string) => string): Mask {
+  if (mask.parts.every((p) => p.kind !== 'raster' || f(p.source) === p.source)) return mask;
+  return { ...mask, parts: mask.parts.map((p) => (p.kind === 'raster' ? { ...p, source: f(p.source) } : p)) };
 }
 
 /**
@@ -2356,18 +2450,44 @@ export function removeMask(params: EditParams, id: string): EditParams {
   return withUsedShapes(updateInstance(params, m.kind, id, { mask: null }));
 }
 
-/** Add a shape to the drawn part of instance `id`'s mask; returns the recipe and the shape's id. */
+/** Add a shape part to instance `id`'s mask; returns the recipe and the shape's id. */
 export function addMaskShape(
   params: EditParams,
   kind: ModuleKind,
   id: string,
   shape: Shape,
-  op: ShapeOp = 'union',
+  op: MaskOp = 'union',
 ): [EditParams, string] {
   const shapeId = freshShapeId(Object.keys(params.shapes ?? {}));
-  const drawn = [...(maskOf(params, id)?.drawn ?? []), { shape: shapeId, op }];
+  const parts = [...(maskOf(params, id)?.parts ?? []), maskPart({ kind: 'shape', shape: shapeId }, op)];
   const withShape = { ...params, shapes: sortedShapes({ ...params.shapes, [shapeId]: shape }) };
-  return [updateMask(withShape, kind, id, { drawn }), shapeId];
+  return [updateMask(withShape, kind, id, { parts }), shapeId];
+}
+
+/** Add a part to instance `id`'s mask, at the end. */
+export function addMaskPart(params: EditParams, kind: ModuleKind, id: string, part: MaskPart): EditParams {
+  return updateMask(params, kind, id, { parts: [...(maskOf(params, id)?.parts ?? []), part] });
+}
+
+/** Change part `index` of instance `id`'s mask. */
+export function updateMaskPart(
+  params: EditParams,
+  kind: ModuleKind,
+  id: string,
+  index: number,
+  patch: Partial<MaskPart>,
+): EditParams {
+  const parts = (maskOf(params, id)?.parts ?? []).map((p, i) => (i === index ? ({ ...p, ...patch } as MaskPart) : p));
+  return updateMask(params, kind, id, { parts });
+}
+
+/** Move part `from` of instance `id`'s mask to place `to`. */
+export function moveMaskPart(params: EditParams, kind: ModuleKind, id: string, from: number, to: number): EditParams {
+  const parts = [...(maskOf(params, id)?.parts ?? [])];
+  if (from === to || !parts[from] || to < 0 || to >= parts.length) return params;
+  const [part] = parts.splice(from, 1);
+  parts.splice(to, 0, part!);
+  return updateMask(params, kind, id, { parts });
 }
 
 /**
@@ -2382,8 +2502,8 @@ export function rasterSources(params: EditParams, id: string): ModuleInstance[] 
   return params.modules.slice(0, at).filter((m) => MASKABLE_KINDS.includes(m.kind) && m.kind !== 'multipleExposure');
 }
 
-/** Remove drawn part `index` of instance `id`'s mask (and its shape, unless something else uses it). */
-export function removeMaskShape(params: EditParams, kind: ModuleKind, id: string, index: number): EditParams {
-  const drawn = (maskOf(params, id)?.drawn ?? []).filter((_, i) => i !== index);
-  return updateMask(params, kind, id, { drawn });
+/** Remove part `index` of instance `id`'s mask (and its shape, unless something else uses it). */
+export function removeMaskPart(params: EditParams, kind: ModuleKind, id: string, index: number): EditParams {
+  const parts = (maskOf(params, id)?.parts ?? []).filter((_, i) => i !== index);
+  return updateMask(params, kind, id, { parts });
 }
