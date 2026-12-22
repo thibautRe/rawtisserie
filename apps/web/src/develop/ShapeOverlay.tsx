@@ -24,7 +24,7 @@ import {
 } from '@rawtisserie/pipeline';
 import { Button } from '@chakra-ui/react';
 import { Check, X } from 'lucide-react';
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MODULE_TITLES, instanceTitle } from './changes.ts';
 import { ModeBar, ModeBarCompact } from './ModeBar.tsx';
@@ -979,13 +979,11 @@ function roundShape(shape: GeometricShape): GeometricShape {
 }
 
 /**
- * Where the brush paints, at `at` (stage pixels): its reach (`radius`), the solid part
- * within it (`hardness`, a share of the radius) as a second ring, and the fall-off
- * between them as a fading fill.
+ * Where the brush paints, at `at` (stage pixels), drawn as ellipses are: a solid ring
+ * where its solid part ends (`hardness`, a share of the radius) and a dashed one at its
+ * reach (`radius`), where it has faded out.
  */
 function BrushCursor({ at, radius, hardness, zoom }: { at: Point; radius: number; hardness: number; zoom: number }) {
-  // An id usable in `url(#…)`: React's has colons.
-  const id = `brush-${useId().replace(/[^\w-]/g, '')}`;
   const solid = Math.min(1, Math.max(0, hardness));
   const ring = (r: number, dashed: boolean) =>
     [
@@ -1005,16 +1003,8 @@ function BrushCursor({ at, radius, hardness, zoom }: { at: Point; radius: number
     ));
   return (
     <g data-brush-cursor="" style={{ pointerEvents: 'none' }}>
-      <defs>
-        <radialGradient id={id}>
-          <stop offset={0} stopColor={ORANGE} stopOpacity={0.35} />
-          <stop offset={solid} stopColor={ORANGE} stopOpacity={0.35} />
-          <stop offset={1} stopColor={ORANGE} stopOpacity={0} />
-        </radialGradient>
-      </defs>
-      <circle cx={at[0]} cy={at[1]} r={radius} fill={`url(#${id})`} />
-      {ring(radius, false)}
-      {solid > 0 && solid < 1 && ring(radius * solid, true)}
+      {solid < 1 && ring(radius, true)}
+      {solid > 0 && ring(radius * solid, false)}
     </g>
   );
 }
