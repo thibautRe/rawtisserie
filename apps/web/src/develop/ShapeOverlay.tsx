@@ -24,7 +24,7 @@ import {
 } from '@rawtisserie/pipeline';
 import { Button } from '@chakra-ui/react';
 import { Check, X } from 'lucide-react';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MODULE_TITLES, instanceTitle } from './changes.ts';
 import { ModeBar, ModeBarCompact } from './ModeBar.tsx';
@@ -53,7 +53,8 @@ function target(ui: ShapeUi): Target {
       noun: 'mask shape',
       // Every part, so that indices are the parts': those without a shape draw nothing.
       items: (p) => (maskOf(p, ui.instance)?.parts ?? []).map((d) => ({ shape: d.kind === 'shape' ? d.shape : '' })),
-      add: (p, shape) => addMaskShape(p, ui.kind, ui.instance, shape, ui.maskOp)[0],
+      // Added to the others; its row's menu changes how it combines.
+      add: (p, shape) => addMaskShape(p, ui.kind, ui.instance, shape)[0],
       remove: (p, i) => removeMaskPart(p, ui.kind, ui.instance, i),
       setSource: (p) => p,
     };
@@ -166,7 +167,10 @@ export function ShapeOverlay(props: Props) {
   };
   /** Nodes taken off the path draft by undo, last first, for redo. */
   const undone = useRef<PathNode[]>([]);
-  /** Where the pointer is over the image with the path tool: the next node's place. */
+  /**
+   * Where the pointer is over the image with the path tool (the next node's place) or the
+   * brush (where it paints).
+   */
   const [hover, setHover] = useState<Point | null>(null);
 
   const sensor = { width: m.width, height: m.height };
@@ -458,8 +462,10 @@ export function ShapeOverlay(props: Props) {
   const onMove = (e: React.PointerEvent) => {
     circleKey.current = e.shiftKey;
     const d = drag.current;
+    const { tool } = latest.current.ui;
+    if (tool === 'brush') setHover(at(e));
     if (!d) {
-      if (latest.current.ui.tool === 'path') setHover(at(e));
+      if (tool === 'path') setHover(at(e));
       return;
     }
     const p = at(e);
@@ -824,7 +830,8 @@ export function ShapeOverlay(props: Props) {
         // Shapes may reach past the image (the image's window clips them).
         overflow: 'visible',
         pointerEvents: ui.tool === 'select' || props.readOnly ? 'none' : 'all',
-        cursor: ui.tool === 'select' || props.readOnly ? undefined : 'crosshair',
+        // The brush shows where it paints instead.
+        cursor: ui.tool === 'select' || props.readOnly ? undefined : ui.tool === 'brush' ? 'none' : 'crosshair',
         touchAction: 'none',
       }}
       onPointerDown={onRootDown}
@@ -846,6 +853,9 @@ export function ShapeOverlay(props: Props) {
         />
       )}
       {items.map(drawItem)}
+      {ui.tool === 'brush' && hover && !props.readOnly && (
+        <BrushCursor at={disp(hover)} radius={ui.brushSize / zoom} hardness={ui.brushHardness} zoom={zoom} />
+      )}
       {draft && (
         <g style={{ pointerEvents: 'none' }}>
           {preview && (
@@ -966,4 +976,45 @@ function roundShape(shape: GeometricShape): GeometricShape {
     case 'brush':
       return { ...shape, points: shape.points.map(([x, y, r, h]) => [round(x), round(y), r, h] as BrushPoint) };
   }
+}
+
+/**
+ * Where the brush paints, at `at` (stage pixels): its reach (`radius`), the solid part
+ * within it (`hardness`, a share of the radius) as a second ring, and the fall-off
+ * between them as a fading fill.
+ */
+function BrushCursor({ at, radius, hardness, zoom }: { at: Point; radius: number; hardness: number; zoom: number }) {
+  // An id usable in `url(#…)`: React's has colons.
+  const id = `brush-${useId().replace(/[^\w-]/g, '')}`;
+  const solid = Math.min(1, Math.max(0, hardness));
+  const ring = (r: number, dashed: boolean) =>
+    [
+      ['rgba(0,0,0,.6)', 2.5],
+      ['white', 1.25],
+    ].map(([color, w]) => (
+      <circle
+        key={`${r}${color}`}
+        cx={at[0]}
+        cy={at[1]}
+        r={r}
+        fill="none"
+        stroke={color as string}
+        strokeWidth={(w as number) / zoom}
+        strokeDasharray={dashed ? `${3 / zoom} ${3 / zoom}` : undefined}
+      />
+    ));
+  return (
+    <g data-brush-cursor="" style={{ pointerEvents: 'none' }}>
+      <defs>
+        <radialGradient id={id}>
+          <stop offset={0} stopColor={ORANGE} stopOpacity={0.35} />
+          <stop offset={solid} stopColor={ORANGE} stopOpacity={0.35} />
+          <stop offset={1} stopColor={ORANGE} stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      <circle cx={at[0]} cy={at[1]} r={radius} fill={`url(#${id})`} />
+      {ring(radius, false)}
+      {solid > 0 && solid < 1 && ring(radius * solid, true)}
+    </g>
+  );
 }

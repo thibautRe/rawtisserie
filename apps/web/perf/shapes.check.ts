@@ -224,6 +224,39 @@ test('in assessment, a path may have nodes on the frame and the surround too', a
   await assessment.click();
 });
 
+test('the brush shows where it paints before a stroke, its size and hardness, over assessment’s frame too', async () => {
+  const assessment = page.getByRole('button', { name: /Assessment/ });
+  await assessment.click();
+  await page.waitForTimeout(1500);
+  await page
+    .getByRole('button', { name: /^Brush/ })
+    .first()
+    .click();
+  const cursor = page.locator('[data-brush-cursor]');
+  // Over the image, then over the frame: no press needed.
+  await page.mouse.move(...(await on(0.5, 0.5)));
+  await cursor.waitFor();
+  await page.mouse.move(...(await on(0.5, -0.02)));
+  const rings = () =>
+    cursor.locator('circle[fill="none"]').evaluateAll((cs) => [...new Set(cs.map((c) => Number(c.getAttribute('r'))))]);
+  const [outer, inner] = await rings();
+  // The solid part at the default hardness (60 %), inside the reach.
+  assert.ok(Math.abs(inner! / outer! - 0.6) < 0.01, `${inner} of ${outer}`);
+  await shot('brush-cursor-assessment');
+  // A bigger brush, a bigger circle.
+  const size = page.getByRole('slider', { name: 'Brush size' });
+  await size.focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.mouse.move(...(await on(0.5, 0.5)));
+  await page.mouse.move(...(await on(0.5, -0.02)));
+  assert.ok((await rings())[0]! > outer!, 'grows with the brush size');
+  // Off the stage, it goes.
+  await page.mouse.move(5, 5);
+  await cursor.waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  await assessment.click();
+});
+
 test('in assessment zoomed in, the frame stays and a path may still have nodes around it', async () => {
   const assessment = page.getByRole('button', { name: /Assessment/ });
   await assessment.click();

@@ -9,7 +9,6 @@ import {
   REC2020_FROM_REC709,
   REC709_FROM_REC2020,
   type SensorMapping,
-  type MaskOp,
   type SpotMode,
   fromSensor,
 } from '@rawtisserie/pipeline';
@@ -42,8 +41,6 @@ export interface ShapeUi {
   tool: ShapeTool;
   /** How new spots fill their shape. */
   mode: SpotMode;
-  /** How new mask shapes combine with the others. */
-  maskOp: MaskOp;
   /** Brush radius in CSS pixels on screen, and the solid share of it (0 … 1). */
   brushSize: number;
   brushHardness: number;
@@ -62,7 +59,6 @@ export const DEFAULT_SHAPE_UI: ShapeUi = {
   kind: 'retouch',
   tool: 'select',
   mode: 'heal',
-  maskOp: 'union',
   brushSize: 20,
   brushHardness: 0.6,
   selected: null,

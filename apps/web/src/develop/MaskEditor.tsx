@@ -95,19 +95,17 @@ const OP_ICONS: Record<MaskOp, typeof Sun> = {
 };
 
 /**
- * How a part combines with the parts above it: a menu of the ops with their icons. The
- * trigger shows the icon, and its name with `showLabel`.
+ * How a part combines with the parts above it: a menu of the ops with their icons, the
+ * trigger showing the icon.
  */
 function OpMenu({
   value,
   label,
-  showLabel,
   onChange,
 }: {
   value: MaskOp;
   /** What it sets, for assistive technologies ("How part 2 combines"). */
   label: string;
-  showLabel?: boolean;
   onChange: (op: MaskOp) => void;
 }) {
   const Icon = OP_ICONS[value];
@@ -124,7 +122,6 @@ function OpMenu({
           title={`${OP_LABELS[value]}: ${OP_TITLES[value].toLowerCase()}`}
         >
           <Icon />
-          {showLabel && OP_LABELS[value]}
           <ChevronDown />
         </Button>
       </Menu.Trigger>
@@ -771,19 +768,6 @@ export function MaskEditor({
             </Portal>
           </Menu.Root>
         </ShapeToolBar>
-        {editing && ui.tool !== 'select' && parts.length > 0 && (
-          <HStack gap="2">
-            <Text textStyle="xs" color="fg.muted" w="16" flexShrink={0}>
-              New shapes
-            </Text>
-            <OpMenu
-              value={ui.maskOp}
-              label="How new shapes combine"
-              showLabel
-              onChange={(op) => onUi({ maskOp: op })}
-            />
-          </HStack>
-        )}
         {editing && ui.tool === 'brush' && <BrushSettings ui={ui} onUi={onUi} />}
         {parts.length > 0 && (
           <Stack gap="1">
