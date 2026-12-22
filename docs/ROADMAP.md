@@ -13,7 +13,7 @@ then built on it in milestones that each ship something usable.
 ```
 M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.6 keyboard-driven editing (1.0), 2.8 GPU display
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
-                 ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.22 mask overhaul, then 4.23 smart masks (depth done)
+                 ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.23 smart masks (depth done)
                  ├─▶ M5 Compare ............ developer done; the library later
                  └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands, 8.24 partial copies, 8.25 a desktop app
 M6 Cloud processing ── independent; exports on the server (admins) done; step 1 (native renderer) useful on its own
@@ -452,6 +452,11 @@ Done (details in the [archive](ROADMAP-ARCHIVE.md)):
   grain that follows the exposure (real film's is coarser in the shadows of a negative;
   Ansel's model, homogeneous, isn't), and a smaller tile while a grain slider is dragged
   (each step simulates again: 70–170 ms natively).
+- [4.22 Mask overhaul: one list of parts, combined](ROADMAP-ARCHIVE.md#422-mask-overhaul-one-list-of-parts-combined-lxl--done).
+  Not done: a feather per part (one for the whole mask), groups of parts (the list is
+  flat), dragging parts to reorder them (arrows in each part's menu), and a range or the
+  depth measured whole on the GPU when ranges combine otherwise than by intersection
+  (they're measured on the CPU then).
 
 ### 4.20 Film color (L) — mostly done
 
@@ -537,27 +542,10 @@ auto_apply jsonb, position)`.
   should optionally include the instance's `mask` ("Include mask" when saving, off by
   default): parametric ranges and gradients travel well, drawn paths and strokes rarely.
 
-### 4.22 Mask overhaul: one list of parts, combined (L–XL, before 4.23)
+### 4.23 Smart masks: subject, sky, depth (XL) — depth done
 
-Mixing drawn and parametric masks is awkward today, and no boolean operation between
-them is possible: a mask is a drawn part (shapes, `Mask`'s drawn side) and ranges
-(luminance, saturation, hue, channels), each with its own controls. Instead, every part
-is the same kind of thing: a shape, a range, a raster source (4.15), later a smart mask
-(4.23), each added from one "Add" menu into a list, and combined in order with union,
-intersection, difference (and exclusion?), each with its own invert, opacity and
-feather. The UI is the list (4.13's redesign to redo around it). Open: whether the
-combination is a flat list (each part combining with what's above it, as darktable's
-mask manager) or a tree of groups; how the spatial and per-pixel split survives
-(drawn parts are cached per slot, `MasksKey`; ranges run in the point pass, `MaskStage`,
-or whole when feathered: a list mixing both in any order may have to be computed whole,
-on the GPU's `measureMask`); the migration of every stored mask, preset and style
-(`Mask` in both languages, `normalizeModulePreset`/`normalizeStyle`), the shapes' refs
-(`maskShapeRefs`/`shape_refs`), the MCP `set_mask` tool and its masks in the frame.
-
-### 4.23 Smart masks: subject, sky, depth (XL, after 4.22) — depth done
-
-> **Depth done** 2026-12-21, before 4.22 (a range of the mask, beside the others, rather
-> than a part of 4.22's list: it moves there with the rest). Model: Distill-Any-Depth
+> **Depth done** 2026-12-21, before 4.22 (a range of the mask, beside the others; a part
+> of 4.22's list since). Model: Distill-Any-Depth
 > Small (MIT, 25M parameters, ~99 MB in fp32 ONNX), at 770 px on the photo's short side,
 > chosen after comparing it with Depth Anything 3 and the other Distill-Any-Depth sizes
 > on quality, size and speed (about 2.5 s a photo on the VPS's CPU). It runs on the server (onnxruntime-node, as

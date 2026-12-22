@@ -19,27 +19,33 @@ documentation site) are in docs/guide/.
   `normalizeExportSettings` on the server and in the app.
 - Shapes live in the recipe's top-level `shapes` (absent when empty), in normalised sensor
   coordinates; lengths are fractions of the sensor's shorter side. `normalize` drops
-  spots and drawn mask parts without their shape, and shapes nothing uses, in both
+  spots and mask shape parts without their shape, and shapes nothing uses, in both
   languages. Anything new that refers to shapes must be counted in Rust's `shape_refs`
   and TS's `paramShapeRefs`/`mapShapeRefs` (module parameters) or
   `maskShapeRefs`/`mapMaskShapeRefs` (an instance's mask), or its shapes get dropped.
   Presets and styles carry the shapes they use and rename them on apply through those.
-  A `raster` shape (roadmap 4.15) is another instance's mask as it applies it, in the
-  output frame: no bounds, nothing to draw (`GeometricShape` in TS for the rest), never
-  a retouch spot. A drawn part with one is combined after its sources' masks
-  (`mask::RasterParts`: in the detail pass, or `PointMask::Raster`), and sources are kept
-  for it (`DetailStep::source`, `PointMask::Source`); only instances before it count.
-  Styles name sources among their instances `style-<index>` (`withRasterSources`).
+  A raster part (`{kind: 'raster', source}`, roadmap 4.15; a raster shape before v10)
+  is another instance's mask as it applies it, in the output frame. A mask with one is
+  combined after its sources' masks (`mask::RasterParts`: in the detail pass, or
+  `PointMask::Raster`), and sources are kept for it (`DetailStep::source`,
+  `PointMask::Source`); only instances before it count. Styles name sources among their
+  instances `style-<index>` (`withRasterSources`, through `mapRasterSources`).
 - Masks (`ops/mask.rs`, `params::Mask` ↔ `Mask` in TS, mirrored like the params): an
   instance's optional `mask`, absent from the JSON when there's none, kept only on
-  `ModuleKind::maskable` kinds (`MASKABLE_KINDS`). The drawn part is spatial: it's cached
-  per slot (`MasksKey`, by the resolved shapes and feather). A mask with ranges and a
-  feather (`Mask::feathers_whole`) is computed whole with the spatial stages, on the
-  module's input (`PointMasksKey`: the point modules before it). Both keys must stay in
+  `ModuleKind::maskable` kinds (`MASKABLE_KINDS`). A mask is a list of parts (roadmap
+  4.22: `MaskPart`, a shape, a range, the depth or a raster, each with its op, invert and
+  opacity), combined in order; the UI is that list (`MaskEditor.tsx`, the overlay's items
+  being the parts). Placed parts (shapes, depth, rasters) are spatial: cached per slot
+  (`MasksKey`, by the resolved shapes and feather), as one plane or in segments
+  (`Drawn::segments`, ids `segment_id`). A mask splits (`Mask::splits`) when its ranges
+  follow the placed parts and only intersect, with one plain saturation and hue part at
+  most; one that doesn't, or has ranges and a feather (`Mask::feathers_whole`), is
+  computed whole with the spatial stages, on the module's input (`Selection`;
+  `PointMasksKey`: the point modules before it). Both keys must stay in
   `is_spatial_cached`, or the pool renders stale planes. The planes travel with the
   spatial image (`Developer::spatial`, wasm `spatialMaskIds`/`spatialMaskRows`). Other
   ranges, invert and opacity are per pixel (`MaskStage`, in the point pass). With a GPU,
-  a mask feathered whole is measured there (`next_mask_job` → `GpuPointPass.measureMask`
+  a mask that splits, feathered whole, is measured there (`next_mask_job` → `GpuPointPass.measureMask`
   → `provide_mask`, matched by `mask_key`, which must cover what its input depends on;
   `MaskJob::measure_on_cpu` is the reference) and feathered on the CPU. A masked
   step leaves the fixed chain for `Chain::Steps`; keep both fast (`examples/bench.rs`

@@ -130,6 +130,8 @@ instance and masks it, as you would in the developer.
   depth map first, as the mask editor's view of it shows it.
 - Edge-aware feathering makes a rough shape follow the subject's edges, and a mask can
   reuse another instance's mask, inverted or not, as the developer's can.
+- It combines these parts as the developer's list does: in order, each added to the parts
+  above it, intersected, subtracted or excluded, inverted or faded on its own.
 - After each change it sees the photo rendered and the mask in yellow, and corrects it.
   Its masks are ordinary masks: open the photo in the developer to adjust them by hand.
 

@@ -143,5 +143,5 @@ The feature roadmap is in [ROADMAP.md](ROADMAP.md).
 - darktable and Ansel edits are read from XMP sidecars at import only; no sidecars are
   written.
 - Retouch has no wavelet scales, automatic source search or "visualise spots" view yet.
-- Masks can't pick their ranges from the image yet, and have no painted or AI
-  (segmentation) parts; raster masks only reuse another module's mask.
+- Masks have no painted or AI (segmentation) parts yet; raster parts only reuse another
+  module's mask.

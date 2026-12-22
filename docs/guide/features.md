@@ -210,10 +210,12 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
 
 - Retouch: heal, clone, fill, blur or inpaint spots (inpaint fills a small spot from what
   surrounds it, with no source to pick).
-- Masks on most modules: drawn shapes (ellipses, gradients, paths, brush strokes), ranges
-  of luminance, saturation, hue or a channel (picked from the image with a click or a
-  rectangle), another module's mask, feathering that follows edges, opacity and blend
-  modes.
+- Masks on most modules, as a list of parts combined in order: drawn shapes (ellipses,
+  gradients, paths, brush strokes), ranges of luminance, saturation, hue or a channel
+  (picked from the image with a click or a rectangle), the depth, another module's mask.
+  Each part adds to the parts above it, keeps only where they overlap, subtracts or
+  excludes, and can be inverted or faded on its own; the whole mask has feathering that
+  follows edges, opacity and blend modes.
 - Masks by depth: a range of the photo's distance from the camera, from near to far, to
   darken a background or warm a foreground. The depth is estimated by a neural network on
   the server the first time a mask asks for it (a few seconds), then kept with the photo.

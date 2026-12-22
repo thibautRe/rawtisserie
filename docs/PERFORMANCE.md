@@ -105,7 +105,9 @@ Unless stated otherwise, numbers come from 2026-11-03, on an Intel i9-10885H lap
   (~+20 % of a point pass). A feathered mask with ranges is computed with the spatial
   stages (its input through the point modules before it, then the guided filter): its
   range sliders, and point sliders before it, cost ~+200 ms at 2400 px and fall back to
-  the draft while dragging.
+  the draft while dragging. So does a mask whose ranges combine otherwise than by
+  intersecting after its shapes (roadmap 4.22: `Mask::splits`), feathered or not, and the
+  GPU doesn't measure it (`next_mask_job` takes split masks only).
 - **Incremental primaries table**: see above. It's bit-identical to a full build
   (`updates_match_full_builds`).
 

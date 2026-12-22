@@ -1399,6 +1399,49 @@ serve elsewhere later (choosing a photo for anything else that refers to one).
 > (`bench.rs`: as fast with grain as without). Maskable. Default filling 60 % (milder
 > than Ansel's); presets Fine and Coarse grain, and Ansel's B&W and Color grain.
 
+### 4.22 Mask overhaul: one list of parts, combined (L–XL) — done
+
+> **Done** 2026-12-22 (recipe v10). Decisions: a **flat list** (each part combines with
+> what the parts above it give, by its own op: union, intersection, difference,
+> exclusion; the first taken as it is), as darktable's mask manager, rather than a tree;
+> each part has its own **invert and opacity**, and one **feather** for the whole mask
+> (shapes keep their own feather and opacity). A part is a shape, a range (luminance,
+> saturation, hue, red, green, blue), the photo's depth (4.23) or **another instance's
+> mask** (4.15's raster shapes became parts: `{kind: 'raster', source}`, out of the
+> recipe's shapes). `Mask.parts` ↔ `params::Mask::parts` (`MaskPart`, `PartKind`,
+> `MaskOp`); older masks migrate in both languages (`migrate_masks` ↔ `maskParams`, with
+> `takeRasterShapes`): shapes in order, then depth and the ranges, intersected, so every
+> stored recipe renders as before (the golden images stayed, but for `masks`: the detail
+> pass and multiple exposure applied a mask's invert and opacity twice, now once).
+>
+> The spatial and per-pixel split survives where it can: a mask **splits**
+> (`Mask::splits`) when its ranges come after its placed parts (shapes, depth, rasters)
+> and only intersect, with one plain saturation and hue part at most: placed parts are
+> the drawn plane (`Drawn`, cached per slot), ranges run per pixel (`MaskStage`, the GPU
+> too). Otherwise the mask is computed whole on the module's input on the CPU
+> (`feathers_whole`), its placed parts in segments (`Drawn::segments`: the leading run,
+> then each placed part after a range on its own plane, `segment_id`), combined with the
+> ranges in order (`Selection`). The UI is the list (`MaskEditor.tsx`): shapes from the
+> shape tools, the rest from an Add menu beside them; a row has the op, invert, opacity
+> (a shape's settings for a shape) and its place (arrows); a range's slider sits under
+> its row, with its pipette (`PickTool` by part index) and views (`MaskView.index`).
+> Agents give `parts` to `set_mask` and read them from `get_mask`.
+
+Mixing drawn and parametric masks is awkward today, and no boolean operation between
+them is possible: a mask is a drawn part (shapes, `Mask`'s drawn side) and ranges
+(luminance, saturation, hue, channels), each with its own controls. Instead, every part
+is the same kind of thing: a shape, a range, a raster source (4.15), later a smart mask
+(4.23), each added from one "Add" menu into a list, and combined in order with union,
+intersection, difference (and exclusion?), each with its own invert, opacity and
+feather. The UI is the list (4.13's redesign to redo around it). Open: whether the
+combination is a flat list (each part combining with what's above it, as darktable's
+mask manager) or a tree of groups; how the spatial and per-pixel split survives
+(drawn parts are cached per slot, `MasksKey`; ranges run in the point pass, `MaskStage`,
+or whole when feathered: a list mixing both in any order may have to be computed whole,
+on the GPU's `measureMask`); the migration of every stored mask, preset and style
+(`Mask` in both languages, `normalizeModulePreset`/`normalizeStyle`), the shapes' refs
+(`maskShapeRefs`/`shape_refs`), the MCP `set_mask` tool and its masks in the frame.
+
 ## M7 — Hosted service: storage, quotas, history size (L–XL overall)
 
 ### 7.1 Object storage backend (M) — done
