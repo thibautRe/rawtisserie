@@ -32,7 +32,7 @@ import {
   type ModuleKind,
   type UserLut,
   type Preset,
-  SHAPE_OPS,
+  MASK_OPS,
   SINGLE_INSTANCE_KINDS,
   addInstance,
   forPhoto,
@@ -177,10 +177,14 @@ export const HueRange = z
       'yellow ≈ 86, green ≈ 128, cyan ≈ 200, blue ≈ 266, magenta ≈ 320',
   );
 
-export const ShapeOpInput = z
-  .enum(SHAPE_OPS)
+export const MaskOpInput = z
+  .enum(MASK_OPS)
   .optional()
-  .describe('How it combines with the shapes before it: union (the default), intersection, difference, exclusion');
+  .describe(
+    'How it combines with what the parts before it give: union (either), intersection (both), difference ' +
+      '(the parts before it, less this one), exclusion (one or the other, not both). Ranges and depth intersect by ' +
+      'default, the rest unite; the first part is taken as it is',
+  );
 export const Feather = z
   .number()
   .min(0)
@@ -188,7 +192,21 @@ export const Feather = z
   .optional()
   .describe("How far it fades out beyond its edge, in fractions of the frame's shorter side");
 export const Opacity = z.number().min(0).max(1).optional();
-export const ShapeInput = z.discriminatedUnion('type', [
+/** What every part takes: how it combines, inverted, faded. */
+const partFields = {
+  op: MaskOpInput,
+  invert: z.boolean().optional().describe('Selects where it would not'),
+  opacity: Opacity.describe('Its selection times this (1 by default)'),
+};
+/** A shape's: its opacity is the shape's. */
+const shapeFields = { ...partFields, opacity: Opacity.describe("The shape's opacity (1 by default)") };
+const rangePart = <K extends string>(kind: K, range: typeof Range, what: string) =>
+  z.object({
+    type: z.literal(kind),
+    range: range.unwrap().describe(`[a, b, c, d]: 0 below a, rising to 1 at b, 1 up to c, falling to 0 at d. ${what}`),
+    ...partFields,
+  });
+export const PartInput = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('ellipse'),
     center: FramePoint,
@@ -197,35 +215,49 @@ export const ShapeInput = z.discriminatedUnion('type', [
       .describe("Width and height, in fractions of the frame's width and height (before rotation)"),
     rotation: z.number().optional().describe('Degrees, clockwise'),
     feather: Feather,
-    opacity: Opacity,
-    op: ShapeOpInput,
+    ...shapeFields,
   }),
   z.object({
     type: z.literal('gradient'),
     from: FramePoint.describe('0 here and behind'),
     to: FramePoint.describe('1 here and beyond'),
-    opacity: Opacity,
-    op: ShapeOpInput,
+    ...shapeFields,
   }),
   z.object({
     type: z.literal('polygon'),
     points: z.array(FramePoint).min(3).max(200).describe('Around the area, in order'),
     smooth: z.boolean().optional().describe('Smooth curves through the points (the default), or straight sides'),
     feather: Feather,
-    opacity: Opacity,
-    op: ShapeOpInput,
-  }),
-  z.object({
-    type: z.literal('mask'),
-    module: z.string().describe("An earlier instance's id (of a maskable kind): its mask as it applies it"),
-    invert: z.boolean().optional(),
-    opacity: Opacity,
-    op: ShapeOpInput,
+    ...shapeFields,
   }),
   z.object({
     type: z.literal('existing'),
     shape: z.string().describe('A shape of the mask already, by its id (get_mask): kept as it is'),
-    op: ShapeOpInput,
+    op: MaskOpInput,
+    invert: z.boolean().optional().describe('Selects where it would not (as it was by default)'),
+  }),
+  rangePart('luminance', Range, "EV from middle grey, measured on the module's input"),
+  rangePart('saturation', Range, "0 grey, skin ≈ 0.5–0.7, blue sky ≈ 1, measured on the module's input"),
+  rangePart(
+    'hue',
+    HueRange,
+    'Degrees going round from a, so it may wrap through 0 (reds: [340, 355, 15, 30]); red ≈ 12, yellow ≈ 86, ' +
+      "green ≈ 128, cyan ≈ 200, blue ≈ 266, magenta ≈ 320. Measured on the module's input",
+  ),
+  rangePart('red', Range, "EV from middle grey, measured on the module's input"),
+  rangePart('green', Range, "EV from middle grey, measured on the module's input"),
+  rangePart('blue', Range, "EV from middle grey, measured on the module's input"),
+  rangePart(
+    'depth',
+    Range,
+    "Distance from the camera, from the photo's depth map: 0 its nearest part, 1 its farthest. Spatial, not " +
+      'measured on the module input; estimated the first time a photo needs it (seconds). See it with ' +
+      "view_photo's show (part depth, values). Not on multiple exposure",
+  ),
+  z.object({
+    type: z.literal('mask'),
+    module: z.string().describe("An earlier instance's id (of a maskable kind): its mask as it applies it"),
+    ...partFields,
   }),
 ]);
 
@@ -520,10 +552,19 @@ export async function currentRecipe(api: Api, id: string): Promise<EditParams> {
 
 /** A mask's settings as an agent reads them, its shapes by id and type (get_mask places them). */
 export function maskBrief(mask: Mask, recipe: EditParams) {
-  const { drawn, ...rest } = mask;
+  const { parts, ...rest } = mask;
   return {
     ...rest,
-    shapes: drawn.map((d) => ({ shape: d.shape, op: d.op, type: recipe.shapes?.[d.shape]?.type ?? 'missing' })),
+    parts: parts.map(({ op, invert, opacity, ...p }) => ({
+      ...(p.kind === 'shape'
+        ? { type: recipe.shapes?.[p.shape]?.type ?? 'missing', shape: p.shape }
+        : p.kind === 'raster'
+          ? { type: 'mask', module: p.source }
+          : { type: p.kind, range: p.range }),
+      op,
+      invert,
+      opacity,
+    })),
   };
 }
 

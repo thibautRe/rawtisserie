@@ -12,14 +12,15 @@ import {
   type Point,
   type SensorMapping,
   type Shape,
-  type ShapeOp,
   fromSensor,
   toSensor,
 } from '@rawtisserie/pipeline';
 import type { VersionFrame } from '@rawtisserie/api';
 
-/** A shape as an agent gives it; positions are fractions of the frame, `[x, y]`. */
-export type AgentShape = { op?: ShapeOp } & (
+/**
+ * A shape as an agent gives it; positions are fractions of the frame, `[x, y]`.
+ */
+export type AgentShape =
   | {
       type: 'ellipse';
       center: Point;
@@ -45,17 +46,10 @@ export type AgentShape = { op?: ShapeOp } & (
       smooth?: boolean;
       feather?: number;
       opacity?: number;
-    }
-  /** Another instance's mask, as it applies it (an earlier instance of a maskable kind). */
-  | { type: 'mask'; module: string; invert?: boolean; opacity?: number }
-  /** A shape of the mask already (`get_mask` names them): kept as it is. */
-  | { type: 'existing'; shape: string }
-);
+    };
 
 /** A shape as an agent reads it back: what it may give again, with the shape's id. */
-export type ReadShape = { shape: string; op: ShapeOp } & (
-  Exclude<AgentShape, { type: 'existing' }> | { type: 'brush'; brushPoints: number; note: string }
-);
+export type ReadShape = { shape: string } & (AgentShape | { type: 'brush'; brushPoints: number; note: string });
 
 type Frame = Pick<VersionFrame, 'width' | 'height' | 'mapping'>;
 type Vec = [number, number];
@@ -92,11 +86,8 @@ function scaleAt(f: Frame, at: Vec): number {
 /** Normalised sensor coordinates of sensor pixels. */
 const normalised = (f: Frame, p: Vec): Point => [p[0] / f.mapping.width, p[1] / f.mapping.height];
 
-/**
- * The recipe's shape for an agent's (not `existing`; `mask` needs the source checked
- * by the caller). Feathers are converted from the frame's shorter side to the sensor's.
- */
-export function toRecipeShape(f: Frame, s: Exclude<AgentShape, { type: 'existing' }>): Shape {
+/** The recipe's shape for an agent's. Feathers are converted from the frame's shorter side to the sensor's. */
+export function toRecipeShape(f: Frame, s: AgentShape): Shape {
   const shorter = Math.min(f.width, f.height);
   switch (s.type) {
     case 'ellipse': {
@@ -152,13 +143,11 @@ export function toRecipeShape(f: Frame, s: Exclude<AgentShape, { type: 'existing
         opacity: s.opacity ?? 1,
       } satisfies PathShape;
     }
-    case 'mask':
-      return { type: 'raster', source: s.module, invert: !!s.invert, opacity: s.opacity ?? 1 };
   }
 }
 
 /** A recipe's shape as an agent reads it, in the frame. */
-export function toAgentShape(f: Frame, id: string, op: ShapeOp, s: Shape): ReadShape {
+export function toAgentShape(f: Frame, id: string, s: Shape): ReadShape {
   const shorter = Math.min(f.width, f.height);
   const sensor = (p: Point): Vec => [p[0] * f.mapping.width, p[1] * f.mapping.height];
   switch (s.type) {
@@ -172,7 +161,6 @@ export function toAgentShape(f: Frame, id: string, op: ShapeOp, s: Shape): ReadS
       const scale = scaleAt(f, fc);
       return {
         shape: id,
-        op,
         type: 'ellipse',
         center: fraction(f, fc),
         size: [round((2 * len(a)) / f.width), round((2 * len(b)) / f.height)],
@@ -187,7 +175,6 @@ export function toAgentShape(f: Frame, id: string, op: ShapeOp, s: Shape): ReadS
       const d: Vec = [Math.cos(s.angle) * half, Math.sin(s.angle) * half];
       return {
         shape: id,
-        op,
         type: 'gradient',
         from: fraction(f, framePx(f, [c[0] - d[0], c[1] - d[1]])),
         to: fraction(f, framePx(f, [c[0] + d[0], c[1] + d[1]])),
@@ -201,7 +188,6 @@ export function toAgentShape(f: Frame, id: string, op: ShapeOp, s: Shape): ReadS
       const centre: Vec = [pts.reduce((a, p) => a + p[0], 0) / n, pts.reduce((a, p) => a + p[1], 0) / n];
       return {
         shape: id,
-        op,
         type: 'polygon',
         points: pts.map((p) => fraction(f, p)),
         smooth,
@@ -212,12 +198,9 @@ export function toAgentShape(f: Frame, id: string, op: ShapeOp, s: Shape): ReadS
     case 'brush':
       return {
         shape: id,
-        op,
         type: 'brush',
         brushPoints: s.points.length,
         note: 'Painted in the app: keep it with {type: "existing", shape}',
       };
-    case 'raster':
-      return { shape: id, op, type: 'mask', module: s.source, invert: s.invert, opacity: s.opacity };
   }
 }

@@ -46,8 +46,7 @@ test('shapes placed in the frame come back where they were placed', () => {
     },
   ];
   for (const placed of shapes) {
-    if (placed.type === 'existing' || placed.type === 'mask') continue;
-    const back = toAgentShape(frame, 's1', 'union', toRecipeShape(frame, placed));
+    const back = toAgentShape(frame, 's1', toRecipeShape(frame, placed));
     assert.equal(back.type, placed.type);
     if (placed.type === 'ellipse' && back.type === 'ellipse') {
       close(back.center, placed.center);
@@ -75,8 +74,6 @@ test('shapes are stored in the sensor frame', () => {
     assert.ok(Math.abs(Math.abs(ellipse.rotation) - Math.PI / 2) < 0.05, `${ellipse.rotation}`);
     assert.ok(ellipse.radii[0] > 0.08 && ellipse.radii[0] < 0.1, `${ellipse.radii}`);
   }
-  const raster = toRecipeShape(frame, { type: 'mask', module: 'exposure-2', invert: true });
-  assert.deepEqual(raster, { type: 'raster', source: 'exposure-2', invert: true, opacity: 1 });
 });
 
 test('areas: rectangles, ellipses (in the frame’s proportions) and polygons', () => {

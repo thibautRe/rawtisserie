@@ -7,13 +7,14 @@
 import { type VersionFrame } from '@rawtisserie/api';
 import {
   BLEND_MODES,
-  type DrawnShape,
+  type MaskPart,
   MASKABLE_KINDS,
   SOURCE_MASK_KINDS,
   MODULE_TITLES,
   type Mask,
   defaultModuleParams,
   freshShapeId,
+  maskPart,
   normalizeEditParams,
   rasterSources,
   removeMask,
@@ -23,13 +24,11 @@ import {
 } from '@rawtisserie/pipeline';
 import { z } from 'zod';
 import { ApiError } from '../api.ts';
-import { type AgentShape, toAgentShape, toRecipeShape } from '../masks.ts';
+import { toAgentShape, toRecipeShape } from '../masks.ts';
 import { difference } from '../values.ts';
 import {
   Uuid,
-  Range,
-  HueRange,
-  ShapeInput,
+  PartInput,
   json,
   handle,
   inspectView,
@@ -62,16 +61,19 @@ export function registerMasks({ server, api, has, labelled, read }: ToolContext)
         const m = maskable(recipe, module);
         if (!m.mask) return json({ module: m.id, mask: null });
         const frame = await api.get<VersionFrame>(`/api/versions/${id}/frame`);
-        const { drawn, ...rest } = m.mask;
-        const shapes = drawn.flatMap((d) => {
-          const shape = recipe.shapes?.[d.shape];
-          return shape ? [toAgentShape(frame, d.shape, d.op, shape)] : [];
+        const { parts, ...rest } = m.mask;
+        const read = parts.flatMap(({ op, invert, opacity, ...p }): object[] => {
+          const how = { op, invert, opacity };
+          if (p.kind === 'raster') return [{ type: 'mask', module: p.source, ...how }];
+          if (p.kind !== 'shape') return [{ type: p.kind, range: p.range, ...how }];
+          const shape = recipe.shapes?.[p.shape];
+          return shape ? [{ ...toAgentShape(frame, p.shape, shape), op, invert }] : [];
         });
         const feather = Math.round((rest.feather / Math.min(frame.width, frame.height)) * 1e4) / 1e4;
         return json({
           module: m.id,
           rangesRead: inputOf(recipe, m.id),
-          mask: { ...rest, feather, shapes },
+          mask: { ...rest, feather, parts: read },
         });
       }),
     );
@@ -83,9 +85,12 @@ export function registerMasks({ server, api, has, labelled, read }: ToolContext)
       {
         title: "Set a module's mask",
         description:
-          'Make a module instance apply only somewhere: its mask is the shapes (combined in order) times the depth ' +
-          "range times the ranges measured on the module's input, feathered, inverted if asked, times opacity. Only the fields given change; " +
-          'shapes, if given, replace the shapes (keep one with {type: "existing"}); clear removes the mask. For a ' +
+          'Make a module instance apply only somewhere. Its mask is a list of parts (shapes placed in the frame, ' +
+          "ranges measured on the module's input, the photo's depth, an earlier module's mask), each combined in " +
+          'order with what the parts before it give (union, intersection, difference, exclusion), then feathered, ' +
+          'inverted if asked, times opacity. Shape, then a luminance range: the shape where the luminance is in range. ' +
+          'Only the fields given change; parts, if given, replace the parts (keep a shape with {type: "existing"}); ' +
+          'clear removes the mask. For a ' +
           "local edit, mask a new instance (newInstance) rather than the photo's own. A new history entry; answers " +
           'the photo rendered and the mask (yellow where it applies).',
         inputSchema: z.object({
@@ -97,18 +102,7 @@ export function registerMasks({ server, api, has, labelled, read }: ToolContext)
             .optional()
             .describe("The instance's parameters to set too (as set_module)"),
           clear: z.boolean().optional().describe('Remove the mask: the instance applies everywhere'),
-          shapes: z.array(ShapeInput).max(20).optional(),
-          luminance: Range.optional().describe('EV from middle grey'),
-          saturation: Range.optional().describe('0 grey, skin ≈ 0.5–0.7, blue sky ≈ 1'),
-          hue: HueRange.optional(),
-          red: Range.optional().describe('EV from middle grey'),
-          green: Range.optional(),
-          blue: Range.optional(),
-          depth: Range.optional().describe(
-            "Distance from the camera, from the photo's depth map: 0 its nearest part, 1 its farthest. Spatial, " +
-              'not measured on the module input; estimated the first time a photo needs it (seconds). See it with ' +
-              "view_photo's show (part depth, values). Not on multiple exposure",
-          ),
+          parts: z.array(PartInput).max(24).optional(),
           feather: z
             .number()
             .min(0)
@@ -135,8 +129,8 @@ export function registerMasks({ server, api, has, labelled, read }: ToolContext)
         }),
         annotations: { destructiveHint: false, openWorldHint: false },
       },
-      handle(async ({ id, module, newInstance, params, clear, shapes, images, ...fields }) => {
-        const placed = shapes?.some((sh) => sh.type !== 'existing' && sh.type !== 'mask');
+      handle(async ({ id, module, newInstance, params, clear, parts, images, ...fields }) => {
+        const placed = parts?.some((p) => p.type === 'ellipse' || p.type === 'gradient' || p.type === 'polygon');
         const frame =
           placed || fields.feather !== undefined ? await api.get<VersionFrame>(`/api/versions/${id}/frame`) : null;
         // The recipe's feather is in full-resolution pixels; agents give a fraction of the frame.
@@ -153,7 +147,7 @@ export function registerMasks({ server, api, has, labelled, read }: ToolContext)
             const resolved = resolveInstance(recipe, module, newInstance);
             const { kind, instanceId } = resolved;
             if (!MASKABLE_KINDS.includes(kind)) throw new ApiError(400, `${MODULE_TITLES[kind]} can't be masked`);
-            if (fields.depth && kind === 'multipleExposure')
+            if (parts?.some((p) => p.type === 'depth') && kind === 'multipleExposure')
               throw new ApiError(400, "Multiple exposure's mask is made on the sensor, of this photo alone: no depth");
             if (fields.source && !SOURCE_MASK_KINDS.includes(kind))
               throw new ApiError(400, `Only glow and diffuse can mask their source, not ${MODULE_TITLES[kind]}`);
@@ -179,32 +173,56 @@ export function registerMasks({ server, api, has, labelled, read }: ToolContext)
                 (patch as Record<string, unknown>)[key] = value;
                 what.push(changed(key, value));
               }
-              if (shapes) {
+              if (parts) {
                 const current = next.modules.find((m) => m.id === instanceId)?.mask;
                 const all = { ...next.shapes };
-                const drawn: DrawnShape[] = [];
-                for (const sh of shapes) {
-                  if (sh.type === 'existing') {
-                    const was = current?.drawn.find((d) => d.shape === sh.shape);
-                    if (!was) throw new ApiError(404, `No shape “${sh.shape}” in this mask (get_mask lists them)`);
-                    drawn.push({ shape: sh.shape, op: sh.op ?? was.op });
-                    continue;
+                const list: MaskPart[] = [];
+                for (const p of parts) {
+                  // A shape's opacity is the shape's own (as the app shows it).
+                  const opacity = 'opacity' in p ? p.opacity : undefined;
+                  const how = (part: MaskPart): MaskPart => ({
+                    ...part,
+                    op: p.op ?? part.op,
+                    invert: p.invert ?? part.invert,
+                    opacity: part.kind === 'shape' ? part.opacity : (opacity ?? part.opacity),
+                  });
+                  switch (p.type) {
+                    case 'existing': {
+                      const was = current?.parts.find((d) => d.kind === 'shape' && d.shape === p.shape);
+                      if (!was) throw new ApiError(404, `No shape “${p.shape}” in this mask (get_mask lists them)`);
+                      list.push(how(was));
+                      break;
+                    }
+                    case 'mask':
+                      if (kind === 'multipleExposure')
+                        throw new ApiError(
+                          400,
+                          "Multiple exposure's mask is made on the sensor: it can't reuse a mask",
+                        );
+                      if (!rasterSources(next, instanceId).some((m) => m.id === p.module))
+                        throw new ApiError(
+                          400,
+                          `“${p.module}” doesn't run before ${instanceId} (modules run in a fixed order by kind: ` +
+                            `get_photo's runs), or can't be masked: a mask can only reuse the mask of one that runs earlier`,
+                        );
+                      list.push(how(maskPart({ kind: 'raster', source: p.module })));
+                      break;
+                    case 'ellipse':
+                    case 'gradient':
+                    case 'polygon': {
+                      const shapeId = freshShapeId(Object.keys(all));
+                      const { op: _op, invert: _invert, ...shape } = p;
+                      all[shapeId] = toRecipeShape(frame!, shape);
+                      list.push(how(maskPart({ kind: 'shape', shape: shapeId })));
+                      break;
+                    }
+                    default:
+                      list.push(how(maskPart({ kind: p.type, range: p.range })));
                   }
-                  if (sh.type === 'mask' && kind === 'multipleExposure')
-                    throw new ApiError(400, "Multiple exposure's mask is made on the sensor: it can't reuse a mask");
-                  if (sh.type === 'mask' && !rasterSources(next, instanceId).some((m) => m.id === sh.module))
-                    throw new ApiError(
-                      400,
-                      `“${sh.module}” doesn't run before ${instanceId} (modules run in a fixed order by kind: ` +
-                        `get_photo's runs), or can't be masked: a mask can only reuse the mask of one that runs earlier`,
-                    );
-                  const shapeId = freshShapeId(Object.keys(all));
-                  all[shapeId] = toRecipeShape(frame!, sh as Exclude<AgentShape, { type: 'existing' }>);
-                  drawn.push({ shape: shapeId, op: sh.op ?? 'union' });
                 }
                 next = { ...next, shapes: sortedShapes(all) };
-                patch.drawn = drawn;
-                what.push(`${shapes.length} shape${shapes.length === 1 ? '' : 's'}`);
+                patch.parts = list;
+                what.push(`${parts.length} part${parts.length === 1 ? '' : 's'}`);
               }
               next = updateMask(next, kind, instanceId, patch);
             }
