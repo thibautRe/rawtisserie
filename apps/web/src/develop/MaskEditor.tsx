@@ -1,4 +1,5 @@
 import {
+  Badge,
   Box,
   Button,
   HStack,
@@ -33,7 +34,26 @@ import {
   updateMaskPart,
   updateShape,
 } from '@rawtisserie/pipeline';
-import { ArrowDown, ArrowUp, Contrast, Eye, Pipette, Plus, ScanEye, SlidersHorizontal, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  Contrast,
+  Droplet,
+  Eye,
+  Mountain,
+  Palette,
+  Pipette,
+  Plus,
+  ScanEye,
+  SlidersHorizontal,
+  SquaresExclude,
+  SquaresIntersect,
+  SquaresSubtract,
+  SquaresUnite,
+  Sun,
+  Trash2,
+} from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import type { DepthState } from '../api/depth.ts';
 import {
@@ -67,6 +87,85 @@ const OP_TITLES: Record<MaskOp, string> = {
   difference: 'Take away from the parts above',
   exclusion: 'Where it or the parts above select, not both',
 };
+const OP_ICONS: Record<MaskOp, typeof Sun> = {
+  union: SquaresUnite,
+  intersection: SquaresIntersect,
+  difference: SquaresSubtract,
+  exclusion: SquaresExclude,
+};
+
+/**
+ * How a part combines with the parts above it: a menu of the ops with their icons. The
+ * trigger shows the icon, and its name with `showLabel`.
+ */
+function OpMenu({
+  value,
+  label,
+  showLabel,
+  onChange,
+}: {
+  value: MaskOp;
+  /** What it sets, for assistive technologies ("How part 2 combines"). */
+  label: string;
+  showLabel?: boolean;
+  onChange: (op: MaskOp) => void;
+}) {
+  const Icon = OP_ICONS[value];
+  return (
+    <Menu.Root positioning={{ placement: 'bottom-end' }}>
+      <Menu.Trigger asChild>
+        <Button
+          size="2xs"
+          variant="ghost"
+          px="1"
+          gap="0.5"
+          flexShrink={0}
+          aria-label={`${label}: ${OP_LABELS[value]}`}
+          title={`${OP_LABELS[value]}: ${OP_TITLES[value].toLowerCase()}`}
+        >
+          <Icon />
+          {showLabel && OP_LABELS[value]}
+          <ChevronDown />
+        </Button>
+      </Menu.Trigger>
+      <Portal>
+        <Menu.Positioner>
+          <Menu.Content minW="44">
+            <Menu.RadioItemGroup value={value} onValueChange={(d) => onChange(d.value as MaskOp)}>
+              {MASK_OPS.map((op) => {
+                const OpIcon = OP_ICONS[op];
+                return (
+                  <Menu.RadioItem key={op} value={op} title={OP_TITLES[op]}>
+                    <OpIcon />
+                    <Box flex="1">{OP_LABELS[op]}</Box>
+                    <Menu.ItemIndicator />
+                  </Menu.RadioItem>
+                );
+              })}
+            </Menu.RadioItemGroup>
+          </Menu.Content>
+        </Menu.Positioner>
+      </Portal>
+    </Menu.Root>
+  );
+}
+
+/** A channel's swatch in the Add menu: a dot of its colour. */
+const swatch = (color: string) =>
+  function Swatch() {
+    return <Box boxSize="3" borderRadius="full" bg={color} borderWidth="1px" borderColor="border" />;
+  };
+
+/** The Add menu's icon of each range. */
+const RANGE_ICONS: Record<(typeof RANGE_KEYS)[number], React.ComponentType> = {
+  luminance: Sun,
+  saturation: Droplet,
+  hue: Palette,
+  red: swatch('#e5484d'),
+  green: swatch('#30a46c'),
+  blue: swatch('#3e63dd'),
+};
+
 /** Blend modes, grouped as the menu shows them. */
 const BLEND_GROUPS: { label: string; modes: BlendMode[] }[] = [
   { label: 'Normal', modes: ['normal'] },
@@ -456,7 +555,6 @@ export function MaskEditor({
     const shown = overlay.index ?? parts.findIndex((p) => p.kind === part.kind);
     return shown === i ? (overlay.values ? 'values' : 'selection') : null;
   };
-  const opSelectId = useId();
   const blendSelectId = useId();
   const sourceTitle = (source: string) => sources.find((s) => s.id === source)?.title;
   /** Part `i` now (handlers read the recipe, not the props). */
@@ -622,26 +720,32 @@ export function MaskEditor({
             <Portal>
               <Menu.Positioner>
                 <Menu.Content minW="48" maxH="min(28rem, 70vh)" overflowY="auto">
-                  <Menu.ItemGroup>
-                    <Menu.ItemGroupLabel>Range of the module’s input</Menu.ItemGroupLabel>
-                    {RANGE_KEYS.map((key) => (
+                  {RANGE_KEYS.map((key) => {
+                    const Icon = RANGE_ICONS[key];
+                    return (
                       <Menu.Item key={key} value={`range:${key}`} title={RANGES[key].hint}>
+                        <Icon />
                         {RANGES[key].label}
                       </Menu.Item>
-                    ))}
-                  </Menu.ItemGroup>
+                    );
+                  })}
                   {depth && (
-                    <Menu.ItemGroup>
-                      <Menu.ItemGroupLabel>The photo</Menu.ItemGroupLabel>
-                      <Menu.Item value="depth" title={DEPTH_RANGE.hint}>
-                        Depth
+                    <>
+                      <Menu.Separator />
+                      <Menu.Item value="depth" title={`${DEPTH_RANGE.hint} (estimated by a neural network)`}>
+                        <Mountain />
+                        <Box flex="1">Depth</Box>
+                        <Badge size="xs" variant="subtle" colorPalette="purple">
+                          AI
+                        </Badge>
                       </Menu.Item>
-                    </Menu.ItemGroup>
+                    </>
                   )}
                   {/* Multiple exposure's mask is made on the sensor, before any other. */}
+                  {kind !== 'multipleExposure' && <Menu.Separator />}
                   {kind !== 'multipleExposure' && (
                     <Menu.ItemGroup>
-                      <Menu.ItemGroupLabel>Where another module applies</Menu.ItemGroupLabel>
+                      <Menu.ItemGroupLabel>Mask of another module</Menu.ItemGroupLabel>
                       {sources.length ? (
                         sources.map((s) => (
                           <Menu.Item key={s.id} value={`raster:${s.id}`}>
@@ -662,24 +766,15 @@ export function MaskEditor({
         </ShapeToolBar>
         {editing && ui.tool !== 'select' && parts.length > 0 && (
           <HStack gap="2">
-            <Text asChild textStyle="xs" color="fg.muted" w="16" flexShrink={0}>
-              <label htmlFor={opSelectId}>New shapes</label>
+            <Text textStyle="xs" color="fg.muted" w="16" flexShrink={0}>
+              New shapes
             </Text>
-            <NativeSelect.Root size="xs" flex="1">
-              <NativeSelect.Field
-                id={opSelectId}
-                value={ui.maskOp}
-                onChange={(ev) => onUi({ maskOp: ev.target.value as MaskOp })}
-                title={OP_TITLES[ui.maskOp]}
-              >
-                {MASK_OPS.map((op) => (
-                  <option key={op} value={op}>
-                    {OP_LABELS[op]}
-                  </option>
-                ))}
-              </NativeSelect.Field>
-              <NativeSelect.Indicator />
-            </NativeSelect.Root>
+            <OpMenu
+              value={ui.maskOp}
+              label="How new shapes combine"
+              showLabel
+              onChange={(op) => onUi({ maskOp: op })}
+            />
           </HStack>
         )}
         {editing && ui.tool === 'brush' && <BrushSettings ui={ui} onUi={onUi} />}
@@ -712,28 +807,20 @@ export function MaskEditor({
                         {part.opacity < 1 ? ` · ${Math.round(part.opacity * 100)} %` : ''}
                       </Text>
                     </Button>
-                    {i > 0 && (
-                      <NativeSelect.Root size="xs" w="24" flexShrink={0}>
-                        <NativeSelect.Field
-                          aria-label={`How part ${i + 1} combines`}
-                          title={OP_TITLES[part.op]}
-                          value={part.op}
-                          onChange={(ev) => {
-                            const op = ev.target.value as MaskOp;
-                            onCommit(
-                              editPart(i, { op }),
-                              `${title()}: mask ${name.toLowerCase()} ${OP_LABELS[op].toLowerCase()}`,
-                            );
-                          }}
-                        >
-                          {MASK_OPS.map((op) => (
-                            <option key={op} value={op}>
-                              {OP_LABELS[op]}
-                            </option>
-                          ))}
-                        </NativeSelect.Field>
-                        <NativeSelect.Indicator />
-                      </NativeSelect.Root>
+                    {i > 0 ? (
+                      <OpMenu
+                        value={part.op}
+                        label={`How part ${i + 1} combines`}
+                        onChange={(op) =>
+                          onCommit(
+                            editPart(i, { op }),
+                            `${title()}: mask ${name.toLowerCase()} ${OP_LABELS[op].toLowerCase()}`,
+                          )
+                        }
+                      />
+                    ) : (
+                      // The first part is taken as it is: the space keeps the rows' buttons aligned.
+                      <Box w="9" flexShrink={0} />
                     )}
                     <IconButton
                       size="2xs"

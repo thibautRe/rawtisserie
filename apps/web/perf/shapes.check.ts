@@ -150,12 +150,12 @@ test('Cancel drops the path and leaves the tool', async () => {
 });
 
 test('drawing inside another shape adds nodes, and Esc keeps the path as Enter does', async () => {
-  // A large ellipse over most of the image.
+  // A large ellipse over most of the image, dragged from one corner of its box to the other.
   await page
     .getByRole('button', { name: /^Ellipse/ })
     .first()
     .click();
-  const [cx, cy] = await on(0.5, 0.5);
+  const [cx, cy] = await on(0.1, 0.1);
   const [ex, ey] = await on(0.9, 0.9);
   await page.mouse.move(cx, cy);
   await page.mouse.down();

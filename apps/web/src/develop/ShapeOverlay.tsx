@@ -117,7 +117,8 @@ type Drag =
       base: EditParams;
       moved: boolean;
     }
-  | { kind: 'create'; ellipse: boolean; base: EditParams; start: Point; moved: boolean; result: EditParams | null }
+  /** An ellipse in the box from `start` to the pointer, upright on the screen (Shift: a circle). */
+  | { kind: 'create'; base: EditParams; start: Point; moved: boolean; result: EditParams | null }
   /** A gradient, from where it applies fully (`start`) to where it doesn't. */
   | { kind: 'gradient'; base: EditParams; start: Point; moved: boolean; result: EditParams | null }
   | { kind: 'brush'; base: EditParams; points: BrushPoint[]; result: EditParams | null }
@@ -155,6 +156,8 @@ export function ShapeOverlay(props: Props) {
     latest.current = props;
   });
   const drag = useRef<Drag | null>(null);
+  /** Shift held at the pointer's last move: a new ellipse is a circle. */
+  const circleKey = useRef(false);
   const [draft, setDraftState] = useState<PathNode[] | null>(null);
   const draftRef = useRef<PathNode[] | null>(null);
   const setDraft = (d: PathNode[] | null) => {
@@ -319,8 +322,8 @@ export function ShapeOverlay(props: Props) {
     capture(e);
     const p = at(e);
     const base = latest.current.params;
-    if (tool === 'circle' || tool === 'ellipse') {
-      drag.current = { kind: 'create', ellipse: tool === 'ellipse', base, start: p, moved: false, result: null };
+    if (tool === 'ellipse') {
+      drag.current = { kind: 'create', base, start: p, moved: false, result: null };
     } else if (tool === 'gradient') {
       drag.current = { kind: 'gradient', base, start: p, moved: false, result: null };
     } else if (tool === 'brush') {
@@ -364,11 +367,7 @@ export function ShapeOverlay(props: Props) {
       return;
     }
     if (d.kind === 'create') {
-      const r = Math.max(
-        1e-3,
-        Math.hypot(((p[0] - d.start[0]) * m.width) / unit, ((p[1] - d.start[1]) * m.height) / unit),
-      );
-      d.result = create(d.base, d.start, r, d.ellipse);
+      d.result = boxed(d.base, d.start, p, circleKey.current);
       return onChange(d.result);
     }
     if (d.kind === 'gradient') {
@@ -386,19 +385,50 @@ export function ShapeOverlay(props: Props) {
     if (d.kind === 'handle') return onChange(updateShape(d.base, d.id, withHandle(d.shape, d.handle, p, d.free)));
   };
 
-  /** A new circle or ellipse spot of radius `r` (sensor length units) at `center`. */
-  const create = (base: EditParams, center: Point, r: number, ellipse: boolean): EditParams => {
-    const radii: [number, number] = [round(r), round(ellipse ? r * 0.6 : r)];
+  /** A new circle of radius `r` (sensor length units) at `center`: a click's. */
+  const create = (base: EditParams, center: Point, r: number): EditParams => {
     const shape: Shape = {
       type: 'ellipse',
       center: r6(center),
-      radii,
+      radii: [round(r), round(r)],
       rotation: 0,
       feather: round(r * 0.25),
       opacity: 1,
     };
     const extent: Point = [(r * 1.25 * unit) / m.width, (r * 1.25 * unit) / m.height];
     return edited().add(base, shape, center, extent);
+  };
+
+  /**
+   * A new ellipse filling the box between sensor points `from` and `to`, its sides
+   * upright on the screen; `circle`: the box made square, from `from`. Its axes and
+   * rotation come back through the mapping, so it's the ellipse seen in the box.
+   */
+  const boxed = (base: EditParams, from: Point, to: Point, circle: boolean): EditParams => {
+    const [a, b] = [disp(from), disp(to)];
+    let [w, h] = [b[0] - a[0], b[1] - a[1]];
+    if (circle) {
+      const side = Math.max(Math.abs(w), Math.abs(h));
+      [w, h] = [Math.sign(w || 1) * side, Math.sign(h || 1) * side];
+    }
+    const [cx, cy] = [a[0] + w / 2, a[1] + h / 2];
+    const sensorAt = (x: number, y: number) => toSensor(latest.current.mapping, x / width, y / height);
+    const c = sensorAt(cx, cy);
+    /** A sensor vector from the centre, in sensor length units. */
+    const axis = (p: Point): Point => [((p[0] - c[0]) * m.width) / unit, ((p[1] - c[1]) * m.height) / unit];
+    const along = axis(sensorAt(cx + Math.abs(w) / 2, cy));
+    const across = axis(sensorAt(cx, cy + Math.abs(h) / 2));
+    const [rx, ry] = [Math.max(1e-3, Math.hypot(...along)), Math.max(1e-3, Math.hypot(...across))];
+    const shape: Shape = {
+      type: 'ellipse',
+      center: r6(c),
+      radii: [round(rx), round(ry)],
+      rotation: round(Math.atan2(along[1], along[0])),
+      feather: round(Math.max(rx, ry) * 0.25),
+      opacity: 1,
+    };
+    const r = Math.max(rx, ry) * 1.25;
+    return edited().add(base, shape, c, [(r * unit) / m.width, (r * unit) / m.height]);
   };
 
   /**
@@ -426,6 +456,7 @@ export function ShapeOverlay(props: Props) {
   };
 
   const onMove = (e: React.PointerEvent) => {
+    circleKey.current = e.shiftKey;
     const d = drag.current;
     if (!d) {
       if (latest.current.ui.tool === 'path') setHover(at(e));
@@ -463,7 +494,7 @@ export function ShapeOverlay(props: Props) {
     switch (d.kind) {
       case 'create': {
         // A click places a spot of the default size.
-        const recipe = d.result ?? create(d.base, d.start, lengthOf(CLICK_RADIUS_PX, d.start), d.ellipse);
+        const recipe = d.result ?? create(d.base, d.start, lengthOf(CLICK_RADIUS_PX, d.start));
         return commitNew(recipe);
       }
       case 'gradient':

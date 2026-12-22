@@ -2286,7 +2286,7 @@ test(
     // A depth part (the nearest quarter at first); the photo's depth, shown: cream near
     // (the left), dark blue far (the right).
     await page.getByRole('button', { name: 'Add a part' }).first().click();
-    await page.getByRole('menuitem', { name: 'Depth', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Depth/ }).click();
     await page.getByRole('button', { name: 'Show the image’s depth' }).click();
     const sum = (rgb: number[]) => rgb[0]! + rgb[1]! + rgb[2]!;
     // Bluer: blue's share of the pixel.
@@ -2335,7 +2335,7 @@ test('a depth map that failed is asked for again with Retry (4.23)', { skip: !ex
       .locator('[data-part="control"]');
   await control('Exposure mask').click();
   await page.getByRole('button', { name: 'Add a part' }).first().click();
-  await page.getByRole('menuitem', { name: 'Depth', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Depth/ }).click();
   const note = page.getByText('Cannot estimate depth');
   await note.waitFor();
   assert.equal(asked, 1);

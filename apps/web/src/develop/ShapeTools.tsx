@@ -1,6 +1,6 @@
 import { ButtonGroup, HStack, IconButton } from '@chakra-ui/react';
 import type { ModuleKind } from '@rawtisserie/pipeline';
-import { Circle, Egg, Eye, EyeOff, MousePointer2, Paintbrush, PenTool, Sunrise } from 'lucide-react';
+import { Circle, Eye, EyeOff, MousePointer2, Paintbrush, PenTool, Sunrise } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ParamSlider } from './ParamSlider.tsx';
 import { DEFAULT_SHAPE_UI, type ShapeTarget, type ShapeTool, type ShapeUi, isEditing } from './retouch.ts';
@@ -8,8 +8,7 @@ import type { ShapeSettings } from './shapeSettings.ts';
 
 export const SHAPE_TOOLS: [ShapeTool, typeof Circle, string][] = [
   ['select', MousePointer2, 'Select and edit shapes'],
-  ['circle', Circle, 'Circle: click, or drag for its size'],
-  ['ellipse', Egg, 'Ellipse: click, or drag for its size'],
+  ['ellipse', Circle, 'Ellipse: drag from one corner of its box to the other (Shift: a circle), or click'],
   ['gradient', Sunrise, 'Gradient: drag from where it applies fully to where it stops'],
   ['path', PenTool, 'Path: click to add nodes (drag for curves); click the first node or press Enter to close'],
   ['brush', Paintbrush, 'Brush: paint a stroke'],

@@ -16,7 +16,7 @@ import {
 import type { MaskView } from './protocol.ts';
 
 /** `select` edits existing shapes; the others also add one with each click, drag or stroke. */
-export type ShapeTool = 'select' | 'circle' | 'ellipse' | 'gradient' | 'path' | 'brush';
+export type ShapeTool = 'select' | 'ellipse' | 'gradient' | 'path' | 'brush';
 
 /**
  * Picking from the image (`PickOverlay`): a mask's range part `index`, from what instance `id`
