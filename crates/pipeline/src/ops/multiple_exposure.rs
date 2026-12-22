@@ -27,7 +27,7 @@ use crate::decode::{Orient, RawPhoto};
 use crate::demosaic;
 use crate::image::{Image, Region};
 use crate::ops::blend::Blend;
-use crate::ops::mask::{self, Drawn, MaskStage};
+use crate::ops::mask::{self, Drawn, MaskStage, Selection};
 use crate::params::{self, EditParams, ExposureBlend, ModuleKind};
 
 /// The photos multiple exposures may blend in, by the SHA-256 of their file. Recipes
@@ -125,9 +125,10 @@ impl Layer {
 /// A multiple exposure's mask, made on the base (see the module's docs).
 #[derive(Clone, Debug)]
 pub struct LayerMask {
+    /// Without depth ranges (nor other masks: `EditParams::normalize`).
     pub mask: params::Mask,
-    /// Its drawn part, if it has one.
-    pub drawn: Option<Drawn>,
+    /// Its drawn planes ([`Drawn::segments`]).
+    pub drawn: Vec<Drawn>,
 }
 
 impl LayerMask {
@@ -135,8 +136,10 @@ impl LayerMask {
     pub fn of(params: &EditParams, instance: &params::ModuleInstance) -> Option<Self> {
         let m = mask::active(instance)?;
         // No depth: its mask is made on the base, of this photo alone.
-        let drawn = Drawn::of(params, &params::Mask { depth: None, ..m.clone() });
-        Some(Self { mask: m.clone(), drawn })
+        let mut m = m.clone();
+        m.parts.retain(|p| !matches!(p.kind, params::PartKind::Depth { .. } | params::PartKind::Raster { .. }));
+        let drawn = Drawn::segments(params, &m);
+        Some(Self { mask: m, drawn })
     }
 
     /// How far its feather reads around each pixel, in base pixels at `scale`.
@@ -144,7 +147,7 @@ impl LayerMask {
         if self.mask.feathers_whole() {
             mask::feather_margin(self.mask.feather, self.mask.edge_aware, scale)
         } else {
-            self.drawn.as_ref().map_or(0, |d| d.margin(scale))
+            self.drawn.iter().map(|d| d.margin(scale)).max().unwrap_or(0)
         }
     }
 
@@ -165,37 +168,33 @@ impl LayerMask {
             }
         };
         let n = padded.width * padded.height;
-        let mut plane = self.drawn.as_ref().map(|d| {
-            let mut p = vec![0.0f32; n];
-            if let Some((r, alpha)) = mask::rasterize(d, frame, padded, None) {
-                for (row, src) in alpha.chunks_exact(r.width).enumerate() {
-                    let k = (r.y - padded.y + row) * padded.width + (r.x - padded.x);
-                    p[k..k + r.width].copy_from_slice(src);
+        let mut planes: Vec<Vec<f32>> = self
+            .drawn
+            .iter()
+            .map(|d| {
+                let mut p = vec![0.0f32; n];
+                if let Some((r, alpha)) = mask::rasterize(d, frame, padded, None) {
+                    for (row, src) in alpha.chunks_exact(r.width).enumerate() {
+                        let k = (r.y - padded.y + row) * padded.width + (r.x - padded.x);
+                        p[k..k + r.width].copy_from_slice(src);
+                    }
                 }
-            }
-            p
-        });
+                p
+            })
+            .collect();
         let values = if self.mask.feathers_whole() {
-            let stage = MaskStage::parametric(&self.mask);
-            let mut v: Vec<f32> = guide
-                .pixels
-                .iter()
-                .enumerate()
-                .map(|(k, px)| stage.eval(*px, plane.as_ref().map_or(1.0, |p| p[k])))
-                .collect();
+            let mut v = Selection::new(&self.mask).eval_all(&guide.pixels, |k| planes.get(k).map(Vec::as_slice));
             mask::feather(&mut v, guide, self.mask.feather, self.mask.edge_aware, scale);
+            let stage = MaskStage::parametric(&self.mask);
             v.into_iter().map(|a| stage.finish(a)).collect::<Vec<f32>>()
         } else {
-            if let (Some(p), Some(d)) = (plane.as_mut(), self.drawn.as_ref()) {
+            let plane = planes.first_mut();
+            if let (Some(p), Some(d)) = (plane, self.drawn.first()) {
                 mask::feather(p, guide, d.feather, d.edge_aware, scale);
             }
+            let plane = planes.first();
             let stage = MaskStage::new(&self.mask, plane.is_some());
-            guide
-                .pixels
-                .iter()
-                .enumerate()
-                .map(|(k, px)| stage.eval(*px, plane.as_ref().map_or(1.0, |p| p[k])))
-                .collect()
+            guide.pixels.iter().enumerate().map(|(k, px)| stage.eval(*px, plane.map_or(1.0, |p| p[k]))).collect()
         };
         if padded == at {
             return values;

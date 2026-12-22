@@ -6,8 +6,9 @@ use std::time::Instant;
 
 use rawtisserie_pipeline::ops::clipping::{DisplayClipping, Overlays};
 use rawtisserie_pipeline::params::{
-    BlendMode, ColorBalance, ColorCalibration, ColorPrimaries, ContrastEqualizer, Diffuse, DrawnShape, EditParams,
-    Exposure, Filmic, Geometry, Glow, GlowShape, Grain, GrainMode, Illuminant, Mask, Module, Shape, ToneCurve,
+    BlendMode, ColorBalance, ColorCalibration, ColorPrimaries, ContrastEqualizer, Diffuse, EditParams, Exposure,
+    Filmic, Geometry, Glow, GlowShape, Grain, GrainMode, Illuminant, Mask, MaskOp, MaskPart, Module, PartKind, Shape,
+    ToneCurve,
 };
 use rawtisserie_pipeline::{Developer, Quality, Region, RenderSize};
 
@@ -311,7 +312,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     p.get_mut::<Exposure>().ev += 0.1;
     time("exposure slider with LUT blended", &mut dev, &p);
     // …but not with a luminance range: then it runs per pixel.
-    p.modules[l].mask.as_mut().unwrap().luminance = Some([-1.0, 0.0, 8.0, 10.0]);
+    p.modules[l].mask.as_mut().unwrap().parts =
+        vec![MaskPart::range(PartKind::Luminance { range: [-1.0, 0.0, 8.0, 10.0] })];
     time("LUT with a range", &mut dev, &p);
     p.get_mut::<Exposure>().ev += 0.1;
     time("exposure slider with LUT range", &mut dev, &p);
@@ -334,8 +336,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let sky = p.add(Exposure { ev: -1.0, black: 0.0 });
     p.modules[sky].mask = Some(Mask {
-        drawn: vec![DrawnShape { shape: "sky".into(), ..Default::default() }],
-        luminance: Some([-1.0, 0.0, 8.0, 10.0]),
+        parts: vec![
+            MaskPart::shape("sky", MaskOp::Union),
+            MaskPart::range(PartKind::Luminance { range: [-1.0, 0.0, 8.0, 10.0] }),
+        ],
         feather: 40.0,
         ..Mask::default()
     });
@@ -347,7 +351,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         time("masked exposure slider", &mut dev, &p);
     }
     for _ in 0..2 {
-        p.modules[sky].mask.as_mut().unwrap().luminance.as_mut().unwrap()[1] += 0.1;
+        if let PartKind::Luminance { range } = &mut p.modules[sky].mask.as_mut().unwrap().parts[1].kind {
+            range[1] += 0.1;
+        }
         time("mask range slider", &mut dev, &p);
     }
     p.modules[sky].mask.as_mut().unwrap().blend = BlendMode::SoftLight;
@@ -359,8 +365,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     p.modules[sky].mask.as_mut().unwrap().blend = BlendMode::Normal;
     let i = p.add(ColorBalance { chroma: [0.5; 3], ..Default::default() });
-    p.modules[i].mask =
-        Some(Mask { drawn: vec![DrawnShape { shape: "spot".into(), ..Default::default() }], ..Mask::default() });
+    p.modules[i].mask = Some(Mask { parts: vec![MaskPart::shape("spot", MaskOp::Union)], ..Mask::default() });
     time("second mask added", &mut dev, &p);
     p.get_mut::<Exposure>().ev += 0.1;
     time("exposure slider with 2 masks", &mut dev, &p);

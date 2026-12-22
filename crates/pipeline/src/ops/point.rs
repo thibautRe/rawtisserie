@@ -1331,10 +1331,7 @@ mod tests {
             "s".into(),
             Shape::Ellipse { center: [0.5, 0.5], radii: [0.1, 0.1], rotation: 0.0, feather: 0.0, opacity: 1.0 },
         );
-        let drawn = params::Mask {
-            drawn: vec![params::DrawnShape { shape: "s".into(), op: params::ShapeOp::Union }],
-            ..params::Mask::default()
-        };
+        let drawn = params::Mask::of(vec![params::MaskPart::shape("s", params::MaskOp::Union)]);
         let with = masked_lut(&p, &swap, drawn);
         let mut with = with.clone();
         add_lut(&mut with, &darken, Interpolation::Tetrahedral);
@@ -1363,7 +1360,9 @@ mod tests {
         let bright = masked_lut(
             &EditParams::default(),
             &swap,
-            params::Mask { luminance: Some([0.0, 0.0, 20.0, 20.0]), ..params::Mask::default() },
+            params::Mask::of(vec![params::MaskPart::range(params::PartKind::Luminance {
+                range: [0.0, 0.0, 20.0, 20.0],
+            })]),
         );
         let out = encoded_rows(&ops_with_luts(&bright, &[&swap], None, ColorSpace::Srgb), &img);
         let adjust = ops_with_luts(&bright, &[], None, ColorSpace::Srgb);

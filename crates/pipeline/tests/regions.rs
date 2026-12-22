@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use rawtisserie_pipeline::ops::clipping::{DisplayClipping, MaskPart, MaskView, Overlays};
+use rawtisserie_pipeline::ops::clipping::{DisplayClipping, MaskPart as ViewPart, MaskView, Overlays};
 use rawtisserie_pipeline::params::{
     AutoCrop, ContrastEqualizer, Diffuse, Geometry, Glow, GlowShape, Grain, GrainMode, GrainRelativeTo,
 };
@@ -30,7 +30,7 @@ const OVERLAYS: Overlays = Overlays {
     sensor: true,
     stripes: 5.0,
     mask: None,
-    mask_view: MaskView { part: MaskPart::Mask, values: false },
+    mask_view: MaskView { part: ViewPart::Mask, values: false, index: None },
     tone_curve: None,
     tone_range: None,
 };
@@ -324,6 +324,11 @@ fn masked_regions_match() {
     let raster: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let raster: EditParams = serde_json::from_value(raster["recipe"].clone()).unwrap();
     check("raster", &raster, RenderSize::fit(1200, 1200));
+    // Parts combined otherwise than shapes then ranges (roadmap 4.22): computed whole.
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/recipes/mask-parts.json");
+    let parts: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let parts: EditParams = serde_json::from_value(parts["recipe"].clone()).unwrap();
+    check("mask parts", &parts, RenderSize::fit(1200, 1200));
     let mut dev = developer();
     for id in ["local", "lift", "desat"] {
         let overlays = Overlays { mask: Some(id.into()), ..OVERLAYS };
@@ -339,10 +344,12 @@ fn masked_regions_match() {
     let size = RenderSize::fit(1000, 1000);
     let region = Region { x: 300, y: 200, width: 250, height: 200 };
     let plain = dev.render(&p, size.with_region(region), Quality::Final);
-    let mut views =
-        vec![("subject", MaskView::default()), ("sky", MaskView { part: MaskPart::Luminance, values: false })];
-    for part in [MaskPart::Luminance, MaskPart::Saturation, MaskPart::Hue, MaskPart::Red, MaskPart::Blue] {
-        views.push(("sky", MaskView { part, values: true }));
+    let mut views = vec![
+        ("subject", MaskView::default()),
+        ("sky", MaskView { part: ViewPart::Luminance, values: false, index: None }),
+    ];
+    for part in [ViewPart::Luminance, ViewPart::Saturation, ViewPart::Hue, ViewPart::Red, ViewPart::Blue] {
+        views.push(("sky", MaskView { part, values: true, index: None }));
     }
     for (id, view) in views {
         let overlays = Overlays { mask: Some(id.into()), mask_view: view, ..OVERLAYS };
@@ -390,7 +397,7 @@ fn masked_regions_match() {
 
 #[test]
 fn source_masked_regions_match() {
-    use rawtisserie_pipeline::params::{DrawnShape, Mask, Shape};
+    use rawtisserie_pipeline::params::{Mask, MaskOp, MaskPart, PartKind, Shape};
     // Glow and diffuse spreading from a feathered ellipse only.
     let dev = developer();
     let mut p = EditParams::default_for(dev.metadata());
@@ -399,7 +406,7 @@ fn source_masked_regions_match() {
         Shape::Ellipse { center: [0.45, 0.4], radii: [0.2, 0.15], rotation: 0.0, feather: 0.05, opacity: 1.0 },
     );
     let mask = Mask {
-        drawn: vec![DrawnShape { shape: "spot".into(), ..Default::default() }],
+        parts: vec![MaskPart::shape("spot", MaskOp::Union)],
         feather: 20.0,
         edge_aware: false,
         source: true,
@@ -409,7 +416,9 @@ fn source_masked_regions_match() {
     p.modules[glow].mask = Some(mask.clone());
     check("glow from a source", &p, RenderSize::fit(1200, 1200));
     let diffuse = p.add(Diffuse { iterations: 4.0, radius: 16.0, speed1: 0.6, speed2: 0.6, ..Diffuse::default() });
-    p.modules[diffuse].mask = Some(Mask { luminance: Some([-3.0, -1.0, 8.0, 8.0]), edge_aware: true, ..mask });
+    let mut parts = mask.parts.clone();
+    parts.push(MaskPart::range(PartKind::Luminance { range: [-3.0, -1.0, 8.0, 8.0] }));
+    p.modules[diffuse].mask = Some(Mask { parts, edge_aware: true, ..mask });
     check("diffuse from a source", &p, RenderSize::fit(1200, 1200));
     // The overlay shows the source mask.
     let mut dev = developer();
@@ -426,7 +435,7 @@ fn source_masked_regions_match() {
 
 #[test]
 fn source_masks_spread_past_the_mask() {
-    use rawtisserie_pipeline::params::{DrawnShape, Mask, Shape};
+    use rawtisserie_pipeline::params::{Mask, MaskOp, MaskPart, Shape};
     // A glow from the left half: the right half gets its light too, but none of its own.
     let mut dev = developer();
     let mut p = EditParams::default_for(dev.metadata());
@@ -438,7 +447,7 @@ fn source_masks_spread_past_the_mask() {
     let plain = dev.render(&p, size, Quality::Final);
     let glow = p.add(Glow { threshold: -3.0, radius: 800.0, strength: 3.0, ..Glow::default() });
     let unmasked = dev.render(&p, size, Quality::Final);
-    let mask = Mask { drawn: vec![DrawnShape { shape: "left".into(), ..Default::default() }], ..Mask::default() };
+    let mask = Mask { parts: vec![MaskPart::shape("left", MaskOp::Union)], ..Mask::default() };
     p.modules[glow].mask = Some(mask.clone());
     let output = dev.render(&p, size, Quality::Final);
     p.modules[glow].mask = Some(Mask { source: true, ..mask });
@@ -518,7 +527,7 @@ fn multiple_exposure_regions_match() {
 fn masked_multiple_exposure() {
     use rawtisserie_pipeline::decode;
     use rawtisserie_pipeline::params::{
-        DrawnShape, ExposureBlend, Mask, ModuleKind, MultipleExposure, PhotoRef, Shape,
+        ExposureBlend, Mask, MaskOp, MaskPart, ModuleKind, MultipleExposure, PartKind, PhotoRef, Shape,
     };
     let bytes = golden_raw("nikon-z6.nef");
     let new = || {
@@ -542,8 +551,8 @@ fn masked_multiple_exposure() {
         "corner".into(),
         Shape::Ellipse { center: [0.0, 0.0], radii: [0.5, 0.5], rotation: 0.0, feather: 0.05, opacity: 1.0 },
     );
-    let drawn = vec![DrawnShape { shape: "corner".into(), ..Default::default() }];
-    p.modules[at].mask = Some(Mask { drawn: drawn.clone(), feather: 30.0, edge_aware: false, ..Mask::default() });
+    let drawn = vec![MaskPart::shape("corner", MaskOp::Union)];
+    p.modules[at].mask = Some(Mask { parts: drawn.clone(), feather: 30.0, edge_aware: false, ..Mask::default() });
     assert!(!dev.is_spatial_cached(&p, size), "the mask is part of the base's key");
     let masked = dev.render(&p, size, Quality::Final);
     let (w, h) = (masked.width, masked.height);
@@ -556,8 +565,7 @@ fn masked_multiple_exposure() {
     check_in(new, "masked multiple exposure", &p, size, &OVERLAYS);
     // Ranges measured on this photo, feathered whole and edge-aware, inverted, half opacity.
     p.modules[at].mask = Some(Mask {
-        drawn,
-        luminance: Some([-2.0, 0.0, 8.0, 8.0]),
+        parts: [drawn, vec![MaskPart::range(PartKind::Luminance { range: [-2.0, 0.0, 8.0, 8.0] })]].concat(),
         feather: 40.0,
         invert: true,
         opacity: 0.5,
@@ -566,7 +574,7 @@ fn masked_multiple_exposure() {
     check_in(new, "multiple exposure masked by ranges", &p, size, &OVERLAYS);
     // The overlay, and the values of a range, match by regions too.
     let region = Region { x: 300, y: 200, width: 250, height: 200 };
-    for view in [MaskView::default(), MaskView { part: MaskPart::Luminance, values: true }] {
+    for view in [MaskView::default(), MaskView { part: ViewPart::Luminance, values: true, index: None }] {
         let overlays = Overlays { mask: Some(id.clone()), mask_view: view, ..OVERLAYS };
         let whole = dev.render_with_overlays(&p, size, Quality::Final, &overlays);
         let part = dev.render_with_overlays(&p, size.with_region(region), Quality::Final, &overlays);
@@ -578,13 +586,12 @@ fn masked_multiple_exposure() {
     assert!(mask.iter().all(|m| (0.0..=0.5).contains(m)) && mask.iter().any(|m| *m > 0.4));
     let measures = dev.mask_measures(&p, &id, size).unwrap();
     assert_eq!(measures.len(), w * h);
-    // Normalising drops raster shapes from its mask.
-    p.shapes.insert("other".into(), Shape::Raster { source: "exposure".into(), invert: false, opacity: 1.0 });
-    p.modules[at].mask.as_mut().unwrap().drawn.push(DrawnShape { shape: "other".into(), ..Default::default() });
+    // Normalising drops other masks from its mask.
+    let other = MaskPart::new(PartKind::Raster { source: "exposure".into() }, MaskOp::Union);
+    p.modules[at].mask.as_mut().unwrap().parts.push(other);
     p.normalize();
     let kept = p.modules.iter().find(|m| m.module.kind() == ModuleKind::MultipleExposure).unwrap();
-    assert_eq!(kept.mask.as_ref().unwrap().drawn.len(), 1);
-    assert!(!p.shapes.contains_key("other"));
+    assert_eq!(kept.mask.as_ref().unwrap().parts.len(), 2);
 }
 
 #[test]

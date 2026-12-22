@@ -2,18 +2,29 @@
 //! instance's output is blended with its input by that amount, in the mask's blend
 //! mode (`crate::ops::blend`).
 //!
-//! A mask ([`params::Mask`]) has two parts, multiplied together, then feathered:
+//! A mask ([`params::Mask`]) is a list of parts (roadmap 4.22), each combined with what
+//! the parts before it give (union, intersection, difference, exclusion), after its own
+//! invert and opacity; then the whole is feathered, inverted if asked and scaled by its
+//! opacity. Parts are of two sorts:
 //!
-//! * **Drawn**: shapes of the recipe (`crate::shapes`), combined with union,
-//!   intersection, difference or exclusion. They live in the sensor frame, so they are
-//!   rasterised there (at the render's scale) and resampled through the geometry stage
-//!   like the image. That depends only on the shapes and the geometry, so the developer
-//!   caches it with the spatial stages ([`MaskPlane`]) and point renders read it per pixel.
-//!   The photo's depth (`params::Mask::depth`, roadmap 4.23) is part of it too: a range
-//!   of the photo's depth map (`crate::depth`), which lives in the sensor frame as well,
-//!   multiplied with the shapes (or alone) as they're rasterised.
-//! * **Parametric**: smooth ranges of luminance, saturation, hue and each RGB channel,
+//! * **Placed**: shapes of the recipe (`crate::shapes`) and ranges of the photo's depth
+//!   (`crate::depth`, roadmap 4.23), both in the sensor frame, so they are rasterised
+//!   there (at the render's scale) and resampled through the geometry stage like the
+//!   image; and other instances' masks (raster parts, roadmap 4.15). That depends only
+//!   on the parts and the geometry, so the developer caches it with the spatial stages
+//!   ([`MaskPlane`]) and point renders read it per pixel.
+//! * **Ranges**: smooth ranges of luminance, saturation, hue and each RGB channel,
 //!   measured on the module's input pixel by pixel ([`MaskStage`]).
+//!
+//! A mask **splits** (`params::Mask::splits`) when it is its placed parts (combined in
+//! order, [`Drawn`]) times its ranges: every part after the first range intersects, and
+//! the point pass can evaluate its ranges. Every mask made before 4.22 does. Its drawn
+//! plane is cached per instance and its ranges run in the fused point pass, on the GPU
+//! too. Any other mask with ranges (a union of a luminance and a hue range, a shape
+//! taken away after a range…) is computed whole, as a mask feathered: its leading placed
+//! parts make one plane and every later placed part one of its own ([`Drawn::segments`],
+//! planes named by [`segment_id`]), combined with its ranges in order on the module's
+//! input ([`Selection`]), on the CPU.
 //!
 //! The feather is a blur, or an edge-aware guided filter (He et al.) steered by the log
 //! luminance of the image under the mask. It needs neighbours, so:
@@ -21,20 +32,21 @@
 //! * a mask without ranges feathers its drawn part, guided by the geometry stage, and
 //!   its plane is cached with the drawn part's; the ranges (none), invert and opacity
 //!   stay in the fused point pass;
-//! * a mask with ranges and a feather ([`params::Mask::feathers_whole`]) is computed
-//!   whole by the developer, on the module's input: for a point module, the spatial
-//!   image through the point modules before it. Its plane is the mask itself, keyed by
-//!   those modules, so editing them (or the ranges) re-renders like a spatial edit.
+//! * a mask with ranges and a feather, or one that doesn't split
+//!   ([`params::Mask::feathers_whole`]), is computed whole by the developer, on the
+//!   module's input: for a point module, the spatial image through the point modules
+//!   before it. Its plane is the mask itself, keyed by those modules, so editing them
+//!   (or the ranges) re-renders like a spatial edit.
 //!
 //! Then the mask is inverted if asked, and scaled by its opacity, per pixel.
 //!
-//! A raster shape (`Shape::Raster`, roadmap 4.15) is another instance's mask as that
-//! instance applies it, already in the output frame. A drawn part with one can't be
-//! combined on the sensor: its leading drawn shapes are (as usual), the shapes after
-//! the first raster one are resampled each on its own, and all are combined in the
-//! output frame ([`RasterParts`]) once the sources' masks are known: in the detail pass
-//! for a spatial instance, with the point modules' masks for a point one. Then it's
-//! feathered like any drawn part. Sources are only found earlier in the pipeline.
+//! A raster part is another instance's mask as that instance applies it, already in the
+//! output frame. A drawn plane with one can't be combined on the sensor: its leading
+//! placed parts are (as usual), the parts after the first raster one are resampled each
+//! on its own, and all are combined in the output frame ([`RasterParts`]) once the
+//! sources' masks are known: in the detail pass for a spatial instance, with the point
+//! modules' masks for a point one. Then it's feathered like any drawn part. Sources are
+//! only found earlier in the pipeline.
 //!
 //! A creative LUT's mask (after filmic) is measured on filmic's input, scene-referred,
 //! so that its ranges mean what they do for the other modules.
@@ -49,7 +61,7 @@ use super::lut::{BitsLut, CEILING, FINE, FLOOR, log2_fast};
 use crate::color::{self, MIDDLE_GREY, luminance};
 use crate::depth::{self, DepthMap};
 use crate::image::{Image, Region, Rgb};
-use crate::params::{self, EditParams, ModuleInstance, ModuleKind, ShapeOp};
+use crate::params::{self, EditParams, MaskOp, MaskPart, ModuleInstance, ModuleKind, PartKind};
 use crate::shapes::Shape;
 
 /// Below this saturation (`s_uv`), hues fade out: greys have none.
@@ -89,12 +101,43 @@ pub fn active(m: &ModuleInstance) -> Option<&params::Mask> {
     m.mask.as_ref().filter(|mask| m.module.kind().maskable() && !mask.is_identity())
 }
 
-/// The drawn part of a mask, resolved: what its plane is built from (and keyed by).
+/// A placed part of a mask (a shape, a depth range, another instance's mask), resolved:
+/// what a drawn part's plane is built from (and keyed by).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Placed {
+    pub kind: PlacedKind,
+    /// How it combines with the parts before it (ignored for the first one).
+    pub op: MaskOp,
+    pub invert: bool,
+    /// 0 … 1.
+    pub opacity: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum PlacedKind {
+    Shape(Shape),
+    Depth(DepthRange),
+    /// The mask of the instance with this id (see `params::PartKind::Raster`).
+    Raster(String),
+}
+
+impl Placed {
+    /// `b` inverted if asked, times the opacity.
+    #[inline]
+    fn alpha(&self, b: f32) -> f32 {
+        (if self.invert { 1.0 - b } else { b }) * self.opacity
+    }
+
+    fn is_raster(&self) -> bool {
+        matches!(self.kind, PlacedKind::Raster(_))
+    }
+}
+
+/// The drawn part of a mask, resolved: its placed parts, combined in order (the first
+/// one as it is), then feathered.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Drawn {
-    pub shapes: Vec<(Shape, ShapeOp)>,
-    /// The depth range the shapes are multiplied with.
-    pub depth: Option<DepthRange>,
+    pub parts: Vec<Placed>,
     /// Full-resolution pixels.
     pub feather: f32,
     pub edge_aware: bool,
@@ -109,23 +152,65 @@ pub struct DepthRange {
     pub map: u64,
 }
 
+/// The id of a mask's `k`th drawn plane ([`Drawn::segments`]): the instance's own id for
+/// the first one.
+pub fn segment_id(id: &str, k: usize) -> String {
+    if k == 0 { id.to_owned() } else { format!("{id}#{k}") }
+}
+
+/// Whether `plane` is one of the drawn planes of instance `id` ([`segment_id`]).
+pub fn is_segment_of(plane: &str, id: &str) -> bool {
+    plane == id || plane.strip_prefix(id).and_then(|s| s.strip_prefix('#')).is_some_and(|k| k.parse::<usize>().is_ok())
+}
+
 impl Drawn {
-    /// The drawn part of `mask` with the recipe's shapes, or `None` without shapes nor a
-    /// depth range (it is then 1 everywhere). Missing shapes are skipped. A mask feathered
-    /// whole leaves its drawn part as drawn (the feather comes after the ranges). The
-    /// depth range reads no map: see [`with_map`](Self::with_map).
-    pub fn of(params: &EditParams, mask: &params::Mask) -> Option<Drawn> {
-        let shapes: Vec<_> =
-            mask.drawn.iter().filter_map(|d| Some((params.shapes.get(&d.shape)?.clone(), d.op))).collect();
+    /// The drawn planes of `mask` with the recipe's shapes. A mask that splits
+    /// (`params::Mask::splits`) has at most one, every placed part combined (its ranges
+    /// multiply it in the point pass), or none without placed parts (it is then 1
+    /// everywhere). Any other is combined with its ranges in order
+    /// ([`Selection`]): its leading placed parts make one plane, and every placed part
+    /// after a range one of its own (combined as it is, its invert and opacity in it).
+    /// Missing shapes are skipped. A mask feathered whole leaves its drawn planes as drawn
+    /// (the feather comes after the ranges). Depth ranges read no map: see
+    /// [`with_map`](Self::with_map).
+    pub fn segments(params: &EditParams, mask: &params::Mask) -> Vec<Drawn> {
         let feather = if mask.feathers_whole() { 0.0 } else { mask.feather.max(0.0) };
-        let depth = mask.depth.map(|range| DepthRange { range, map: 0 });
-        (!shapes.is_empty() || depth.is_some()).then_some(Drawn { shapes, depth, feather, edge_aware: mask.edge_aware })
+        let drawn = |parts: Vec<Placed>| Drawn { parts, feather, edge_aware: mask.edge_aware };
+        let placed = |p: &MaskPart, op: MaskOp| {
+            let kind = match &p.kind {
+                PartKind::Shape { shape } => PlacedKind::Shape(params.shapes.get(shape)?.clone()),
+                PartKind::Depth { range } => PlacedKind::Depth(DepthRange { range: *range, map: 0 }),
+                PartKind::Raster { source } => PlacedKind::Raster(source.clone()),
+                _ => return None,
+            };
+            Some(Placed { kind, op, invert: p.invert, opacity: p.opacity() })
+        };
+        if mask.splits() {
+            let parts: Vec<_> = mask.parts.iter().filter_map(|p| placed(p, p.op)).collect();
+            return if parts.is_empty() { Vec::new() } else { vec![drawn(parts)] };
+        }
+        let first = mask.parts.iter().position(|p| p.kind.is_range()).unwrap_or(mask.parts.len());
+        let mut segments = Vec::new();
+        if first > 0 {
+            segments.push(drawn(mask.parts[..first].iter().filter_map(|p| placed(p, p.op)).collect()));
+        }
+        for p in mask.parts[first..].iter().filter(|p| !p.kind.is_range()) {
+            segments.push(drawn(placed(p, MaskOp::Union).into_iter().collect()));
+        }
+        segments
+    }
+
+    /// The first of [`segments`](Self::segments), for a mask that splits.
+    pub fn of(params: &EditParams, mask: &params::Mask) -> Option<Drawn> {
+        Self::segments(params, mask).into_iter().next()
     }
 
     /// The same reading the depth map whose fingerprint is `map` (0: none).
     pub fn with_map(mut self, map: u64) -> Self {
-        if let Some(d) = &mut self.depth {
-            d.map = map;
+        for p in &mut self.parts {
+            if let PlacedKind::Depth(d) = &mut p.kind {
+                d.map = map;
+            }
         }
         self
     }
@@ -135,44 +220,33 @@ impl Drawn {
         feather_margin(self.feather, self.edge_aware, scale)
     }
 
-    /// Whether it has raster shapes (other instances' masks).
+    /// Whether it has raster parts (other instances' masks).
     pub fn has_raster(&self) -> bool {
-        self.shapes.iter().any(|(s, _)| s.is_raster())
+        self.parts.iter().any(Placed::is_raster)
     }
 
-    /// The instances whose masks its raster shapes are.
+    /// The instances whose masks its raster parts are.
     pub fn sources(&self) -> impl Iterator<Item = &str> {
-        self.shapes.iter().filter_map(|(s, _)| match s {
-            Shape::Raster { source, .. } => Some(source.as_str()),
+        self.parts.iter().filter_map(|p| match &p.kind {
+            PlacedKind::Raster(source) => Some(source.as_str()),
             _ => None,
         })
     }
 }
 
-/// `a` (what the shapes before give) combined with a shape's alpha `b`.
-#[inline]
-fn combine_op(op: ShapeOp, a: f32, b: f32) -> f32 {
-    match op {
-        ShapeOp::Union => a.max(b),
-        ShapeOp::Intersection => a * b,
-        ShapeOp::Difference => a * (1.0 - b),
-        ShapeOp::Exclusion => a + b - 2.0 * a * b,
-    }
-}
-
-/// A drawn part with raster shapes, over a render's pixels, before the sources' masks are
-/// known: its shapes in order, with how each combines (the first one as it is).
+/// A drawn part with raster parts, over a render's pixels, before the sources' masks are
+/// known: its parts in order, with how each combines (the first one as it is).
 #[derive(Clone, Debug)]
 pub struct RasterParts {
-    pub pieces: Vec<(Piece, ShapeOp)>,
+    pub pieces: Vec<(Piece, MaskOp)>,
 }
 
 #[derive(Clone, Debug)]
 pub enum Piece {
-    /// Drawn shapes in the output frame (the leading ones combined, later ones one each),
-    /// unfeathered.
+    /// Placed parts in the output frame (the leading ones combined, later ones one each,
+    /// with their invert and opacity), unfeathered.
     Plane(Vec<f32>),
-    /// A raster shape.
+    /// A raster part.
     Raster { source: String, invert: bool, opacity: f32 },
 }
 
@@ -181,28 +255,24 @@ pub enum Piece {
 pub type SourceMask = Option<Vec<f32>>;
 
 impl RasterParts {
-    /// The parts of `drawn` over `len` pixels: `plane(shapes)` gives drawn shapes
+    /// The parts of `drawn` over `len` pixels: `plane(parts)` gives placed parts
     /// combined, in the output frame.
     pub fn new(drawn: &Drawn, mut plane: impl FnMut(&Drawn) -> Vec<f32>) -> Self {
-        let lead = drawn.shapes.iter().take_while(|(s, _)| !s.is_raster()).count();
+        let lead = drawn.parts.iter().take_while(|p| !p.is_raster()).count();
         let mut pieces = Vec::new();
-        // The shapes without the depth range, which multiplies them all at the end.
-        let shapes = |shapes: Vec<(Shape, ShapeOp)>| Drawn { shapes, depth: None, ..drawn.clone() };
+        let alone = |parts: Vec<Placed>| Drawn { parts, ..drawn.clone() };
         if lead > 0 {
-            pieces.push((Piece::Plane(plane(&shapes(drawn.shapes[..lead].to_vec()))), ShapeOp::Union));
+            pieces.push((Piece::Plane(plane(&alone(drawn.parts[..lead].to_vec()))), MaskOp::Union));
         }
-        for (shape, op) in &drawn.shapes[lead..] {
-            let op = if pieces.is_empty() { ShapeOp::Union } else { *op };
-            let piece = match shape {
-                Shape::Raster { source, invert, opacity } => {
-                    Piece::Raster { source: source.clone(), invert: *invert, opacity: *opacity }
+        for p in &drawn.parts[lead..] {
+            let op = if pieces.is_empty() { MaskOp::Union } else { p.op };
+            let piece = match &p.kind {
+                PlacedKind::Raster(source) => {
+                    Piece::Raster { source: source.clone(), invert: p.invert, opacity: p.opacity }
                 }
-                _ => Piece::Plane(plane(&shapes(vec![(shape.clone(), ShapeOp::Union)]))),
+                _ => Piece::Plane(plane(&alone(vec![Placed { op: MaskOp::Union, ..p.clone() }]))),
             };
             pieces.push((piece, op));
-        }
-        if drawn.depth.is_some() {
-            pieces.push((Piece::Plane(plane(&Drawn { shapes: Vec::new(), ..drawn.clone() })), ShapeOp::Intersection));
         }
         Self { pieces }
     }
@@ -213,18 +283,18 @@ impl RasterParts {
         let mut acc = vec![0.0f32; len];
         for (piece, op) in &self.pieces {
             match piece {
-                Piece::Plane(b) => acc.iter_mut().zip(b).for_each(|(a, b)| *a = combine_op(*op, *a, *b)),
+                Piece::Plane(b) => acc.iter_mut().zip(b).for_each(|(a, b)| *a = op.apply(*a, *b)),
                 Piece::Raster { source: id, invert, opacity } => {
-                    let alpha = |m: f32| Shape::raster_alpha(*invert, *opacity, m);
+                    let alpha = |m: f32| (if *invert { 1.0 - m } else { m }) * opacity;
                     match source(id) {
-                        Some(Some(m)) => acc.iter_mut().zip(m).for_each(|(a, m)| *a = combine_op(*op, *a, alpha(*m))),
+                        Some(Some(m)) => acc.iter_mut().zip(m).for_each(|(a, m)| *a = op.apply(*a, alpha(*m))),
                         Some(None) => {
                             let b = alpha(1.0);
-                            acc.iter_mut().for_each(|a| *a = combine_op(*op, *a, b));
+                            acc.iter_mut().for_each(|a| *a = op.apply(*a, b));
                         }
                         None => {
                             let b = alpha(0.0);
-                            acc.iter_mut().for_each(|a| *a = combine_op(*op, *a, b));
+                            acc.iter_mut().for_each(|a| *a = op.apply(*a, b));
                         }
                     }
                 }
@@ -254,7 +324,8 @@ pub fn feather_margin(feather: f32, edge_aware: bool, scale: f32) -> usize {
     }
 }
 
-/// The drawn masks of the recipe's enabled, masked instances, by id, in pipeline order
+/// The drawn planes of the recipe's enabled, masked instances ([`Drawn::segments`]), by
+/// [`segment_id`], in pipeline order
 /// (but multiple exposure's, made on the base: `crate::ops::multiple_exposure`), their
 /// depth ranges reading the map whose fingerprint is `depth_map` (0: none).
 pub fn drawn_masks(params: &EditParams, depth_map: u64) -> Vec<(String, Drawn)> {
@@ -262,7 +333,10 @@ pub fn drawn_masks(params: &EditParams, depth_map: u64) -> Vec<(String, Drawn)> 
         .modules
         .iter()
         .filter(|m| m.enabled && m.module.kind() != ModuleKind::MultipleExposure)
-        .filter_map(|m| Some((m.id.clone(), Drawn::of(params, active(m)?)?.with_map(depth_map))))
+        .flat_map(|m| {
+            let segments = active(m).map(|mask| Drawn::segments(params, mask)).unwrap_or_default();
+            segments.into_iter().enumerate().map(|(k, d)| (segment_id(&m.id, k), d.with_map(depth_map)))
+        })
         .collect()
 }
 
@@ -273,53 +347,81 @@ pub fn raster_frame(sensor: (usize, usize), scale: f32) -> (usize, usize) {
     (side(sensor.0), side(sensor.1))
 }
 
-/// The combined alpha of `drawn`'s shapes in a `frame`-sized raster, times its depth
-/// range on `depth` (the map its range reads; without one, the range selects
-/// everything), over the part of `clip` where any may be non-zero: `(region, alpha)`,
-/// or `None` if that is empty. Raster shapes are left out: see [`RasterParts`].
+/// The combined alpha of `drawn`'s placed parts in a `frame`-sized raster, depth ranges
+/// read on `depth` (the map they read; without one, a depth range selects everything),
+/// over the part of `clip` where any may be non-zero: `(region, alpha)`, or `None` if
+/// that is empty. Raster parts are left out: see [`RasterParts`].
 pub fn rasterize(
     drawn: &Drawn,
     frame: (usize, usize),
     clip: Region,
     depth: Option<&DepthMap>,
 ) -> Option<(Region, Vec<f32>)> {
-    let drawn_shapes = drawn.shapes.iter().any(|(s, _)| !s.is_raster());
-    if !drawn_shapes {
-        // The depth range alone (raster shapes are combined elsewhere).
-        let range = drawn.depth?.range;
-        let region = clip.intersect(&Region::full(frame.0, frame.1))?;
-        let mut acc = vec![1.0f32; region.width * region.height];
-        if let Some(map) = depth {
-            multiply_depth(&mut acc, region, frame, map, range);
-        }
-        return Some((region, acc));
+    let parts: Vec<&Placed> = drawn.parts.iter().filter(|p| !p.is_raster()).collect();
+    if parts.is_empty() {
+        return None;
     }
-    // Every op keeps the result within the shapes' union (the first one starts it).
-    let region =
-        drawn.shapes.iter().filter_map(|(s, _)| s.bounds(frame)).reduce(|a, b| a.union(&b))?.intersect(&clip)?;
+    // Intersections and differences only take away: the result is within the shapes'
+    // bounds, unless a part that adds (the first, a union or an exclusion) is non-zero
+    // outside them (inverted, or a depth range).
+    let adds = |i: usize, p: &Placed| i == 0 || matches!(p.op, MaskOp::Union | MaskOp::Exclusion);
+    let unbounded =
+        parts.iter().enumerate().any(|(i, p)| adds(i, p) && (p.invert || matches!(p.kind, PlacedKind::Depth(_))));
+    let region = if unbounded {
+        clip.intersect(&Region::full(frame.0, frame.1))?
+    } else {
+        parts
+            .iter()
+            .filter_map(|p| match &p.kind {
+                PlacedKind::Shape(s) => s.bounds(frame),
+                _ => None,
+            })
+            .reduce(|a, b| a.union(&b))?
+            .intersect(&clip)?
+    };
     let mut acc = vec![0.0f32; region.width * region.height];
-    for (i, (shape, op)) in drawn.shapes.iter().filter(|(s, _)| !s.is_raster()).enumerate() {
-        let op = if i == 0 { ShapeOp::Union } else { *op };
-        let raster = shape.rasterize_in(frame, region);
-        // The shape's alpha at each pixel of `region` (0 outside its raster).
-        let b_at = |x: usize, y: usize| match &raster {
-            Some(r) if x >= r.region.x && y >= r.region.y && x < r.region.right() && y < r.region.bottom() => {
-                r.at(x, y)
+    for (i, p) in parts.iter().enumerate() {
+        let op = if i == 0 { MaskOp::Union } else { p.op };
+        match &p.kind {
+            PlacedKind::Shape(shape) => {
+                let raster = shape.rasterize_in(frame, region);
+                // The shape's alpha at each pixel of `region` (0 outside its raster).
+                let b_at = |x: usize, y: usize| match &raster {
+                    Some(r) if x >= r.region.x && y >= r.region.y && x < r.region.right() && y < r.region.bottom() => {
+                        r.at(x, y)
+                    }
+                    _ => 0.0,
+                };
+                // Union, difference and exclusion leave `a` alone where the part is 0.
+                let visit = if op == MaskOp::Intersection || p.invert {
+                    Some(region)
+                } else {
+                    raster.as_ref().map(|r| r.region)
+                };
+                let Some(visit) = visit else { continue };
+                let plain = !p.invert && p.opacity >= 1.0;
+                for y in visit.y..visit.bottom() {
+                    for x in visit.x..visit.right() {
+                        let k = (y - region.y) * region.width + (x - region.x);
+                        let b = b_at(x, y);
+                        acc[k] = op.apply(acc[k], if plain { b } else { p.alpha(b) });
+                    }
+                }
             }
-            _ => 0.0,
-        };
-        // Union, difference and exclusion leave `a` alone where the shape is 0.
-        let visit = if op == ShapeOp::Intersection { Some(region) } else { raster.as_ref().map(|r| r.region) };
-        let Some(visit) = visit else { continue };
-        for y in visit.y..visit.bottom() {
-            for x in visit.x..visit.right() {
-                let k = (y - region.y) * region.width + (x - region.x);
-                acc[k] = combine_op(op, acc[k], b_at(x, y));
-            }
+            PlacedKind::Depth(d) => match depth {
+                Some(map) => {
+                    let skip_zero = matches!(op, MaskOp::Intersection | MaskOp::Difference);
+                    for_depth(&mut acc, region, frame, map, |a, depth| {
+                        if !(skip_zero && *a == 0.0) {
+                            *a = op.apply(*a, p.alpha(depth::range_alpha(d.range, depth)));
+                        }
+                    });
+                }
+                // Without the map, the range selects everything (invert and opacity aside).
+                None => acc.iter_mut().for_each(|a| *a = op.apply(*a, 1.0)),
+            },
+            PlacedKind::Raster(_) => unreachable!("left out"),
         }
-    }
-    if let (Some(d), Some(map)) = (drawn.depth, depth) {
-        multiply_depth(&mut acc, region, frame, map, d.range);
     }
     Some((region, acc))
 }
@@ -329,26 +431,19 @@ pub fn rasterize(
 pub fn depth_raster(map: &DepthMap, frame: (usize, usize), clip: Region) -> Option<(Region, Vec<f32>)> {
     let region = clip.intersect(&Region::full(frame.0, frame.1))?;
     let mut values = vec![1.0f32; region.width * region.height];
-    multiply_depth_by(&mut values, region, frame, map, |d| d);
+    for_depth(&mut values, region, frame, map, |v, d| *v = d);
     Some((region, values))
 }
 
-/// Multiply `acc` (over `region` of a `frame`-sized raster of the sensor frame) by the
-/// depth `range` of `map` at each pixel's centre.
-fn multiply_depth(acc: &mut [f32], region: Region, frame: (usize, usize), map: &DepthMap, range: [f32; 4]) {
-    multiply_depth_by(acc, region, frame, map, |d| depth::range_alpha(range, d));
-}
-
-/// Multiply `acc` by `f` of the depth at each pixel (where it isn't 0 already).
-fn multiply_depth_by(acc: &mut [f32], region: Region, frame: (usize, usize), map: &DepthMap, f: impl Fn(f32) -> f32) {
+/// `f(value, depth)` for each value of `acc` (over `region` of a `frame`-sized raster of
+/// the sensor frame) with the depth of `map` at its pixel's centre.
+fn for_depth(acc: &mut [f32], region: Region, frame: (usize, usize), map: &DepthMap, f: impl Fn(&mut f32, f32)) {
     let (fw, fh) = (frame.0 as f32, frame.1 as f32);
     for (row, line) in acc.chunks_exact_mut(region.width).enumerate() {
         let v = (region.y + row) as f32 + 0.5;
         for (col, a) in line.iter_mut().enumerate() {
-            if *a > 0.0 {
-                let u = (region.x + col) as f32 + 0.5;
-                *a *= f(map.at(u / fw, v / fh));
-            }
+            let u = (region.x + col) as f32 + 0.5;
+            f(a, map.at(u / fw, v / fh));
         }
     }
 }
@@ -554,19 +649,58 @@ impl MaskStage {
     /// `drawn`: whether the mask has a drawn part (see [`Drawn::of`]).
     pub fn new(mask: &params::Mask, drawn: bool) -> Self {
         let complete = mask.feathers_whole();
-        Self { complete, drawn: drawn || complete, ..Self::parametric(mask) }
+        // A mask feathered whole is all in its plane: its ranges are measured elsewhere.
+        let ranges = if complete { params::Mask { parts: Vec::new(), ..mask.clone() } } else { mask.clone() };
+        Self { complete, drawn: drawn || complete, ..Self::parametric(&ranges) }
     }
 
     /// The parametric part alone (times the drawn part given to [`eval`](Self::eval)),
-    /// without invert and opacity: what a mask feathered whole is made from.
+    /// then the mask's invert and opacity ([`Selection`] leaves them out: what a mask
+    /// feathered whole is made from). For a mask
+    /// that splits (`params::Mask::splits`): luminance and channel ranges multiply (each
+    /// inverted and faded as its part asks, in its table), saturation and hue are its
+    /// only, plain ones.
     pub fn parametric(mask: &params::Mask) -> Self {
         // Ranges in EV from middle grey, indexed by the linear value.
-        let ev_lut = |r: [f32; 4]| {
-            let r = Range::new(r);
-            BitsLut::new(FLOOR, CEILING, FINE, move |y| r.eval((y / MIDDLE_GREY).log2()))
+        let ev_lut = |f: fn(&PartKind) -> Option<[f32; 4]>| {
+            let parts: Vec<(Range, bool, f32)> =
+                mask.parts.iter().filter_map(|p| Some((Range::new(f(&p.kind)?), p.invert, p.opacity()))).collect();
+            (!parts.is_empty()).then(|| {
+                BitsLut::new(FLOOR, CEILING, FINE, move |y| {
+                    let ev = (y / MIDDLE_GREY).log2();
+                    parts.iter().fold(1.0, |m, (r, invert, opacity)| {
+                        let v = r.eval(ev);
+                        m * (if *invert { 1.0 - v } else { v }) * opacity
+                    })
+                })
+            })
         };
-        let luminance = mask.luminance.map(ev_lut);
-        let channels = mask.channels().map(|r| r.map(ev_lut));
+        let luminance = ev_lut(|k| match k {
+            PartKind::Luminance { range } => Some(*range),
+            _ => None,
+        });
+        let channels = [
+            ev_lut(|k| match k {
+                PartKind::Red { range } => Some(*range),
+                _ => None,
+            }),
+            ev_lut(|k| match k {
+                PartKind::Green { range } => Some(*range),
+                _ => None,
+            }),
+            ev_lut(|k| match k {
+                PartKind::Blue { range } => Some(*range),
+                _ => None,
+            }),
+        ];
+        let saturation = mask.parts.iter().find_map(|p| match p.kind {
+            PartKind::Saturation { range } => Some(range),
+            _ => None,
+        });
+        let hue = mask.parts.iter().find_map(|p| match p.kind {
+            PartKind::Hue { range } => Some(range),
+            _ => None,
+        });
         let xyz = color::xyz_from_rec2020();
         let d = [0, 1, 2].map(|c| xyz[0][c] + 15.0 * xyz[1][c] + 3.0 * xyz[2][c]);
         let white = color::white_xyz();
@@ -580,8 +714,8 @@ impl MaskStage {
         Self {
             luminance,
             channels,
-            saturation: mask.saturation.map(Range::new),
-            hue: mask.hue.map(|r| {
+            saturation: saturation.map(Range::new),
+            hue: hue.map(|r| {
                 let r = Range::hue(r);
                 let mut lut = Box::new([0.0f32; HUE_LUT + 1]);
                 for (k, v) in lut.iter_mut().enumerate() {
@@ -695,6 +829,95 @@ impl MaskStage {
         let d = dot(&self.uv[2]).max(1e-12);
         let (du, dv) = (dot(&self.uv[0]) / d, dot(&self.uv[1]) / d);
         ((du * du + dv * dv).sqrt(), atan2_degrees(dv, du))
+    }
+}
+
+/// What a mask selects on its module's input, before feathering, invert and opacity:
+/// how a mask feathered whole is measured. A mask that splits (`params::Mask::splits`)
+/// is its drawn plane times its ranges ([`MaskStage::parametric`]); any other combines
+/// its drawn planes ([`Drawn::segments`]) and ranges in order.
+pub enum Selection {
+    Split(Box<MaskStage>),
+    Steps(Vec<(Step, MaskOp)>),
+}
+
+pub enum Step {
+    /// Drawn plane `k` of the mask.
+    Plane(usize),
+    /// A range part, inverted if asked, times its opacity.
+    Range { stage: Box<MaskStage>, invert: bool, opacity: f32 },
+}
+
+impl Selection {
+    pub fn new(mask: &params::Mask) -> Self {
+        if mask.splits() {
+            let plain = params::Mask { invert: false, opacity: 1.0, ..mask.clone() };
+            return Selection::Split(Box::new(MaskStage::parametric(&plain)));
+        }
+        let first = mask.parts.iter().position(|p| p.kind.is_range()).unwrap_or(mask.parts.len());
+        let mut steps = Vec::new();
+        let mut planes = 0;
+        if first > 0 {
+            steps.push((Step::Plane(0), MaskOp::Union));
+            planes = 1;
+        }
+        for (i, p) in mask.parts.iter().enumerate().skip(first) {
+            let op = if i == 0 { MaskOp::Union } else { p.op };
+            let step = if p.kind.is_range() {
+                let plain = MaskPart { invert: false, opacity: 1.0, ..p.clone() };
+                let stage = Box::new(MaskStage::parametric(&params::Mask::of(vec![plain])));
+                Step::Range { stage, invert: p.invert, opacity: p.opacity() }
+            } else {
+                planes += 1;
+                Step::Plane(planes - 1)
+            };
+            steps.push((step, op));
+        }
+        Selection::Steps(steps)
+    }
+
+    /// How many drawn planes it reads (at most).
+    fn planes(&self) -> usize {
+        match self {
+            Selection::Split(_) => 1,
+            Selection::Steps(steps) => steps.iter().filter(|(s, _)| matches!(s, Step::Plane(_))).count(),
+        }
+    }
+
+    /// The selection at each pixel of `input`, `plane(k)` giving the mask's drawn plane
+    /// `k` over the same pixels (a mask that splits without one: 1 everywhere).
+    pub fn eval_all<'a>(&self, input: &[Rgb], plane: impl Fn(usize) -> Option<&'a [f32]>) -> Vec<f32> {
+        let planes: Vec<Option<&[f32]>> = (0..self.planes()).map(plane).collect();
+        match self {
+            Selection::Split(stage) => match planes[0] {
+                Some(q) => input.iter().zip(q).map(|(px, d)| stage.eval(*px, *d)).collect(),
+                None => input.iter().map(|px| stage.eval(*px, 1.0)).collect(),
+            },
+            Selection::Steps(steps) => input
+                .iter()
+                .enumerate()
+                .map(|(k, px)| {
+                    steps.iter().fold(0.0, |a, (step, op)| {
+                        let b = match step {
+                            Step::Plane(n) => planes[*n].map_or(0.0, |q| q[k]),
+                            Step::Range { stage, invert, opacity } => {
+                                let v = stage.eval(*px, 1.0);
+                                (if *invert { 1.0 - v } else { v }) * opacity
+                            }
+                        };
+                        op.apply(a, b)
+                    })
+                })
+                .collect(),
+        }
+    }
+
+    /// [`eval_all`](Self::eval_all) with the drawn planes of instance `id` among `planes`.
+    pub fn eval_with(&self, input: &[Rgb], id: &str, planes: &[MaskPlane]) -> Vec<f32> {
+        self.eval_all(input, |k| {
+            let id = segment_id(id, k);
+            planes.iter().find(|q| q.id == id).map(|q| q.alpha.as_slice())
+        })
     }
 }
 
@@ -820,7 +1043,17 @@ fn atan2_degrees(y: f32, x: f32) -> f32 {
 mod tests {
     use super::*;
     use crate::color::{REC2020_FROM_REC709, mul_vec};
-    use crate::params::{DrawnShape, Mask};
+    use crate::params::{Mask, MaskPart, PartKind};
+
+    fn range(kind: fn([f32; 4]) -> PartKind, r: [f32; 4]) -> MaskPart {
+        MaskPart::range(kind(r))
+    }
+    fn lum(r: [f32; 4]) -> MaskPart {
+        range(|range| PartKind::Luminance { range }, r)
+    }
+    fn hue(r: [f32; 4]) -> MaskPart {
+        range(|range| PartKind::Hue { range }, r)
+    }
 
     fn srgb(r: f32, g: f32, b: f32) -> Rgb {
         mul_vec(&REC2020_FROM_REC709, [r, g, b])
@@ -840,14 +1073,13 @@ mod tests {
 
     #[test]
     fn channel_ranges_select_by_channel() {
-        let reds = MaskStage::new(&Mask { red: Some([-1.0, 0.0, 3.0, 4.0]), ..Mask::default() }, false);
+        let red = |r| range(|range| PartKind::Red { range }, r);
+        let reds = MaskStage::new(&Mask::of(vec![red([-1.0, 0.0, 3.0, 4.0])]), false);
         assert!(reds.eval([MIDDLE_GREY, 0.0, 0.0], 1.0) > 0.99);
         assert_eq!(reds.eval([MIDDLE_GREY / 8.0, 1.0, 1.0], 1.0), 0.0);
         // Ranges multiply.
-        let both = MaskStage::new(
-            &Mask { red: Some([-1.0, 0.0, 3.0, 4.0]), blue: Some([-20.0, -20.0, -4.0, -3.0]), ..Mask::default() },
-            false,
-        );
+        let blue = range(|range| PartKind::Blue { range }, [-20.0, -20.0, -4.0, -3.0]);
+        let both = MaskStage::new(&Mask::of(vec![red([-1.0, 0.0, 3.0, 4.0]), blue]), false);
         assert!(both.eval([MIDDLE_GREY, 0.1, 0.001], 1.0) > 0.99);
         assert_eq!(both.eval([MIDDLE_GREY, 0.1, MIDDLE_GREY], 1.0), 0.0);
         assert_eq!(ValueColors::new().channel([0.0, MIDDLE_GREY * 16.0, 0.0], 1), [0, 255, 0]);
@@ -916,7 +1148,7 @@ mod tests {
 
     #[test]
     fn parametric_masks_select_by_luminance_and_hue() {
-        let mask = Mask { luminance: Some([-1.0, 0.0, 2.0, 3.0]), ..Mask::default() };
+        let mask = Mask::of(vec![lum([-1.0, 0.0, 2.0, 3.0])]);
         let stage = MaskStage::new(&mask, false);
         assert!(stage.eval([MIDDLE_GREY; 3], 1.0) > 0.99);
         assert_eq!(stage.eval([MIDDLE_GREY / 8.0; 3], 1.0), 0.0);
@@ -926,7 +1158,7 @@ mod tests {
         let inverted = MaskStage::new(&Mask { invert: true, opacity: 0.5, ..mask }, false);
         assert!((inverted.eval([MIDDLE_GREY / 8.0; 3], 1.0) - 0.5).abs() < 1e-6);
 
-        let reds = MaskStage::new(&Mask { hue: Some([350.0, 0.0, 25.0, 40.0]), ..Mask::default() }, false);
+        let reds = MaskStage::new(&Mask::of(vec![hue([350.0, 0.0, 25.0, 40.0])]), false);
         assert!(reds.eval(srgb(0.5, 0.05, 0.03), 1.0) > 0.99);
         assert_eq!(reds.eval(srgb(0.05, 0.05, 0.5), 1.0), 0.0);
         // Greys have no hue.
@@ -950,25 +1182,41 @@ mod tests {
             }
         };
         // 25 px radii, centred at x = 80 and 100.
-        let drawn = |op: ShapeOp| Drawn {
-            shapes: vec![(circle(0.4, 0.5, 0.25), ShapeOp::Difference), (circle(0.5, 0.5, 0.25), op)],
-            depth: None,
+        let drawn = |op: MaskOp| Drawn {
+            parts: vec![shape(circle(0.4, 0.5, 0.25), MaskOp::Difference), shape(circle(0.5, 0.5, 0.25), op)],
             feather: 0.0,
             edge_aware: false,
         };
         // Left circle only, overlap, right circle only.
         let sample = |op| [60, 90, 120].map(|x| at(&drawn(op), x, 50));
-        assert_eq!(sample(ShapeOp::Union), [1.0, 1.0, 1.0]);
-        assert_eq!(sample(ShapeOp::Intersection), [0.0, 1.0, 0.0]);
-        assert_eq!(sample(ShapeOp::Difference), [1.0, 0.0, 0.0]);
-        assert_eq!(sample(ShapeOp::Exclusion), [1.0, 0.0, 1.0]);
+        assert_eq!(sample(MaskOp::Union), [1.0, 1.0, 1.0]);
+        assert_eq!(sample(MaskOp::Intersection), [0.0, 1.0, 0.0]);
+        assert_eq!(sample(MaskOp::Difference), [1.0, 0.0, 0.0]);
+        assert_eq!(sample(MaskOp::Exclusion), [1.0, 0.0, 1.0]);
         // A clipped raster has the same pixels.
-        let d = drawn(ShapeOp::Exclusion);
+        let d = drawn(MaskOp::Exclusion);
         let (r, alpha) = rasterize(&d, frame, Region { x: 90, y: 40, width: 50, height: 20 }, None).unwrap();
         // …and stops where the shapes do (the right one ends at x = 125).
         assert_eq!(r, Region { x: 90, y: 40, width: 36, height: 20 });
         assert_eq!(alpha[10 * 36 + 30], at(&d, 120, 50));
         assert_eq!(alpha[10 * 36 + 30], 1.0);
+        // Inverted, the right circle adds everything outside it: the whole frame.
+        let mut inverted = drawn(MaskOp::Union);
+        inverted.parts[1].invert = true;
+        assert_eq!(rasterize(&inverted, frame, whole, None).unwrap().0, whole);
+        assert_eq!([10, 60, 120, 190].map(|x| at(&inverted, x, 50)), [1.0, 1.0, 0.0, 1.0]);
+        // At half opacity, intersected: half of the left circle where it meets the right.
+        let mut faded = drawn(MaskOp::Intersection);
+        faded.parts[1].opacity = 0.5;
+        assert_eq!(sample_of(&faded, &at), [0.0, 0.5, 0.0]);
+    }
+
+    fn sample_of(d: &Drawn, at: &dyn Fn(&Drawn, usize, usize) -> f32) -> [f32; 3] {
+        [60, 90, 120].map(|x| at(d, x, 50))
+    }
+
+    fn shape(s: Shape, op: MaskOp) -> Placed {
+        Placed { kind: PlacedKind::Shape(s), op, invert: false, opacity: 1.0 }
     }
 
     #[test]
@@ -981,26 +1229,32 @@ mod tests {
         let frame = (200, 100);
         let whole = Region::full(200, 100);
         let far = DepthRange { range: [0.5, 0.6, 1.0, 1.0], map: map.fingerprint };
+        let depth = |op| Placed { kind: PlacedKind::Depth(far), op, invert: false, opacity: 1.0 };
         // Alone, over the whole frame: 0 near, 1 far; without the map, 1 everywhere.
-        let alone = Drawn { shapes: Vec::new(), depth: Some(far), feather: 0.0, edge_aware: false };
+        let alone = Drawn { parts: vec![depth(MaskOp::Union)], feather: 0.0, edge_aware: false };
         let (r, alpha) = rasterize(&alone, frame, whole, Some(&map)).unwrap();
         assert_eq!(r, whole);
         assert_eq!((alpha[50 * 200 + 10], alpha[50 * 200 + 190]), (0.0, 1.0));
         let (_, unmapped) = rasterize(&alone, frame, whole, None).unwrap();
         assert!(unmapped.iter().all(|a| *a == 1.0));
-        // With a circle across the middle: only its far half.
-        let both = Drawn { shapes: vec![(circle(0.5, 0.5, 0.4), ShapeOp::Union)], ..alone.clone() };
+        // Intersecting a circle across the middle: only its far half.
+        let both = Drawn {
+            parts: vec![shape(circle(0.5, 0.5, 0.4), MaskOp::Union), depth(MaskOp::Intersection)],
+            ..alone.clone()
+        };
         let (r, alpha) = rasterize(&both, frame, whole, Some(&map)).unwrap();
         let at = |x: usize| alpha[(50 - r.y) * r.width + x - r.x];
         assert_eq!((at(70), at(130)), (0.0, 1.0));
-        // Raster parts multiply it once, at the end.
-        let parts = RasterParts::new(&both, |d| rasterize(d, frame, whole, Some(&map)).unwrap().1);
-        assert!(matches!(parts.pieces.last(), Some((Piece::Plane(_), ShapeOp::Intersection))));
+        // In a union, everything far, and the whole circle.
+        let union = Drawn { parts: vec![both.parts[0].clone(), depth(MaskOp::Union)], ..alone.clone() };
+        let (r, alpha) = rasterize(&union, frame, whole, Some(&map)).unwrap();
+        assert_eq!(r, whole);
+        assert_eq!([10, 70, 190].map(|x| alpha[50 * 200 + x]), [0.0, 1.0, 1.0]);
         // Keyed by the map.
         let mut p = EditParams::default();
-        p.modules[0].mask = Some(params::Mask { depth: Some(far.range), ..Default::default() });
+        p.modules[0].mask = Some(Mask::of(vec![MaskPart::range(PartKind::Depth { range: far.range })]));
         let drawn = drawn_masks(&p, 7);
-        assert_eq!(drawn[0].1.depth.map(|d| d.map), Some(7));
+        assert!(matches!(drawn[0].1.parts[0].kind, PlacedKind::Depth(DepthRange { map: 7, .. })));
     }
 
     #[test]
@@ -1030,14 +1284,8 @@ mod tests {
     fn drawn_skips_missing_shapes_and_identity_masks_are_inactive() {
         let mut p = EditParams::default();
         p.shapes.insert("a".into(), circle(0.5, 0.5, 0.1));
-        let mask = Mask {
-            drawn: vec![
-                DrawnShape { shape: "a".into(), op: ShapeOp::Union },
-                DrawnShape { shape: "gone".into(), op: ShapeOp::Union },
-            ],
-            ..Mask::default()
-        };
-        assert_eq!(Drawn::of(&p, &mask).unwrap().shapes.len(), 1);
+        let mask = Mask::of(vec![MaskPart::shape("a", MaskOp::Union), MaskPart::shape("gone", MaskOp::Union)]);
+        assert_eq!(Drawn::of(&p, &mask).unwrap().parts.len(), 1);
         assert!(Drawn::of(&p, &Mask::default()).is_none());
         p.modules[0].mask = Some(Mask::default());
         assert!(active(&p.modules[0]).is_none());
@@ -1047,5 +1295,74 @@ mod tests {
         let last = p.modules.len() - 1;
         p.modules[last].mask = Some(Mask { opacity: 0.5, ..Mask::default() });
         assert!(active(&p.modules[last]).is_none());
+    }
+
+    #[test]
+    fn masks_split_unless_ranges_combine_otherwise() {
+        let circle = MaskPart::shape("a", MaskOp::Union);
+        let l = lum([-1.0, 0.0, 2.0, 3.0]);
+        let h = hue([350.0, 0.0, 25.0, 40.0]);
+        let with = |op: MaskOp, p: &MaskPart| MaskPart { op, ..p.clone() };
+        assert!(Mask::of(vec![circle.clone(), l.clone(), h.clone()]).splits());
+        assert!(Mask::of(vec![l.clone(), with(MaskOp::Intersection, &circle)]).splits());
+        // Two luminance ranges, one inverted: in one table.
+        assert!(Mask::of(vec![l.clone(), MaskPart { invert: true, ..l.clone() }]).splits());
+        assert!(!Mask::of(vec![l.clone(), with(MaskOp::Union, &h)]).splits());
+        assert!(!Mask::of(vec![l.clone(), with(MaskOp::Union, &circle)]).splits());
+        assert!(!Mask::of(vec![MaskPart { invert: true, ..h.clone() }]).splits());
+        assert!(!Mask::of(vec![h.clone(), h.clone()]).splits());
+        // Computed whole.
+        assert!(Mask::of(vec![l.clone(), with(MaskOp::Union, &h)]).feathers_whole());
+        assert!(!Mask::of(vec![circle.clone(), with(MaskOp::Difference, &circle)]).feathers_whole());
+    }
+
+    #[test]
+    fn selections_combine_ranges_and_planes_in_order() {
+        let grey = [MIDDLE_GREY; 3];
+        let dark_red = srgb(0.05, 0.004, 0.003);
+        let dark_blue = srgb(0.003, 0.004, 0.05);
+        let pixels = [grey, dark_red, dark_blue];
+        let l = lum([-1.0, -0.5, 2.0, 3.0]);
+        let h = MaskPart { op: MaskOp::Union, ..hue([350.0, 0.0, 25.0, 40.0]) };
+        // Mid-tones, or reds.
+        let either = Selection::new(&Mask::of(vec![l.clone(), h.clone()]));
+        let v = either.eval_all(&pixels, |_| None);
+        assert!(v[0] > 0.99 && v[1] > 0.99 && v[2] == 0.0, "{v:?}");
+        // Everything but mid-tones (an inverted range), then minus a plane.
+        let plane = [0.0, 1.0, 0.0];
+        let selection = Selection::new(&Mask::of(vec![
+            MaskPart { invert: true, ..l.clone() },
+            MaskPart { op: MaskOp::Union, ..hue([350.0, 0.0, 25.0, 40.0]) },
+            MaskPart::shape("a", MaskOp::Difference),
+        ]));
+        let v = selection.eval_all(&pixels, |k| (k == 0).then_some(&plane[..]));
+        assert!(v[0] == 0.0 && v[1] == 0.0 && v[2] > 0.99, "{v:?}");
+        // A mask that splits: its plane times its ranges.
+        let split = Selection::new(&Mask::of(vec![MaskPart::shape("a", MaskOp::Union), l]));
+        let half = [0.5; 3];
+        let v = split.eval_all(&pixels, |_| Some(&half[..]));
+        assert!((v[0] - 0.5).abs() < 0.01 && v[1] == 0.0, "{v:?}");
+    }
+
+    #[test]
+    fn segments_follow_the_ranges() {
+        let mut p = EditParams::default();
+        p.shapes.insert("a".into(), circle(0.5, 0.5, 0.1));
+        p.shapes.insert("b".into(), circle(0.2, 0.5, 0.1));
+        let l = lum([-1.0, 0.0, 2.0, 3.0]);
+        let mask = Mask::of(vec![
+            MaskPart::shape("a", MaskOp::Union),
+            MaskPart::shape("b", MaskOp::Exclusion),
+            MaskPart { op: MaskOp::Union, ..l },
+            MaskPart { invert: true, ..MaskPart::shape("b", MaskOp::Difference) },
+        ]);
+        let segments = Drawn::segments(&p, &mask);
+        assert_eq!(segments.iter().map(|d| d.parts.len()).collect::<Vec<_>>(), [2, 1]);
+        // The later one stands alone, with its invert, combined in order by the selection.
+        assert_eq!((segments[1].parts[0].op, segments[1].parts[0].invert), (MaskOp::Union, true));
+        p.modules[0].mask = Some(mask);
+        let ids: Vec<String> = drawn_masks(&p, 0).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, ["exposure", "exposure#1"]);
+        assert!(is_segment_of("exposure#1", "exposure") && !is_segment_of("exposure-2", "exposure"));
     }
 }

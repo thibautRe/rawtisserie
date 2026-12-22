@@ -34,7 +34,7 @@ pub use crate::shapes::Shape;
 ///     range's (the ranges' weights add up to 1, so it looks the same).
 /// v9: a RAW file's +0.7 EV push is the recipe's hidden `exposure_push`, no longer in the
 ///     first exposure instance's `ev` (which now starts at the camera's compensation).
-pub const CURRENT_VERSION: u32 = 9;
+pub const CURRENT_VERSION: u32 = 10;
 
 /// The push a RAW file's recipe starts with (Ansel's default exposure for RAW files: cameras
 /// keep highlight headroom that their JPEG engines brighten back). Not shown: the exposure
@@ -363,7 +363,7 @@ impl EditParams {
 
     /// Make a recipe valid: unique non-empty ids, one instance of single-instance
     /// kinds (the first, without a label: there's nothing to tell it from), pipeline order, masks only on maskable kinds, no spots or
-    /// drawn mask parts without their shape, and no shapes that nothing uses. Must match
+    /// mask parts without their shape (nor other masks on multiple exposure's), and no shapes that nothing uses. Must match
     /// `normalizeEditParams` in TS.
     pub fn normalize(&mut self) {
         self.version = CURRENT_VERSION;
@@ -395,8 +395,7 @@ impl EditParams {
                 p.colors.truncate(MAX_CONTROL_COLORS);
             }
             if let Module::Retouch(r) = &mut m.module {
-                // Raster shapes have no place on the sensor to retouch.
-                r.spots.retain(|s| shapes.get(&s.shape).is_some_and(|s| !s.is_raster()));
+                r.spots.retain(|s| shapes.contains_key(&s.shape));
             }
             let kind = m.module.kind();
             if !kind.maskable() {
@@ -406,7 +405,11 @@ impl EditParams {
             if let Some(mask) = &mut m.mask {
                 // Multiple exposure's mask is made on the sensor, before any other mask.
                 let on_base = kind == ModuleKind::MultipleExposure;
-                mask.drawn.retain(|d| shapes.get(&d.shape).is_some_and(|s| !(on_base && s.is_raster())));
+                mask.parts.retain(|p| match &p.kind {
+                    PartKind::Shape { shape } => shapes.contains_key(shape),
+                    PartKind::Raster { .. } => !on_base,
+                    _ => true,
+                });
                 mask.source &= kind.source_maskable();
             }
         }
@@ -422,7 +425,7 @@ impl EditParams {
                 Module::Retouch(r) => r.spots.iter().map(|s| s.shape.as_str()).collect::<Vec<_>>(),
                 _ => Vec::new(),
             };
-            let mask = m.mask.iter().flat_map(|mask| mask.drawn.iter().map(|d| d.shape.as_str()));
+            let mask = m.mask.iter().flat_map(Mask::shape_refs);
             spots.into_iter().chain(mask).collect::<Vec<_>>()
         })
     }
@@ -501,6 +504,7 @@ impl TryFrom<Value> for EditParams {
         default_log_mix(&mut json);
         migrate_filmic(&mut json);
         migrate_multiple_exposure(&mut json);
+        migrate_masks(&mut json);
         let version = json.get("version").and_then(Value::as_u64).unwrap_or(0);
         if version < 9 {
             legacy_exposure_ev(&mut json);
@@ -554,6 +558,65 @@ impl TryFrom<Value> for EditParams {
         params.normalize();
         Ok(params)
     }
+}
+
+/// v10 (roadmap 4.22): a mask stored before parts (its shapes in `drawn`, each with an
+/// `op`, then a range per channel and `depth`) becomes the list giving the same mask: its
+/// shapes in order, then its depth range and its other ranges, intersected. A raster
+/// shape (another instance's mask, once a shape) becomes a part, its invert and opacity
+/// the part's, and leaves the recipe's shapes. Masks that have parts are left alone.
+/// Must match `migrateMasks` in TS.
+pub(crate) fn migrate_masks(json: &mut Value) {
+    let rasters: BTreeMap<String, Value> = match json.get_mut("shapes").and_then(Value::as_object_mut) {
+        Some(shapes) => {
+            let ids: Vec<String> = shapes
+                .iter()
+                .filter(|(_, s)| s.get("type").and_then(Value::as_str) == Some("raster"))
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.into_iter().filter_map(|id| shapes.remove(&id).map(|s| (id, s))).collect()
+        }
+        None => BTreeMap::new(),
+    };
+    let Some(modules) = json.get_mut("modules").and_then(Value::as_array_mut) else { return };
+    for mask in modules.iter_mut().filter_map(|m| m.get_mut("mask")).filter_map(Value::as_object_mut) {
+        migrate_mask(mask, &rasters);
+    }
+}
+
+/// [`migrate_masks`] for one mask (an object), given the recipe's raster shapes by id.
+pub(crate) fn migrate_mask(mask: &mut serde_json::Map<String, Value>, rasters: &BTreeMap<String, Value>) {
+    const RANGES: [&str; 7] = ["depth", "luminance", "saturation", "hue", "red", "green", "blue"];
+    let legacy = mask.contains_key("drawn") || RANGES.iter().any(|k| mask.contains_key(*k));
+    if mask.contains_key("parts") || !legacy {
+        mask.remove("drawn");
+        RANGES.iter().for_each(|k| _ = mask.remove(*k));
+        return;
+    }
+    let mut parts = Vec::new();
+    if let Some(Value::Array(drawn)) = mask.remove("drawn") {
+        for d in drawn {
+            let Some(shape) = d.get("shape").and_then(Value::as_str) else { continue };
+            let op = d.get("op").cloned().unwrap_or_else(|| "union".into());
+            let part = match rasters.get(shape) {
+                Some(r) => serde_json::json!({
+                    "kind": "raster",
+                    "source": r.get("source").cloned().unwrap_or_else(|| "".into()),
+                    "op": op,
+                    "invert": r.get("invert").cloned().unwrap_or(Value::Bool(false)),
+                    "opacity": r.get("opacity").cloned().unwrap_or_else(|| 1.into()),
+                }),
+                None => serde_json::json!({ "kind": "shape", "shape": shape, "op": op }),
+            };
+            parts.push(part);
+        }
+    }
+    for kind in RANGES {
+        if let Some(range @ Value::Array(_)) = mask.remove(kind) {
+            parts.push(serde_json::json!({ "kind": kind, "range": range, "op": "intersection" }));
+        }
+    }
+    mask.insert("parts".into(), Value::Array(parts));
 }
 
 /// Kinds that were removed, and whose instances are dropped on load (without
@@ -755,37 +818,17 @@ pub(crate) fn migrate_push(params: &mut EditParams) {
 /// Where a module instance applies (roadmap 4.5), 0 … 1 per pixel: its output is
 /// blended with its input by this amount. See [`crate::ops::mask`] for how it's evaluated.
 ///
-/// The mask is the drawn part (shapes) times the parametric part (ranges measured on
-/// the module's input), feathered, then inverted if asked, times `opacity`. Without
-/// drawn shapes the drawn part is 1 everywhere; a range left out selects everything.
-/// Switched off, the instance applies everywhere.
+/// The mask is a list of parts (roadmap 4.22): shapes, ranges measured on the module's
+/// input, a range of the photo's depth, other instances' masks. Each combines with what
+/// the parts before it give, by its `op` (the first one as it is), after its own invert
+/// and opacity. The result is feathered, then inverted if asked, times `opacity`. Without
+/// parts the mask is 1 everywhere. Switched off, the instance applies everywhere.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Mask {
     pub enabled: bool,
-    /// Shapes of the recipe, combined in order: the first one as it is, each next one
-    /// with its `op`.
-    pub drawn: Vec<DrawnShape>,
-    /// Feathered range `[a, b, c, d]` of luminance, in EV relative to middle grey: 0
-    /// below `a`, rising to 1 at `b`, 1 up to `c`, falling to 0 at `d`.
-    pub luminance: Option<[f32; 4]>,
-    /// The same on saturation: distance from white in CIE 1976 u′v′ (×13, as CIELUV's
-    /// s_uv); about 0.2 for skin, 1 for a saturated sky, 0 for greys.
-    pub saturation: Option<[f32; 4]>,
-    /// The same on hue, in degrees around white in u′v′ (red ≈ 10, yellow ≈ 80, green ≈
-    /// 130, blue ≈ 265); wraps around, so `[340, 350, 10, 20]` is a range. Greys have
-    /// no hue: they fade out below a saturation of 0.05.
-    pub hue: Option<[f32; 4]>,
-    /// The same on each channel of the working space (linear Rec.2020), in EV relative
-    /// to middle grey, like `luminance`.
-    pub red: Option<[f32; 4]>,
-    pub green: Option<[f32; 4]>,
-    pub blue: Option<[f32; 4]>,
-    /// The same on the photo's depth (roadmap 4.23, [`crate::depth`]): 0 nearest … 1
-    /// farthest. Spatial rather than measured on the module's input: it's part of the
-    /// drawn part (multiplied with the shapes), feathered like them. Left out (1) while
-    /// the photo's depth map isn't loaded, and on multiple exposure.
-    pub depth: Option<[f32; 4]>,
+    /// Combined in order (see [`MaskPart`]).
+    pub parts: Vec<MaskPart>,
     /// Softens the mask's edges, in full-resolution pixels (0 = none).
     pub feather: f32,
     /// Feathering follows the image's edges (a guided filter), rather than a blur.
@@ -805,6 +848,149 @@ pub struct Mask {
     /// the image (`m·in`) and lays it over the rest (`(1 − m)·in`). The blend mode
     /// doesn't apply then.
     pub source: bool,
+}
+
+/// A part of a mask: what it selects (`kind`), inverted if asked, times `opacity`, then
+/// combined with what the parts before it give by `op` (ignored for the first part).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaskPart {
+    #[serde(flatten)]
+    pub kind: PartKind,
+    #[serde(default)]
+    pub op: MaskOp,
+    #[serde(default)]
+    pub invert: bool,
+    /// 0 … 1.
+    #[serde(default = "one")]
+    pub opacity: f32,
+}
+
+/// What a mask part selects. Ranges are feathered: `[a, b, c, d]` is 0 below `a`,
+/// rising to 1 at `b`, 1 up to `c`, falling to 0 at `d`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum PartKind {
+    /// Shape `shape` of the recipe (`EditParams::shapes`).
+    Shape {
+        shape: String,
+    },
+    /// Luminance, in EV relative to middle grey.
+    Luminance {
+        range: [f32; 4],
+    },
+    /// Saturation: distance from white in CIE 1976 u′v′ (×13, as CIELUV's s_uv); about
+    /// 0.2 for skin, 1 for a saturated sky, 0 for greys.
+    Saturation {
+        range: [f32; 4],
+    },
+    /// Hue, in degrees around white in u′v′ (red ≈ 10, yellow ≈ 80, green ≈ 130, blue ≈
+    /// 265); wraps around, so `[340, 350, 10, 20]` is a range. Greys have no hue: they
+    /// fade out below a saturation of 0.05.
+    Hue {
+        range: [f32; 4],
+    },
+    /// Each channel of the working space (linear Rec.2020), in EV relative to middle
+    /// grey, like luminance.
+    Red {
+        range: [f32; 4],
+    },
+    Green {
+        range: [f32; 4],
+    },
+    Blue {
+        range: [f32; 4],
+    },
+    /// The photo's depth (roadmap 4.23, [`crate::depth`]): 0 nearest … 1 farthest.
+    /// Spatial rather than measured on the module's input, like shapes. It selects
+    /// everything while the photo's depth map isn't loaded; never on multiple exposure.
+    Depth {
+        range: [f32; 4],
+    },
+    /// The mask of instance `source` as it applies it (after its own invert and
+    /// opacity), darktable's raster mask (roadmap 4.15): 0 where the source applies
+    /// nowhere (disabled, missing, or not before the mask's instance in the pipeline), 1
+    /// everywhere if it has no mask. Never on multiple exposure.
+    Raster {
+        source: String,
+    },
+}
+
+impl PartKind {
+    /// Whether it's measured on the module's input pixel by pixel (rather than placed:
+    /// shapes, depth and other masks).
+    pub fn is_range(&self) -> bool {
+        matches!(
+            self,
+            PartKind::Luminance { .. }
+                | PartKind::Saturation { .. }
+                | PartKind::Hue { .. }
+                | PartKind::Red { .. }
+                | PartKind::Green { .. }
+                | PartKind::Blue { .. }
+        )
+    }
+}
+
+impl MaskPart {
+    /// A part selecting `kind`, combined by `op`, neither inverted nor faded.
+    pub fn new(kind: PartKind, op: MaskOp) -> Self {
+        Self { kind, op, invert: false, opacity: 1.0 }
+    }
+
+    /// Shape `id`, combined by `op`.
+    pub fn shape(id: &str, op: MaskOp) -> Self {
+        Self::new(PartKind::Shape { shape: id.into() }, op)
+    }
+
+    /// `kind` (a range), intersected with what comes before.
+    pub fn range(kind: PartKind) -> Self {
+        Self::new(kind, MaskOp::Intersection)
+    }
+
+    /// Its opacity, within 0 … 1.
+    pub fn opacity(&self) -> f32 {
+        self.opacity.clamp(0.0, 1.0)
+    }
+
+    /// `b` (what it selects at a pixel) inverted if asked, times its opacity.
+    #[inline]
+    pub fn alpha(&self, b: f32) -> f32 {
+        (if self.invert { 1.0 - b } else { b }) * self.opacity()
+    }
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+/// How a mask part combines with what the parts before it give (`a`, with the part's
+/// alpha `b`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MaskOp {
+    /// `max(a, b)`.
+    #[default]
+    Union,
+    /// `a · b`.
+    Intersection,
+    /// `a · (1 − b)`.
+    Difference,
+    /// `a + b − 2ab`: one or the other, not both.
+    Exclusion,
+}
+
+impl MaskOp {
+    /// `a` combined with `b`.
+    #[inline]
+    pub fn apply(self, a: f32, b: f32) -> f32 {
+        match self {
+            MaskOp::Union => a.max(b),
+            MaskOp::Intersection => a * b,
+            MaskOp::Difference => a * (1.0 - b),
+            MaskOp::Exclusion => a + b - 2.0 * a * b,
+        }
+    }
 }
 
 /// How a module's output `b` combines with its input `a` (roadmap 4.11), before the
@@ -869,14 +1055,7 @@ impl Default for Mask {
     fn default() -> Self {
         Self {
             enabled: true,
-            drawn: Vec::new(),
-            luminance: None,
-            saturation: None,
-            hue: None,
-            red: None,
-            green: None,
-            blue: None,
-            depth: None,
+            parts: Vec::new(),
             feather: 0.0,
             edge_aware: true,
             invert: false,
@@ -889,16 +1068,16 @@ impl Default for Mask {
 }
 
 impl Mask {
+    /// A mask of these parts, otherwise as by default.
+    pub fn of(parts: Vec<MaskPart>) -> Self {
+        Self { parts, ..Self::default() }
+    }
+
     /// Whether the mask selects everything fully with the normal blend (the instance
     /// applies as if unmasked).
     pub fn is_identity(&self) -> bool {
         !self.enabled
-            || (self.drawn.is_empty()
-                && self.depth.is_none()
-                && !self.has_ranges()
-                && !self.invert
-                && self.opacity >= 1.0
-                && self.blend == BlendMode::Normal)
+            || (self.parts.is_empty() && !self.invert && self.opacity >= 1.0 && self.blend == BlendMode::Normal)
     }
 
     /// The same mask with the normal blend: what selects where it applies, without how.
@@ -906,49 +1085,48 @@ impl Mask {
         Self { blend: BlendMode::Normal, blend_fulcrum: 0.0, source: false, ..self.clone() }
     }
 
+    /// Whether a part is measured on the module's input (see [`PartKind::is_range`]).
     pub fn has_ranges(&self) -> bool {
-        self.luminance.is_some()
-            || self.saturation.is_some()
-            || self.hue.is_some()
-            || self.channels().iter().any(Option::is_some)
+        self.parts.iter().any(|p| p.kind.is_range())
     }
 
-    /// The red, green and blue ranges.
-    pub fn channels(&self) -> [Option<[f32; 4]>; 3] {
-        [self.red, self.green, self.blue]
+    /// The shapes its parts refer to, in order.
+    pub fn shape_refs(&self) -> impl Iterator<Item = &str> {
+        self.parts.iter().filter_map(|p| match &p.kind {
+            PartKind::Shape { shape } => Some(shape.as_str()),
+            _ => None,
+        })
     }
 
-    /// Whether the feather applies to the parametric part too, so that the whole mask is
-    /// computed with the spatial stages (see `crate::ops::mask`).
+    /// The depth ranges of its parts.
+    pub fn depth_ranges(&self) -> impl Iterator<Item = [f32; 4]> + '_ {
+        self.parts.iter().filter_map(|p| match p.kind {
+            PartKind::Depth { range } => Some(range),
+            _ => None,
+        })
+    }
+
+    /// Whether it may be split into placed parts (shapes, depth, other masks), cached
+    /// with the spatial stages, times ranges evaluated pixel by pixel in the point pass:
+    /// every part after the first range intersects, and the ranges are ones the point
+    /// pass evaluates ([`crate::ops::mask::MaskStage`]): luminance and channel ranges in
+    /// any number, at most one plain saturation and one plain hue range. Any other mask
+    /// with ranges is computed whole, like one feathered (see `crate::ops::mask`).
+    pub fn splits(&self) -> bool {
+        let Some(first) = self.parts.iter().position(|p| p.kind.is_range()) else { return true };
+        let plain = |p: &MaskPart| !p.invert && p.opacity() >= 1.0;
+        let count = |f: fn(&PartKind) -> bool| self.parts.iter().filter(|p| f(&p.kind)).count();
+        let lone = |f: fn(&PartKind) -> bool| count(f) <= 1 && self.parts.iter().filter(|p| f(&p.kind)).all(plain);
+        self.parts[first.max(1)..].iter().all(|p| p.op == MaskOp::Intersection)
+            && lone(|k| matches!(k, PartKind::Saturation { .. }))
+            && lone(|k| matches!(k, PartKind::Hue { .. }))
+    }
+
+    /// Whether the whole mask is computed with the spatial stages, on the module's input
+    /// (see `crate::ops::mask`): it has ranges, and a feather or parts it can't split.
     pub fn feathers_whole(&self) -> bool {
-        self.feather > 0.0 && self.has_ranges()
+        self.has_ranges() && (self.feather > 0.0 || !self.splits())
     }
-}
-
-/// A shape of a mask's drawn part.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct DrawnShape {
-    /// Id of the shape in `EditParams::shapes`.
-    pub shape: String,
-    /// How it combines with the shapes before it (ignored for the first one).
-    pub op: ShapeOp,
-}
-
-/// How a drawn shape combines with what the shapes before it give (`a`, with the
-/// shape's alpha `b`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ShapeOp {
-    /// `max(a, b)`.
-    #[default]
-    Union,
-    /// `a · b`.
-    Intersection,
-    /// `a · (1 − b)`.
-    Difference,
-    /// `a + b − 2ab`: one or the other, not both.
-    Exclusion,
 }
 
 /// Spot removal (roadmap 4.4), after Ansel's `retouch.c` (see [`crate::ops::retouch`]):
@@ -2448,7 +2626,7 @@ mod tests {
         let json = serde_json::to_string(&p).unwrap();
         assert!(
             json.starts_with(
-                r#"{"version":9,"modules":[{"id":"glow","label":null,"enabled":true,"kind":"glow","params":"#
+                r#"{"version":10,"modules":[{"id":"glow","label":null,"enabled":true,"kind":"glow","params":"#
             ),
             "{json}"
         );
@@ -2633,6 +2811,41 @@ mod tests {
     }
 
     #[test]
+    fn masks_before_parts_are_migrated() {
+        let p = EditParams::from_json(
+            r#"{"version":9,"modules":[
+                {"id":"source","kind":"exposure","mask":{"hue":[1,2,3,4]}},
+                {"kind":"exposure","mask":{"drawn":[{"shape":"r","op":"union"},{"shape":"a","op":"exclusion"}],
+                  "saturation":[0,1,2,3],"depth":[0.5,0.6,1,1],"invert":true}},
+                {"kind":"exposure","mask":{"parts":[],"luminance":[0,1,2,3]}}],
+              "shapes":{
+                "a":{"type":"ellipse","center":[0.5,0.5],"radii":[0.1,0.1]},
+                "r":{"type":"raster","source":"source","invert":true,"opacity":0.5}}}"#,
+        )
+        .unwrap();
+        let mask = p.modules[1].mask.as_ref().unwrap();
+        let raster = MaskPart {
+            invert: true,
+            opacity: 0.5,
+            ..MaskPart::new(PartKind::Raster { source: "source".into() }, MaskOp::Union)
+        };
+        assert_eq!(
+            mask.parts,
+            [
+                raster,
+                MaskPart::shape("a", MaskOp::Exclusion),
+                MaskPart::range(PartKind::Depth { range: [0.5, 0.6, 1.0, 1.0] }),
+                MaskPart::range(PartKind::Saturation { range: [0.0, 1.0, 2.0, 3.0] }),
+            ]
+        );
+        assert!(mask.invert);
+        // The raster shape is gone from the shapes; a mask with parts keeps them only.
+        assert_eq!(p.shapes.keys().collect::<Vec<_>>(), ["a"]);
+        assert!(p.modules[2].mask.as_ref().unwrap().parts.is_empty());
+        assert_eq!(p.version, CURRENT_VERSION);
+    }
+
+    #[test]
     fn masks_round_trip_and_normalize() {
         let p = EditParams::from_json(
             r#"{"version":6,"modules":[
@@ -2646,18 +2859,17 @@ mod tests {
         )
         .unwrap();
         let mask = p.modules[0].mask.as_ref().unwrap();
-        // Parts without their shape go; the rest keeps its defaults.
+        // Migrated to parts: the shapes in order, then the range, intersected. Parts
+        // without their shape go; the rest keeps its defaults.
         assert_eq!(
-            mask.drawn,
+            mask.parts,
             [
-                DrawnShape { shape: "a".into(), op: ShapeOp::Union },
-                DrawnShape { shape: "b".into(), op: ShapeOp::Intersection }
+                MaskPart::shape("a", MaskOp::Union),
+                MaskPart::shape("b", MaskOp::Intersection),
+                MaskPart::range(PartKind::Luminance { range: [-2.0, -1.0, 1.0, 2.0] }),
             ]
         );
-        assert_eq!(
-            (mask.luminance, mask.hue, mask.feather, mask.edge_aware, mask.opacity),
-            (Some([-2.0, -1.0, 1.0, 2.0]), None, 8.0, true, 1.0)
-        );
+        assert_eq!((mask.feather, mask.edge_aware, mask.opacity), (8.0, true, 1.0));
         assert_eq!(p.modules[1].mask, None);
         // Filmic can't be masked: its mask goes, and so does the shape only it used.
         assert_eq!(p.modules[2].mask, None);
@@ -2666,7 +2878,11 @@ mod tests {
 
         let json = serde_json::to_value(&p).unwrap();
         assert!(json["modules"][1].get("mask").is_none(), "left out when absent");
-        assert_eq!(json["modules"][0]["mask"]["drawn"][1], serde_json::json!({ "shape": "b", "op": "intersection" }));
+        assert_eq!(
+            json["modules"][0]["mask"]["parts"][1],
+            serde_json::json!({ "kind": "shape", "shape": "b", "op": "intersection", "invert": false, "opacity": 1.0 })
+        );
+        assert!(json["modules"][0]["mask"].get("drawn").is_none());
         assert_eq!(EditParams::from_json(&json.to_string()).unwrap(), p);
     }
 

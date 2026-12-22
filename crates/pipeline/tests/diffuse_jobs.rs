@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use rawtisserie_pipeline::ops::diffuse::DiffuseOp;
-use rawtisserie_pipeline::params::{ContrastEqualizer, Diffuse, DrawnShape, Mask, Shape};
+use rawtisserie_pipeline::params::{ContrastEqualizer, Diffuse, Mask, MaskOp, MaskPart, Shape};
 use rawtisserie_pipeline::{Developer, EditParams, Quality, Region, RenderSize};
 
 fn developer() -> Developer {
@@ -47,11 +47,8 @@ fn diffusing_channels_elsewhere_gives_the_same_render() {
         ..Diffuse::default()
     });
     p.shapes.insert("half".into(), Shape::Gradient { anchor: [0.5, 0.5], angle: 0.0, feather: 0.1, opacity: 1.0 });
-    p.modules[masked].mask = Some(Mask {
-        drawn: vec![DrawnShape { shape: "half".into(), ..Default::default() }],
-        feather: 10.0,
-        ..Default::default()
-    });
+    p.modules[masked].mask =
+        Some(Mask { parts: vec![MaskPart::shape("half", MaskOp::Union)], feather: 10.0, ..Default::default() });
     p.get_mut::<ContrastEqualizer>().luma = [0.7, 0.6, 0.55, 0.5, 0.65, 0.7];
 
     for (name, size) in [

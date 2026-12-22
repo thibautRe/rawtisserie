@@ -23,7 +23,7 @@ use crate::ops::diffuse::{DiffuseOp, Planes};
 use crate::ops::glow::{self, GlowOp};
 use crate::ops::grain::{self, GrainOp};
 use crate::ops::lines::{self, GuideLine, Segment};
-use crate::ops::mask::{self, Drawn, MaskPlane, MaskStage, RasterParts, SourceMask};
+use crate::ops::mask::{self, Drawn, MaskPlane, MaskStage, RasterParts, Selection, SourceMask};
 use crate::ops::multiple_exposure::{ExposureStore, Layer, LayerMask};
 use crate::ops::perspective::{self, Fit, FitMode, Guide, Perspective};
 use crate::ops::point::{self, FILMIC_LUT_SIZE, FilmicStage, PointOps};
@@ -623,7 +623,8 @@ enum DetailOp {
 struct StepMask {
     id: String,
     mask: params::Mask,
-    drawn: Option<Drawn>,
+    /// Its drawn planes ([`Drawn::segments`]).
+    drawn: Vec<Drawn>,
 }
 
 impl PointOpsCache {
@@ -1124,17 +1125,8 @@ impl Developer {
                 // One part alone, as `paint_mask_view`.
                 match &instance.mask {
                     Some(mask) => {
-                        let only = |part: MaskPart, r: Option<[f32; 4]>| (view.part == part).then_some(r).flatten();
-                        let alone = params::Mask {
-                            luminance: only(MaskPart::Luminance, mask.luminance),
-                            saturation: only(MaskPart::Saturation, mask.saturation),
-                            hue: only(MaskPart::Hue, mask.hue),
-                            red: only(MaskPart::Red, mask.red),
-                            green: only(MaskPart::Green, mask.green),
-                            blue: only(MaskPart::Blue, mask.blue),
-                            ..params::Mask::default()
-                        };
-                        if alone.has_ranges() {
+                        let alone = range_alone(mask, view);
+                        if let Some(alone) = alone {
                             let (mut json, t) = MaskStage::new(&alone, false).gpu_json();
                             tables = t;
                             json["plane"] = serde_json::Value::Null;
@@ -1941,13 +1933,14 @@ impl Developer {
             };
             let m = match m {
                 PointMask::Raster => {
-                    let Some((parts, d)) =
-                        drawn.raster(id).zip(drawn.key.drawn.iter().find(|(i, _)| i == id).map(|(_, d)| d))
-                    else {
-                        continue;
-                    };
-                    let alpha = complete_raster(parts, d, &sources, guide, plan.scale);
-                    planes.push(MaskPlane { id: id.clone(), alpha });
+                    // Each of its drawn planes with raster parts.
+                    for (segment, parts) in drawn.rasters.iter().filter(|(s, _)| mask::is_segment_of(s, id)) {
+                        let Some(d) = drawn.key.drawn.iter().find(|(i, _)| i == segment).map(|(_, d)| d) else {
+                            continue;
+                        };
+                        let alpha = complete_raster(parts, d, &sources, guide, plan.scale);
+                        planes.push(MaskPlane { id: segment.clone(), alpha });
+                    }
                     continue;
                 }
                 PointMask::Source(None) => {
@@ -1987,7 +1980,8 @@ impl Developer {
                                 continue;
                             }
                         }
-                        None if pending => return Err(PendingMask { key: mkey, index: n, planes }),
+                        // The GPU measures masks that split only.
+                        None if pending && m.splits() => return Err(PendingMask { key: mkey, index: n, planes }),
                         None => {}
                     }
                     m
@@ -2040,12 +2034,7 @@ impl Developer {
             };
             let input = input_ops().adjust_image(img, &planes);
             let at = planes.iter().position(|q| &q.id == id);
-            let stage = MaskStage::parametric(m);
-            let mut values: Vec<f32> = input
-                .iter()
-                .enumerate()
-                .map(|(k, px)| stage.eval(*px, at.map_or(1.0, |i| planes[i].alpha[k])))
-                .collect();
+            let mut values = Selection::new(m).eval_with(&input, id, &planes);
             let guide = Image { width: img.width, height: img.height, pixels: input };
             mask::feather(&mut values, &guide, m.feather, m.edge_aware, plan.scale);
             let plane = MaskPlane { id: id.clone(), alpha: values };
@@ -2086,7 +2075,7 @@ impl Developer {
     /// values a range measures on the instance's input, in its slider's colours.
     fn paint_mask_view(&mut self, params: &EditParams, id: &str, size: RenderSize, view: MaskView, img: &mut Rgba8) {
         if view.part == MaskPart::Depth {
-            self.paint_depth_view(params, id, size, view.values, img);
+            self.paint_depth_view(params, id, size, view, img);
             return;
         }
         if view.part == MaskPart::Mask && !view.values {
@@ -2112,17 +2101,7 @@ impl Developer {
             return;
         }
         let Some(mask) = params.modules.iter().find(|m| m.id == id).and_then(|m| m.mask.as_ref()) else { return };
-        let only = |part: MaskPart, r: Option<[f32; 4]>| (view.part == part).then_some(r).flatten();
-        let alone = params::Mask {
-            luminance: only(MaskPart::Luminance, mask.luminance),
-            saturation: only(MaskPart::Saturation, mask.saturation),
-            hue: only(MaskPart::Hue, mask.hue),
-            red: only(MaskPart::Red, mask.red),
-            green: only(MaskPart::Green, mask.green),
-            blue: only(MaskPart::Blue, mask.blue),
-            ..params::Mask::default()
-        };
-        if alone.has_ranges() {
+        if let Some(alone) = range_alone(mask, view) {
             let stage = MaskStage::new(&alone, false);
             clipping::paint_mask(img, &input.iter().map(|c| stage.eval(*c, 1.0)).collect::<Vec<_>>());
         }
@@ -2131,9 +2110,13 @@ impl Developer {
     /// [`paint_mask_view`](Self::paint_mask_view) of the photo's depth: the map in its
     /// colours (`values`), or where instance `id`'s depth range applies alone. Nothing
     /// without a map (or, for where it applies, without a range).
-    fn paint_depth_view(&mut self, params: &EditParams, id: &str, size: RenderSize, values: bool, img: &mut Rgba8) {
+    fn paint_depth_view(&mut self, params: &EditParams, id: &str, size: RenderSize, view: MaskView, img: &mut Rgba8) {
         let Some(map) = self.depth() else { return };
-        let range = params.modules.iter().find(|m| m.id == id).and_then(|m| m.mask.as_ref()?.depth);
+        let values = view.values;
+        let range = params.modules.iter().find(|m| m.id == id).and_then(|m| {
+            let alone = range_alone(m.mask.as_ref()?, view)?;
+            alone.depth_ranges().next()
+        });
         if !values && range.is_none() {
             return;
         }
@@ -2235,8 +2218,10 @@ impl Developer {
         }
         // The step is inactive (it would change nothing): measured on the spatial image.
         // A mask feathered whole shows unfeathered there.
-        let stage =
-            if m.feathers_whole() { MaskStage::new(&params::Mask { feather: 0.0, ..m.clone() }, drawn) } else { stage };
+        if m.feathers_whole() {
+            let values = Selection::new(&m).eval_with(&img.pixels, id, masks);
+            return Some(values.into_iter().map(|a| stage.finish(a)).collect());
+        }
         let plane = masks.iter().find(|q| q.id == id);
         Some(img.pixels.iter().enumerate().map(|(k, px)| stage.eval(*px, plane.map_or(1.0, |q| q.alpha[k]))).collect())
     }
@@ -2512,6 +2497,30 @@ fn clip_region(region: Option<Region>, width: usize, height: usize) -> Region {
     r
 }
 
+/// The part of `mask` that `view` shows alone (a range or a depth range, at
+/// `view.index` or the first of its kind), as a mask of that part alone, as measured
+/// (neither inverted nor faded).
+fn range_alone(mask: &params::Mask, view: MaskView) -> Option<params::Mask> {
+    let kind = |k: &params::PartKind| {
+        use params::PartKind as K;
+        match view.part {
+            MaskPart::Luminance => matches!(k, K::Luminance { .. }),
+            MaskPart::Saturation => matches!(k, K::Saturation { .. }),
+            MaskPart::Hue => matches!(k, K::Hue { .. }),
+            MaskPart::Red => matches!(k, K::Red { .. }),
+            MaskPart::Green => matches!(k, K::Green { .. }),
+            MaskPart::Blue => matches!(k, K::Blue { .. }),
+            MaskPart::Depth => matches!(k, K::Depth { .. }),
+            MaskPart::Mask => false,
+        }
+    };
+    let part = match view.index {
+        Some(i) => mask.parts.get(i).filter(|p| kind(&p.kind))?,
+        None => mask.parts.iter().find(|p| kind(&p.kind))?,
+    };
+    Some(params::Mask::of(vec![params::MaskPart::new(part.kind.clone(), params::MaskOp::Union)]))
+}
+
 /// What the masks of the point modules feathered whole depend on, or `None` without any.
 fn point_masks_key(params: &EditParams, plan: &Plan, geometry: GeometryKey) -> Option<PointMasksKey> {
     let is_point = |m: &ModuleInstance| m.enabled && m.module.kind() >= ModuleKind::Exposure;
@@ -2526,7 +2535,11 @@ fn point_masks_key(params: &EditParams, plan: &Plan, geometry: GeometryKey) -> O
             let before =
                 move || params.modules[..i].iter().filter(|b| is_before_filmic(b)).cloned().collect::<Vec<_>>();
             // Its drawn part reads the sources' masks, computed before it (and keyed there).
-            let raster = plan.drawn.iter().any(|(id, d)| id == &m.id && d.has_raster()).then_some(PointMask::Raster);
+            let raster = plan
+                .drawn
+                .iter()
+                .any(|(id, d)| mask::is_segment_of(id, &m.id) && d.has_raster())
+                .then_some(PointMask::Raster);
             // Invert, opacity and the blend apply afterwards, per pixel.
             let whole = mask::active(m)
                 .filter(|mask| mask.feathers_whole())
@@ -2536,7 +2549,8 @@ fn point_masks_key(params: &EditParams, plan: &Plan, geometry: GeometryKey) -> O
                 <params::ToneCurve as params::ModuleParams>::get(&m.module).and_then(Local::of).map(PointMask::Tones);
             let read = m.module.kind().maskable()
                 && plan.drawn.iter().any(|(id, d)| {
-                    params.modules[i + 1..].iter().any(|c| &c.id == id) && d.sources().any(|s| s == m.id)
+                    params.modules[i + 1..].iter().any(|c| mask::is_segment_of(id, &c.id))
+                        && d.sources().any(|s| s == m.id)
                 });
             let source = read.then(|| PointMask::Source(mask::active(m).map(params::Mask::selection)));
             [raster, whole, tones, source].into_iter().flatten().map(move |p| {
@@ -2623,20 +2637,29 @@ fn detail_pass(
     for (i, step) in steps.iter().enumerate().skip(start) {
         // The mask, measured on the step's input.
         let values = step.mask.as_ref().map(|m| {
-            let completed = match (m.drawn.as_ref(), drawn.raster(&m.id)) {
-                (Some(d), Some(parts)) => Some(complete_raster(parts, d, &sources, guide, plan.scale)),
-                _ => None,
+            // Its drawn planes, those with raster parts completed.
+            let completed: Vec<Option<Vec<f32>>> = (0..m.drawn.len())
+                .map(|k| {
+                    let parts = drawn.raster(&mask::segment_id(&m.id, k))?;
+                    Some(complete_raster(parts, &m.drawn[k], &sources, guide, plan.scale))
+                })
+                .collect();
+            let segment = |k: usize| match completed.get(k) {
+                Some(Some(c)) => Some(c.as_slice()),
+                Some(None) => {
+                    let id = mask::segment_id(&m.id, k);
+                    drawn.planes.iter().find(|q| q.id == id).map(|q| q.alpha.as_slice())
+                }
+                None => None,
             };
-            let plane =
-                completed.as_deref().or_else(|| drawn.planes.iter().find(|q| q.id == m.id).map(|q| q.alpha.as_slice()));
+            let plane = segment(0);
             if m.mask.feathers_whole() {
-                let stage = MaskStage::parametric(&m.mask);
-                let mut v: Vec<f32> =
-                    img.pixels.iter().enumerate().map(|(k, px)| stage.eval(*px, plane.map_or(1.0, |q| q[k]))).collect();
+                let mut v = Selection::new(&m.mask).eval_all(&img.pixels, segment);
                 mask::feather(&mut v, &img, m.mask.feather, m.mask.edge_aware, plan.scale);
+                let stage = MaskStage::parametric(&m.mask);
                 v.into_iter().map(|a| stage.finish(a)).collect::<Vec<f32>>()
             } else {
-                let stage = MaskStage::new(&m.mask, m.drawn.is_some());
+                let stage = MaskStage::new(&m.mask, !m.drawn.is_empty());
                 let drawn = |k: usize| if stage.drawn { plane.map_or(0.0, |q| q[k]) } else { 1.0 };
                 img.pixels.iter().enumerate().map(|(k, px)| stage.eval(*px, drawn(k))).collect::<Vec<f32>>()
             }
@@ -2744,7 +2767,7 @@ fn detail_steps(params: &EditParams, scale: f32, depth_map: u64) -> Vec<DetailSt
             .iter()
             .filter(|c| c.enabled)
             .filter_map(mask::active)
-            .any(|c| Drawn::of(params, c).is_some_and(|d| d.sources().any(|s| s == id)))
+            .any(|c| Drawn::segments(params, c).iter().any(|d| d.sources().any(|s| s == id)))
     };
     params
         .modules
@@ -2766,7 +2789,7 @@ fn detail_steps(params: &EditParams, scale: f32, depth_map: u64) -> Vec<DetailSt
                 DetailOp::Diffuse { params, scale } => DiffuseOp::new(&params, scale).active(),
             };
             let mask = mask::active(m).map(|mask| {
-                let drawn = Drawn::of(params, mask).map(|d| d.with_map(depth_map));
+                let drawn = Drawn::segments(params, mask).into_iter().map(|d| d.with_map(depth_map)).collect();
                 Box::new(StepMask { id: m.id.clone(), mask: mask.clone(), drawn })
             });
             let source = read(i);

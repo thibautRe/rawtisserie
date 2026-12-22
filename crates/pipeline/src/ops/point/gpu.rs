@@ -431,7 +431,9 @@ mod tests {
         let lut_ref = || params::LutRef { id: lut.id().into(), name: "test".into(), path: None };
         p.add(params::Lut { lut: Some(lut_ref()), ..Default::default() });
         let at = p.add(params::Lut { lut: Some(lut_ref()), strength: 0.5, ..Default::default() });
-        p.modules[at].mask = Some(params::Mask { luminance: Some([-6.0, -4.0, 0.0, 2.0]), ..Default::default() });
+        p.modules[at].mask = Some(params::Mask::of(vec![params::MaskPart::range(params::PartKind::Luminance {
+            range: [-6.0, -4.0, 0.0, 2.0],
+        })]));
         assert_eq!(refusal(&p), None);
         let mut store = ClutStore::default();
         store.insert(lut.clone());
@@ -481,8 +483,10 @@ mod tests {
         let at = p.add(params::Exposure { ev: 1.0, ..Default::default() });
         p.modules[at].mask = Some(params::Mask {
             enabled: true,
-            luminance: Some([-4.0, -2.0, 1.0, 3.0]),
-            hue: Some([300.0, 20.0, 40.0, 90.0]),
+            parts: vec![
+                params::MaskPart::range(params::PartKind::Luminance { range: [-4.0, -2.0, 1.0, 3.0] }),
+                params::MaskPart::range(params::PartKind::Hue { range: [300.0, 20.0, 40.0, 90.0] }),
+            ],
             blend: params::BlendMode::SoftLight,
             invert: true,
             ..Default::default()

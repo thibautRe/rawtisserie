@@ -15,8 +15,8 @@ use rawtisserie_pipeline::ops::equalizer::GpuEqualizer;
 use rawtisserie_pipeline::ops::glow::GlowJob;
 use rawtisserie_pipeline::ops::grain::{GrainJob, NO_CELL};
 use rawtisserie_pipeline::params::{
-    ColorBalance, ColorCalibration, ContrastEqualizer, Diffuse, DrawnShape, Exposure, Glow, GlowShape, Grain,
-    GrainMode, GrainRelativeTo, Mask, Shape,
+    ColorBalance, ColorCalibration, ContrastEqualizer, Diffuse, Exposure, Glow, GlowShape, Grain, GrainMode,
+    GrainRelativeTo, Mask, MaskOp, MaskPart, PartKind, Shape,
 };
 use rawtisserie_pipeline::{DetailJob, Developer, EditParams, Quality, Region, RenderSize};
 
@@ -367,12 +367,18 @@ fn mask_jobs_give_the_developers_render() {
     p.get_mut::<ColorBalance>().saturation = [0.6, 0.35, 0.35];
     p.shapes.insert("half".into(), Shape::Gradient { anchor: [0.5, 0.5], angle: 30.0, feather: 0.1, opacity: 1.0 });
     let first = p.add(ColorBalance { brilliance: [-0.5, 0.0, 0.0], ..ColorBalance::default() });
-    p.modules[first].mask =
-        Some(Mask { blue: Some([-2.0, -1.0, 3.0, 4.0]), feather: 60.0, edge_aware: true, ..Default::default() });
+    p.modules[first].mask = Some(Mask {
+        parts: vec![MaskPart::range(PartKind::Blue { range: [-2.0, -1.0, 3.0, 4.0] })],
+        feather: 60.0,
+        edge_aware: true,
+        ..Default::default()
+    });
     let second = p.add(ColorBalance { vibrance: 0.4, ..ColorBalance::default() });
     p.modules[second].mask = Some(Mask {
-        drawn: vec![DrawnShape { shape: "half".into(), ..Default::default() }],
-        luminance: Some([-4.0, -2.0, 1.0, 3.0]),
+        parts: vec![
+            MaskPart::shape("half", MaskOp::Union),
+            MaskPart::range(PartKind::Luminance { range: [-4.0, -2.0, 1.0, 3.0] }),
+        ],
         feather: 20.0,
         edge_aware: false,
         invert: true,
@@ -422,11 +428,8 @@ fn gpu_jobs_give_the_developers_render() {
     p.shapes.insert("half".into(), Shape::Gradient { anchor: [0.5, 0.5], angle: 30.0, feather: 0.1, opacity: 1.0 });
     let masked =
         p.add(Glow { strength: 0.4, threshold: 0.5, radius: 30.0, hue: 10.0, saturation: 0.6, ..Glow::default() });
-    p.modules[masked].mask = Some(Mask {
-        drawn: vec![DrawnShape { shape: "half".into(), ..Default::default() }],
-        feather: 10.0,
-        ..Default::default()
-    });
+    p.modules[masked].mask =
+        Some(Mask { parts: vec![MaskPart::shape("half", MaskOp::Union)], feather: 10.0, ..Default::default() });
 
     for (name, size) in [
         ("fit", RenderSize::fit(900, 900)),

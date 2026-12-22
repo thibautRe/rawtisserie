@@ -1,0 +1,68 @@
+{
+  "size": 600,
+  "recipe": {
+    "version": 10,
+    "modules": [
+      {
+        "id": "soften",
+        "kind": "diffuse",
+        "params": { "iterations": 1, "radius": 32, "speed1": 0.5, "speed2": 0.5, "speed3": 0.5, "speed4": 0.5, "anisotropy1": 0, "anisotropy2": 0, "anisotropy3": 0, "anisotropy4": 0, "edgeSensitivity": 0 },
+        "mask": {
+          "parts": [
+            { "kind": "luminance", "range": [-8, -6, -2, 0] },
+            { "kind": "shape", "shape": "spot", "op": "union", "opacity": 0.6 }
+          ]
+        }
+      },
+      { "kind": "exposure", "params": { "ev": 0.5 } },
+      {
+        "id": "either",
+        "kind": "exposure",
+        "params": { "ev": -0.8 },
+        "mask": {
+          "parts": [
+            { "kind": "luminance", "range": [0, 1, 8, 10] },
+            { "kind": "hue", "range": [190, 210, 250, 270], "op": "union" },
+            { "kind": "shape", "shape": "hole", "op": "difference" }
+          ],
+          "opacity": 0.9
+        }
+      },
+      {
+        "id": "around",
+        "kind": "exposure",
+        "params": { "ev": 0.6 },
+        "mask": {
+          "parts": [
+            { "kind": "shape", "shape": "spot", "invert": true },
+            { "kind": "shape", "shape": "sky", "op": "exclusion", "opacity": 0.5 },
+            { "kind": "luminance", "range": [-6, -4, 8, 10], "op": "intersection" },
+            { "kind": "luminance", "range": [2, 3, 8, 10], "op": "intersection", "invert": true }
+          ],
+          "feather": 6
+        }
+      },
+      { "kind": "colorCalibration" },
+      {
+        "id": "desat",
+        "kind": "colorBalance",
+        "params": { "saturation": [-0.8, -0.8, -0.8, -0.8] },
+        "mask": {
+          "parts": [
+            { "kind": "saturation", "range": [0, 0, 0.3, 0.6], "invert": true },
+            { "kind": "raster", "source": "around", "op": "intersection" },
+            { "kind": "raster", "source": "either", "op": "union", "invert": true, "opacity": 0.3 }
+          ],
+          "feather": 12,
+          "edgeAware": true
+        }
+      },
+      { "kind": "filmic" }
+    ],
+    "shapes": {
+      "sky": { "type": "gradient", "anchor": [0.5, 0.35], "angle": -1.5708, "feather": 0.25 },
+      "spot": { "type": "ellipse", "center": [0.5, 0.55], "radii": [0.3, 0.2], "rotation": 0.3, "feather": 0.05 },
+      "hole": { "type": "ellipse", "center": [0.55, 0.5], "radii": [0.08, 0.08] }
+    }
+  }
+}

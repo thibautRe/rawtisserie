@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use rawtisserie_pipeline::output::ColorSpace;
-use rawtisserie_pipeline::params::{BlendMode, Diffuse, DrawnShape, Exposure, Mask, Shape};
+use rawtisserie_pipeline::params::{BlendMode, Diffuse, Exposure, Mask, MaskOp, MaskPart, PartKind, Shape};
 use rawtisserie_pipeline::pipeline::PointRenderer;
 use rawtisserie_pipeline::{Developer, EditParams, Image, Quality, RenderSize};
 use serde::Deserialize;
@@ -119,11 +119,8 @@ fn masks_are_spatial_only_through_their_shapes() {
     );
     p.add(Exposure { ev: 1.0, black: 0.0 });
     let masked = p.modules.iter().rposition(|m| m.id == "exposure-2").unwrap();
-    p.modules[masked].mask = Some(Mask {
-        drawn: vec![DrawnShape { shape: "s".into(), ..Default::default() }],
-        feather: 20.0,
-        ..Mask::default()
-    });
+    p.modules[masked].mask =
+        Some(Mask { parts: vec![MaskPart::shape("s", MaskOp::Union)], feather: 20.0, ..Mask::default() });
     let (id, _) = dev.spatial_image_id(&p, SIZE);
     assert!(dev.is_spatial_cached(&p, SIZE));
 
@@ -137,14 +134,14 @@ fn masks_are_spatial_only_through_their_shapes() {
     let mask = p.modules[masked].mask.as_mut().unwrap();
     mask.feather = 0.0;
     dev.spatial_image_id(&p, SIZE);
-    p.modules[masked].mask.as_mut().unwrap().luminance = Some([-2.0, -1.0, 3.0, 4.0]);
+    p.modules[masked].mask.as_mut().unwrap().parts.push(lum([-2.0, -1.0, 3.0, 4.0]));
     assert!(dev.is_spatial_cached(&p, SIZE), "unfeathered ranges are point operations");
     // With a feather, the whole mask is measured and feathered with the spatial stages:
     // its ranges and the point modules before it are spatial, invert and opacity aren't.
     p.modules[masked].mask.as_mut().unwrap().feather = 20.0;
     assert!(!dev.is_spatial_cached(&p, SIZE));
     let (whole, _) = dev.spatial_image_id(&p, SIZE);
-    p.modules[masked].mask.as_mut().unwrap().luminance = Some([-2.0, -1.0, 2.0, 4.0]);
+    p.modules[masked].mask.as_mut().unwrap().parts[1] = lum([-2.0, -1.0, 2.0, 4.0]);
     assert!(!dev.is_spatial_cached(&p, SIZE), "feathered ranges are spatial");
     dev.spatial_image_id(&p, SIZE);
     p.get_mut::<Exposure>().ev += 0.3;
@@ -163,7 +160,7 @@ fn masks_are_spatial_only_through_their_shapes() {
     // what it's computed from.
     p.add(rawtisserie_pipeline::params::Lut::default());
     p.modules.last_mut().unwrap().mask =
-        Some(Mask { luminance: Some([-2.0, -1.0, 3.0, 4.0]), feather: 10.0, ..Mask::default() });
+        Some(Mask { parts: vec![lum([-2.0, -1.0, 3.0, 4.0])], feather: 10.0, ..Mask::default() });
     assert!(!dev.is_spatial_cached(&p, SIZE));
     dev.spatial_image_id(&p, SIZE);
     p.get_mut::<rawtisserie_pipeline::params::Filmic>().white_exposure += 1.0;
@@ -209,8 +206,7 @@ fn a_masked_exposure_applies_inside_its_shape_only() {
     );
     p.add(Exposure { ev: 2.0, black: 0.0 });
     let i = p.modules.iter().rposition(|m| m.id == "exposure-2").unwrap();
-    p.modules[i].mask =
-        Some(Mask { drawn: vec![DrawnShape { shape: "left".into(), ..Default::default() }], ..Mask::default() });
+    p.modules[i].mask = Some(Mask { parts: vec![MaskPart::shape("left", MaskOp::Union)], ..Mask::default() });
     let after = dev.render(&p, SIZE, Quality::Final);
     let w = after.width;
     let luma = |img: &rawtisserie_pipeline::Rgba8, x0: usize, x1: usize| -> f64 {
@@ -244,8 +240,7 @@ fn a_switched_off_mask_applies_everywhere() {
     let i = p.add(Exposure { ev: 1.0, black: 0.0 });
     let plain = dev.render(&p, SIZE, Quality::Final);
     p.modules[i].mask = Some(Mask {
-        drawn: vec![DrawnShape { shape: "s".into(), ..Default::default() }],
-        luminance: Some([-1.0, 0.0, 1.0, 2.0]),
+        parts: vec![MaskPart::shape("s", MaskOp::Union), lum([-1.0, 0.0, 1.0, 2.0])],
         feather: 10.0,
         ..Mask::default()
     });
@@ -383,11 +378,8 @@ fn luts_render_the_same_in_strips_and_survive_releasing_the_cache() {
         // Part of it: mixed with its input before its mask's blend.
         strength: 0.6,
     });
-    p.modules.last_mut().unwrap().mask = Some(Mask {
-        drawn: vec![DrawnShape { shape: "s".into(), ..Default::default() }],
-        blend: BlendMode::Multiply,
-        ..Mask::default()
-    });
+    p.modules.last_mut().unwrap().mask =
+        Some(Mask { parts: vec![MaskPart::shape("s", MaskOp::Union)], blend: BlendMode::Multiply, ..Mask::default() });
     p.add(Lut {
         lut: Some(LutRef { id: id.clone(), name: "test".into(), path: None }),
         interpolation: Interpolation::Tetrahedral,
@@ -414,23 +406,21 @@ fn luts_render_the_same_in_strips_and_survive_releasing_the_cache() {
 /// A raster shape is another instance's mask as it applies it (roadmap 4.15).
 #[test]
 fn raster_shapes_are_their_sources_masks() {
-    use rawtisserie_pipeline::params::ShapeOp;
     let mut dev = developer();
     let mut p = EditParams::default_for(dev.metadata());
     let left = Shape::Gradient { anchor: [0.5, 0.5], angle: std::f32::consts::PI, feather: 0.2, opacity: 1.0 };
     p.shapes.insert("left".into(), left);
-    let drawn = |shape: &str, op| DrawnShape { shape: shape.into(), op };
+    let drawn = |shape: &str, op| MaskPart::shape(shape, op);
     let source = p.add(Exposure { ev: 1.0, black: 0.0 });
-    p.modules[source].mask = Some(Mask { drawn: vec![drawn("left", ShapeOp::Union)], ..Mask::default() });
+    p.modules[source].mask = Some(Mask::of(vec![drawn("left", MaskOp::Union)]));
     let consumer = p.add(Exposure { ev: -0.5, black: 0.0 });
     let source_id = p.modules[source].id.clone();
-    let raster = |invert| Shape::Raster { source: source_id.clone(), invert, opacity: 1.0 };
+    let raster = |invert, op| MaskPart { invert, ..MaskPart::new(PartKind::Raster { source: source_id.clone() }, op) };
 
     // The same as the shapes it reads.
-    p.modules[consumer].mask = Some(Mask { drawn: vec![drawn("left", ShapeOp::Union)], ..Mask::default() });
+    p.modules[consumer].mask = Some(Mask::of(vec![drawn("left", MaskOp::Union)]));
     let want = dev.render(&p, SIZE, Quality::Final);
-    p.shapes.insert("r".into(), raster(false));
-    p.modules[consumer].mask = Some(Mask { drawn: vec![drawn("r", ShapeOp::Union)], ..Mask::default() });
+    p.modules[consumer].mask = Some(Mask::of(vec![raster(false, MaskOp::Union)]));
     assert!(dev.render(&p, SIZE, Quality::Final).data == want.data, "a raster shape is its source's mask");
     assert!(
         strips(&mut dev, &p, 3)
@@ -444,9 +434,9 @@ fn raster_shapes_are_their_sources_masks() {
     assert!(!dev.is_spatial_cached(&p, SIZE), "the source's mask is what the raster shape reads");
     dev.render(&p, SIZE, Quality::Final);
     p.modules[source].mask.as_mut().unwrap().invert = false;
-    p.shapes.insert("r".into(), raster(true));
+    p.modules[consumer].mask = Some(Mask::of(vec![raster(true, MaskOp::Union)]));
     let inverted_shape = dev.render(&p, SIZE, Quality::Final);
-    p.shapes.insert("r".into(), raster(false));
+    p.modules[consumer].mask = Some(Mask::of(vec![raster(false, MaskOp::Union)]));
     assert_ne!(inverted_shape.data, want.data);
     p.modules[source].enabled = false;
     let off = dev.render(&p, SIZE, Quality::Final);
@@ -468,42 +458,41 @@ fn raster_shapes_are_their_sources_masks() {
     // (Blending in by 1 rounds a little differently from not blending.)
     let got = dev.render(&p, SIZE, Quality::Final);
     assert!(got.data.iter().zip(&everywhere.data).all(|(a, b)| a.abs_diff(*b) <= 1), "applies everywhere");
-    p.modules[source].mask = Some(Mask { drawn: vec![drawn("left", ShapeOp::Union)], ..Mask::default() });
+    p.modules[source].mask = Some(Mask::of(vec![drawn("left", MaskOp::Union)]));
 
     // Combined with other shapes in their order, as drawn ones are.
     p.modules[consumer].mask = Some(Mask {
-        drawn: vec![drawn("left", ShapeOp::Union), drawn("left", ShapeOp::Intersection)],
+        parts: vec![drawn("left", MaskOp::Union), drawn("left", MaskOp::Intersection)],
         ..Mask::default()
     });
     let squared = dev.render(&p, SIZE, Quality::Final);
-    p.modules[consumer].mask =
-        Some(Mask { drawn: vec![drawn("left", ShapeOp::Union), drawn("r", ShapeOp::Intersection)], ..Mask::default() });
+    p.modules[consumer].mask = Some(Mask::of(vec![drawn("left", MaskOp::Union), raster(false, MaskOp::Intersection)]));
     // (Drawn shapes combine on the sensor, before resampling: about the same.)
     let got = dev.render(&p, SIZE, Quality::Final);
     assert!(got.data.iter().zip(&squared.data).all(|(a, b)| a.abs_diff(*b) <= 1), "combined in order");
 
     // A spatial source, read by a point module.
     let diffuse = p.add(Diffuse::default());
-    p.modules[diffuse].mask = Some(Mask { drawn: vec![drawn("left", ShapeOp::Union)], ..Mask::default() });
+    p.modules[diffuse].mask = Some(Mask::of(vec![drawn("left", MaskOp::Union)]));
     let diffuse_id = p.modules[diffuse].id.clone();
     let consumer = p.modules.iter().position(|m| m.id == "exposure-3").unwrap();
-    p.modules[consumer].mask = Some(Mask { drawn: vec![drawn("left", ShapeOp::Union)], ..Mask::default() });
+    p.modules[consumer].mask = Some(Mask::of(vec![drawn("left", MaskOp::Union)]));
     let want = dev.render(&p, SIZE, Quality::Final);
-    p.shapes.insert("d".into(), Shape::Raster { source: diffuse_id.clone(), invert: false, opacity: 1.0 });
-    p.modules[consumer].mask = Some(Mask { drawn: vec![drawn("d", ShapeOp::Union)], ..Mask::default() });
+    let d = MaskPart::new(PartKind::Raster { source: diffuse_id.clone() }, MaskOp::Union);
+    p.modules[consumer].mask = Some(Mask::of(vec![d]));
     assert!(dev.render(&p, SIZE, Quality::Final).data == want.data, "a spatial source's mask");
     // Even when the step does nothing.
     if let rawtisserie_pipeline::params::Module::Diffuse(d) = &mut p.modules[diffuse].module {
         *d = Diffuse { speed1: 0.0, speed2: 0.0, speed3: 0.0, speed4: 0.0, ..*d };
     }
     let idle = dev.render(&p, SIZE, Quality::Final);
-    p.modules[consumer].mask = Some(Mask { drawn: vec![drawn("left", ShapeOp::Union)], ..Mask::default() });
+    p.modules[consumer].mask = Some(Mask::of(vec![drawn("left", MaskOp::Union)]));
     assert!(dev.render(&p, SIZE, Quality::Final).data == idle.data, "an idle step is still a source");
 
     // A source after the mask's instance isn't one: the mask applies nowhere.
     let first = p.modules.iter().position(|m| m.id == source_id).unwrap();
-    p.shapes.insert("later".into(), Shape::Raster { source: "exposure-3".into(), invert: false, opacity: 1.0 });
-    p.modules[first].mask = Some(Mask { drawn: vec![drawn("later", ShapeOp::Union)], ..Mask::default() });
+    let later = MaskPart::new(PartKind::Raster { source: "exposure-3".into() }, MaskOp::Union);
+    p.modules[first].mask = Some(Mask::of(vec![later]));
     let without = {
         let mut q = p.clone();
         q.modules[first].enabled = false;
@@ -534,4 +523,8 @@ fn a_p3_screen_gets_p3_renders_and_srgb_samples() {
         let got = dev.sample(&p, SIZE, x, y, true).unwrap().display;
         assert!(got.iter().zip(want).all(|(a, b)| a.abs_diff(*b) <= 2), "{got:?} vs {want:?}");
     }
+}
+
+fn lum(range: [f32; 4]) -> MaskPart {
+    MaskPart::range(PartKind::Luminance { range })
 }

@@ -61,6 +61,9 @@ pub struct ToneCurveView {
 pub struct MaskView {
     /// The whole mask, or one of its ranges alone.
     pub part: MaskPart,
+    /// Which of the mask's parts `part` shows alone (an index in `params::Mask::parts`),
+    /// when it's a range: by default, the first of that kind.
+    pub index: Option<usize>,
     /// Instead of where it applies (in yellow), the values that part measures, in the
     /// colours of its slider's track: the image's structure along that axis.
     pub values: bool,

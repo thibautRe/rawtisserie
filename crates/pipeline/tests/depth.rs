@@ -105,7 +105,7 @@ fn views_show_the_depth_and_where_its_range_applies() {
     let size = RenderSize::fit(SIZE, SIZE);
     let view = |values| Overlays {
         mask: Some("far".into()),
-        mask_view: MaskView { part: MaskPart::Depth, values },
+        mask_view: MaskView { part: MaskPart::Depth, values, index: None },
         ..Overlays::default()
     };
     let plain = dev.render(&params, size, Quality::Final).data;
