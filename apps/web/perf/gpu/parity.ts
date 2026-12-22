@@ -8,6 +8,11 @@ import {
   BLEND_MODES,
   type EditParams,
   type Mask,
+  type MaskPart,
+  type MaskRange,
+  RANGE_KINDS,
+  type RangeKind,
+  maskPart,
   type ModuleInstance,
   defaultMask,
   defaultModuleParams,
@@ -147,9 +152,22 @@ function withModule<K extends 'colorPrimaries' | 'toneCurve'>(
   return { ...params, modules };
 }
 
+/** A mask's settings, with its ranges as fields: they become intersected parts, after `parts`. */
+type MaskSpec = Partial<Mask> & Partial<Record<RangeKind, MaskRange>>;
+
+function toMask(spec: MaskSpec): Mask {
+  const { parts = [], ...rest } = spec;
+  const ranges: MaskPart[] = RANGE_KINDS.flatMap((kind) => {
+    const range = spec[kind];
+    return range ? [maskPart({ kind, range })] : [];
+  });
+  const settings = Object.fromEntries(Object.entries(rest).filter(([k]) => !RANGE_KINDS.includes(k as RangeKind)));
+  return { ...structuredClone(defaultMask), ...settings, parts: [...parts, ...ranges] };
+}
+
 /** `params` with a mask on its instance `id`, or on a new exposure of +1 EV without `id`. */
-function masked(params: EditParams, mask: Partial<Mask>, id?: string): EditParams {
-  const full: Mask = { ...structuredClone(defaultMask), ...mask };
+function masked(params: EditParams, mask: MaskSpec, id?: string): EditParams {
+  const full = toMask(mask);
   if (id === undefined) {
     const exposure = {
       id: `gpu-masked-${params.modules.length}`,
@@ -198,6 +216,27 @@ function maskCases(start: EditParams): Case[] {
       ...size,
     },
     { name: 'mask: feathered whole', params: masked(start, { luminance: [-4, -1, 1, 4], feather: 30 }), ...size },
+    {
+      name: 'mask: parts inverted and faded',
+      params: masked(start, {
+        parts: [
+          { ...maskPart({ kind: 'luminance', range: [-5, -2, 0.5, 3] }), invert: true, opacity: 0.7 },
+          { ...maskPart({ kind: 'red', range: [-6, -3, 1, 4] }), opacity: 0.5 },
+          maskPart({ kind: 'hue', range: [300, 20, 60, 110] }),
+        ],
+      }),
+      ...size,
+    },
+    {
+      name: 'mask: ranges united, measured whole',
+      params: masked(start, {
+        parts: [
+          maskPart({ kind: 'luminance', range: [-5, -2, 0.5, 3] }),
+          maskPart({ kind: 'saturation', range: [0.05, 0.2, 0.6, 1.5] }, 'union'),
+        ],
+      }),
+      ...size,
+    },
     {
       name: 'mask: two exposures, one inverted',
       params: masked(masked(start, { luminance: [-3, -1, 1, 3] }), { luminance: [-3, -1, 1, 3], invert: true }),
@@ -273,12 +312,12 @@ function tonePlaneCases(start: EditParams): Case[] {
  * on some. One table texture each would need more samplers than Metal allows (16).
  */
 function manyInstancesCase(start: EditParams, everything: EditParams): Case {
-  const copy = (m: ModuleInstance, n: number, change: (p: never) => object, mask?: Partial<Mask>) =>
+  const copy = (m: ModuleInstance, n: number, change: (p: never) => object, mask?: MaskSpec) =>
     ({
       ...m,
       id: `${m.id}-copy-${n}`,
       params: { ...m.params, ...change(m.params as never) },
-      ...(mask ? { mask: { ...structuredClone(defaultMask), ...mask } } : {}),
+      ...(mask ? { mask: toMask(mask) } : {}),
     }) as ModuleInstance;
   const of = (kind: ModuleInstance['kind']) => everything.modules.find((m) => m.kind === kind)!;
   const extra = [
@@ -317,14 +356,14 @@ function lutCases(start: EditParams, luts: string[]): Case[] {
   const size = { width: 1344, height: 896 };
   const [vivid, sunlit, warm] = luts as [string, string, string];
   let n = 0;
-  const lut = (id: string, change: Record<string, unknown> = {}, mask?: Partial<Mask>): ModuleInstance =>
+  const lut = (id: string, change: Record<string, unknown> = {}, mask?: MaskSpec): ModuleInstance =>
     ({
       id: `gpu-lut-${n++}`,
       label: null,
       enabled: true,
       kind: 'lut',
       params: { lut: { id, name: 'test' }, interpolation: 'tetrahedral', strength: 1, ...change },
-      ...(mask && { mask: { ...structuredClone(defaultMask), ...mask } }),
+      ...(mask && { mask: toMask(mask) }),
     }) as unknown as ModuleInstance;
   const withLuts = (...instances: ModuleInstance[]): EditParams => ({
     ...start,
@@ -447,6 +486,21 @@ function overlayCases(start: EditParams): Case[] {
       overlays: { mask: balance, maskView: { part, values: false } },
       ...size,
     })),
+    {
+      name: 'overlay: the second luminance part alone',
+      params: masked(
+        start,
+        {
+          parts: [
+            maskPart({ kind: 'luminance', range: [-5, -2, 1, 4] }),
+            { ...maskPart({ kind: 'luminance', range: [-8, -6, -3, -1] }), invert: true },
+          ],
+        },
+        balance,
+      ),
+      overlays: { mask: balance, maskView: { part: 'luminance', values: false, index: 1 } },
+      ...size,
+    },
     ...parts.map((part) => ({
       name: `overlay: ${part} values`,
       params: withMask,

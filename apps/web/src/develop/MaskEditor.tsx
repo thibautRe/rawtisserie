@@ -9,7 +9,6 @@ import {
   Portal,
   Stack,
   Switch,
-  Tabs,
   Text,
 } from '@chakra-ui/react';
 import {
@@ -18,20 +17,23 @@ import {
   FULCRUM_BLEND_MODES,
   type Mask,
   type MaskRange,
+  MASK_OPS,
+  type MaskOp,
+  type MaskPart,
   type ModuleKind,
-  type RasterShape,
-  SHAPE_OPS,
   SOURCE_MASK_KINDS,
-  type ShapeOp,
-  type ShapeType,
-  addMaskShape,
+  addMaskPart,
   defaultMask,
   isDisplayReferred,
-  removeMaskShape,
+  isRangeKind,
+  maskPart,
+  moveMaskPart,
+  removeMaskPart,
   updateMask,
+  updateMaskPart,
   updateShape,
 } from '@rawtisserie/pipeline';
-import { Contrast, Eye, Layers, Pipette, ScanEye, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Contrast, Eye, Pipette, Plus, ScanEye, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import type { DepthState } from '../api/depth.ts';
 import {
@@ -40,8 +42,8 @@ import {
   RANGES,
   RANGE_KEYS,
   type RangeConfig,
-  type RangeKey,
   moveHandle,
+  rangeConfig,
   rangePolygons,
   growSpan,
   shiftRange,
@@ -53,17 +55,17 @@ import { type ShapeUi, isEditing } from './retouch.ts';
 import { BrushSettings, ShapeSettingsSliders, ShapeToolBar } from './ShapeTools.tsx';
 import { type ShapeSettings, withShapeSettings } from './shapeSettings.ts';
 
-const OP_LABELS: Record<ShapeOp, string> = {
+const OP_LABELS: Record<MaskOp, string> = {
   union: 'Add',
   intersection: 'Intersect',
   difference: 'Subtract',
   exclusion: 'Exclude',
 };
-const OP_TITLES: Record<ShapeOp, string> = {
-  union: 'Add to the shapes before',
-  intersection: 'Keep only where it overlaps the shapes before',
-  difference: 'Take away from the shapes before',
-  exclusion: 'Where it or the shapes before are, not both',
+const OP_TITLES: Record<MaskOp, string> = {
+  union: 'Add to the parts above: where either selects',
+  intersection: 'Keep only where the parts above select too',
+  difference: 'Take away from the parts above',
+  exclusion: 'Where it or the parts above select, not both',
 };
 /** Blend modes, grouped as the menu shows them. */
 const BLEND_GROUPS: { label: string; modes: BlendMode[] }[] = [
@@ -124,15 +126,7 @@ const signedEv = (v: number) =>
     .toFixed(2)
     .replace(/\.?0+$/, '')} EV`;
 
-const SHAPE_LABELS: Record<ShapeType, string> = {
-  ellipse: 'Ellipse',
-  gradient: 'Gradient',
-  path: 'Path',
-  brush: 'Brush',
-  raster: 'Mask',
-};
-
-/** An instance whose mask a raster shape can read (`rasterSources`), with its title. */
+/** An instance whose mask a raster part can read (`rasterSources`), with its title. */
 export interface RasterSource {
   id: string;
   title: string;
@@ -145,13 +139,11 @@ const TRACK_H = 14;
  * bottom, `b` and `c` at the top) or the shape between them to move it all. Held past
  * an end of the track (which works at the edge of the screen too: the track stops short
  * of it), the track widens under the pointer, up to the hard limits, so the handle keeps
- * going; on release the track fits the range again. Off (null), the range selects
- * everything. Handles take arrow keys (Shift: ×10).
+ * going; on release the track fits the range again. Handles take arrow keys (Shift: ×10).
  */
 function RangeSlider({
   config: c,
   value,
-  restore,
   view,
   onView,
   picking,
@@ -160,9 +152,7 @@ function RangeSlider({
   onCommit,
 }: {
   config: RangeConfig;
-  value: MaskRange | null;
-  /** What switching it on selects, if not the default: as it was when switched off. */
-  restore: MaskRange | undefined;
+  value: MaskRange;
   /** What the overlay shows of this range: where it applies, its values, or neither. */
   view: 'selection' | 'values' | null;
   onView: (view: 'selection' | 'values' | null) => void;
@@ -170,8 +160,8 @@ function RangeSlider({
   picking: boolean;
   /** Turn picking on or off; without it, the range isn't picked from the image. */
   onPicking: ((on: boolean) => void) | null;
-  onChange: (r: MaskRange | null) => void;
-  onCommit: (r: MaskRange | null) => void;
+  onChange: (r: MaskRange) => void;
+  onCommit: (r: MaskRange) => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -186,7 +176,7 @@ function RangeSlider({
     frame: number | null;
     time: number;
   } | null>(null);
-  const range = value ?? c.initial;
+  const range = value;
   const span = drag.current?.span ?? trackSpan(value, c);
   const at = (clientX: number, [lo, hi] = span) => {
     const r = track.current!.getBoundingClientRect();
@@ -194,7 +184,7 @@ function RangeSlider({
   };
   const x = (v: number) => `${((v - span[0]) / (span[1] - span[0])) * 100}%`;
   const onDown = (handle: Handle | 'all') => (e: React.PointerEvent) => {
-    if (!value || e.button !== 0) return;
+    if (e.button !== 0) return;
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     drag.current = {
@@ -252,7 +242,6 @@ function RangeSlider({
     if (d) onCommit(d.last);
   };
   const onKey = (h: Handle) => (e: React.KeyboardEvent) => {
-    if (!value) return;
     const dir =
       e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
     if (!dir) return;
@@ -263,23 +252,11 @@ function RangeSlider({
   const names = ['start of the rise', 'start of the plateau', 'end of the plateau', 'end of the fall'];
   return (
     <Stack gap="1">
-      <HStack justify="space-between">
-        <Switch.Root
-          size="xs"
-          colorPalette="orange"
-          checked={!!value}
-          onCheckedChange={(d) => onCommit(d.checked ? (restore ?? c.initial) : null)}
-          title={c.hint}
-        >
-          <Switch.HiddenInput aria-label={`Select by ${c.label.toLowerCase()}`} />
-          <Switch.Control />
-          {/* Short: with a range, its values share the row. */}
-          <Switch.Label textStyle="xs">Enable</Switch.Label>
-        </Switch.Root>
+      <HStack justify="space-between" pl="2">
+        <Text textStyle="2xs" color="fg.muted" fontFamily="numeric" fontVariantNumeric="tabular-nums" title={c.hint}>
+          {`${c.format(value[1])} … ${c.format(value[2])}`}
+        </Text>
         <HStack gap="0.5">
-          <Text textStyle="2xs" color="fg.muted" fontFamily="numeric" fontVariantNumeric="tabular-nums" mr="1">
-            {value ? `${c.format(value[1])} … ${c.format(value[2])}` : 'All'}
-          </Text>
           {onPicking && (
             <IconButton
               size="2xs"
@@ -297,19 +274,17 @@ function RangeSlider({
               <Pipette />
             </IconButton>
           )}
-          {value && (
-            <IconButton
-              size="2xs"
-              variant={view === 'selection' ? 'subtle' : 'ghost'}
-              colorPalette={view === 'selection' ? 'yellow' : 'gray'}
-              aria-pressed={view === 'selection'}
-              aria-label={`Show where the ${c.label.toLowerCase()} range applies`}
-              title={`Show where this ${c.label.toLowerCase()} range applies alone, in yellow`}
-              onClick={() => onView(view === 'selection' ? null : 'selection')}
-            >
-              <ScanEye />
-            </IconButton>
-          )}
+          <IconButton
+            size="2xs"
+            variant={view === 'selection' ? 'subtle' : 'ghost'}
+            colorPalette={view === 'selection' ? 'yellow' : 'gray'}
+            aria-pressed={view === 'selection'}
+            aria-label={`Show where the ${c.label.toLowerCase()} range applies`}
+            title={`Show where this ${c.label.toLowerCase()} range applies alone, in yellow`}
+            onClick={() => onView(view === 'selection' ? null : 'selection')}
+          >
+            <ScanEye />
+          </IconButton>
           <IconButton
             size="2xs"
             variant={view === 'values' ? 'subtle' : 'ghost'}
@@ -337,7 +312,6 @@ function RangeSlider({
         my="1"
         borderRadius="sm"
         style={{ background: c.track(span[0], span[1]), touchAction: 'none' }}
-        opacity={value ? 1 : 0.35}
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}
@@ -396,11 +370,9 @@ interface Props {
   kind: ModuleKind;
   id: string;
   mask: Mask;
-  /** The type of each drawn part's shape. */
-  shapeTypes: (ShapeType | undefined)[];
-  /** Each drawn part's shape if it's a raster shape (another instance's mask). */
-  rasters: (RasterShape | null)[];
-  /** Each drawn part's shape's settings (opacity, feather, a stroke's size…). */
+  /** Each part's name in the list (`partName`). */
+  names: string[];
+  /** Each shape part's shape's settings (opacity, feather, a stroke's size…); null for other parts. */
   settings: (ShapeSettings | null)[];
   /** The instances whose masks it can use (before it in the pipeline). */
   sources: RasterSource[];
@@ -412,19 +384,16 @@ interface Props {
   onChange: (p: EditParams) => void;
   onCommit: (p: EditParams, label?: string) => void;
   onUi: (patch: Partial<ShapeUi>) => void;
-  /** Ranges as they were when switched off (kept by the panel, not in the recipe). */
-  remembered: Partial<Record<RangeKey | 'depth', MaskRange>>;
-  onRemember: (key: RangeKey | 'depth', range: MaskRange) => void;
   /**
    * Where the photo's depth map stands (`idle`: not asked for yet), when it can have one:
-   * the depth range is offered then.
+   * depth parts are offered then.
    */
   depth: DepthState | 'idle' | null;
   /** Ask for the depth map again, after it failed. */
   onRetryDepth: () => void;
 }
 
-/** What the depth range's map is doing, when it's not simply there. */
+/** What a depth part's map is doing, when it's not simply there. */
 const DEPTH_NOTES: Partial<Record<DepthState, string>> = {
   loading: 'Estimating depth…',
   unavailable: 'Cannot estimate depth',
@@ -450,16 +419,17 @@ function GroupTitle({ children, hint, first }: { children: string; hint: string;
 }
 
 /**
- * An instance's mask (roadmap 4.5): its drawn shapes (edited on the image with the
- * shape tools), its parametric ranges, feather, invert and opacity, how the module's
- * output blends with its input (4.11), and the yellow overlay that shows where it applies.
+ * An instance's mask (roadmap 4.5, 4.22): its parts (shapes edited on the image with the
+ * shape tools, ranges of the module's input, the photo's depth, other modules' masks),
+ * each combined in order with the parts above it, and inverted or faded on its own; then
+ * the whole mask's feather, invert and opacity, how the module's output blends with its
+ * input (4.11), and the yellow overlay that shows where it applies.
  */
 export function MaskEditor({
   kind,
   id,
   mask,
-  shapeTypes,
-  rasters,
+  names,
   settings,
   sources,
   ui,
@@ -468,55 +438,73 @@ export function MaskEditor({
   onChange,
   onCommit,
   onUi,
-  remembered,
-  onRemember,
   depth,
   onRetryDepth,
 }: Props) {
   const editing = isEditing(ui, 'mask', id);
-  const sel = editing && ui.selected !== null && ui.selected < mask.drawn.length ? ui.selected : null;
+  const parts = mask.parts;
+  const sel = editing && ui.selected !== null && ui.selected < parts.length ? ui.selected : null;
   const overlay = ui.maskOverlay?.id === id ? ui.maskOverlay : null;
-  const picking = ui.pick?.kind === 'maskRange' && ui.pick.id === id ? ui.pick.key : null;
+  const picking = ui.pick?.kind === 'maskRange' && ui.pick.id === id ? ui.pick.index : null;
   const show = (view: MaskView | null) => onUi({ maskOverlay: view && { id, ...view } });
-  const hasRanges = RANGE_KEYS.some((k) => mask[k]);
-  const depthNote = depth && depth !== 'idle' && (mask.depth || overlay?.part === 'depth') ? DEPTH_NOTES[depth] : null;
-  // The range tab shown: the first range in use when the editor opens.
-  const [rangeTab, setRangeTab] = useState<RangeKey>(() => RANGE_KEYS.find((k) => mask[k]) ?? 'luminance');
-  /**
-   * Another range's tab. A range overlay follows it: the module's input shown as the new
-   * range's values, or where the new range applies (if it's on; nothing to show if not).
-   * Picking stops: it was for the range left.
-   */
-  const switchRangeTab = (key: RangeKey) => {
-    setRangeTab(key);
-    if (picking) onUi({ pick: null });
-    if (!overlay || !RANGE_KEYS.includes(overlay.part as RangeKey) || overlay.part === key) return;
-    show(overlay.values || mask[key] ? { part: key, values: overlay.values } : null);
+  const hasRanges = parts.some((p) => isRangeKind(p.kind));
+  const hasDepth = parts.some((p) => p.kind === 'depth');
+  const depthNote = depth && depth !== 'idle' && (hasDepth || overlay?.part === 'depth') ? DEPTH_NOTES[depth] : null;
+  /** What the overlay shows of part `i` (a range or depth) alone, if anything. */
+  const viewOf = (part: MaskPart, i: number): 'selection' | 'values' | null => {
+    if (!overlay || overlay.part !== part.kind) return null;
+    const shown = overlay.index ?? parts.findIndex((p) => p.kind === part.kind);
+    return shown === i ? (overlay.values ? 'values' : 'selection') : null;
   };
   const opSelectId = useId();
   const blendSelectId = useId();
   const sourceTitle = (source: string) => sources.find((s) => s.id === source)?.title;
-  /** Use instance `source`'s mask as a shape, added like drawn ones. */
-  const addRaster = (source: string) => {
-    const shape: RasterShape = { type: 'raster', source, invert: false, opacity: 1 };
-    const [next] = addMaskShape(params(), kind, id, shape, mask.drawn.length ? ui.maskOp : 'union');
-    onCommit(next, `${title()}: mask of ${sourceTitle(source) ?? source} added`);
+  /** Part `i` now (handlers read the recipe, not the props). */
+  const partNow = (i: number) => params().modules.find((m) => m.id === id)?.mask?.parts[i];
+  /** Add a part from the Add menu: a range, the depth, or another instance's mask. */
+  const addPart = (value: string) => {
+    const [what, arg] = value.split(':', 2) as [string, string | undefined];
+    const part =
+      what === 'range' && arg && isRangeKind(arg as MaskPart['kind'])
+        ? maskPart({
+            kind: arg as (typeof RANGE_KEYS)[number],
+            range: RANGES[arg as (typeof RANGE_KEYS)[number]].initial,
+          })
+        : what === 'depth'
+          ? maskPart({ kind: 'depth', range: DEPTH_RANGE.initial })
+          : what === 'raster' && arg
+            ? maskPart({ kind: 'raster', source: arg })
+            : null;
+    if (!part || part.kind === 'shape') return;
+    const name =
+      part.kind === 'raster'
+        ? `mask of ${sourceTitle(part.source) ?? part.source}`
+        : rangeConfig(part.kind).label.toLowerCase();
+    onCommit(addMaskPart(params(), kind, id, part), `${title()}: mask ${name} added`);
   };
-  /** Invert raster shape `i` (its drawn part's shape). */
-  const invertRaster = (i: number) => {
-    const p = params();
-    const shapeId = p.modules.find((m) => m.id === id)?.mask?.drawn[i]?.shape;
-    const shape = shapeId === undefined ? undefined : p.shapes?.[shapeId];
-    if (!shapeId || shape?.type !== 'raster') return;
-    const label = `${title()}: mask of ${sourceTitle(shape.source) ?? shape.source} ${shape.invert ? 'not inverted' : 'inverted'}`;
-    onCommit(updateShape(p, shapeId, { ...shape, invert: !shape.invert }), label);
-  };
-  /** Drawn part `i`'s shape with `patch` applied, or the recipe as it is without one. */
+  /** Part `i`'s shape with `patch` applied, or the recipe as it is without one. */
   const withSettings = (i: number, patch: Partial<ShapeSettings>) => {
     const p = params();
-    const shapeId = p.modules.find((m) => m.id === id)?.mask?.drawn[i]?.shape;
-    const shape = shapeId === undefined ? undefined : p.shapes?.[shapeId];
-    return shapeId && shape ? updateShape(p, shapeId, withShapeSettings(shape, patch)) : p;
+    const part = partNow(i);
+    const shape = part?.kind === 'shape' ? p.shapes?.[part.shape] : undefined;
+    return part?.kind === 'shape' && shape ? updateShape(p, part.shape, withShapeSettings(shape, patch)) : p;
+  };
+  const editPart = (i: number, patch: Partial<MaskPart>) => updateMaskPart(params(), kind, id, i, patch);
+  /** What shows one part alone, or picks for it, no longer matches once parts move: it stops. */
+  const forgetPartViews = () => {
+    if (overlay && overlay.part !== 'mask') show(null);
+    if (picking !== null) onUi({ pick: null });
+  };
+  const removePart = (i: number) => {
+    onCommit(removeMaskPart(params(), kind, id, i), `${title()}: mask ${names[i]?.toLowerCase() ?? 'part'} removed`);
+    forgetPartViews();
+    if (sel !== null && sel >= i) onUi({ selected: sel === i ? null : sel - 1 });
+  };
+  const movePart = (i: number, to: number) => {
+    onCommit(moveMaskPart(params(), kind, id, i, to), `${title()}: mask part moved`);
+    forgetPartViews();
+    if (sel === i) onUi({ selected: to });
+    else if (sel === to) onUi({ selected: i });
   };
   const display = isDisplayReferred(kind);
   const edit = (patch: Partial<Mask>) => updateMask(params(), kind, id, patch);
@@ -618,29 +606,45 @@ export function MaskEditor({
             {...bind('blendFulcrum')}
           />
         )}
-        <GroupTitle hint="Circles, ellipses, gradients, paths and brush strokes drawn on the image, and other modules' masks">
-          Shapes
+        <GroupTitle hint="What the mask selects: shapes drawn on the image, ranges of the module's input, the photo's depth and other modules' masks, each combined in order with the parts above it">
+          Parts
         </GroupTitle>
         <ShapeToolBar ui={ui} target="mask" id={id} kind={kind} noun="mask shapes" onUi={onUi}>
-          {/* Multiple exposure's mask is made on the sensor, before any other. */}
-          {kind !== 'multipleExposure' && (
-            <Menu.Root positioning={{ placement: 'bottom-start' }} onSelect={(d) => addRaster(d.value)}>
-              <Menu.Trigger asChild>
-                <IconButton
-                  aria-label="Mask of another module"
-                  title="Mask of another module: where a module before this one applies, as a shape"
-                >
-                  <Layers />
-                </IconButton>
-              </Menu.Trigger>
-              <Portal>
-                <Menu.Positioner>
-                  <Menu.Content minW="48" maxH="min(24rem, 60vh)" overflowY="auto">
+          <Menu.Root positioning={{ placement: 'bottom-start' }} onSelect={(d) => addPart(d.value)}>
+            <Menu.Trigger asChild>
+              <IconButton
+                aria-label="Add a part"
+                title="Add a part: a range of the module's input, the photo's depth, or another module's mask"
+              >
+                <Plus />
+              </IconButton>
+            </Menu.Trigger>
+            <Portal>
+              <Menu.Positioner>
+                <Menu.Content minW="48" maxH="min(28rem, 70vh)" overflowY="auto">
+                  <Menu.ItemGroup>
+                    <Menu.ItemGroupLabel>Range of the module’s input</Menu.ItemGroupLabel>
+                    {RANGE_KEYS.map((key) => (
+                      <Menu.Item key={key} value={`range:${key}`} title={RANGES[key].hint}>
+                        {RANGES[key].label}
+                      </Menu.Item>
+                    ))}
+                  </Menu.ItemGroup>
+                  {depth && (
                     <Menu.ItemGroup>
-                      <Menu.ItemGroupLabel>Use the mask of</Menu.ItemGroupLabel>
+                      <Menu.ItemGroupLabel>The photo</Menu.ItemGroupLabel>
+                      <Menu.Item value="depth" title={DEPTH_RANGE.hint}>
+                        Depth
+                      </Menu.Item>
+                    </Menu.ItemGroup>
+                  )}
+                  {/* Multiple exposure's mask is made on the sensor, before any other. */}
+                  {kind !== 'multipleExposure' && (
+                    <Menu.ItemGroup>
+                      <Menu.ItemGroupLabel>Where another module applies</Menu.ItemGroupLabel>
                       {sources.length ? (
                         sources.map((s) => (
-                          <Menu.Item key={s.id} value={s.id}>
+                          <Menu.Item key={s.id} value={`raster:${s.id}`}>
                             {s.title}
                           </Menu.Item>
                         ))
@@ -650,13 +654,13 @@ export function MaskEditor({
                         </Menu.Item>
                       )}
                     </Menu.ItemGroup>
-                  </Menu.Content>
-                </Menu.Positioner>
-              </Portal>
-            </Menu.Root>
-          )}
+                  )}
+                </Menu.Content>
+              </Menu.Positioner>
+            </Portal>
+          </Menu.Root>
         </ShapeToolBar>
-        {editing && ui.tool !== 'select' && mask.drawn.length > 0 && (
+        {editing && ui.tool !== 'select' && parts.length > 0 && (
           <HStack gap="2">
             <Text asChild textStyle="xs" color="fg.muted" w="16" flexShrink={0}>
               <label htmlFor={opSelectId}>New shapes</label>
@@ -665,10 +669,10 @@ export function MaskEditor({
               <NativeSelect.Field
                 id={opSelectId}
                 value={ui.maskOp}
-                onChange={(ev) => onUi({ maskOp: ev.target.value as ShapeOp })}
+                onChange={(ev) => onUi({ maskOp: ev.target.value as MaskOp })}
                 title={OP_TITLES[ui.maskOp]}
               >
-                {SHAPE_OPS.map((op) => (
+                {MASK_OPS.map((op) => (
                   <option key={op} value={op}>
                     {OP_LABELS[op]}
                   </option>
@@ -679,216 +683,198 @@ export function MaskEditor({
           </HStack>
         )}
         {editing && ui.tool === 'brush' && <BrushSettings ui={ui} onUi={onUi} />}
-        {mask.drawn.length > 0 && (
-          <Stack gap="0">
-            {mask.drawn.map((d, i) => (
-              <HStack key={i} gap="1">
-                <Button
-                  size="2xs"
-                  flex="1"
-                  justifyContent="flex-start"
-                  variant={i === sel ? 'subtle' : 'ghost'}
-                  colorPalette={i === sel ? 'orange' : 'gray'}
-                  onClick={() => onUi({ editing: true, target: 'mask', instance: id, kind, selected: i })}
-                  title={
-                    rasters[i]
-                      ? `Where ${sourceTitle(rasters[i]!.source) ?? 'a module no longer before this one'} applies${
-                          rasters[i]!.invert ? ', inverted' : ''
-                        }`
-                      : undefined
-                  }
-                >
-                  <Text as="span" truncate>
-                    {i + 1}.{' '}
-                    {rasters[i]
-                      ? `Mask of ${sourceTitle(rasters[i]!.source) ?? 'a missing module'}`
-                      : shapeTypes[i]
-                        ? SHAPE_LABELS[shapeTypes[i]!]
-                        : ''}
-                  </Text>
-                </Button>
-                {rasters[i] && (
-                  <IconButton
-                    size="2xs"
-                    variant={rasters[i]!.invert ? 'subtle' : 'ghost'}
-                    colorPalette={rasters[i]!.invert ? 'orange' : 'gray'}
-                    aria-label={`Invert mask shape ${i + 1}`}
-                    aria-pressed={rasters[i]!.invert}
-                    title="Inverted: where the other module doesn't apply"
-                    onClick={() => invertRaster(i)}
-                  >
-                    <Contrast />
-                  </IconButton>
-                )}
-                {i > 0 && (
-                  <NativeSelect.Root size="xs" w="24">
-                    <NativeSelect.Field
-                      aria-label={`How shape ${i + 1} combines`}
-                      title={OP_TITLES[d.op]}
-                      value={d.op}
-                      onChange={(ev) => {
-                        const drawn = params().modules.find((m) => m.id === id)?.mask?.drawn ?? [];
-                        const op = ev.target.value as ShapeOp;
-                        onCommit(
-                          edit({ drawn: drawn.map((x, j) => (j === i ? { ...x, op } : x)) }),
-                          `${title()}: mask shape ${OP_LABELS[op].toLowerCase()}`,
-                        );
-                      }}
+        {parts.length > 0 && (
+          <Stack gap="1">
+            {parts.map((part, i) => {
+              const name = names[i] ?? '';
+              const range = 'range' in part && (part.kind === 'depth' || isRangeKind(part.kind)) ? part : null;
+              return (
+                <Stack key={i} gap="0.5" data-mask-part={part.kind}>
+                  <HStack gap="1">
+                    <Button
+                      size="2xs"
+                      flex="1"
+                      minW="0"
+                      justifyContent="flex-start"
+                      variant={i === sel ? 'subtle' : 'ghost'}
+                      colorPalette={i === sel ? 'orange' : 'gray'}
+                      onClick={() => onUi({ editing: true, target: 'mask', instance: id, kind, selected: i })}
+                      title={
+                        part.kind === 'raster'
+                          ? `Where ${sourceTitle(part.source) ?? 'a module no longer before this one'} applies`
+                          : range
+                            ? rangeConfig(range.kind).hint
+                            : undefined
+                      }
                     >
-                      {SHAPE_OPS.map((op) => (
-                        <option key={op} value={op}>
-                          {OP_LABELS[op]}
-                        </option>
-                      ))}
-                    </NativeSelect.Field>
-                    <NativeSelect.Indicator />
-                  </NativeSelect.Root>
-                )}
-                {settings[i] && (
-                  <Popover.Root lazyMount unmountOnExit positioning={{ placement: 'bottom-end' }}>
-                    <Popover.Trigger asChild>
-                      <IconButton
-                        size="2xs"
-                        variant="ghost"
-                        aria-label={`Settings of mask shape ${i + 1}`}
-                        title={rasters[i] ? 'Opacity' : 'Opacity, feather, size…'}
-                      >
-                        <SlidersHorizontal />
-                      </IconButton>
-                    </Popover.Trigger>
-                    <Portal>
-                      <Popover.Positioner>
-                        <Popover.Content w="60" borderWidth="1px">
-                          <Popover.Body p="3">
-                            <Stack gap="1.5">
-                              <Text textStyle="xs" fontWeight="medium">
-                                Shape {i + 1}
-                              </Text>
-                              <ShapeSettingsSliders
-                                settings={settings[i]!}
-                                onChange={(patch) => onChange(withSettings(i, patch))}
-                                onCommit={(patch, what) =>
-                                  onCommit(withSettings(i, patch), `${title()}: mask shape ${what}`)
-                                }
-                              />
-                            </Stack>
-                          </Popover.Body>
-                        </Popover.Content>
-                      </Popover.Positioner>
-                    </Portal>
-                  </Popover.Root>
-                )}
-                <IconButton
-                  size="2xs"
-                  variant="ghost"
-                  aria-label={`Delete mask shape ${i + 1}`}
-                  onClick={() => {
-                    onCommit(removeMaskShape(params(), kind, id, i), `${title()}: mask shape removed`);
-                    if (sel !== null && sel >= i) onUi({ selected: sel === i ? null : sel - 1 });
-                  }}
-                >
-                  <Trash2 />
-                </IconButton>
-              </HStack>
-            ))}
+                      <Text as="span" truncate>
+                        {i + 1}. {name}
+                        {part.opacity < 1 ? ` · ${Math.round(part.opacity * 100)} %` : ''}
+                      </Text>
+                    </Button>
+                    {i > 0 && (
+                      <NativeSelect.Root size="xs" w="24" flexShrink={0}>
+                        <NativeSelect.Field
+                          aria-label={`How part ${i + 1} combines`}
+                          title={OP_TITLES[part.op]}
+                          value={part.op}
+                          onChange={(ev) => {
+                            const op = ev.target.value as MaskOp;
+                            onCommit(
+                              editPart(i, { op }),
+                              `${title()}: mask ${name.toLowerCase()} ${OP_LABELS[op].toLowerCase()}`,
+                            );
+                          }}
+                        >
+                          {MASK_OPS.map((op) => (
+                            <option key={op} value={op}>
+                              {OP_LABELS[op]}
+                            </option>
+                          ))}
+                        </NativeSelect.Field>
+                        <NativeSelect.Indicator />
+                      </NativeSelect.Root>
+                    )}
+                    <IconButton
+                      size="2xs"
+                      variant={part.invert ? 'subtle' : 'ghost'}
+                      colorPalette={part.invert ? 'orange' : 'gray'}
+                      aria-label={`Invert part ${i + 1}`}
+                      aria-pressed={part.invert}
+                      title={
+                        part.invert ? 'Inverted: it selects where it otherwise wouldn’t' : 'Invert this part alone'
+                      }
+                      onClick={() =>
+                        onCommit(
+                          editPart(i, { invert: !part.invert }),
+                          `${title()}: mask ${name.toLowerCase()} ${part.invert ? 'not inverted' : 'inverted'}`,
+                        )
+                      }
+                    >
+                      <Contrast />
+                    </IconButton>
+                    <Popover.Root lazyMount unmountOnExit positioning={{ placement: 'bottom-end' }}>
+                      <Popover.Trigger asChild>
+                        <IconButton
+                          size="2xs"
+                          variant="ghost"
+                          aria-label={`Settings of part ${i + 1}`}
+                          title={settings[i] ? 'Opacity, feather, size…, and its place' : 'Opacity, and its place'}
+                        >
+                          <SlidersHorizontal />
+                        </IconButton>
+                      </Popover.Trigger>
+                      <Portal>
+                        <Popover.Positioner>
+                          <Popover.Content w="60" borderWidth="1px">
+                            <Popover.Body p="3">
+                              <Stack gap="1.5">
+                                <HStack justify="space-between">
+                                  <Text textStyle="xs" fontWeight="medium" truncate>
+                                    {i + 1}. {name}
+                                  </Text>
+                                  <HStack gap="0.5">
+                                    <IconButton
+                                      size="2xs"
+                                      variant="ghost"
+                                      aria-label={`Move part ${i + 1} up`}
+                                      title="Move up: combined earlier"
+                                      disabled={i === 0}
+                                      onClick={() => movePart(i, i - 1)}
+                                    >
+                                      <ArrowUp />
+                                    </IconButton>
+                                    <IconButton
+                                      size="2xs"
+                                      variant="ghost"
+                                      aria-label={`Move part ${i + 1} down`}
+                                      title="Move down: combined later"
+                                      disabled={i === parts.length - 1}
+                                      onClick={() => movePart(i, i + 1)}
+                                    >
+                                      <ArrowDown />
+                                    </IconButton>
+                                  </HStack>
+                                </HStack>
+                                {settings[i] ? (
+                                  <ShapeSettingsSliders
+                                    settings={settings[i]!}
+                                    onChange={(patch) => onChange(withSettings(i, patch))}
+                                    onCommit={(patch, what) =>
+                                      onCommit(withSettings(i, patch), `${title()}: mask shape ${what}`)
+                                    }
+                                  />
+                                ) : (
+                                  <ParamSlider
+                                    label="Opacity"
+                                    min={0}
+                                    max={1}
+                                    step={0.01}
+                                    scale={100}
+                                    format={(v) => `${Math.round(v * 100)} %`}
+                                    value={part.opacity}
+                                    defaultValue={1}
+                                    onChange={(v) => onChange(editPart(i, { opacity: v }))}
+                                    onCommit={(v) =>
+                                      onCommit(
+                                        editPart(i, { opacity: v }),
+                                        `${title()}: mask ${name.toLowerCase()} opacity`,
+                                      )
+                                    }
+                                  />
+                                )}
+                              </Stack>
+                            </Popover.Body>
+                          </Popover.Content>
+                        </Popover.Positioner>
+                      </Portal>
+                    </Popover.Root>
+                    <IconButton
+                      size="2xs"
+                      variant="ghost"
+                      aria-label={`Delete part ${i + 1}`}
+                      onClick={() => removePart(i)}
+                    >
+                      <Trash2 />
+                    </IconButton>
+                  </HStack>
+                  {range && (
+                    <RangeSlider
+                      config={rangeConfig(range.kind)}
+                      value={range.range}
+                      view={viewOf(range, i)}
+                      onView={(v) => show(v && { part: range.kind, values: v === 'values', index: i })}
+                      picking={picking === i}
+                      onPicking={
+                        range.kind === 'depth'
+                          ? null
+                          : (on: boolean) => onUi({ pick: on ? { kind: 'maskRange', id, index: i } : null })
+                      }
+                      onChange={(r) => onChange(editPart(i, { range: r }))}
+                      onCommit={(r) => onCommit(editPart(i, { range: r }), `${title()}: mask ${name.toLowerCase()}`)}
+                    />
+                  )}
+                </Stack>
+              );
+            })}
           </Stack>
         )}
-        {depth && (
-          <>
-            <GroupTitle hint="Where the module applies by distance from the camera, from the photo's depth (estimated once per photo)">
-              Depth
-            </GroupTitle>
-            <RangeSlider
-              config={DEPTH_RANGE}
-              value={mask.depth}
-              restore={remembered.depth}
-              view={overlay?.part === 'depth' ? (overlay.values ? 'values' : 'selection') : null}
-              onView={(v) => show(v && { part: 'depth', values: v === 'values' })}
-              picking={false}
-              onPicking={null}
-              onChange={(r) => onChange(edit({ depth: r }))}
-              onCommit={(r) => {
-                const was = params().modules.find((m) => m.id === id)?.mask?.depth;
-                if (!r && was) onRemember('depth', was);
-                if (!r && overlay?.part === 'depth' && !overlay.values) show(null);
-                onCommit(edit({ depth: r }));
-              }}
-            />
-            {depthNote && (
-              <HStack gap="2">
-                <Text textStyle="2xs" color="fg.muted">
-                  {depthNote}
-                </Text>
-                {depth === 'failed' && (
-                  <Button size="2xs" variant="ghost" onClick={onRetryDepth}>
-                    Retry
-                  </Button>
-                )}
-              </HStack>
+        {depthNote && (
+          <HStack gap="2">
+            <Text textStyle="2xs" color="fg.muted">
+              {depthNote}
+            </Text>
+            {depth === 'failed' && (
+              <Button size="2xs" variant="ghost" onClick={onRetryDepth}>
+                Retry
+              </Button>
             )}
-          </>
+          </HStack>
         )}
-        <GroupTitle hint="Where the module applies by the image's own values: luminance, saturation, hue and channels">
-          Parametric
-        </GroupTitle>
-        {/* Tabs, like colour calibration's: one range at a time, with its controls. */}
-        <Tabs.Root size="sm" variant="line" value={rangeTab} onValueChange={(d) => switchRangeTab(d.value as RangeKey)}>
-          <Tabs.List aria-label="Mask ranges" gap="0">
-            {RANGE_KEYS.map((key) => (
-              <Tabs.Trigger
-                key={key}
-                value={key}
-                title={RANGES[key].hint}
-                h="7"
-                px="1.5"
-                flex="auto"
-                justifyContent="center"
-                textStyle="2xs"
-                position="relative"
-              >
-                {RANGES[key].tab}
-                {mask[key] && (
-                  <Box
-                    position="absolute"
-                    top="1"
-                    right="0.5"
-                    boxSize="1"
-                    borderRadius="full"
-                    bg="orange.solid"
-                    aria-label="on"
-                  />
-                )}
-              </Tabs.Trigger>
-            ))}
-          </Tabs.List>
-        </Tabs.Root>
-        {[rangeTab].map((key) => (
-          <RangeSlider
-            key={key}
-            config={RANGES[key]}
-            value={mask[key]}
-            restore={remembered[key]}
-            view={overlay?.part === key ? (overlay.values ? 'values' : 'selection') : null}
-            onView={(v) => show(v && { part: key, values: v === 'values' })}
-            picking={picking === key}
-            onPicking={(on: boolean) => onUi({ pick: on ? { kind: 'maskRange', id, key } : null })}
-            onChange={(r) => onChange(edit({ [key]: r }))}
-            onCommit={(r) => {
-              // Switched off: remember it, to bring it back when switched on.
-              const was = params().modules.find((m) => m.id === id)?.mask?.[key];
-              if (!r && was) onRemember(key, was);
-              // Switched off, there's nothing left of the range to show.
-              if (!r && overlay?.part === key && !overlay.values) show(null);
-              onCommit(edit({ [key]: r }));
-            }}
-          />
-        ))}
-        {/* Nothing to refine without shapes or ranges (an inverted one stays reachable). */}
-        {(mask.drawn.length > 0 || hasRanges || !!mask.depth || mask.invert) && (
+        {/* Nothing to refine without parts (an inverted mask stays reachable). */}
+        {(parts.length > 0 || mask.invert) && (
           <>
-            <GroupTitle hint="The mask's edge and which side of it the module applies to, shapes and ranges together">
-              Refine
-            </GroupTitle>
+            <GroupTitle hint="The whole mask's edge and which side of it the module applies to">Refine</GroupTitle>
             <ParamSlider
               label="Feather"
               min={0}

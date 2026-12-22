@@ -397,6 +397,8 @@ export interface MaskView {
   part: 'mask' | 'luminance' | 'saturation' | 'hue' | 'red' | 'green' | 'blue' | 'depth';
   /** The values the part measures on the module's input, in its slider's colours, instead of where it applies. */
   values: boolean;
+  /** Which part of the mask `part` shows alone (an index in `Mask.parts`); the first of its kind if absent. */
+  index?: number;
 }
 
 export type ClipMode = 'anyChannel' | 'luminance' | 'saturation';

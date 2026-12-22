@@ -31,8 +31,6 @@ export function shapeSettings(shape: Shape | undefined): ShapeSettings | null {
         size: mean(shape.points.map((p) => p[2])),
         hardness: mean(shape.points.map((p) => p[3])),
       };
-    case 'raster':
-      return { opacity: shape.opacity };
   }
 }
 

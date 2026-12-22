@@ -213,6 +213,10 @@ test("a mask's range is picked from the image: a click, Shift and a drag to wide
     .locator('[data-part="control"]')
     .click();
   await page.getByRole('button', { name: 'Hide the mask settings' }).waitFor();
+  // A luminance part, then picked.
+  await page.getByRole('button', { name: 'Add a part' }).first().click();
+  await page.getByRole('menuitem', { name: 'Luminance', exact: true }).click();
+  await entry('Exposure: mask luminance added');
   const pick = page.getByRole('button', { name: 'Pick the luminance from the image' });
   await pick.click();
   assert.equal(await pick.getAttribute('aria-pressed'), 'true');
@@ -223,7 +227,7 @@ test("a mask's range is picked from the image: a click, Shift and a drag to wide
     await page.waitForTimeout(1500);
     await page.screenshot({ path: process.env.PICKER_SHOT.replace(/\.png$/, '-mask-pick.png') });
   }
-  assert.equal(await page.locator('input[aria-label="Select by luminance"]').isChecked(), true);
+  assert.equal(await page.locator('[data-mask-part="luminance"]').count(), 1);
   const range = async () =>
     (await page
       .getByRole('slider', { name: /^Luminance: / })
@@ -245,15 +249,17 @@ test("a mask's range is picked from the image: a click, Shift and a drag to wide
   const widened = await range();
   assert.ok(widened[0]! <= picked[0]! && widened[3]! >= picked[3]!, `${picked} → ${widened}`);
   assert.ok(widened[3]! - widened[0]! > picked[3]! - picked[0]!, `${picked} → ${widened}`);
-  // Another range's tab: picking stops (it was for the range left).
+  // Another range part: picking it moves the pick there.
   const modeBar = page.locator('[data-mode-bar="pick"]');
-  await page.getByRole('tab', { name: 'Saturation' }).click();
-  await modeBar.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Add a part' }).first().click();
+  await page.getByRole('menuitem', { name: 'Saturation', exact: true }).click();
   const pickSaturation = page.getByRole('button', { name: 'Pick the saturation from the image' });
   assert.equal(await pickSaturation.getAttribute('aria-pressed'), 'false');
-  // The pins' pipette takes the clicks over; Esc stops either.
   await pickSaturation.click();
+  await page.locator('[aria-label="Pick the luminance from the image"][aria-pressed="false"]').waitFor();
   await modeBar.waitFor();
+  await page.getByText(/Click or drag to pick the saturation/).waitFor();
+  // The pins' pipette takes the clicks over; Esc stops either.
   await page.keyboard.press('i');
   // Leaving the other mode is an effect of entering this one: a render later.
   await page.locator('[aria-label="Pick the saturation from the image"][aria-pressed="false"]').waitFor();

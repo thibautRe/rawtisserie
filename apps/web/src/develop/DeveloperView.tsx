@@ -36,7 +36,8 @@ import {
   exposurePhotos,
   type FocusMap,
   type PhotoRef,
-  defaultMask,
+  isRangeKind,
+  updateMaskPart,
 } from '@rawtisserie/pipeline';
 import { Check, ChevronDown, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -222,6 +223,12 @@ const NO_VERSIONS: readonly CompareVersion[] = [];
 const COMPARE_GAP = 8;
 
 /** The other photos `params` blends in (multiple exposure) that `backend` can't have. */
+/** What a range pick picks, for its mode bar: the range part's name. */
+function pickedPartLabel(params: EditParams, tool: { id: string; index: number }): string {
+  const kind = params.modules.find((m) => m.id === tool.id)?.mask?.parts[tool.index]?.kind;
+  return kind && isRangeKind(kind) ? RANGES[kind].label.toLowerCase() : 'range';
+}
+
 function useMissingExposures(backend: RenderBackend, params: EditParams): ReadonlySet<string> {
   const shas = exposurePhotos(params).join(' ');
   const [missing, setMissing] = useState(NO_MISSING);
@@ -729,7 +736,9 @@ export function DeveloperView({
       sensor: clipping.sensor,
       stripes: clipping.zebra ? STRIPE_PX * dpr * scale : 0,
       mask: comparing || framing ? null : (maskOverlay?.id ?? null),
-      maskView: maskOverlay ? { part: maskOverlay.part, values: maskOverlay.values } : undefined,
+      maskView: maskOverlay
+        ? { part: maskOverlay.part, values: maskOverlay.values, index: maskOverlay.index }
+        : undefined,
       toneCurve: comparing || framing ? null : toneOverlay,
       toneRange: comparing || framing ? null : rangeOverlay,
     };
@@ -798,7 +807,9 @@ export function DeveloperView({
     if (comparing || framing || !(maskOverlay || toneOverlay || rangeOverlay)) return null;
     return {
       mask: maskOverlay?.id ?? null,
-      maskView: maskOverlay ? { part: maskOverlay.part, values: maskOverlay.values } : undefined,
+      maskView: maskOverlay
+        ? { part: maskOverlay.part, values: maskOverlay.values, index: maskOverlay.index }
+        : undefined,
       toneCurve: toneOverlay,
       toneRange: rangeOverlay,
       recipe: committed,
@@ -891,7 +902,9 @@ export function DeveloperView({
       sensor: clipping.sensor,
       stripes: clipping.zebra ? Math.max(1, (STRIPE_PX * dpr * scale) / enlarged) : 0,
       mask: comparing || framing ? null : (maskOverlay?.id ?? null),
-      maskView: maskOverlay ? { part: maskOverlay.part, values: maskOverlay.values } : undefined,
+      maskView: maskOverlay
+        ? { part: maskOverlay.part, values: maskOverlay.values, index: maskOverlay.index }
+        : undefined,
       toneCurve: comparing || framing ? null : toneOverlay,
       toneRange: comparing || framing ? null : rangeOverlay,
     };
@@ -1410,19 +1423,21 @@ export function DeveloperView({
         setShapeUi((u) => (u.pick === tool ? { ...u, pick: null } : u));
         return;
       }
+      const part = instance.mask?.parts[tool.index];
+      if (!part || !isRangeKind(part.kind) || !('range' in part)) throw new Error('That range is gone');
+      const key = part.kind;
       const values = await backend.pickMaskValues(p, tool.id, area, job.width, job.height);
-      const mask = instance.mask ?? defaultMask;
-      const picked = values
-        ? pickedRange(tool.key, values, mask[tool.key], extend)
-        : { error: 'Nothing to measure there' };
+      const picked = values ? pickedRange(key, values, part.range, extend) : { error: 'Nothing to measure there' };
       if ('error' in picked) throw new Error(picked.error);
-      const label = RANGES[tool.key].label.toLowerCase();
+      const label = RANGES[key].label.toLowerCase();
       commit(
-        updateInstance(p, instance.kind, tool.id, { mask: { ...mask, [tool.key]: picked.range } }),
+        updateMaskPart(p, instance.kind, tool.id, tool.index, { range: picked.range }),
         `${title}: mask ${label} ${extend ? 'widened' : 'picked'} from the image`,
       );
       // Where the range applies, unless something else of the mask is shown.
-      setShapeUi((u) => (u.maskOverlay ? u : { ...u, maskOverlay: { id: tool.id, part: tool.key, values: false } }));
+      setShapeUi((u) =>
+        u.maskOverlay ? u : { ...u, maskOverlay: { id: tool.id, part: key, index: tool.index, values: false } },
+      );
     } catch (err) {
       toaster.create({
         type: 'error',
@@ -1768,7 +1783,11 @@ export function DeveloperView({
   const pickTool =
     pick &&
     (pick.kind === 'controlColor' ||
-      params.modules.some((m) => m.id === pick.id && (pick.kind === 'neutral' || m.mask)))
+      params.modules.some(
+        (m) =>
+          m.id === pick.id &&
+          (pick.kind === 'neutral' || (pick.kind === 'maskRange' && !!m.mask?.parts[pick.index]) || m.mask),
+      ))
       ? pick
       : null;
   const pickOn = !!pickTool && !framing && !comparing;
@@ -1979,7 +1998,7 @@ export function DeveloperView({
               ? 'Click or drag over something that should be neutral: gray, white or black'
               : pickTool.kind === 'controlColor'
                 ? 'Click or drag over a color to add it to the colors edited'
-                : `Click or drag to pick the ${RANGES[pickTool.key].label.toLowerCase()} · Shift to widen the range`
+                : `Click or drag to pick the ${pickedPartLabel(params, pickTool)} · Shift to widen the range`
           } · Middle-drag to pan · Esc to stop`}
         >
           <ModeBarDone title="Stop picking (Esc)" onClick={() => onShapeUi({ pick: null })} />

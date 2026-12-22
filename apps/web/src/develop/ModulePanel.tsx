@@ -19,9 +19,6 @@ import {
   removeInstance,
   resetInstance,
   updateInstance,
-  type RasterShape,
-  type ShapeType,
-  isRasterShape,
   rasterSources,
   removeMask,
   updateMask,
@@ -36,7 +33,7 @@ import { isEditing } from './retouch.ts';
 import { MaskEditor, type RasterSource } from './MaskEditor.tsx';
 import { MaskFold } from './MaskFold.tsx';
 import { useRecipePreview } from './preview.ts';
-import { RANGE_KEYS, maskSummary } from './masks.ts';
+import { maskSummary, partName } from './masks.ts';
 import { type ShapeSettings, shapeSettings } from './shapeSettings.ts';
 import { useStableCallback } from './useStableCallback.ts';
 import {
@@ -221,19 +218,16 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
     kind: ModuleKind,
     id: string,
     mask: NonNullable<ModuleInstance['mask']>,
-    shapeTypes: (ShapeType | undefined)[],
-    rasters: (RasterShape | null)[],
+    names: string[],
     settings: (ShapeSettings | null)[],
     sources: RasterSource[],
-    view: InstanceView,
   ) {
     return (
       <MaskEditor
         kind={kind}
         id={id}
         mask={mask}
-        shapeTypes={shapeTypes}
-        rasters={rasters}
+        names={names}
         settings={settings}
         sources={sources}
         ui={shapeUi}
@@ -247,13 +241,6 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
         onUi={(patch) => latest.current.onShapeUi(patch)}
         depth={kind === 'multipleExposure' ? null : depth}
         onRetryDepth={() => latest.current.onRetryDepth?.()}
-        remembered={view.maskRanges}
-        onRemember={(key, range) =>
-          setViews((v) => {
-            const next = { ...DEFAULT_VIEW, ...v[id] };
-            return { ...v, [id]: { ...next, maskRanges: { ...next.maskRanges, [key]: range } } };
-          })
-        }
       />
     );
   }
@@ -284,23 +271,20 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
       const id = m?.id ?? kind;
       if (only && only.id !== id) return null;
       const title = m ? instanceTitle(params, m) : MODULE_TITLES[kind];
-      // What the mask editor shows besides the instance: its shapes' types (not the
-      // shapes, which change on every move of a drag), and the shape tools' state while
-      // they edit this mask.
-      const maskTypes = m?.mask?.drawn.map((d) => params.shapes?.[d.shape]?.type);
-      // Its raster shapes (other instances' masks), and the instances they can read.
-      const maskRasters = (m?.mask?.drawn ?? []).map((d) => {
-        const shape = params.shapes?.[d.shape];
-        return shape && isRasterShape(shape) ? shape : null;
-      });
-      // Its shapes' settings (opacity, feather…), which a drag on the image doesn't change.
-      const maskSettings = (m?.mask?.drawn ?? []).map((d) => shapeSettings(params.shapes?.[d.shape]));
+      // What the mask editor shows besides the instance: the instances whose masks its
+      // parts may read, its parts' names (not the shapes, which change on every move of a
+      // drag), and the shape tools' state while they edit this mask.
       const rasterFrom: RasterSource[] =
         maskable && m ? rasterSources(params, id).map((s) => ({ id: s.id, title: instanceTitle(params, s) })) : [];
+      const sourceTitle = (source: string) => rasterFrom.find((s) => s.id === source)?.title;
+      const maskNames = (m?.mask?.parts ?? []).map((p) => partName(p, params.shapes, sourceTitle));
+      // Its shapes' settings (opacity, feather…), which a drag on the image doesn't change.
+      const maskSettings = (m?.mask?.parts ?? []).map((p) =>
+        p.kind === 'shape' ? shapeSettings(params.shapes?.[p.shape]) : null,
+      );
       const maskDeps = maskable
         ? [
-            maskTypes?.join(),
-            JSON.stringify(maskRasters),
+            maskNames.join('|'),
             JSON.stringify(maskSettings),
             rasterFrom.map((s) => `${s.id}:${s.title}`).join('|'),
             isEditing(shapeUi, 'mask', id) ? shapeUi : null,
@@ -499,17 +483,12 @@ export const ModulePanel = memo(function ModulePanel(props: Props) {
                     showing={overlay?.part === 'mask' && !overlay.values}
                     modified={!!mask && !isUnset(mask)}
                     onReset={onMaskReset}
-                    selective={
-                      !!mask &&
-                      (mask.drawn.length > 0 || !!mask.depth || RANGE_KEYS.some((k) => mask[k]) || mask.opacity < 1)
-                    }
+                    selective={!!mask && (mask.parts.length > 0 || mask.opacity < 1)}
                     onShow={(show) =>
                       latest.current.onShapeUi({ maskOverlay: show ? { id, part: 'mask', values: false } : null })
                     }
                   >
-                    {mask &&
-                      e.view.maskOpen &&
-                      maskEditor(kind, id, mask, maskTypes ?? [], maskRasters, maskSettings, rasterFrom, e.view)}
+                    {mask && e.view.maskOpen && maskEditor(kind, id, mask, maskNames, maskSettings, rasterFrom)}
                   </MaskFold>
                 )}
               </Module>

@@ -115,10 +115,10 @@ function describeInstance(
       const old = before.mask as unknown as Record<string, unknown>;
       const changed = Object.entries(after.mask).filter(([k, v]) => !same(old[k], v));
       const [k, v] = changed[0] ?? [];
-      const value = changed.length === 1 && k !== 'drawn' ? formatValue(v) : null;
+      const value = changed.length === 1 && k !== 'parts' ? formatValue(v) : null;
       parts.push(
         changed.length === 1
-          ? `mask ${k === 'drawn' ? 'shapes' : words(k!)}${value === null ? '' : ` ${value}`}`
+          ? `mask ${k === 'parts' ? 'parts' : words(k!)}${value === null ? '' : ` ${value}`}`
           : 'mask',
       );
     }

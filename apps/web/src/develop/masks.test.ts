@@ -12,7 +12,7 @@ import {
   shiftRange,
   trackSpan,
 } from './masks.ts';
-import { defaultMask } from '@rawtisserie/pipeline';
+import { defaultMask, maskPart } from '@rawtisserie/pipeline';
 
 const L = RANGES.luminance;
 const H = RANGES.hue;
@@ -69,8 +69,9 @@ test('an empty mask does nothing', () => {
   assert.equal(maskIsActive(undefined), false);
   assert.equal(maskIsActive({ ...defaultMask }), false);
   assert.equal(maskIsActive({ ...defaultMask, opacity: 0.5 }), true);
-  assert.equal(maskIsActive({ ...defaultMask, hue: [0, 1, 2, 3] }), true);
-  assert.equal(maskIsActive({ ...defaultMask, hue: [0, 1, 2, 3], enabled: false }), false);
+  const hue = [maskPart({ kind: 'hue', range: [0, 1, 2, 3] })];
+  assert.equal(maskIsActive({ ...defaultMask, parts: hue }), true);
+  assert.equal(maskIsActive({ ...defaultMask, parts: hue, enabled: false }), false);
 });
 
 test('the track widens to a range past its ends', () => {
@@ -91,13 +92,18 @@ test('a track widens while a handle is held past its end', () => {
 
 test('a mask in a few words', () => {
   assert.equal(maskSummary({ ...defaultMask }), 'everywhere');
-  const shape = { shape: 's1', op: 'union' as const };
+  const shape = maskPart({ kind: 'shape', shape: 's1' });
+  const luminance = maskPart({ kind: 'luminance', range: [-3, -1, 1, 3] });
   assert.equal(
-    maskSummary({ ...defaultMask, drawn: [shape, shape], luminance: [-3, -1, 1, 3], opacity: 0.6, blend: 'softLight' }),
+    maskSummary({ ...defaultMask, parts: [shape, luminance, shape], opacity: 0.6, blend: 'softLight' }),
     '2 shapes · luminance · 60 % · soft light',
   );
+  assert.equal(
+    maskSummary({ ...defaultMask, parts: [maskPart({ kind: 'raster', source: 'exposure' }), luminance] }),
+    'mask · luminance',
+  );
   // A source mask's blend mode isn't used.
-  assert.equal(maskSummary({ ...defaultMask, drawn: [shape], source: true, blend: 'screen' }), '1 shape · source');
+  assert.equal(maskSummary({ ...defaultMask, parts: [shape], source: true, blend: 'screen' }), '1 shape · source');
   assert.equal(maskSummary({ ...defaultMask, invert: true, enabled: false }), 'inverted');
 });
 

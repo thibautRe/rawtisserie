@@ -101,7 +101,8 @@ const SCENARIOS: Scenario[] = [
 /** A colour balance masked to a blue range, feathered along edges, pasted (appended). */
 async function featheredRangeMask(page: Page) {
   await page.evaluate(() => {
-    const mask = { enabled: true, drawn: [], blue: [0.9, 1.4, 2.3, 2.8], feather: 60, edgeAware: true };
+    const blue = { kind: 'blue', range: [0.9, 1.4, 2.3, 2.8], op: 'intersection', invert: false, opacity: 1 };
+    const mask = { enabled: true, parts: [blue], feather: 60, edgeAware: true };
     const module = {
       label: null,
       enabled: true,

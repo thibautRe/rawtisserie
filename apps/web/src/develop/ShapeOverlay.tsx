@@ -10,9 +10,8 @@ import {
   addSpot,
   flattenPath,
   fromSensor,
-  isRasterShape,
   maskOf,
-  removeMaskShape,
+  removeMaskPart,
   removeSpot,
   shapeCenter,
   shapeOutline,
@@ -52,9 +51,10 @@ function target(ui: ShapeUi): Target {
   if (ui.target === 'mask') {
     return {
       noun: 'mask shape',
-      items: (p) => (maskOf(p, ui.instance)?.drawn ?? []).map((d) => ({ shape: d.shape })),
+      // Every part, so that indices are the parts': those without a shape draw nothing.
+      items: (p) => (maskOf(p, ui.instance)?.parts ?? []).map((d) => ({ shape: d.kind === 'shape' ? d.shape : '' })),
       add: (p, shape) => addMaskShape(p, ui.kind, ui.instance, shape, ui.maskOp)[0],
-      remove: (p, i) => removeMaskShape(p, ui.kind, ui.instance, i),
+      remove: (p, i) => removeMaskPart(p, ui.kind, ui.instance, i),
       setSource: (p) => p,
     };
   }
@@ -679,8 +679,8 @@ export function ShapeOverlay(props: Props) {
 
   const drawItem = (item: Item, index: number) => {
     const shape = params.shapes?.[item.shape];
-    // Raster shapes (other instances' masks) have no outline.
-    if (!shape || isRasterShape(shape)) return null;
+    // Parts that aren't shapes (ranges, other instances' masks) have no outline.
+    if (!shape) return null;
     const isSelected = index === selected;
     const color = isSelected ? ORANGE : 'white';
     const o = shapeOutline(shape, sensor);

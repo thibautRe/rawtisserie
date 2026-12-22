@@ -9,23 +9,22 @@ import {
   REC2020_FROM_REC709,
   REC709_FROM_REC2020,
   type SensorMapping,
-  type ShapeOp,
+  type MaskOp,
   type SpotMode,
   fromSensor,
 } from '@rawtisserie/pipeline';
-import type { RangeKey } from './masks.ts';
 import type { MaskView } from './protocol.ts';
 
 /** `select` edits existing shapes; the others also add one with each click, drag or stroke. */
 export type ShapeTool = 'select' | 'circle' | 'ellipse' | 'gradient' | 'path' | 'brush';
 
 /**
- * Picking from the image (`PickOverlay`): one of a mask's ranges, from what instance `id`
+ * Picking from the image (`PickOverlay`): a mask's range part `index`, from what instance `id`
  * reads there, the light colour calibration instance `id` adapts from, from an area
  * that should be neutral, or a hue of colour primaries instance `id`'s own.
  */
 export type PickTool =
-  | { kind: 'maskRange'; id: string; key: RangeKey }
+  | { kind: 'maskRange'; id: string; index: number }
   | { kind: 'neutral'; id: string }
   | { kind: 'controlColor'; id: string };
 
@@ -44,11 +43,11 @@ export interface ShapeUi {
   /** How new spots fill their shape. */
   mode: SpotMode;
   /** How new mask shapes combine with the others. */
-  maskOp: ShapeOp;
+  maskOp: MaskOp;
   /** Brush radius in CSS pixels on screen, and the solid share of it (0 … 1). */
   brushSize: number;
   brushHardness: number;
-  /** Index of the selected spot or mask shape. */
+  /** Index of the selected spot or mask part. */
   selected: number | null;
   /** The instance whose mask is shown over the image, and what of it. */
   maskOverlay: ({ id: string } & MaskView) | null;

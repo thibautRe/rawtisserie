@@ -328,7 +328,9 @@ test('a mask shown and the shapes edited are on the compared image too', async (
       .locator('[data-part="control"]');
   // Exposure's mask (its settings open with it), by luminance: shown in yellow.
   await control('Exposure mask').click();
-  await control('Select by luminance').click();
+  await page.getByRole('button', { name: 'Add a part' }).first().click();
+  await page.getByRole('menuitem', { name: 'Luminance', exact: true }).click();
+
   await page.getByRole('button', { name: 'Show the mask', exact: true }).click();
   await page.waitForTimeout(1500);
 

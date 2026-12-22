@@ -3,17 +3,15 @@
  * and their tracks. A range `[a, b, c, d]` is 0 below `a`, rises to 1 at `b`, stays 1
  * up to `c` and falls to 0 at `d` (`ops/mask.rs`).
  */
-import type { Mask, MaskRange } from '@rawtisserie/pipeline';
+import type { Mask, MaskPart, MaskRange, RangeKind, Shape } from '@rawtisserie/pipeline';
 
-export type RangeKey = 'luminance' | 'saturation' | 'hue' | 'red' | 'green' | 'blue';
+export type RangeKey = RangeKind;
 
-/** In the order of the editor's tabs. */
+/** In the order of the editor's Add menu. */
 export const RANGE_KEYS: readonly RangeKey[] = ['luminance', 'saturation', 'hue', 'red', 'green', 'blue'];
 
 export interface RangeConfig {
   label: string;
-  /** On its tab. */
-  tab: string;
   /** What the track shows, unless the range goes past it. */
   min: number;
   max: number;
@@ -73,7 +71,6 @@ const HUE_TRACK = gradient(
 
 const RANGES_LUMINANCE: RangeConfig = {
   label: 'Luminance',
-  tab: 'Luminance',
   min: -12,
   max: 6,
   // The pipeline's luminance tables span 2⁻²⁴ … 2¹⁶.
@@ -98,7 +95,6 @@ export const RANGES: Record<RangeKey, RangeConfig> = {
   luminance: RANGES_LUMINANCE,
   saturation: {
     label: 'Saturation',
-    tab: 'Saturation',
     min: 0,
     max: 2,
     hardMin: 0,
@@ -117,7 +113,6 @@ export const RANGES: Record<RangeKey, RangeConfig> = {
   },
   hue: {
     label: 'Hue',
-    tab: 'Hue',
     min: 0,
     max: 360,
     hardMin: 0,
@@ -139,7 +134,6 @@ function channel(name: string, color: string): RangeConfig {
   return {
     ...RANGES_LUMINANCE,
     label: name,
-    tab: name[0]!,
     track: (min, max) =>
       gradient(min, max, [
         [min, '#000'],
@@ -152,14 +146,12 @@ function channel(name: string, color: string): RangeConfig {
 }
 
 /**
- * The depth range (roadmap 4.23, `Mask.depth`): how far from the camera, from the photo's
- * depth map, 0 nearest … 1 farthest. Not one of the parametric tabs: it's measured on
- * the photo, not on the module's input. Its track shows depth in the colours the depth
- * view paints (`depth::COLORS`).
+ * The depth range (roadmap 4.23, a mask's depth part): how far from the camera, from the
+ * photo's depth map, 0 nearest … 1 farthest. Measured on the photo, not on the module's
+ * input. Its track shows depth in the colours the depth view paints (`depth::COLORS`).
  */
 export const DEPTH_RANGE: RangeConfig = {
   label: 'Depth',
-  tab: 'Depth',
   min: 0,
   max: 1,
   hardMin: 0,
@@ -379,35 +371,62 @@ export function pickedRange(key: RangeKey, values: Float32Array, current: MaskRa
   return { range: range.map((v) => round(Math.min(c.hardMax, Math.max(c.hardMin, v)), c.step)) as MaskRange };
 }
 
+/** The slider of a range or depth part. */
+export const rangeConfig = (kind: RangeKey | 'depth'): RangeConfig => (kind === 'depth' ? DEPTH_RANGE : RANGES[kind]);
+
 /** Whether a mask does anything (Rust's `Mask::is_identity`, negated): switched off, it doesn't. */
 export function maskIsActive(mask: Mask | undefined): boolean {
   return (
-    !!mask &&
-    mask.enabled &&
-    (mask.drawn.length > 0 ||
-      RANGE_KEYS.some((k) => mask[k]) ||
-      mask.invert ||
-      mask.opacity < 1 ||
-      mask.blend !== 'normal')
+    !!mask && mask.enabled && (mask.parts.length > 0 || mask.invert || mask.opacity < 1 || mask.blend !== 'normal')
   );
+}
+
+const SHAPE_NAMES: Record<Shape['type'], string> = {
+  ellipse: 'Ellipse',
+  gradient: 'Gradient',
+  path: 'Path',
+  brush: 'Brush',
+};
+
+/**
+ * A part's name in the list: its shape's type, its range, or the module whose mask it
+ * reads (`sourceTitle`, undefined when that module isn't before this one any more).
+ */
+export function partName(
+  part: MaskPart,
+  shapes: Readonly<Record<string, Shape>> | undefined,
+  sourceTitle: (id: string) => string | undefined,
+): string {
+  switch (part.kind) {
+    case 'shape': {
+      const shape = shapes?.[part.shape];
+      return shape ? SHAPE_NAMES[shape.type] : 'Shape';
+    }
+    case 'raster':
+      return `Mask of ${sourceTitle(part.source) ?? 'a missing module'}`;
+    default:
+      return rangeConfig(part.kind).label;
+  }
 }
 
 /**
  * What a mask does, in a few words (`2 shapes · luminance · 60 %`), for where it's
- * folded or listed: its shapes, ranges, inversion, opacity, and the blend mode or whether
- * it masks the module's source.
+ * folded or listed: its parts, inversion, opacity, and the blend mode or whether it
+ * masks the module's source.
  */
 export function maskSummary(mask: Mask): string {
-  const n = mask.drawn.length;
-  const parts = [
+  const n = mask.parts.filter((p) => p.kind === 'shape').length;
+  const named = new Set(mask.parts.flatMap((p) => (p.kind === 'shape' ? [] : [p.kind])));
+  const words = [
     n ? `${n} shape${n === 1 ? '' : 's'}` : null,
-    mask.depth ? 'depth' : null,
-    ...RANGE_KEYS.filter((k) => mask[k]).map((k) => RANGES[k].label.toLowerCase()),
+    named.has('raster') ? 'mask' : null,
+    named.has('depth') ? 'depth' : null,
+    ...RANGE_KEYS.filter((k) => named.has(k)).map((k) => RANGES[k].label.toLowerCase()),
     mask.invert ? 'inverted' : null,
     mask.opacity < 1 ? `${Math.round(mask.opacity * 100)} %` : null,
     mask.source ? 'source' : null,
     !mask.source && mask.blend !== 'normal' ? mask.blend.replace(/[A-Z]/g, (c) => ` ${c.toLowerCase()}`) : null,
   ].filter(Boolean);
   // Whether it's on is the fold's switch.
-  return parts.join(' · ') || 'everywhere';
+  return words.join(' · ') || 'everywhere';
 }

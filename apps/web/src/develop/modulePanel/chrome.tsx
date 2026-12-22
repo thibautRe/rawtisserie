@@ -3,7 +3,6 @@ import { SpeedInstanceContext } from '../speedKeys.ts';
 import {
   type ToneRange,
   type EditParams,
-  type MaskRange,
   type EqualizerCurve,
   type ModuleKind,
   addInstance,
@@ -20,7 +19,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import { memo, useId } from 'react';
-import { type RangeKey } from '../masks.ts';
 import { type BalancePage, type CalibrationPage, type MixerView, SPOTLIGHT_VIEWS } from '../panelCatalog.ts';
 import type { ToneChannel } from './toneCurve.tsx';
 
@@ -382,8 +380,6 @@ export interface InstanceView {
   angles: Record<string, number>;
   /** The mask editor is open (when the instance has a mask): folded until opened, or a mask is added. */
   maskOpen: boolean;
-  /** Mask ranges as they were when switched off, to bring back when switched on. */
-  maskRanges: Partial<Record<RangeKey | 'depth', MaskRange>>;
   /**
    * Folded or unfolded by hand; null: as by default (folded when off and unchanged, or
    * a kind whose settings rarely matter, as Lens correction).
@@ -406,7 +402,6 @@ export const DEFAULT_VIEW: InstanceView = {
   balanceColor: 'saturation',
   angles: {},
   maskOpen: false,
-  maskRanges: {},
   folded: null,
 };
 

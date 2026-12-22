@@ -324,7 +324,9 @@ test('the modes over the image are one at a time, each left keeping what it did'
   await cropBar.waitFor({ state: 'detached' });
   await clearOfImage('[data-mode-bar="draw"]');
   await shot('mode-bar-draw');
-  // Picking a range: the tool is left; a tool again: picking stops.
+  // Picking a range (a luminance part, added): the tool is left; a tool again: picking stops.
+  await page.getByRole('button', { name: 'Add a part' }).first().click();
+  await page.getByRole('menuitem', { name: 'Luminance', exact: true }).click();
   await page.getByRole('button', { name: 'Pick the luminance from the image' }).click();
   await pickBar.waitFor();
   await drawBar.waitFor({ state: 'detached' });
@@ -365,9 +367,9 @@ test('a look at the before image (\\ held) keeps the path being drawn', async ()
   await bar().waitFor({ state: 'detached' });
 });
 
-test('a mask shape’s settings are in its row’s menu; another module’s mask is a tool beside the brush', async () => {
+test('a mask shape’s settings are in its row’s menu; the Add menu is beside the brush', async () => {
   const before = await entries();
-  await page.getByRole('button', { name: 'Settings of mask shape 1' }).click();
+  await page.getByRole('button', { name: 'Settings of part 1' }).click();
   const content = page.locator('[data-scope="popover"][data-part="content"]');
   const feather = content.getByRole('slider', { name: 'Feather' });
   await feather.focus();
@@ -379,9 +381,11 @@ test('a mask shape’s settings are in its row’s menu; another module’s mask
   await page.keyboard.press('Escape');
   await content.waitFor({ state: 'hidden' });
 
-  // Right after the brush, in the same group; nothing before exposure has a mask to use.
+  // Right after the brush, in the same group: ranges, and other modules' masks (nothing
+  // before exposure has one to use).
   const tools = page.getByRole('button', { name: 'Brush: paint a stroke' }).first().locator('xpath=..');
-  await tools.getByRole('button', { name: 'Mask of another module' }).click();
+  await tools.getByRole('button', { name: 'Add a part' }).click();
+  await page.getByRole('menuitem', { name: 'Luminance', exact: true }).waitFor();
   await page.getByRole('menuitem', { name: 'No module before this one' }).waitFor();
   await page.waitForTimeout(300);
   await shot('mask-of-another-module');

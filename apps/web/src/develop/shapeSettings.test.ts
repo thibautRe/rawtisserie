@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { BrushShape, GradientShape, RasterShape } from '@rawtisserie/pipeline';
+import type { BrushShape, GradientShape } from '@rawtisserie/pipeline';
 import { shapeSettings, withShapeSettings } from './shapeSettings.ts';
 
 const brush: BrushShape = {
@@ -31,8 +31,5 @@ test('feather is set on the shapes that have one, opacity on all', () => {
     feather: 0.2,
     opacity: 0.5,
   });
-  const raster: RasterShape = { type: 'raster', source: 'a', invert: false, opacity: 1 };
-  assert.deepEqual(shapeSettings(raster), { opacity: 1 });
-  assert.deepEqual(withShapeSettings(raster, { feather: 0.2 }), raster);
   assert.equal(shapeSettings(undefined), null);
 });

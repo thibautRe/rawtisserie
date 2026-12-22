@@ -140,7 +140,7 @@ test('nothing falls back because the GPU failed', () => {
 
 test('masks run on the GPU: each range, every blend mode, on each kind', () => {
   const masks = outcomes.filter((o) => o.name.startsWith('mask: ') && !derived(o.name));
-  assert.equal(masks.length, 31);
+  assert.equal(masks.length, 33);
   for (const o of masks) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 
@@ -157,7 +157,7 @@ test('creative LUTs run on the GPU', () => {
 
 test('overlays that read an instance\u2019s input are painted on the GPU', () => {
   const overlays = outcomes.filter((o) => o.name.startsWith('overlay: ') && !derived(o.name));
-  assert.equal(overlays.length, 22);
+  assert.equal(overlays.length, 23);
   for (const o of overlays) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
 

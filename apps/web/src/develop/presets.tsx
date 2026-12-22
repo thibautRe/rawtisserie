@@ -488,7 +488,8 @@ export function SavePresetDialog({
       <NameField value={name} onChange={setName} taken={taken} />
       {mask && (
         <CheckItem checked={withMask} onChange={setWithMask}>
-          Include the mask{mask.drawn.length ? ' (its shapes stay where they are on the sensor)' : ''}
+          Include the mask
+          {mask.parts.some((p) => p.kind === 'shape') ? ' (its shapes stay where they are on the sensor)' : ''}
         </CheckItem>
       )}
       {AUTO_TUNE_KINDS.includes(kind) && (

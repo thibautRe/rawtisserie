@@ -124,7 +124,6 @@ export const SHAPE_LABELS: Record<ShapeType, string> = {
   gradient: 'gradient',
   path: 'path',
   brush: 'brush',
-  raster: 'mask',
 };
 
 export const INTERPOLATION_LABELS: Record<LutInterpolation, string> = {

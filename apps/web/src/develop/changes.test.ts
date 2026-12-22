@@ -25,7 +25,7 @@ test('mask changes are labelled', () => {
   const ranged = updateMask(empty, 'exposure', 'exposure-2', { opacity: 0.5 });
   assert.equal(describeChange(empty, ranged).label, 'Exposure 2: mask opacity 0.5');
   const [drawn] = addMaskShape(ranged, 'exposure', 'exposure-2', circle);
-  assert.equal(describeChange(ranged, drawn).label, 'Exposure 2: mask shapes');
+  assert.equal(describeChange(ranged, drawn).label, 'Exposure 2: mask parts');
   const moved = updateShape(drawn, 's1', { ...circle, center: [0.4, 0.5] });
   assert.deepEqual(describeChange(drawn, moved), {
     label: 'Exposure 2: mask shape edited',

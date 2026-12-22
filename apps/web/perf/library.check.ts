@@ -2283,7 +2283,10 @@ test(
       return thirds();
     };
 
-    // The photo's depth, shown: cream near (the left), dark blue far (the right).
+    // A depth part (the nearest quarter at first); the photo's depth, shown: cream near
+    // (the left), dark blue far (the right).
+    await page.getByRole('button', { name: 'Add a part' }).first().click();
+    await page.getByRole('menuitem', { name: 'Depth', exact: true }).click();
     await page.getByRole('button', { name: 'Show the image’s depth' }).click();
     const sum = (rgb: number[]) => rgb[0]! + rgb[1]! + rgb[2]!;
     // Bluer: blue's share of the pixel.
@@ -2294,8 +2297,7 @@ test(
     assert.ok(blueness(shown.right) > blueness(shown.left), said);
     await page.getByRole('button', { name: 'Show the image’s depth' }).click();
 
-    // A range (the nearest quarter at first), shown where it applies: yellow on the left only.
-    await control('Select by depth').click();
+    // The range shown where it applies: yellow on the left only.
     await page.getByRole('button', { name: 'Show where the depth range applies' }).click();
     const yellow = (rgb: number[]) => (rgb[0]! + rgb[1]!) / 2 - rgb[2]!;
     const applies = await settled(({ left, right }) => yellow(left) > yellow(right) + 40);
@@ -2305,8 +2307,9 @@ test(
     );
     // Saved in the history; the map asked for once.
     const saved = () => JSON.stringify(sent.filter((r) => r.path === '/api/versions/v1/history').map((r) => r.body));
-    for (let i = 0; i < 100 && !saved().includes('"depth":[0,0,0.25,0.4]'); i++) await page.waitForTimeout(100);
-    assert.ok(saved().includes('"depth":[0,0,0.25,0.4]'), saved());
+    const depthPart = '"kind":"depth","range":[0,0,0.25,0.4]';
+    for (let i = 0; i < 100 && !saved().includes(depthPart); i++) await page.waitForTimeout(100);
+    assert.ok(saved().includes(depthPart), saved());
     assert.deepEqual([...new Set(asked)], ['/api/versions/v1/depth']);
     assert.equal(asked.length, 1);
     assert.equal(await page.getByText('Estimating the photo’s depth').count(), 0);
@@ -2331,7 +2334,8 @@ test('a depth map that failed is asked for again with Retry (4.23)', { skip: !ex
       .first()
       .locator('[data-part="control"]');
   await control('Exposure mask').click();
-  await control('Select by depth').click();
+  await page.getByRole('button', { name: 'Add a part' }).first().click();
+  await page.getByRole('menuitem', { name: 'Depth', exact: true }).click();
   const note = page.getByText('Cannot estimate depth');
   await note.waitFor();
   assert.equal(asked, 1);

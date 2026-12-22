@@ -52,16 +52,10 @@ interface Added {
   mask?: Record<string, unknown>;
 }
 
-/** A mask with nothing set: no shape, no range, no feather. */
+/** A mask with nothing set: no part, no feather. */
 const mask = {
   enabled: true,
-  drawn: [],
-  luminance: null,
-  saturation: null,
-  hue: null,
-  red: null,
-  green: null,
-  blue: null,
+  parts: [],
   feather: 0,
   edgeAware: true,
   invert: false,
@@ -70,6 +64,9 @@ const mask = {
   blendFulcrum: 0,
   source: false,
 };
+
+/** A range part, intersected. */
+const range = (kind: string, r: number[]) => ({ kind, range: r, op: 'intersection', invert: false, opacity: 1 });
 
 /** The cases: each a module instance (or two) added to the default recipe. */
 function cases(): {
@@ -135,7 +132,7 @@ function cases(): {
         {
           kind: 'colorBalance',
           params: { brilliance: [-0.5, 0, 0] },
-          mask: { blue: [-2, -1, 3, 4], feather: 60 },
+          mask: { parts: [range('blue', [-2, -1, 3, 4])], feather: 60 },
         },
       ],
       swiftshaderLevels: 1,
@@ -148,9 +145,13 @@ function cases(): {
         {
           kind: 'colorBalance',
           params: { vibrance: 0.5 },
-          mask: { luminance: [-4, -2, 1, 3], feather: 20, edgeAware: false, invert: true },
+          mask: { parts: [range('luminance', [-4, -2, 1, 3])], feather: 20, edgeAware: false, invert: true },
         },
-        { kind: 'colorBalance', params: { chroma: [0.3, 0, 0] }, mask: { red: [-3, -1, 2, 4], feather: 30 } },
+        {
+          kind: 'colorBalance',
+          params: { chroma: [0.3, 0, 0] },
+          mask: { parts: [range('red', [-3, -1, 2, 4])], feather: 30 },
+        },
       ],
       region: true,
       swiftshaderLevels: 1,
