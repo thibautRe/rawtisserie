@@ -2286,6 +2286,10 @@ test(
     // A depth part (the nearest quarter at first); the photo's depth, shown: cream near
     // (the left), dark blue far (the right).
     await page.getByRole('button', { name: 'Add a part' }).first().click();
+    if (process.env.UI_SHOTS) {
+      await page.getByRole('menuitem', { name: /^Depth/ }).waitFor();
+      await page.screenshot({ path: `${process.env.UI_SHOTS}/mask-add-menu.png` });
+    }
     await page.getByRole('menuitem', { name: /^Depth/ }).click();
     await page.getByRole('button', { name: 'Show the image’s depth' }).click();
     const sum = (rgb: number[]) => rgb[0]! + rgb[1]! + rgb[2]!;

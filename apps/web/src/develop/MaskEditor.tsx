@@ -735,7 +735,14 @@ export function MaskEditor({
                       <Menu.Item value="depth" title={`${DEPTH_RANGE.hint} (estimated by a neural network)`}>
                         <Mountain />
                         <Box flex="1">Depth</Box>
-                        <Badge size="xs" variant="subtle" colorPalette="purple">
+                        <Badge
+                          size="xs"
+                          variant="outline"
+                          colorPalette="gray"
+                          color="fg.subtle"
+                          fontFamily="label"
+                          letterSpacing="wider"
+                        >
                           AI
                         </Badge>
                       </Menu.Item>
