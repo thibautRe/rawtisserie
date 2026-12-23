@@ -241,7 +241,8 @@ It wasn't that card: every browser on Windows did it on WARP, Direct3D 11 in sof
 (`gpu-windows.yml`). ANGLE's HLSL was a faithful translation, so it's most likely
 Direct3D's compiler (fxc): with matrices handed to functions as `vec3[3]`,
 `mulv(a, mulv(b, v))` came out wrong, each `mulv` alone right. Matrices are `mat3` now, and
-no function of the point pass takes an array: keep it so.
+no function of the point pass takes an array: keep it so. The mask's saturation values were
+wrong there too, their stops read at a computed index (`v_stops[i + 1]`).
 
 To find such a fault: `node scripts/gpu-diagnosis.ts out.html` (in `apps/web`) makes one HTML file to
 open on that computer, from disk. It runs the app's own GPU code against the CPU's bytes,

@@ -1568,11 +1568,12 @@ vec3 v_values(vec3 c) {
   float s = sqrt(du * du + dv * dv);
   if (v_part == 1) {
     s = clamp(s, 0.0, 2.0);
-    int i = s < v_stops.y ? 0 : 1;
-    float a = v_stops[i];
-    float b = v_stops[i + 1];
-    vec3 ca = v_stopColors[i];
-    vec3 cb = v_stopColors[i + 1];
+    // Not indexed by a computed number: Direct3D's compiler reads the wrong stop.
+    bool low = s < v_stops.y;
+    float a = low ? v_stops.x : v_stops.y;
+    float b = low ? v_stops.y : v_stops.z;
+    vec3 ca = low ? v_stopColors[0] : v_stopColors[1];
+    vec3 cb = low ? v_stopColors[1] : v_stopColors[2];
     float t = (s - a) / (b - a);
     return floor(ca + (cb - ca) * t + 0.5);
   }
