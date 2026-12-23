@@ -514,6 +514,37 @@ test('the status bar chooses P3 or sRGB; P3 is disabled where it is not availabl
   }
 });
 
+test('the render time’s panel switches the GPU off and on, kept on the device', async () => {
+  const p = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  try {
+    p.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
+    await p.route('**/api/**', (route) => route.fulfill({ status: 401, json: { error: 'unauthenticated' } }));
+    const open = async () => {
+      await p.goto(`http://localhost:${PORT}/develop`);
+      await p.locator('input[type="file"]').setInputFiles(raw);
+    };
+    const engine = (name: string) => p.locator(`button${name}`).waitFor({ timeout: 120_000 });
+    await open();
+    await engine('[data-engine="gpu"]');
+    await p.locator('button[data-engine]').click();
+    const gpuSwitch = p.getByRole('checkbox', { name: /graphics card/ });
+    assert.equal(await gpuSwitch.isChecked(), true);
+    // Rendered again at once, without the GPU.
+    await p.getByText('Use the graphics card').click();
+    await engine('[data-engine]:not([data-engine="gpu"])');
+    assert.equal(await gpuSwitch.isChecked(), false);
+    assert.match(await p.locator('[data-timings]').innerText(), /gpu switched off/);
+    await open();
+    await engine('[data-engine]:not([data-engine="gpu"])');
+    await p.locator('button[data-engine]').click();
+    await p.getByText('Use the graphics card').click();
+    await engine('[data-engine="gpu"]');
+    if (process.env.UI_SHOTS) await p.screenshot({ path: `${process.env.UI_SHOTS}/gpu-switch.png` });
+  } finally {
+    await p.close();
+  }
+});
+
 /** The mean difference between two screenshots, in levels per channel. */
 function meanDifference(p: Page, x: Buffer, y: Buffer): Promise<number> {
   return p.evaluate(

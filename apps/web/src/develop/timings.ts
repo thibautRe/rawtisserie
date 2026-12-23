@@ -1,3 +1,5 @@
+import { gpuAllowed } from './gpu/allowed.ts';
+
 /**
  * Where a frame's time goes, step by step, in the pipeline worker (roadmap 2.8 step 3:
  * measuring browsers and devices). Steps mark their end; each gets the time since the
@@ -72,6 +74,9 @@ const median = (values: number[]) => {
   return v.length % 2 ? v[v.length >> 1]! : (v[v.length / 2 - 1]! + v[v.length / 2]!) / 2;
 };
 
+/** How the GPU's colours were wrong in the last frames, if they were (`gpu/check.ts`). */
+export const recentGpuFault = () => recent.findLast((f) => f.gpuFault)?.gpuFault ?? null;
+
 /**
  * What to paste into a conversation about this device's speed: the browser, screen and
  * GPU, and over the last frames each step's median and slowest time (ms).
@@ -87,7 +92,8 @@ export function timingsReport(display: string): string {
     `display: ${display}`,
   ];
   if (!frames.length) return [...lines, 'no frames yet'].join('\n');
-  const fault = frames.findLast((f) => f.gpuFault)?.gpuFault;
+  if (!gpuAllowed()) lines.push('gpu switched off');
+  const fault = recentGpuFault();
   if (fault) lines.push(`gpu off, wrong colours: ${fault}`);
   const engines = new Map<string, number>();
   const sizes = new Map<string, number>();

@@ -1,6 +1,18 @@
-import { Box, Button, HStack, IconButton, Menu, Popover, Portal, Separator, Stack, Text } from '@chakra-ui/react';
-import type { Engine } from './gpu/allowed.ts';
-import { copyText, timingsReport } from './timings.ts';
+import {
+  Box,
+  Button,
+  HStack,
+  IconButton,
+  Menu,
+  Popover,
+  Portal,
+  Separator,
+  Stack,
+  Switch,
+  Text,
+} from '@chakra-ui/react';
+import { type Engine, setGpuAllowed, useGpuAllowed } from './gpu/allowed.ts';
+import { copyText, recentGpuFault, timingsReport } from './timings.ts';
 import { ChevronDown, Eye, Focus, Frame, Monitor, Pipette, SunMoon, Zap, ZoomIn } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { FIGURE_SPACE, SampleValues } from './PinnedSamples.tsx';
@@ -89,11 +101,13 @@ interface Props {
 
 /**
  * Where the last frames' time went (`timingsReport`): opened from the render time, for
- * measuring a browser or a device, and copied to be sent.
+ * measuring a browser or a device, and copied to be sent. And whether the GPU is used.
  */
 function TimingsPanel({ engine }: { engine: Engine | null }) {
   const space = useDisplaySpace();
   const [copied, setCopied] = useState<string | null>(null);
+  const gpuOn = useGpuAllowed();
+  const fault = recentGpuFault();
   const report = timingsReport(DISPLAY_SPACE_NAMES[space]);
   return (
     <Stack gap="2">
@@ -105,6 +119,24 @@ function TimingsPanel({ engine }: { engine: Engine | null }) {
           </Text>
         </Text>
       )}
+      <Stack gap="1">
+        <Switch.Root
+          size="xs"
+          colorPalette="orange"
+          alignSelf="start"
+          checked={gpuOn}
+          onCheckedChange={(d) => setGpuAllowed(d.checked)}
+        >
+          <Switch.HiddenInput />
+          <Switch.Control />
+          <Switch.Label>Use the graphics card (GPU)</Switch.Label>
+        </Switch.Root>
+        <Text textStyle="xs" color="fg.muted">
+          {gpuOn && fault
+            ? 'Its colours were wrong on this device, so colours and tones are rendered on the processor.'
+            : 'Faster. Switch it off if the image looks wrong. Kept on this device.'}
+        </Text>
+      </Stack>
       <Text textStyle="xs" color="fg.muted">
         Where the last frames' time went, in ms: each step's median and slowest.
       </Text>

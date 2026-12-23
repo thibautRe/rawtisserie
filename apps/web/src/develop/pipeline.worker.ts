@@ -63,6 +63,15 @@ const gpu = self.name === 'export' ? null : GpuPointPass.create();
 const liveGpu = () => (gpu?.usable ? gpu : null);
 /** How its colours were wrong, once it's off for that. */
 const gpuFault = () => gpu?.fault ?? null;
+/** Whether the page lets the GPU be used (`gpu/allowed.ts`), as of its last render or export. */
+let gpuOn = true;
+
+/** Follows the page's GPU switch. Switched off, what the GPU made in the caches goes too. */
+function followGpuSwitch(dev: Developer, on: boolean) {
+  if (on === gpuOn) return;
+  gpuOn = on;
+  if (!on) dev.releaseCache();
+}
 /**
  * The spatial stages on the GPU (WebGPU compute, roadmap 2.8), tried before the pool:
  * diffuse steps, and the contrast equalizer's and glows' (`equalizer`, `glow`: null if
@@ -498,14 +507,15 @@ function pumpDenoise(): DenoiseStatus | null {
     }
   }
   const paused = denoise.pausedUntil - performance.now();
-  if (status.state === 'pending' && denoisePool && (denoisePool.gpuWorks || !denoisePool.gpu))
-    status = { ...status, device: denoisePool.gpuWorks ? 'gpu' : 'cpu' };
+  const onGpu = gpuOn && !!denoisePool?.gpu;
+  if (status.state === 'pending' && denoisePool && (denoisePool.gpuWorks || !onGpu))
+    status = { ...status, device: onGpu ? 'gpu' : 'cpu' };
   const work = status.state === 'pending' && !waiting;
   if (work && denoisePool && paused > 0) scheduleDenoise(paused);
   else if (work && denoisePool) {
     const pool = denoisePool;
     /** Hands out the next tile, false when there's none. */
-    const handOut = (onGpu: boolean) => {
+    const handOut = (gpu: boolean) => {
       const tile = dev.nextDenoiseTile(json, denoise.focus[0], denoise.focus[1]);
       if (!tile) return false;
       const bytes = denoise.models.get(tile.model);
@@ -513,7 +523,6 @@ function pumpDenoise(): DenoiseStatus | null {
         tile.free();
         return false;
       }
-      const gpu = onGpu;
       const generation = denoise.generation;
       if (gpu) denoise.gpuInFlight++;
       else denoise.inFlight++;
@@ -526,7 +535,7 @@ function pumpDenoise(): DenoiseStatus | null {
       return true;
     };
     // The GPU takes them all, one at a time; the CPU's workers without it.
-    if (pool.gpu) while (denoise.gpuInFlight < 1 && handOut(true));
+    if (onGpu) while (denoise.gpuInFlight < 1 && handOut(true));
     else {
       const active = activeDenoise(params);
       const limit = active ? denoiseWorkers(denoiseModelId(active.params.model)) : 1;
@@ -835,6 +844,7 @@ async function handle(msg: WorkerRequest) {
     else if (msg.type !== 'fitPerspective') prepareLuts(developer, needs);
     if (msg.type !== 'fitPerspective') prepareExposures(developer, needs);
     const params = JSON.stringify(msg.params);
+    if (msg.type === 'render' || msg.type === 'export') followGpuSwitch(developer, msg.gpu);
     if (msg.type === 'render') {
       developer.setDisplay(msg.display);
       const isDraft = msg.fullWidth !== msg.maxWidth || msg.fullHeight !== msg.maxHeight;

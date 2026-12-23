@@ -228,7 +228,7 @@ per chain shape. It reads the frame back (synchronously) into the `ImageBitmap` 
 gets as before, so scopes, overlays and the picker are unchanged. Chains not
 covered (`GpuPass::new`'s refusal, or `gpu::refusal` before compiling anything), no
 WebGL 2, a lost context or any error go to the pool as before. `localStorage.gpu = 'off'`
-turns it off; renders say which engine drew them (`Frame.engine`).
+(the switch in the render time's panel) turns it off; renders say which engine drew them (`Frame.engine`).
 
 Wrong colours turn it off too: a driver can compile the shaders to something else without
 any error (reported 2026-12-23: photos pink on an AMD R9 200, Direct3D 11, Firefox 162;

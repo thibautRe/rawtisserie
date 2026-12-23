@@ -510,6 +510,7 @@ export class LocalRenderBackend implements RenderBackend {
       params,
       options,
       metadata,
+      gpu: gpuAllowed(),
     });
     const type = EXPORT_FORMATS.find((f) => f.value === options.format)?.mimeType ?? 'application/octet-stream';
     return new Blob([r.file], { type });

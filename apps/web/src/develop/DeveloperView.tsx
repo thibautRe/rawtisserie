@@ -129,6 +129,7 @@ import { useZoom } from './useZoom.ts';
 import { ImportNotice } from './ImportNotice.tsx';
 import { ZEN_HIDE, ZenButton, useZen } from './zen.tsx';
 import { useDisplaySpace } from './displaySpace.ts';
+import { useGpuAllowed } from './gpu/allowed.ts';
 import { drawBitmap } from './presentCanvas.ts';
 import { commandLabel } from '../lib/keys.ts';
 import { Toolbar } from './DeveloperToolbar.tsx';
@@ -726,6 +727,8 @@ export function DeveloperView({
   );
   // Its renders are for this space: chosen in the status bar, or the screen moved to.
   const displaySpace = useDisplaySpace();
+  // Switched on or off in the render time's panel: rendered again either way.
+  const gpuOn = useGpuAllowed();
   const job = useMemo(() => {
     const inset = 2 * (margin + frameWidth);
     const width = Math.min(MAX_PREVIEW, Math.floor((pane.width - inset) * dpr));
@@ -743,9 +746,10 @@ export function DeveloperView({
       toneRange: comparing || framing ? null : rangeOverlay,
     };
     return { params: fitEffective, width, height, scale, overlays, scope: scopeRequest };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `depthReady`, `displaySpace`: render again once denoised, high-res or with depth, or for another space.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `depthReady`, `displaySpace`, `gpuOn`: render again once denoised, high-res or with depth, for another space, or with or without the GPU.
   }, [
     displaySpace,
+    gpuOn,
     denoisedRenders,
     fastShown,
     depthReady,
@@ -831,7 +835,7 @@ export function DeveloperView({
         },
         compare: true,
       },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `depthReady`, `displaySpace`: render again once denoised, high-res or with depth, or for another space.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `depthReady`, `displaySpace`, `gpuOn`: render again once denoised, high-res or with depth, for another space, or with or without the GPU.
     [
       compareParams,
       job.width,
@@ -843,6 +847,7 @@ export function DeveloperView({
       depthReady,
       comparedOverlays,
       displaySpace,
+      gpuOn,
     ],
   );
   const { frame: compareFrame, pending: comparePending } = useRenderLoop(renderer, compareJob, (f) =>
@@ -889,7 +894,7 @@ export function DeveloperView({
     dpr,
   };
   const layout = zoomLayout.current;
-  /* eslint-disable react-hooks/exhaustive-deps -- by layout's value; `fastShown`, `depthReady`, `displaySpace`: render again once high-res or with depth, or for another space. */
+  /* eslint-disable react-hooks/exhaustive-deps -- by layout's value; `fastShown`, `depthReady`, `displaySpace`, `gpuOn`: render again once high-res or with depth, for another space, or with or without the GPU. */
   const regionJob = useMemo(() => {
     const visible = layout && visibleRegion(layout, zoom);
     if (!zoom || !visible) return null;
@@ -922,6 +927,7 @@ export function DeveloperView({
     fastShown,
     depthReady,
     displaySpace,
+    gpuOn,
   ]);
   /* eslint-enable react-hooks/exhaustive-deps */
   const {
@@ -943,7 +949,7 @@ export function DeveloperView({
       ...comparedOverlays,
     };
     return { params: compareParams, width, height, region, scale: 1, overlays, compare: true };
-  }, [zoom, JSON.stringify(layout), compareParams, dpr, clipping, comparedOverlays, fastShown, displaySpace]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [zoom, JSON.stringify(layout), compareParams, dpr, clipping, comparedOverlays, fastShown, displaySpace, gpuOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const { frame: compareRegionFrame, pending: compareRegionPending } = useRenderLoop(renderer, compareRegionJob, (f) =>
     drawBitmap(compareRegionCanvas.current, f.image, f.space),
   );

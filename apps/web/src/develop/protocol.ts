@@ -63,12 +63,20 @@ export type WorkerRequest =
        * (`presentCanvas.ts`): then made from untagged pixels, which nothing converts.
        */
       untagged: boolean;
-      /** Whether the point operations may run on the GPU (`gpu/allowed.ts`). */
+      /** Whether the GPU may be used (`gpu/allowed.ts`). */
       gpu: boolean;
     }
   /** A small final-quality render (`Developer.renderThumbnail`), apart from the interactive ones' caches. */
   | { type: 'thumbnail'; id: number; params: EditParams; maxWidth: number; maxHeight: number }
-  | { type: 'export'; id: number; params: EditParams; options: ExportOptions; metadata: ExportMetadata }
+  | {
+      type: 'export';
+      id: number;
+      params: EditParams;
+      options: ExportOptions;
+      metadata: ExportMetadata;
+      /** Whether raw denoise may run on the GPU (`gpu/allowed.ts`). */
+      gpu: boolean;
+    }
   | { type: 'autoTuneFilmic'; id: number; params: EditParams; maxWidth: number; maxHeight: number; fit: boolean }
   | {
       type: 'detectIlluminant';
