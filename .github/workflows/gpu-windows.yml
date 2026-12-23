@@ -1,0 +1,77 @@
+name: GPU on Windows
+
+# The point pass's shader through Direct3D 11, which most Windows browsers draw WebGL with
+# and no other check compiles for: the GPU diagnosis (apps/web/perf/gpu/diagnosis) on WARP,
+# Microsoft's software GPU, and the runner's other backends. When the shaders change, and by hand.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - apps/web/src/develop/gpu/**
+      - apps/web/perf/gpu/diagnosis/**
+      - apps/web/scripts/gpu-diagnosis*.ts
+      - .github/workflows/gpu-windows.yml
+
+concurrency:
+  group: gpu-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  page:
+    name: Diagnosis page
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Must match the wasm-bindgen crate version in Cargo.toml.
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: wasm-bindgen@0.2.129
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run build:wasm
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/gpu-diagnosis.ts gpu-diagnosis.html
+        working-directory: apps/web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gpu-diagnosis
+          path: apps/web/gpu-diagnosis.html
+          retention-days: 30
+
+  windows:
+    name: Windows (${{ matrix.on.browser }} ${{ matrix.on.angle }})
+    needs: page
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        on:
+          - { browser: chrome, angle: d3d11-warp }
+          - { browser: msedge, angle: d3d11 }
+          - { browser: firefox, angle: '' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install firefox
+        if: matrix.on.browser == 'firefox'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: gpu-diagnosis
+      - name: Diagnose
+        shell: bash
+        run: node apps/web/scripts/gpu-diagnosis-run.ts gpu-diagnosis.html ${{ matrix.on.browser }} ${{ matrix.on.angle }}

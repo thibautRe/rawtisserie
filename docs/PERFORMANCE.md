@@ -231,11 +231,18 @@ WebGL 2, a lost context or any error go to the pool as before. `localStorage.gpu
 (the switch in the render time's panel) turns it off; renders say which engine drew them (`Frame.engine`).
 
 Wrong colours turn it off too: a driver can compile the shaders to something else without
-any error (reported 2026-12-23: photos pink on an AMD R9 200, Direct3D 11, Firefox 162;
+any error (reported 2026-12-23: photos pink on an AMD GPU through Direct3D 11, Firefox 162, which hides which one: "R9 200 Series, or similar";
 only SwiftShader and Metal had been checked). Before a kind of pass draws a photo's first
 frame, it renders 1024 known pixels, compared with `GpuPass.renderOnCpu` (`gpu/check.ts`).
 What was wrong is in the console and in the report the render time opens, to find the
 cause from.
+
+To find it: `node scripts/gpu-diagnosis.ts out.html` (in `apps/web`) makes one HTML file to
+open on that computer, from disk. It runs the app's own GPU code against the CPU's bytes,
+then, for recipes that come out wrong, the shader with one suspect construct at a time
+written another way (`VARIANTS`: one that cures it names the fault) and the value of each
+statement against SwiftShader's. `gpu-windows.yml` runs it in Windows browsers, on WARP
+(Direct3D 11 in software), when the shaders change; an actual card's driver isn't tested.
 
 `npm run test:perf`, exposure drag, M3 Max on mains (`PERF_GPU=off` for the pool):
 

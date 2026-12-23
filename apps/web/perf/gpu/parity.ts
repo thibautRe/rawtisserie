@@ -84,7 +84,7 @@ function tweak<K extends 'colorCalibration' | 'colorBalance'>(
 }
 
 /** Each part of colour calibration and colour balance the shader mirrors, one at a time. */
-function mixerCases(start: EditParams): Case[] {
+export function mixerCases(start: EditParams): Case[] {
   const cal = (change: (p: Params<'colorCalibration'>) => Partial<Params<'colorCalibration'>>) =>
     tweak(start, 'colorCalibration', change);
   const bal = (change: (p: Params<'colorBalance'>) => Partial<Params<'colorBalance'>>) =>
@@ -543,7 +543,7 @@ function overlayCases(start: EditParams): Case[] {
 }
 
 /** `params` with filmic's contrast a little different (another filmic stage). */
-function nudged(params: EditParams): EditParams {
+export function nudged(params: EditParams): EditParams {
   const modules = params.modules.map((m) =>
     m.kind === 'filmic' ? ({ ...m, params: { ...m.params, contrast: m.params.contrast + 0.01 } } as ModuleInstance) : m,
   );
@@ -588,7 +588,7 @@ function filmicCases(start: EditParams, everything: EditParams): Case[] {
 }
 
 /** Colour primaries and the tone curve, each way they run. */
-function curveCases(start: EditParams, all: EditParams): Case[] {
+export function curveCases(start: EditParams, all: EditParams): Case[] {
   const primaries = (change: (p: Params<'colorPrimaries'>) => Partial<Params<'colorPrimaries'>>) =>
     withModule(start, 'colorPrimaries', change);
   const edited = (p: Params<'colorPrimaries'>) => ({
