@@ -414,9 +414,6 @@ For the same reason, `git clone` on the VPS needs a read-only deploy key; copyin
 GitHub Actions (`.github/workflows/ci.yml`), on every push to `main` and every pull
 request. Five jobs run in parallel:
 
-`gpu-windows.yml` runs apart, when the GPU shaders change: the GPU diagnosis page
-(`docs/PERFORMANCE.md`) in Windows browsers. It publishes nothing, and deploys don't wait for it.
-
 - **Rust:** `cargo nextest run --workspace --cargo-profile ci` (every test binary at once,
   in the `ci` profile: release without LTO), golden-image tests included. The golden RAWs are
   cached by `raws.txt`'s hash; when the golden test fails, its renders and ΔE heatmaps
@@ -440,6 +437,9 @@ request. Five jobs run in parallel:
 - **Deploy configuration:** `docker compose config` on `deploy/compose.yaml`,
   `caddy validate` on the Caddyfile, `shellcheck` on the backup, monitor and deploy
   scripts and a build of their images.
+
+`gpu-windows.yml` runs apart, when the GPU shaders change: the GPU diagnosis page
+(`docs/PERFORMANCE.md`) in Windows browsers. It publishes nothing, and deploys don't wait for it.
 
 Then, on pushes to `main` only and once all five passed, **Publish the image** builds it
 again from the cache and pushes it to GHCR (`latest` and `sha-<commit>`, see
