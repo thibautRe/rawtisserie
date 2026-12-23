@@ -172,3 +172,10 @@ test('filmic runs on the GPU exactly too, and the output without it', () => {
   assert.equal(filmic.length, 9);
   for (const o of filmic) assert.equal(o.refusal, null, `${o.name}: ${o.refusal}`);
 });
+
+test('a GPU that renders wrong colours is left, without showing a frame', async () => {
+  const { rendered, usable, fault } = await page.evaluate((rawUrl) => window.wrongGpu(rawUrl), `/@fs${raw}`);
+  assert.equal(rendered, false);
+  assert.equal(usable, false);
+  assert.match(fault ?? '', /pixels wrong/);
+});

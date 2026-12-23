@@ -8,13 +8,15 @@
  *
  * A render it can't do returns null and the caller renders on the pool: a pass the
  * shaders don't cover yet (`GpuPass.refusal`), no WebGL 2, a lost context. Anything
- * that throws turns it off for good.
+ * that throws turns it off for good, and so do wrong colours: each kind of pass is first
+ * checked against the CPU on a few pixels (`check.ts`).
  */
 import { mark } from '../timings.ts';
 import type { Developer, GpuPass, MaskJob } from '@rawtisserie/pipeline/wasm';
 import type { Description, MaskInputDescription, OverlayDescription, TableRef } from './description.ts';
 import { PRESENT, SAMPLES, STRIPE_ROW, bindPresent, stripeTable, type ClippingParts } from './present.ts';
 import { sampleStep } from '../scopes.ts';
+import { CHECK_HEIGHT, CHECK_PIXELS, CHECK_WIDTH, checkKey, gpuFault } from './check.ts';
 import {
   type BindContext,
   PLANES_UNIT,
@@ -151,6 +153,13 @@ export class GpuPointPass {
   private quad: WebGLBuffer;
   /** Why the last render didn't run on the GPU, for whoever's curious (tests, logs). */
   lastRefusal: string | null = null;
+  /** The passes checked against the CPU for this photo (`checkKey`). */
+  private checked = new Set<string>();
+  private checkImage: WebGLTexture | null = null;
+  /** Whether a pass came out right here: until then, nothing it makes is to be kept. */
+  trusted = false;
+  /** How this GPU's colours were wrong, once they were (it's off from then on). */
+  fault: string | null = null;
 
   /** A GPU pass, or null where WebGL 2 isn't available. */
   static create(): GpuPointPass | null {
@@ -187,6 +196,8 @@ export class GpuPointPass {
       this.maskPlanes = null;
       this.sensor = null;
       this.stripes = null;
+      this.checked.clear();
+      this.checkImage = null;
       this.quad = this.makeQuad();
       this.unusedTables();
       this.lost = false;
@@ -208,7 +219,6 @@ export class GpuPointPass {
     this.setPlanes(new Float32Array(0), [], 1, 1);
   }
 
-  /** Whether it can render at all now. */
   /**
    * Another photo is loaded: what's uploaded is the last one's (its textures stay, to be
    * filled again). Its ids are unique in the worker anyway, as a new developer's are.
@@ -216,8 +226,10 @@ export class GpuPointPass {
   invalidate() {
     if (this.spatial) this.spatial = { ...this.spatial, id: Number.NaN, imageId: Number.NaN };
     if (this.sensor) this.sensor = { ...this.sensor, key: '' };
+    this.checked.clear();
   }
 
+  /** Whether it can render at all now. */
   get usable() {
     return !this.lost && !this.failed;
   }
@@ -244,6 +256,8 @@ export class GpuPointPass {
       const refusal = pass.refusal;
       this.lastRefusal = refusal ?? null;
       if (refusal) return null;
+      const description = describe(pass);
+      if (!this.check(pass, description)) return null;
       const [id, width, height, imageId] = dev.spatialInfo(params, maxWidth, maxHeight, region) as unknown as [
         number,
         number,
@@ -253,7 +267,7 @@ export class GpuPointPass {
       mark('spatial image');
       this.uploadSpatial(dev, params, maxWidth, maxHeight, region, id, imageId, width, height);
       mark('upload');
-      if (!this.paintPass('main', pass, describe(pass), width, height)) return null;
+      if (!this.paintPass('main', pass, description, width, height)) return null;
       const overlay = overlays ? this.paintOverlay(dev, params, overlays, width, height) : 'refused';
       mark('draw');
       const source = overlay === 'painted' ? 'overlay' : 'main';
@@ -286,6 +300,38 @@ export class GpuPointPass {
     } finally {
       pass.free();
     }
+  }
+
+  /**
+   * Whether `pass` gives the CPU's colours here, on a few pixels: checked once per kind of
+   * pass and photo, with the program and tables the frame then uses. If not, this GPU
+   * isn't used any more (`fault`).
+   */
+  private check(pass: GpuPass, d: Description): boolean {
+    const key = checkKey(d);
+    if (this.checked.has(key)) return true;
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0);
+    if (this.checkImage) gl.bindTexture(gl.TEXTURE_2D, this.checkImage);
+    else {
+      this.checkImage = newTexture(gl);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, CHECK_WIDTH, CHECK_HEIGHT, 0, gl.RGB, gl.FLOAT, CHECK_PIXELS);
+    }
+    // Without planes, as `renderOnCpu`: steps that read one leave the pixels alone.
+    if (!this.paintPass('main', pass, d, CHECK_WIDTH, CHECK_HEIGHT, null)) return false;
+    const got = this.readBack('main', CHECK_WIDTH, CHECK_HEIGHT);
+    if (!got) return false;
+    this.fault = gpuFault(d, got, pass.renderOnCpu(CHECK_PIXELS, CHECK_WIDTH));
+    mark('check');
+    if (this.fault) {
+      console.warn('The GPU renders wrong colours: rendering on the CPU from now on.', this.fault);
+      this.lastRefusal = this.fault;
+      this.failed = true;
+      return false;
+    }
+    this.checked.add(key);
+    this.trusted = true;
+    return true;
   }
 
   /**
@@ -403,9 +449,16 @@ export class GpuPointPass {
   }
 
   /** A pass's point operations over the spatial image bound, into `slot`'s target. */
-  private paintPass(slot: Slot, pass: GpuPass, d: Description, width: number, height: number): boolean {
+  private paintPass(
+    slot: Slot,
+    pass: GpuPass,
+    d: Description,
+    width: number,
+    height: number,
+    planes = this.planes,
+  ): boolean {
     const program = this.program(programKey(d), () => fragmentSource(d));
-    return this.paint(slot, pass, program, width, height, (ctx) => bind(ctx, d));
+    return this.paint(slot, pass, program, width, height, (ctx) => bind(ctx, d), planes);
   }
 
   /**

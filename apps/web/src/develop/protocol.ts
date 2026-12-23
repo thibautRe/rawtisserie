@@ -251,6 +251,8 @@ export type WorkerResponse =
       ms: number;
       /** Where `ms` went, step by step (`timings.ts`). */
       timings: Timings | null;
+      /** How the GPU's colours were wrong, if they were: it's off since (`gpu/check.ts`). */
+      gpuFault: string | null;
     }
   | { type: 'thumbnail'; id: number; bitmap: ImageBitmap; ms: number }
   | { type: 'exported'; id: number; file: ArrayBuffer; ms: number }

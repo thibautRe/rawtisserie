@@ -37,6 +37,8 @@ export interface FrameTimings {
   width: number;
   height: number;
   engine: string;
+  /** How the GPU's colours were wrong, if they were (`gpu/check.ts`). */
+  gpuFault: string | null;
   ms: number;
 }
 
@@ -85,6 +87,8 @@ export function timingsReport(display: string): string {
     `display: ${display}`,
   ];
   if (!frames.length) return [...lines, 'no frames yet'].join('\n');
+  const fault = frames.findLast((f) => f.gpuFault)?.gpuFault;
+  if (fault) lines.push(`gpu off, wrong colours: ${fault}`);
   const engines = new Map<string, number>();
   const sizes = new Map<string, number>();
   for (const f of frames) {

@@ -466,7 +466,14 @@ export class LocalRenderBackend implements RenderBackend {
       untagged: presentsWithWebgl(),
       gpu: gpuAllowed(),
     });
-    const timings = r.timings && { steps: r.timings, width: r.width, height: r.height, engine: r.engine, ms: r.ms };
+    const timings = r.timings && {
+      steps: r.timings,
+      width: r.width,
+      height: r.height,
+      engine: r.engine,
+      ms: r.ms,
+      gpuFault: r.gpuFault,
+    };
     // Every frame, also those presented without a React render (drags), but compared ones.
     if (timings && !compare) recordFrame(timings);
     return {

@@ -61,6 +61,8 @@ const livePool = () => (pool?.ready ? pool : null);
  */
 const gpu = self.name === 'export' ? null : GpuPointPass.create();
 const liveGpu = () => (gpu?.usable ? gpu : null);
+/** How its colours were wrong, once it's off for that. */
+const gpuFault = () => gpu?.fault ?? null;
 /**
  * The spatial stages on the GPU (WebGPU compute, roadmap 2.8), tried before the pool:
  * diffuse steps, and the contrast equalizer's and glows' (`equalizer`, `glow`: null if
@@ -158,7 +160,8 @@ function offloadMasks(
   region: Uint32Array | undefined,
 ) {
   const pass = masksOnGpu ? liveGpu() : null;
-  if (!pass) return;
+  // Its masks are kept: none before it's known to render right (the first frame's check).
+  if (!pass?.trusted) return;
   // Each job is one mask; a recipe rarely has more than a few.
   for (let i = 0; i < 16; i++) {
     const job = dev.nextMaskJob(params, maxWidth, maxHeight, region);
@@ -922,6 +925,7 @@ async function handle(msg: WorkerRequest) {
             engine,
             ms: performance.now() - started,
             timings: takeTimings(),
+            gpuFault: gpuFault(),
           },
           scopeBitmap ? [bitmap, scopeBitmap] : [bitmap],
         );

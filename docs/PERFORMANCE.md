@@ -230,6 +230,13 @@ covered (`GpuPass::new`'s refusal, or `gpu::refusal` before compiling anything),
 WebGL 2, a lost context or any error go to the pool as before. `localStorage.gpu = 'off'`
 turns it off; renders say which engine drew them (`Frame.engine`).
 
+Wrong colours turn it off too: a driver can compile the shaders to something else without
+any error (reported 2026-12-23: photos pink on an AMD R9 200, Direct3D 11, Firefox 162;
+only SwiftShader and Metal had been checked). Before a kind of pass draws a photo's first
+frame, it renders 1024 known pixels, compared with `GpuPass.renderOnCpu` (`gpu/check.ts`).
+What was wrong is in the console and in the report the render time opens, to find the
+cause from.
+
 `npm run test:perf`, exposure drag, M3 Max on mains (`PERF_GPU=off` for the pool):
 
 |                     | pool (4 workers) | GPU  |

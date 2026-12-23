@@ -455,7 +455,10 @@ documentation site) are in docs/guide/.
   to the page as an `ImageBitmap`; the scope reads back only its samples. A change to
   clipping's painting changes it there too (`clipping: ` cases in `parity.ts`, which
   read every case's bitmap too). What the GPU can't paint (another recipe's overlays,
-  refused ones) reads the frame back and paints on the CPU. The developer re-renders at up to 60 frames a
+  refused ones) reads the frame back and paints on the CPU. A driver may still get the shader
+  wrong silently: each kind of pass is checked against the CPU on a few pixels before
+  its first frame (`gpu/check.ts`), and the GPU left for good if it's off. A number that
+  chooses a branch of the shader goes into its `SWITCHES`, or that branch isn't checked. The developer re-renders at up to 60 frames a
   second then: `useRenderLoop` presents frames placed like the shown one without a
   React commit (`present`), keep it that way.
 - Any module folds to its header by its title (`Module`'s `fold`, `InstanceView.folded`;

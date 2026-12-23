@@ -55,6 +55,8 @@ declare global {
       renderer: string;
       outcomes: Outcome[];
     }>;
+    /** What a GPU that swaps red and blue gives: whether it rendered, is used, and its fault. */
+    wrongGpu: (rawUrl: string) => Promise<{ rendered: boolean; usable: boolean; fault: string | null }>;
   }
 }
 
@@ -823,9 +825,30 @@ window.parity = async (rawUrl, golden) => {
       pass.free();
     }
   }
+  if (gpu.fault) throw new Error(gpu.fault);
   const gl = new OffscreenCanvas(1, 1).getContext('webgl2')!;
   const info = gl.getExtension('WEBGL_debug_renderer_info');
   const renderer = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
   dev.free();
   return { renderer, outcomes };
+};
+
+window.wrongGpu = async (rawUrl) => {
+  await init();
+  const dev = new Developer(new Uint8Array(await (await fetch(rawUrl)).arrayBuffer()));
+  const params = JSON.stringify(defaultRecipe(JSON.parse(dev.metadata())));
+  const proto = WebGL2RenderingContext.prototype;
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- called on the context below
+  const { shaderSource } = proto;
+  proto.shaderSource = function (shader, source) {
+    shaderSource.call(this, shader, source.replace('outColor = o_output(c);', 'outColor = o_output(c).bgra;'));
+  };
+  try {
+    const gpu = GpuPointPass.create()!;
+    const rendered = !!gpu.render(dev, params, 300, 200);
+    return { rendered, usable: gpu.usable, fault: gpu.fault };
+  } finally {
+    proto.shaderSource = shaderSource;
+    dev.free();
+  }
 };
