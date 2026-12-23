@@ -8,7 +8,8 @@ on:
   push:
     paths:
       - apps/web/src/develop/gpu/**
-      - apps/web/perf/gpu/diagnosis/**
+      - apps/web/perf/gpu/**
+      - apps/web/perf/gpu.check.ts
       - apps/web/scripts/gpu-diagnosis*.ts
       - .github/workflows/gpu-windows.yml
 
@@ -47,6 +48,11 @@ jobs:
           name: gpu-diagnosis
           path: apps/web/gpu-diagnosis.html
           retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm
+          path: packages/pipeline/wasm
+          retention-days: 1
 
   windows:
     name: Windows (${{ matrix.on.browser }} ${{ matrix.on.angle }})
@@ -75,3 +81,30 @@ jobs:
       - name: Diagnose
         shell: bash
         run: node apps/web/scripts/gpu-diagnosis-run.ts gpu-diagnosis.html ${{ matrix.on.browser }} ${{ matrix.on.angle }}
+
+  # Every case of `test:gpu` there: masks, LUTs, overlays, presenting.
+  parity:
+    name: Windows (GPU parity, d3d11-warp)
+    needs: page
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install chromium
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: wasm
+          path: packages/pipeline/wasm
+      - name: Compare
+        shell: bash
+        working-directory: apps/web
+        env:
+          ANGLE: d3d11-warp
+          # The golden RAWs aren't fetched here: any photo does.
+          PERF_RAW: src/landing/samples/stockholm.dng
+        run: PERF_RAW="$(cygpath -m "$PWD/$PERF_RAW")" node --test perf/gpu.check.ts

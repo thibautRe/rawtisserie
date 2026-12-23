@@ -85,7 +85,10 @@ out vec4 outColor;
 const float TINY = 1e-30;
 const float MIN_POSITIVE = 1.17549435e-38;
 
-vec3 mulv(vec3 m[3], vec3 v) {
+// Matrices are mat3 holding Rust's rows as columns (m[0] is a row, never m * v), and no
+// function takes an array: Direct3D's compiler (fxc) mixes up the arrays of calls nested in
+// one another, mulv(a, mulv(b, v)), and photos came out pink (docs/PERFORMANCE.md).
+vec3 mulv(mat3 m, vec3 v) {
   return vec3(
     m[0].x * v.x + m[0].y * v.y + m[0].z * v.z,
     m[1].x * v.x + m[1].y * v.y + m[1].z * v.z,
@@ -123,7 +126,7 @@ int bitsIndex(float x, float minValue, uint shift, uint minKey, int len) {
 ivec2 rowAt(int i) { return ivec2(i % ${ROW_WIDTH}, i / ${ROW_WIDTH}); }
 
 // log_mix.rs: mix.
-vec3 logMix(vec3 m[3], vec3 c, float amount, vec3 y) {
+vec3 logMix(mat3 m, vec3 c, float amount, vec3 y) {
   vec3 lin = mulv(m, c);
   float fl = max(max3(c) * (1.0 / 1024.0), 1e-20);
   vec3 w = vec3(log2_fast(max(c.x, fl)), log2_fast(max(c.y, fl)), log2_fast(max(c.z, fl)));
@@ -181,15 +184,15 @@ uniform int $compression;
 uniform bool $lc;
 uniform bool $log;
 uniform bool $grey;
-uniform vec3 $toXyz[3];
-uniform vec3 $before[3];
-uniform vec3 $mix[3];
-uniform vec3 $after[3];
+uniform mat3 $toXyz;
+uniform mat3 $before;
+uniform mat3 $mix;
+uniform mat3 $after;
 uniform float $amount;
 uniform vec3 $y;
-uniform vec3 $toSpace[3];
-uniform vec3 $fromSpace[3];
-uniform vec3 $rgbFromXyz[3];
+uniform mat3 $toSpace;
+uniform mat3 $fromSpace;
+uniform mat3 $rgbFromXyz;
 uniform vec2 $whiteUv;
 uniform vec3 $saturation;
 uniform vec3 $lightness;
@@ -277,15 +280,15 @@ vec3 $apply(vec3 px) {
     gl.uniform1i(uniform(`${p}lc`), s.lumaChroma ? 1 : 0);
     gl.uniform1i(uniform(`${p}log`), s.logMix ? 1 : 0);
     gl.uniform1i(uniform(`${p}grey`), s.grey ? 1 : 0);
-    gl.uniform3fv(uniform(`${p}toXyz`), f32(s.toXyz));
-    gl.uniform3fv(uniform(`${p}before`), f32(s.logMix?.before ?? identity));
-    gl.uniform3fv(uniform(`${p}mix`), f32(s.logMix?.mix ?? identity));
-    gl.uniform3fv(uniform(`${p}after`), f32(s.logMix?.after ?? identity));
+    gl.uniformMatrix3fv(uniform(`${p}toXyz`), false, f32(s.toXyz));
+    gl.uniformMatrix3fv(uniform(`${p}before`), false, f32(s.logMix?.before ?? identity));
+    gl.uniformMatrix3fv(uniform(`${p}mix`), false, f32(s.logMix?.mix ?? identity));
+    gl.uniformMatrix3fv(uniform(`${p}after`), false, f32(s.logMix?.after ?? identity));
     gl.uniform1f(uniform(`${p}amount`), s.logMix?.amount ?? 0);
     gl.uniform3fv(uniform(`${p}y`), f32(s.logMix?.y ?? [0, 0, 0]));
-    gl.uniform3fv(uniform(`${p}toSpace`), f32(s.toSpace));
-    gl.uniform3fv(uniform(`${p}fromSpace`), f32(s.fromSpace));
-    gl.uniform3fv(uniform(`${p}rgbFromXyz`), f32(s.rgbFromXyz));
+    gl.uniformMatrix3fv(uniform(`${p}toSpace`), false, f32(s.toSpace));
+    gl.uniformMatrix3fv(uniform(`${p}fromSpace`), false, f32(s.fromSpace));
+    gl.uniformMatrix3fv(uniform(`${p}rgbFromXyz`), false, f32(s.rgbFromXyz));
     gl.uniform2fv(uniform(`${p}whiteUv`), f32(s.whiteUv));
     gl.uniform3fv(uniform(`${p}saturation`), f32(s.lumaChroma?.[0] ?? [0, 0, 0]));
     gl.uniform3fv(uniform(`${p}lightness`), f32(s.lumaChroma?.[1] ?? [0, 0, 0]));
@@ -311,10 +314,10 @@ uniform float $wMin;
 uniform int $wLen;
 uniform vec3 $luma;
 uniform bool $hasMixers;
-uniform vec3 $mixers[9];
+uniform mat3 $mixers[3];
 uniform bool $hasLog;
-uniform vec3 $mixes[9];
-uniform vec3 $adapts[9];
+uniform mat3 $mixes[3];
+uniform mat3 $adapts[3];
 uniform vec3 $amounts;
 uniform vec3 $logLuma;
 uniform bool $hasGrading;
@@ -322,18 +325,18 @@ uniform bool $linear;
 uniform vec2 $hue;
 uniform vec3 $chroma;
 uniform float $vibrance;
-uniform vec3 $lmsFromRgb[3];
+uniform mat3 $lmsFromRgb;
 uniform vec2 $white;
-uniform vec3 $gradingFromLms[3];
-uniform vec3 $lmsFromGrading[3];
+uniform mat3 $gradingFromLms;
+uniform mat3 $lmsFromGrading;
 uniform vec2 $yFromLms;
-uniform vec3 $xyzFromLms[3];
+uniform mat3 $xyzFromLms;
 uniform bool $hasStrength;
 uniform float $strength;
 uniform vec3 $saturation;
 uniform vec3 $brilliance;
-uniform vec3 $xyzFromRgb[3];
-uniform vec3 $rgbFromXyz[3];
+uniform mat3 $xyzFromRgb;
+uniform mat3 $rgbFromXyz;
 uniform float $lWhite;
 uniform float $invLWhite;
 uniform float $logK;
@@ -348,20 +351,20 @@ vec3 $rangeWeights(float y) {
   return texelFetch(u_rgb, rowAt($weights + bitsIndex(y, $wMin, $wShift, $wMinKey, $wLen)), 0).rgb;
 }
 
-// blend: w0·m0 + w1·m1 + w2·m2, of three matrices one after the other.
-void $blend(vec3 m[9], vec3 w, out vec3 o[3]) {
-  for (int i = 0; i < 3; i++) o[i] = w.x * m[i] + w.y * m[3 + i] + w.z * m[6 + i];
+// blend: w0·m0 + w1·m1 + w2·m2, of the ranges' matrices.
+mat3 $blend(mat3 a, mat3 b, mat3 c, vec3 w) {
+  return mat3(
+    w.x * a[0] + w.y * b[0] + w.z * c[0],
+    w.x * a[1] + w.y * b[1] + w.z * c[1],
+    w.x * a[2] + w.y * b[2] + w.z * c[2]);
 }
 
 // LogParts::apply, or the blended mixer alone.
 vec3 $mixed(vec3 c, vec3 w) {
-  vec3 lin[3];
-  $blend($mixers, w, lin);
+  mat3 lin = $blend($mixers[0], $mixers[1], $mixers[2], w);
   if (!$hasLog) return mulv(lin, c);
-  vec3 adapt[3];
-  vec3 mix[3];
-  $blend($adapts, w, adapt);
-  $blend($mixes, w, mix);
+  mat3 adapt = $blend($adapts[0], $adapts[1], $adapts[2], w);
+  mat3 mix = $blend($mixes[0], $mixes[1], $mixes[2], w);
   vec3 l = mulv(lin, c);
   vec3 lg = logMix(mix, mulv(adapt, c), 1.0, $logLuma);
   float a = dot3($amounts, w);
@@ -544,11 +547,11 @@ vec3 $apply(vec3 px) {
     bindBits(gl, uniform, `${p}w`, s.weights);
     gl.uniform3fv(uniform(`${p}luma`), f32(s.luma));
     gl.uniform1i(uniform(`${p}hasMixers`), s.mixers ? 1 : 0);
-    gl.uniform3fv(uniform(`${p}mixers`), f32(s.mixers ?? [zero, zero, zero]));
+    gl.uniformMatrix3fv(uniform(`${p}mixers`), false, f32(s.mixers ?? [zero, zero, zero]));
     const log = s.logMix;
     gl.uniform1i(uniform(`${p}hasLog`), log ? 1 : 0);
-    gl.uniform3fv(uniform(`${p}mixes`), f32(log?.mixes ?? [zero, zero, zero]));
-    gl.uniform3fv(uniform(`${p}adapts`), f32(log?.adapts ?? [zero, zero, zero]));
+    gl.uniformMatrix3fv(uniform(`${p}mixes`), false, f32(log?.mixes ?? [zero, zero, zero]));
+    gl.uniformMatrix3fv(uniform(`${p}adapts`), false, f32(log?.adapts ?? [zero, zero, zero]));
     gl.uniform3fv(uniform(`${p}amounts`), f32(log?.amounts ?? [0, 0, 0]));
     gl.uniform3fv(uniform(`${p}logLuma`), f32(log?.luma ?? [0, 0, 0]));
     gl.uniform1i(uniform(`${p}hasStrength`), s.strength === null ? 0 : 1);
@@ -561,16 +564,16 @@ vec3 $apply(vec3 px) {
     gl.uniform2fv(uniform(`${p}hue`), f32(g.hue));
     gl.uniform3fv(uniform(`${p}chroma`), f32(g.chroma));
     gl.uniform1f(uniform(`${p}vibrance`), g.vibrance);
-    gl.uniform3fv(uniform(`${p}lmsFromRgb`), f32(g.lmsFromRgb));
+    gl.uniformMatrix3fv(uniform(`${p}lmsFromRgb`), false, f32(g.lmsFromRgb));
     gl.uniform2fv(uniform(`${p}white`), f32(g.white));
-    gl.uniform3fv(uniform(`${p}gradingFromLms`), f32(g.gradingFromLms));
-    gl.uniform3fv(uniform(`${p}lmsFromGrading`), f32(g.lmsFromGrading));
+    gl.uniformMatrix3fv(uniform(`${p}gradingFromLms`), false, f32(g.gradingFromLms));
+    gl.uniformMatrix3fv(uniform(`${p}lmsFromGrading`), false, f32(g.lmsFromGrading));
     gl.uniform2fv(uniform(`${p}yFromLms`), f32(g.yFromLms));
-    gl.uniform3fv(uniform(`${p}xyzFromLms`), f32(g.xyzFromLms));
+    gl.uniformMatrix3fv(uniform(`${p}xyzFromLms`), false, f32(g.xyzFromLms));
     gl.uniform3fv(uniform(`${p}saturation`), f32(g.saturation));
     gl.uniform3fv(uniform(`${p}brilliance`), f32(g.brilliance));
-    gl.uniform3fv(uniform(`${p}xyzFromRgb`), f32(g.xyzFromRgb));
-    gl.uniform3fv(uniform(`${p}rgbFromXyz`), f32(g.rgbFromXyz));
+    gl.uniformMatrix3fv(uniform(`${p}xyzFromRgb`), false, f32(g.xyzFromRgb));
+    gl.uniformMatrix3fv(uniform(`${p}rgbFromXyz`), false, f32(g.rgbFromXyz));
     gl.uniform1f(uniform(`${p}lWhite`), g.lWhite);
     // Rust's `1.0 / self.l_white`, in f32.
     gl.uniform1f(uniform(`${p}invLWhite`), Math.fround(1 / Math.fround(g.lWhite)));
@@ -1006,13 +1009,13 @@ vec3 o_lut(vec3 rgb) {
   return ((c000 + (p1 - c000) * t1) + (p2 - p1) * t2) + (c111 - p2) * t3;
 }
 
-uniform vec3 f_inset[3];
-uniform vec3 f_outset[3];
-uniform vec3 f_toLms[3];
-uniform vec3 f_lmsToDisplay[3];
-uniform vec3 f_displayToLms[3];
-uniform vec3 f_gradingFromLms[3];
-uniform vec3 f_lmsFromGrading[3];
+uniform mat3 f_inset;
+uniform mat3 f_outset;
+uniform mat3 f_toLms;
+uniform mat3 f_lmsToDisplay;
+uniform mat3 f_displayToLms;
+uniform mat3 f_gradingFromLms;
+uniform mat3 f_lmsFromGrading;
 uniform float f_betaHue;
 uniform float f_displayBlack;
 uniform float f_displayWhite;
@@ -1056,7 +1059,7 @@ vec3 f_yrgToLms(vec3 yrg) {
 }
 
 // Ych as (y, c, cos h, sin h): rgb_to_ych, ych_to_rgb.
-vec4 f_toYch(vec3 rgb, vec3 toLms[3]) {
+vec4 f_toYch(vec3 rgb, mat3 toLms) {
   vec3 yrg = f_lmsToYrg(mulv(toLms, rgb));
   float r = yrg.y - f_white.x;
   float g = yrg.z - f_white.y;
@@ -1064,7 +1067,7 @@ vec4 f_toYch(vec3 rgb, vec3 toLms[3]) {
   return c != 0.0 ? vec4(yrg.x, c, r / c, g / c) : vec4(yrg.x, c, 1.0, 0.0);
 }
 
-vec3 f_fromYch(vec4 ych, vec3 fromLms[3]) {
+vec3 f_fromYch(vec4 ych, mat3 fromLms) {
   vec3 yrg = vec3(ych.x, ych.y * ych.z + f_white.x, ych.y * ych.w + f_white.y);
   return mulv(fromLms, f_yrgToLms(yrg));
 }
@@ -1173,7 +1176,7 @@ vec4 o_output(vec3 c) {
 
 // point.rs: PointOps::encode without filmic.
 const LINEAR = `
-uniform vec3 l_toOutput[3];
+uniform mat3 l_toOutput;
 uniform int e_table;
 uniform uint e_shift;
 uniform uint e_minKey;
@@ -1204,7 +1207,7 @@ function bindOutput(ctx: BindContext, o: Output) {
   const { gl, uniform, table } = ctx;
   bindEncode(ctx, o.encode);
   if (o.kind === 'linear') {
-    gl.uniform3fv(uniform('l_toOutput'), f32(o.toOutput));
+    gl.uniformMatrix3fv(uniform('l_toOutput'), false, f32(o.toOutput));
     return;
   }
   const lut = o.lut;
@@ -1218,13 +1221,13 @@ function bindOutput(ctx: BindContext, o: Output) {
   gl.uniform1f(uniform('o_scale'), lut?.scale ?? 1);
   gl.uniform1f(uniform('o_max'), lut?.lutMax ?? 0);
   const f = o.filmic;
-  gl.uniform3fv(uniform('f_inset'), f32(f.inset));
-  gl.uniform3fv(uniform('f_outset'), f32(f.outset));
-  gl.uniform3fv(uniform('f_toLms'), f32(f.toLms));
-  gl.uniform3fv(uniform('f_lmsToDisplay'), f32(f.lmsToDisplay));
-  gl.uniform3fv(uniform('f_displayToLms'), f32(f.displayToLms));
-  gl.uniform3fv(uniform('f_gradingFromLms'), f32(f.gradingFromLms));
-  gl.uniform3fv(uniform('f_lmsFromGrading'), f32(f.lmsFromGrading));
+  gl.uniformMatrix3fv(uniform('f_inset'), false, f32(f.inset));
+  gl.uniformMatrix3fv(uniform('f_outset'), false, f32(f.outset));
+  gl.uniformMatrix3fv(uniform('f_toLms'), false, f32(f.toLms));
+  gl.uniformMatrix3fv(uniform('f_lmsToDisplay'), false, f32(f.lmsToDisplay));
+  gl.uniformMatrix3fv(uniform('f_displayToLms'), false, f32(f.displayToLms));
+  gl.uniformMatrix3fv(uniform('f_gradingFromLms'), false, f32(f.gradingFromLms));
+  gl.uniformMatrix3fv(uniform('f_lmsFromGrading'), false, f32(f.lmsFromGrading));
   gl.uniform1f(uniform('f_betaHue'), f.betaHue);
   gl.uniform1f(uniform('f_displayBlack'), f.displayBlack);
   gl.uniform1f(uniform('f_displayWhite'), f.displayWhite);
@@ -1333,9 +1336,9 @@ const LOOKS = `
 uniform int k_baked;
 uniform bool k_srgbOutput;
 uniform bool k_hasToSrgb;
-uniform vec3 k_toSrgb[3];
+uniform mat3 k_toSrgb;
 uniform bool k_hasFromSrgb;
-uniform vec3 k_fromSrgb[3];
+uniform mat3 k_fromSrgb;
 uniform int k_oTable;
 uniform uint k_oShift;
 uniform uint k_oMinKey;
@@ -1418,9 +1421,9 @@ function bindLooks(ctx: BindContext, k: LooksParts, masks: number) {
   gl.uniform1i(uniform('k_baked'), k.baked);
   gl.uniform1i(uniform('k_srgbOutput'), Number(k.srgbOutput));
   gl.uniform1i(uniform('k_hasToSrgb'), Number(k.toSrgb !== null));
-  if (k.toSrgb) gl.uniform3fv(uniform('k_toSrgb'), f32(k.toSrgb));
+  if (k.toSrgb) gl.uniformMatrix3fv(uniform('k_toSrgb'), false, f32(k.toSrgb));
   gl.uniform1i(uniform('k_hasFromSrgb'), Number(k.fromSrgb !== null));
-  if (k.fromSrgb) gl.uniform3fv(uniform('k_fromSrgb'), f32(k.fromSrgb));
+  if (k.fromSrgb) gl.uniformMatrix3fv(uniform('k_fromSrgb'), false, f32(k.fromSrgb));
   gl.uniform1i(uniform('k_oTable'), ctx.rows(k.oetf.table, 'r32f'));
   gl.uniform1ui(uniform('k_oShift'), k.oetf.shift);
   gl.uniform1ui(uniform('k_oMinKey'), k.oetf.minKey);

@@ -116,17 +116,6 @@ const log2 = (s: string) =>
     'float m = uintBitsToFloat((bits & 0x007fffffu) | 0x3f800000u) - 1.0;',
     'float m = x / exp2(e) - 1.0;',
   );
-/** Matrices as three vectors, not as an array handed to a function. */
-const matrices = (s: string) =>
-  swap(
-    s,
-    'float dot3(vec3 a, vec3 b)',
-    `vec3 mulv3(vec3 a, vec3 b, vec3 c, vec3 v) {
-  return vec3(a.x * v.x + a.y * v.y + a.z * v.z, b.x * v.x + b.y * v.y + b.z * v.z, c.x * v.x + c.y * v.y + c.z * v.z);
-}
-#define mulv(m, v) mulv3(m[0], m[1], m[2], v)
-float dot3(vec3 a, vec3 b)`,
-  );
 const indexing = (s: string) =>
   swap(
     swap(
@@ -149,7 +138,6 @@ export const VARIANTS: Variant[] = [
   { name: 'as it is' },
   { name: 'exp2_fast without bits', change: exp2 },
   { name: 'log2_fast without bits', change: log2 },
-  { name: 'matrices as vectors, not arrays', change: matrices },
   { name: 'no vector indexed by a loop', change: indexing },
   { name: 'table rows by bits, not % and /', change: rows },
   { name: 'table index compared unsigned', change: index },
@@ -158,16 +146,17 @@ export const VARIANTS: Variant[] = [
   {
     name: 'all of them',
     rgba: true,
-    change: (s) => [exp2, log2, matrices, indexing, rows, index, nan].reduce((t, f) => f(t), s),
+    change: (s) => [exp2, log2, indexing, rows, index, nan].reduce((t, f) => f(t), s),
   },
 ];
 
 /** Small things on their own: an expression of `x` (the pixel), three floats. */
 export const BASICS: [string, string][] = [
   ['the image, RGB32F', 'x'],
-  ['a uniform array', 'vec3(b_m[0].x, b_m[1].y, b_m[2].z)'],
-  ['a uniform array indexed by the pixel', 'b_m[int(gl_FragCoord.x) % 3]'],
+  ['a uniform matrix', 'vec3(b_m[0].x, b_m[1].y, b_m[2].z)'],
+  ['a uniform matrix indexed by the pixel', 'b_m[int(gl_FragCoord.x) % 3]'],
   ['mulv', 'mulv(b_m, x)'],
+  ['mulv of mulv', 'mulv(b_m, max(mulv(b_n, x), 0.0))'],
   ['floatBitsToUint', 'vec3(float(floatBitsToUint(x.x) & 0xffffu), float(floatBitsToUint(x.x) >> 16), 0.0)'],
   ['the exponent', 'vec3(float(int((floatBitsToUint(x.x) >> 23) & 0xffu) - 127), 0.0, 0.0)'],
   ['the mantissa', 'vec3(uintBitsToFloat((floatBitsToUint(x.x) & 0x007fffffu) | 0x3f800000u), 0.0, 0.0)'],
@@ -187,7 +176,8 @@ export const BASICS: [string, string][] = [
 /** `expression`'s program, on the point pass's own helpers (the `header` of its source). */
 export function basicSource(header: string, expression: string): string {
   return `${header}
-uniform vec3 b_m[3];
+uniform mat3 b_m;
+uniform mat3 b_n;
 uniform float b_zero;
 uniform usampler3D b_t;
 uniform sampler3D b_f;

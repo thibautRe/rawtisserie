@@ -237,7 +237,13 @@ frame, it renders 1024 known pixels, compared with `GpuPass.renderOnCpu` (`gpu/c
 What was wrong is in the console and in the report the render time opens, to find the
 cause from.
 
-To find it: `node scripts/gpu-diagnosis.ts out.html` (in `apps/web`) makes one HTML file to
+It wasn't that card: every browser on Windows did it on WARP, Direct3D 11 in software
+(`gpu-windows.yml`). ANGLE's HLSL was a faithful translation, so it's most likely
+Direct3D's compiler (fxc): with matrices handed to functions as `vec3[3]`,
+`mulv(a, mulv(b, v))` came out wrong, each `mulv` alone right. Matrices are `mat3` now, and
+no function of the point pass takes an array: keep it so.
+
+To find such a fault: `node scripts/gpu-diagnosis.ts out.html` (in `apps/web`) makes one HTML file to
 open on that computer, from disk. It runs the app's own GPU code against the CPU's bytes,
 then, for recipes that come out wrong, the shader with one suspect construct at a time
 written another way (`VARIANTS`: one that cures it names the fault) and the value of each

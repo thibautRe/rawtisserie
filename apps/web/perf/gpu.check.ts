@@ -7,7 +7,7 @@
  *   npm run test:gpu -w @rawtisserie/web
  *
  * On SwiftShader (Chromium's software WebGL, what CI gets) the bytes must be identical.
- * ANGLE=metal (or another backend) checks a real GPU instead, which may compile with fast
+ * ANGLE=metal (or another backend: `d3d11-warp` on Windows, `gpu-windows.yml`) checks a real GPU instead, which may compile with fast
  * maths: there, at most one level off in 0.1 % of the pixels. PERF_RAW picks the file.
  */
 import assert from 'node:assert/strict';
@@ -23,6 +23,8 @@ const raw =
   process.env.PERF_RAW ??
   fileURLToPath(new URL('../../../crates/pipeline/tests/golden/raws/sony-ilce-7m3.arw', import.meta.url));
 const recipes = fileURLToPath(new URL('../../../crates/pipeline/tests/golden/recipes/', import.meta.url));
+/** Vite's address for it, on Windows too (`C:\\…`). */
+const rawUrl = `/@fs/${raw.replaceAll('\\', '/').replace(/^\//, '')}`;
 const angle = process.env.ANGLE ?? 'swiftshader';
 const exact = angle === 'swiftshader';
 
@@ -52,7 +54,7 @@ before(async () => {
       return { name: f.replace('.json', ''), recipe, size };
     });
   ({ renderer, outcomes } = await page.evaluate(([rawUrl, golden]) => window.parity(rawUrl, golden), [
-    `/@fs${raw}`,
+    rawUrl,
     golden,
   ] as const));
 });
@@ -174,7 +176,7 @@ test('filmic runs on the GPU exactly too, and the output without it', () => {
 });
 
 test('a GPU that renders wrong colours is left, without showing a frame', async () => {
-  const { rendered, usable, fault } = await page.evaluate((rawUrl) => window.wrongGpu(rawUrl), `/@fs${raw}`);
+  const { rendered, usable, fault } = await page.evaluate((rawUrl) => window.wrongGpu(rawUrl), rawUrl);
   assert.equal(rendered, false);
   assert.equal(usable, false);
   assert.match(fault ?? '', /pixels wrong/);

@@ -114,7 +114,7 @@ export class Runner {
   /** `BASICS[at]`, likewise. */
   basic(at: number): Float32Array {
     const header = fragmentSource({ steps: [], masks: null, output: { kind: 'linear' } } as unknown as Description);
-    const source = basicSource(header.slice(0, header.indexOf('uniform vec3 l_toOutput')), BASICS[at]![1]);
+    const source = basicSource(header.slice(0, header.indexOf('uniform mat3 l_toOutput')), BASICS[at]![1]);
     const ramp = (n: number) => Float32Array.from({ length: n }, (_, i) => Math.fround(Math.sin(i) + i / 7));
     const shorts = Uint16Array.from({ length: 9 ** 3 * 3 }, (_, i) => (i * 40503) % 65536);
     const bytes = (a: Float32Array | Uint16Array) => new Uint8Array(a.buffer);
@@ -126,7 +126,8 @@ export class Runner {
     };
     const ref = (name: string) => ({ name, key: `basic ${name}` });
     return this.floats(tables, `basic ${at}`, source, ({ gl, uniform, table, rows }) => {
-      gl.uniform3fv(uniform('b_m'), new Float32Array([0.7, 0.2, 0.1, 0.05, 0.9, 0.05, 0.02, 0.18, 0.8]));
+      gl.uniformMatrix3fv(uniform('b_n'), false, new Float32Array([1.2, -0.1, -0.1, 0.1, 0.8, 0.1, 0.3, 0.3, 0.4]));
+      gl.uniformMatrix3fv(uniform('b_m'), false, new Float32Array([0.7, 0.2, 0.1, 0.05, 0.9, 0.05, 0.02, 0.18, 0.8]));
       gl.uniform1f(uniform('b_zero'), 0);
       gl.uniform1i(uniform('b_t'), table(ref('nodes'), 'rgb16ui3d', 9));
       gl.uniform1i(uniform('b_f'), table(ref('floats'), 'rgb32f3d', 9));
