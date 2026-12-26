@@ -13,7 +13,7 @@ then built on it in milestones that each ship something usable.
 ```
 M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.8 GPU display
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
-                 ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.23 smart masks (depth done)
+                 ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.23 smart masks (depth done, sky and subject next)
                  ├─▶ M5 Compare ............ developer done; the library later
                  └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands, 8.24 partial copies, 8.25 a desktop app
 M6 Cloud processing ── independent; exports on the server (admins) done; step 1 (native renderer) useful on its own
@@ -517,6 +517,28 @@ choose (a few hundred KB at most?), refined to the image's edges when applied (t
 feathering's guided filter). The masks' pipeline needs a raster part in the sensor frame,
 resampled through the geometry (4.15's raster parts are in the output frame). 8.16's
 subject detection shares the models, and agents could pick a smart mask as a part.
+
+**Plan for subject and sky** (decided 2026-12-26), browser first:
+
+- Nets run in the browser with onnxruntime-web (WebGPU, wasm fallback), not shaders of
+  our own as raw denoise's: a map is made once and stored, so a GPU a level off doesn't
+  matter, and porting each architecture by hand would cost too much. The browser uploads
+  the map it made (as the kept denoise); the server runs the same ONNX file with
+  onnxruntime-node for what no browser makes first (an agent's `set_mask`, a render that
+  needs it). The first map made is stored. Depth goes the same way, so `/develop` and
+  photos opened in the browser get it without the server's CPU.
+- Steps: (1) **model test** (S–M): sky and subject candidates on the library's photos
+  for quality, size and speed (WebGPU and the VPS's CPU), licences checked upstream;
+  (2) **the browser runner** (M): a worker running onnxruntime-web, models fetched once,
+  cached and pinned by hash, maps uploaded; depth through it first; (3) **sky** (M–L): a
+  map like depth's (soft alpha in the sensor frame), a `sky` part with a range to grow
+  or shrink it in both languages, the editor, MCP, the server's fallback, `check-image`,
+  deletion with the photo and the account; (4) **subject** (M), the same with its
+  model; (5) later, a click to select an object (SAM 2.1 Tiny, Apache-2.0) and people's
+  parts. Inside, depth, sky and subject become one kind of photo map; depth's JSON stays.
+- Candidates (licences from model cards, to check): sky, U²-Net trained for it (MIT);
+  subject, BiRefNet lite (MIT, Swin-T, 115 MB in fp16) and IS-Net (Apache-2.0). Not
+  shippable: BRIA's RMBG 1.4 and 2.0 (non-commercial), NVIDIA's SegFormer weights.
 
 ---
 
