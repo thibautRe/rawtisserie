@@ -527,8 +527,8 @@ subject detection shares the models, and agents could pick a smart mask as a par
   onnxruntime-node for what no browser makes first (an agent's `set_mask`, a render that
   needs it). The first map made is stored. Depth goes the same way, so `/develop` and
   photos opened in the browser get it without the server's CPU.
-- Steps: (1) **model test** (S–M): sky and subject candidates on the library's photos
-  for quality, size and speed (WebGPU and the VPS's CPU), licences checked upstream;
+- Steps: (1) ~~**model test**~~ (S–M), done 2026-12-26 (below): `skyseg`'s U²-Net for
+  the sky, BiRefNet lite for the subject;
   (2) **the browser runner** (M): a worker running onnxruntime-web, models fetched once,
   cached and pinned by hash, maps uploaded; depth through it first; (3) **sky** (M–L): a
   map like depth's (soft alpha in the sensor frame), a `sky` part with a range to grow
@@ -536,9 +536,44 @@ subject detection shares the models, and agents could pick a smart mask as a par
   deletion with the photo and the account; (4) **subject** (M), the same with its
   model; (5) later, a click to select an object (SAM 2.1 Tiny, Apache-2.0) and people's
   parts. Inside, depth, sky and subject become one kind of photo map; depth's JSON stays.
-- Candidates (licences from model cards, to check): sky, U²-Net trained for it (MIT);
-  subject, BiRefNet lite (MIT, Swin-T, 115 MB in fp16) and IS-Net (Apache-2.0). Not
-  shippable: BRIA's RMBG 1.4 and 2.0 (non-commercial), NVIDIA's SegFormer weights.
+- Not shippable: BRIA's RMBG 1.4 and 2.0 (non-commercial); SegFormer, whose ImageNet
+  weights are NVIDIA's (so `Realcat/skywater_seg`, though tagged MIT, is fine-tuned from
+  them); DINOv3's EoMT models (Meta's own licence).
+
+> **Model test** 2026-12-26 (throwaway scripts, not kept): 60 photos (40 of the local
+> library by tag, 11 with skies, the landing page's 9 samples), each candidate's soft mask
+> over them, side by side; CPU times with onnxruntime at 4 threads on an M-series Mac
+> (the VPS is ~1.2× slower: depth takes 2.1 s here, ~2.5 s there); browser times with
+> onnxruntime-web 1.31 in Chromium on Metal. Licences checked upstream (GitHub, model
+> repositories).
+>
+> |         | Model                                   | Licence    | File                | CPU    | WebGPU          | Verdict                                       |
+> | ------- | --------------------------------------- | ---------- | ------------------- | ------ | --------------- | --------------------------------------------- |
+> | Sky     | U²-Net, xiongzhu666's `skyseg` (320 px) | MIT        | 176 MB, 88 MB fp16  | 0.36 s | 57 ms (46 fp16) | **chosen**                                    |
+> | Sky     | its small model (384 px, ncnn only)     | MIT        | 2.3 MB              | 0.07 s | —               | mist read as sky                              |
+> | Sky     | SegFormer B2 `skywater_seg` (384 px)    | NVIDIA's   | 99 MB               | 0.11 s | —               | blurry; a lit tree read as sky                |
+> | Sky     | EoMT small, COCO panoptic (640 px)      | MIT        | 96 MB               | 0.25 s | —               | blobs at tree edges (masks at 160 px)         |
+> | Subject | BiRefNet lite (1024 px)                 | MIT        | 224 MB, 115 MB fp16 | 3.6 s  | not yet (below) | **chosen**                                    |
+> | Subject | BEN2 base                               | MIT        | 223 MB              | 5.8 s  | —               | half a landscape selected, at random          |
+> | Subject | IS-Net general use                      | Apache-2.0 | 176 MB              | 0.9 s  | —               | holes in objects (ornaments)                  |
+> | Subject | EoMT small, its people and animals      | MIT        | 96 MB               | 0.25 s | —               | classes only (no car, balloon); passers-by in |
+>
+> - **Sky:** the U²-Net follows skylines, mist over mountains, branches and nets best, and
+>   stays empty without sky (its output is a probability: don't min-max it per photo as
+>   its demo script does). Through onnxruntime-web on WebGPU it gives the CPU's output to
+>   2e-6; in fp16 (`onnxconverter-common`, inputs and outputs kept fp32) 0.0014 on the
+>   CPU, 0.047 at worst on WebGPU, at half the download. wasm (no WebGPU) takes 0.7 s.
+> - **Subject:** BiRefNet lite finds what a photo is of, people or not (a car, a balloon,
+>   an ornament, a leaf), with clean edges; it keeps a reflection with the child (fair).
+>   In the browser, the onnx-community export fails: its patch splitting is 66 `Split`s of
+>   up to 32 outputs and `Concat`s of up to 1024 inputs (past WebGPU's 10 storage buffers
+>   a shader on Metal: rewriting them as trees of 8 gives the same bytes but then runs out
+>   of wasm memory, as do the CPU fallback's kernels at 1024 px). So step 2 exports it
+>   again from PyTorch, as `export-depth-model.py` did depth, with patches as reshapes
+>   (and checks what else falls back to wasm). On the server, ~4.4 s on the VPS.
+> - **Later:** EoMT small is a cheap "people and animals" part (0.25 s, every class of
+>   COCO's 133, instances apart: a person picked by a click without SAM). Another photo
+>   editor, Gamut, ships the same pair for sky and subject (its `GamutPhoto/gamut-models`).
 
 ---
 
