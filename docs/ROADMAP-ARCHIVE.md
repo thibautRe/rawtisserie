@@ -213,6 +213,74 @@ Rework `ParamSlider` into the one control used by every module:
 - Fine/coarse adjustment with modifiers (Shift ×10, Ctrl ×0.1) on drag, wheel and
   arrow keys. Double-click on the track keeps resetting to the default.
 
+### 2.6 Keyboard-driven editing (M–L) — done
+
+> **Done** 2026-12-26, decided without the stepped sequence: speed edit is the customisable
+> way to act quickly (any slider on a key, held or tapped), and the spotlight finds any
+> control, preset or style by a few letters. No other problem to solve for now; the
+> sequence below stays an idea, not a plan.
+
+> **Prototype** 2026-11-22: a spotlight (`develop/Spotlight.tsx`, matching in
+> `spotlight.ts`, `npm run test:spotlight`). Ctrl/⌘+P or Ctrl/⌘+K (Ctrl+Space too), then letters that abbreviate a
+> module, a tab or a control as prefixes of their words in order, any word skipped
+> ("filcon": Filmic › Contrast, "cbm": Color balance › Mixer, "temp": calibration's
+> Temperature). The right panel shows only that module on those tabs (`ModulePanel`'s
+> `only`) with the match outlined; Enter brings the whole panel back with the module
+> where it was on screen (empty space above or below where needed, gone once scrolled
+> out of sight: `useSpotlightPanel`) and focuses the match, so the keyboard works on it.
+> Sliders, tabs and folds are known up front (`develop/panelCatalog.ts`, which also
+> holds the labels the panel uses for them; `test:spotlight` focuses every slider listed,
+> so the list can't drift from the panel); buttons and selects are read from the page as
+> the panel has shown them. A first version drove the slider with the mouse, pointer locked:
+> dropped, trapping the pointer felt wrong. To try, before deciding what 2.6 is.
+>
+> **Presets and styles** (2026-12-10): entries too ("lift" finds Tones › Lift shadows), with
+> their menus' icons (bookmark, palette), by name then "preset"/"style", a preset's module
+> title first and skippable, ranked a point below controls so the panel's own come
+> first. The match is previewed on the image as hovering its menu does, and like the
+> menus it leaves the panel alone: no module shown alone, nothing outlined, and Enter
+> (Shift: a preset as a new instance, a style appended) applies it and puts the panel
+> back where it was, then scrolls to a preset's module. The matches are read from the recipe as it was when the spotlight
+> opened, so a previewed style's instance never joins them. Styles only with an
+> account, as their menu.
+>
+> **Speed edit** (2026-12-17), after Capture One's: a key takes one slider and the mouse drives
+> it, its moves (the pointer never captured: only its moves are read) or its wheel, Shift ×10
+> and Ctrl ×0.1 as on a slider. Held, the release commits one history entry; tapped, a
+> click, Enter or the key again does; Esc puts back the recipe it started from; another
+> speed edit key commits and goes on with its slider. The slider is focused in the panel
+> (its module unfolded, on its tab: `ModulePanel`'s `reveal`, scrolled clear of its
+> module's sticky header and of the bar) and shown in a mode bar (`SpeedEditBar`, `MODES`'
+> `speed`): only the slider, named larger, and Cancel and Apply only for a tapped key's
+> gesture (a held one applies on release). A first bar's hints, key and keys button were
+> in the way; if it stays in the way, it goes. The panel shows each key, greyed, by the
+> label of the slider it drives (`speedKeys.ts`): not by the value, whose width changes. Keys are physical (`code`): Q W E R, A S D F by
+> default (exposure, filmic contrast, colour balance's global saturation, calibration's
+> temperature; auto-tune, toe, shoulder, dynamic range scaling), wherever the layout puts
+> them, which only names them (read from Chromium's `navigator.keyboard`, else picked).
+> Changed (Revert puts a default back), added and removed in Settings › Keyboard, kept on the device
+> (`develop/speedEdit.ts`, gesture in `useSpeedEdit.ts`, `npm run test:speed`). A key
+> whose slider the recipe can't take says why: every instance masked, a light without a
+> temperature, filmic on an image. F was the focus areas': Shift+F now (F still, unbound).
+
+**Required for 1.0** (decided 2026-11-21). Needs brainstorming and prototyping before
+it's planned. The idea is a primarily
+keyboard-driven flow that walks through an opinionated order of steps, one control at a
+time, e.g.:
+
+1. exposure,
+2. filmic white/black relative exposures,
+3. contrast (then toe/shoulder),
+4. colour (white balance, saturation/vibrance, later primaries).
+
+Open questions: how a step is shown (focus one slider, dim the rest, show a hint of
+what to look at, e.g. turn on clipping indicators for the exposure steps), which keys
+change the value, step forward/back and skip, and whether the sequence is fixed or a
+preset. It builds on 2.5 (every slider usable from the keyboard) and fits the history
+(2.2): one entry per step. It must fit the panels as they are now (modules as blocks,
+the mask as a fold at the end of each: 4.13). Each module's controls are a component
+since 2026-12-06 (`develop/modulePanel/modules/`).
+
 ### 2.7 Colour picker, always on (M–L) — done
 
 > **Done** 2026-11-17. The pixel under the pointer, always: in the status bar (8-bit RGB,
