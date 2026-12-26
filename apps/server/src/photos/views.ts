@@ -27,20 +27,25 @@ import { paintFocus, sharpnessOf } from './sharpness.ts';
 import { outputMeasures } from '../render/measure.ts';
 import { clientGone, zoomFailed } from './library.ts';
 
-import { sendDepth, withDepth } from './depth.ts';
+import { claimDepth, releaseDepth, sendDepth, sendDepthBytes, storedDepth, withDepth } from './depth.ts';
+import { depthAvailable } from '../depth/model.ts';
 import { photoFocus, storeFocus } from './focus.ts';
 import { RATE_LIMITS } from '../limits.ts';
 import { type McpExposure, agents, notForAgents } from '../mcp/exposure.ts';
 import { Id, findVersion } from './routes.ts';
 
+/** `estimate=browser`: the developer estimates the map itself if there's none; `server`: it couldn't. */
+const DepthQuery = z.object({ model: z.string().optional(), estimate: z.enum(['browser', 'server']).optional() });
+
 export function viewRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRenderer }) {
   // ── Zoomed-in views (culling loupe) ──────────────────────────────────────
 
   // The trash's loupe zooms too (and shows focus).
-  const zoomSource = async (ownerId: string, id: string) => {
+  const zoomSource = async (ownerId: string, id: string, released = false) => {
     await findVersion(ownerId, id, { inTrash: true });
     const source = await renderSource(id);
     if (!source) throw notFound('Photo not found');
+    if (released) releaseDepth(source.photoId);
     // A recipe with depth ranges reads the photo's map (estimated first if need be).
     return withDepth(zoom, source).catch(() => source);
   };
@@ -81,15 +86,30 @@ export function viewRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRenderer 
 
   /**
    * The photo's depth map (roadmap 4.23), which masks' depth ranges read: estimated the
-   * first time it's asked for, then stored (`photos/depth.ts`).
+   * first time it's asked for, then stored (`photos/depth.ts`). With `estimate=browser`
+   * (a developer that can run the net), the stored map or else 404, and the photo is
+   * claimed for the browser, which sends its map (`PUT`, `depth/routes.ts`); 204 when this
+   * server has no model to give it. `estimate=server`: the browser couldn't, so its claim
+   * ends and the server estimates it now.
    */
   app.get(
     '/api/versions/:id/depth',
     { config: { mcp: notForAgents('the developer’s depth map: agents set depth ranges with set_mask') } },
     async (request, reply) => {
       const { id } = Id.parse(request.params);
-      const source = await zoomSource(currentUser(request).id, id);
-      return sendDepth(reply, zoom, source);
+      const { estimate } = DepthQuery.parse(request.query);
+      if (estimate !== 'browser') {
+        const source = await zoomSource(currentUser(request).id, id, estimate === 'server');
+        return sendDepth(reply, zoom, source);
+      }
+      await findVersion(currentUser(request).id, id, { inTrash: true });
+      const source = await renderSource(id);
+      if (!source) throw notFound('Photo not found');
+      const stored = await storedDepth(source);
+      if (stored) return sendDepthBytes(reply, stored);
+      if (!depthAvailable()) return reply.code(204).header('cache-control', 'no-store').send();
+      claimDepth(source.photoId);
+      return reply.code(404).header('cache-control', 'no-store').send({ error: 'No depth map yet' });
     },
   );
 

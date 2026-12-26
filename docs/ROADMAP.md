@@ -500,10 +500,10 @@ auto_apply jsonb, position)`.
 > library previews and exports (`setDepthSource`, `/api/versions/:id/depth`), the
 > server's render, zoom and export workers (`RenderSource.depth`). The mask editor shows
 > the map in its colours or where the range applies (CPU-painted: the GPU refuses depth
-> views); agents set it with `set_mask` and see it with `view_photo`'s `show`. Not done:
-> running the net in the browser (WebGPU, as raw denoise: the public `/develop` and
-> photos without a server have no depth meanwhile), refining the map to the image's
-> edges beyond the edge-aware feather, picking a range from the image.
+> views); agents set it with `set_mask` and see it with `view_photo`'s `show`. The
+> developer has made it in the browser since 2026-12-26 (step 2 of the plan below). Not
+> done: refining the map to the image's edges beyond the edge-aware feather, picking a
+> range from the image.
 
 Masks made by neural nets, as parts of 4.22's list: the subject (a person, an animal),
 the sky, depth (near to far, a range of it), later people's parts (skin, hair, eyes)
@@ -529,8 +529,9 @@ subject detection shares the models, and agents could pick a smart mask as a par
   photos opened in the browser get it without the server's CPU.
 - Steps: (1) ~~**model test**~~ (S–M), done 2026-12-26 (below): `skyseg`'s U²-Net for
   the sky, BiRefNet lite for the subject;
-  (2) **the browser runner** (M): a worker running onnxruntime-web, models fetched once,
-  cached and pinned by hash, maps uploaded; depth through it first; (3) **sky** (M–L): a
+  (2) ~~**the browser runner**~~ (M), done 2026-12-26 (below): a worker running
+  onnxruntime-web, models fetched once and cached, maps uploaded; depth through it first;
+  (3) **sky** (M–L): a
   map like depth's (soft alpha in the sensor frame), a `sky` part with a range to grow
   or shrink it in both languages, the editor, MCP, the server's fallback, `check-image`,
   deletion with the photo and the account; (4) **subject** (M), the same with its
@@ -568,12 +569,33 @@ subject detection shares the models, and agents could pick a smart mask as a par
 >   In the browser, the onnx-community export fails: its patch splitting is 66 `Split`s of
 >   up to 32 outputs and `Concat`s of up to 1024 inputs (past WebGPU's 10 storage buffers
 >   a shader on Metal: rewriting them as trees of 8 gives the same bytes but then runs out
->   of wasm memory, as do the CPU fallback's kernels at 1024 px). So step 2 exports it
->   again from PyTorch, as `export-depth-model.py` did depth, with patches as reshapes
+>   of wasm memory, as do the CPU fallback's kernels at 1024 px). So it's exported
+>   again from PyTorch (after step 2), as `export-depth-model.py` did depth, with patches as reshapes
 >   (and checks what else falls back to wasm). On the server, ~4.4 s on the VPS.
 > - **Later:** EoMT small is a cheap "people and animals" part (0.25 s, every class of
 >   COCO's 133, instances apart: a person picked by a click without SAM). Another photo
 >   editor, Gamut, ships the same pair for sky and subject (its `GamutPhoto/gamut-models`).
+
+> **Browser runner** 2026-12-26 (step 2): `apps/web/src/develop/nets/`. One worker
+> (`net.worker.ts`, stopped after a minute idle) runs onnxruntime-web 1.31 on WebGPU,
+> with a device asking for the adapter's limits (and `shader-f16`), one session per
+> model; models come from the server (`/api/net-models/:id`, the files it runs itself:
+> pinned there) into the Cache API (`modelFiles.ts`, shared with raw denoise). The
+> pipeline worker gives the net its input and encodes its answer (`depthInput`,
+> `depthMap`), the backend between them (`estimateDepth`, which gives up if another photo
+> opens meanwhile). Depth goes through it in the library's developer and the public
+> `/develop` (kept per file there, in memory); shares, agents, renders and browsers
+> without WebGPU keep the server's. The browser claims the photo when it asks
+> (`estimate=browser`): what needs the map on the server meanwhile (autosave's render, a
+> preview) waits for its upload for up to 90 s, then estimates itself; the first map
+> stored wins, and the upload answers it. Measured on an M-series Mac's GPU: 1.2 s a
+> photo, the session's creation included (onnxruntime-web's wasm takes 15 s on one
+> thread: the app isn't cross-origin isolated, so no threads, and no wasm fallback for
+> now); the claim to the stored map 1.7 s with the model cached. The net's nearness is
+> within 0.001 % of its range of the CPU's, the maps a level apart at most, on Metal
+> and SwiftShader alike (`perf/nets.check.ts`, in CI on a crop of the input: the whole
+> takes three minutes on SwiftShader). BiRefNet still fails there (above): next is its
+> re-export, before the sky's and the subject's parts.
 
 ---
 

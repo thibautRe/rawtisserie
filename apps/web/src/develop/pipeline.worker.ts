@@ -835,6 +835,19 @@ async function handle(msg: WorkerRequest) {
       post({ type: 'focusMap', id: msg.id, map: focusMap, ms: performance.now() - started });
       return;
     }
+    if (msg.type === 'depthInput') {
+      const input = developer.depthInput();
+      const { width, height, pixels } = input;
+      input.free();
+      post({ type: 'depthInput', id: msg.id, width, height, pixels, ms: performance.now() - started }, [pixels.buffer]);
+      return;
+    }
+    if (msg.type === 'depthMap') {
+      const map = developer.depthMap(msg.nearness, msg.width, msg.height);
+      const bytes = map.buffer.slice(map.byteOffset, map.byteOffset + map.byteLength) as ArrayBuffer;
+      post({ type: 'depthMap', id: msg.id, bytes, ms: performance.now() - started }, [bytes]);
+      return;
+    }
     // What the overlays are painted from needs its LUTs and photos too (a compared render's).
     const needs =
       msg.type === 'render' && msg.overlays.recipe

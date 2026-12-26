@@ -713,10 +713,18 @@ documentation site) are in docs/guide/.
   look at them after changing the measure.
 - Depth maps (roadmap 4.23): a mask's `depth` range (both languages) reads the photo's
   depth map, a property of the capture in the sensor frame (`depth.rs`, `RTDEPTH1`),
-  estimated by Distill-Any-Depth Small on the server (`apps/server/src/depth/`, models in
-  `models/depth`, `scripts/fetch-depth-models.sh`) from what the zoom worker renders
-  (`Developer::depth_input`, then `depth_from_nearness`), once, when a recipe or a view
-  first needs it (`photos/depth.ts`: `withDepth`, `depth/<storage key>.rtdepth`). It's
+  estimated by Distill-Any-Depth Small from what `Developer::depth_input` renders (then
+  `depth_from_nearness`), once, when a recipe or a view first needs it, and stored
+  (`photos/depth.ts`: `withDepth`, `depth/<storage key>.rtdepth`). The developer makes it
+  first, in the browser (roadmap 4.23's runner, `develop/nets/`: onnxruntime-web on
+  WebGPU in `net.worker.ts`, the model from `/api/net-models/:id`, cached; through
+  `RenderBackend.estimateDepth`): asking with `estimate=browser` claims the photo, so the
+  server's own estimate (`apps/server/src/depth/`, models in `models/depth`,
+  `scripts/fetch-depth-models.sh`; for agents, shares, renders and browsers without
+  WebGPU) waits for its upload (`PUT /api/versions/:id/depth`, checked by `isDepthMap` as
+  `DepthMap::from_bytes` reads) for `CLAIM_MS`. The first map stored is the photo's, and
+  an upload answers it. A net the browser runs gives the server's map to a level or so
+  (`npm run test:nets -w @rawtisserie/web`). It's
   spatial, in the drawn part's raster keyed by the map's fingerprint (`Drawn::with_map`):
   a renderer without the map renders depth ranges as selecting everything. Every renderer
   that may render a recipe using it (`usesDepth`) gets it: the developer, library previews

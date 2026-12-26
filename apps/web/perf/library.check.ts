@@ -2345,8 +2345,9 @@ test('a depth map that failed is asked for again with Retry (4.23)', { skip: !ex
   assert.equal(asked, 1);
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await note.waitFor({ state: 'detached' });
+  await page.getByText('Estimating depth…').waitFor({ state: 'detached', timeout: 10_000 });
   assert.equal(asked, 2);
-  assert.equal(await page.getByText('Estimating depth…').count(), 0);
+  assert.equal(await note.count(), 0);
 });
 
 test("on a phone, the photo picker's filters open their presets", { skip: !existsSync(RAW) }, async () => {

@@ -40,7 +40,9 @@ import { usePhoneLayout } from '../lib/useNarrow.ts';
 import { startServerExport } from '../export/serverExports.ts';
 import { chooseLocalExposure, localExposure, useExposurePicker } from './ExposurePicker.tsx';
 import type { ExposureSource } from './renderBackend.ts';
-import { depthMap, useDepthState } from '../api/depth.ts';
+import { depthKey, depthMap, localDepthKey, localDepthMap, useDepthState } from '../api/depth.ts';
+import { estimateDepthWith, useNetsSupported } from './nets/depth.ts';
+import { netsSupported } from './nets/nets.ts';
 import { FilmRoll } from './FilmRoll.tsx';
 import { ZEN_HIDE } from './zen.tsx';
 import { fileExportInfo, photoExportInfo } from './exportInfo.ts';
@@ -74,6 +76,9 @@ function useLocalBackend(exposures: ExposureSource, luts: (id: string) => Promis
 }
 
 const chooseLocalPhoto = () => chooseLocalExposure(PHOTO_ACCEPT);
+
+/** What a local file's depth map is kept under (`localDepthMap`). */
+const localFileKey = (file: File) => `${file.name}:${file.size}:${file.lastModified}`;
 
 function Loading({ label, progress }: { label: string; progress?: number }) {
   return (
@@ -115,6 +120,8 @@ export function LocalDevelopPage() {
   const [dragging, setDragging] = useState(false);
   const [savingToLibrary, setSavingToLibrary] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const nets = useNetsSupported();
+  const localDepthState = useDepthState(loaded ? localDepthKey(localFileKey(loaded.file)) : undefined);
 
   useEffect(() => {
     if (!backend || !source) return;
@@ -124,6 +131,11 @@ export function LocalDevelopPage() {
     setError(null);
     // Nothing kept for local files: their denoising runs again each time they're opened.
     backend.setDenoiseSource({ model: fetchDenoiseModel });
+    // Nor their depth maps (roadmap 4.23): estimated here, with WebGPU.
+    const depth = localFileKey(file);
+    backend.setDepthSource(() =>
+      netsSupported().then((ok) => localDepthMap(depth, ok ? estimateDepthWith(backend) : null)),
+    );
     file
       .arrayBuffer()
       .then((bytes) => backend.load(bytes))
@@ -200,6 +212,10 @@ export function LocalDevelopPage() {
     return (
       <DeveloperView
         key={loaded.file.name + loaded.file.lastModified}
+        depth={nets ? (localDepthState ?? 'idle') : null}
+        onRetryDepth={
+          nets ? () => void localDepthMap(localFileKey(loaded.file), estimateDepthWith(backend)) : undefined
+        }
         backend={backend}
         filename={loaded.file.name}
         metadata={loaded.metadata}
@@ -530,13 +546,19 @@ function LibraryDeveloper({ id }: { id: string }) {
   const fastChoice = useRef({ phone, fastUrl: photo?.fastUrl ?? null, fileSize: photo?.fileSize ?? 0 });
   fastChoice.current = { phone, fastUrl: photo?.fastUrl ?? null, fileSize: photo?.fileSize ?? 0 };
 
-  // The photo's depth map (roadmap 4.23), which the server estimates the first time.
+  // The photo's depth map (roadmap 4.23): the server's, estimated here first in one's own
+  // library if this browser runs the net, else by the server.
   const versionId = photo?.id;
-  useEffect(() => {
-    if (!backend) return;
-    backend.setDepthSource(versionId ? () => depthMap(scope.api, versionId) : null);
-  }, [backend, versionId, scope.api]);
-  const depthState = useDepthState(scope.api, versionId);
+  const nets = useNetsSupported();
+  const loadDepth = useMemo(
+    () =>
+      backend && versionId && nets !== null
+        ? () => depthMap(scope.api, versionId, nets && !shared ? estimateDepthWith(backend) : undefined)
+        : null,
+    [backend, versionId, scope.api, nets, shared],
+  );
+  useEffect(() => backend?.setDepthSource(loadDepth), [backend, loadDepth]);
+  const depthState = useDepthState(versionId ? depthKey(scope.api, versionId) : undefined);
 
   useEffect(() => {
     if (!backend || !originalUrl) return;
@@ -755,7 +777,7 @@ function LibraryDeveloper({ id }: { id: string }) {
         fast={fast}
         // Measured on the server from the original, whatever file is open here.
         depth={photo ? (depthState ?? 'idle') : null}
-        onRetryDepth={versionId ? () => void depthMap(scope.api, versionId) : undefined}
+        onRetryDepth={loadDepth ? () => void loadDepth() : undefined}
         focusSource={
           photo ? () => api.get<VersionFocus>(`${scope.api}/versions/${photo.id}/focus`).then((r) => r.map) : undefined
         }

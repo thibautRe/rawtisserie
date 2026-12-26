@@ -107,6 +107,10 @@ export type WorkerRequest =
   | { type: 'detectLines'; id: number; params: EditParams; maxWidth: number; maxHeight: number }
   /** Where the photo is in focus (roadmap 8.9), whatever the recipe. */
   | { type: 'focusMap'; id: number }
+  /** What the depth net reads of the photo (roadmap 4.23, `Developer.depthInput`). */
+  | { type: 'depthInput'; id: number }
+  /** The photo's depth map, encoded, from the net's answer to `depthInput` (`Developer.depthMap`). */
+  | { type: 'depthMap'; id: number; nearness: Float32Array; width: number; height: number }
   | { type: 'fitPerspective'; id: number; params: EditParams; lines: GuideLine[]; mode: PerspectiveFit }
   /** A LUT's packed table, for the recipes that use it (`lutIds`). */
   | { type: 'lut'; id: number; lutId: string; bytes: ArrayBuffer }
@@ -272,6 +276,9 @@ export type WorkerResponse =
   | { type: 'colorPositions'; id: number; positions: ColorPosition[]; ms: number }
   | { type: 'detectedLines'; id: number; lines: GuideLine[]; ms: number }
   | { type: 'focusMap'; id: number; map: FocusMap; ms: number }
+  /** `pixels`: `(1, 3, height, width)`, as the net reads them. */
+  | { type: 'depthInput'; id: number; width: number; height: number; pixels: Float32Array; ms: number }
+  | { type: 'depthMap'; id: number; bytes: ArrayBuffer; ms: number }
   | { type: 'fittedPerspective'; id: number; fit: PerspectiveCorrection | null; ms: number }
   | { type: 'lutLoaded'; id: number }
   | ({ type: 'parsedLut'; id: number } & ParsedLut)

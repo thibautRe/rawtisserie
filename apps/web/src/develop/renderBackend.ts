@@ -79,6 +79,17 @@ export type ExposureSource = (sha256: string) => Promise<ArrayBuffer | null>;
  */
 export type DepthSource = () => Promise<ArrayBuffer | null>;
 
+/** What the depth net reads (`Developer.depthInput`): ImageNet-normalised RGB planes. */
+export interface DepthNetInput {
+  width: number;
+  height: number;
+  /** `(1, 3, height, width)`. */
+  pixels: Float32Array;
+}
+
+/** Runs the depth net: how near each pixel of the input is (relative, larger nearer). */
+export type DepthNet = (input: DepthNetInput) => Promise<Float32Array>;
+
 /** A kept raw denoise (`DenoiseSource.kept`). */
 export interface KeptDenoise {
   bytes: ArrayBuffer;
@@ -198,6 +209,12 @@ export interface RenderBackend {
    * once per photo opened, until it could be had.
    */
   setDepthSource(source: DepthSource | null): void;
+  /**
+   * Estimate the open photo's depth map with `net` (roadmap 4.23's runner): its input
+   * prepared from the photo, its answer encoded as `Developer.depthMap` does. Fails if
+   * another photo opens meanwhile, so a map is never another photo's.
+   */
+  estimateDepth(net: DepthNet): Promise<ArrayBuffer>;
   /** Where raw denoise gets its models (and the RAW file, and where it keeps its results). */
   setDenoiseSource(source: DenoiseSource): void;
   /** Follow where the recipe's raw denoise stands; returns the unsubscribe. */

@@ -52,6 +52,7 @@ export class GatedBackend implements RenderBackend {
     this.#after(() => this.#backend.colorPositions(...args));
   detectLines: RenderBackend['detectLines'] = (...args) => this.#after(() => this.#backend.detectLines(...args));
   focusMap: RenderBackend['focusMap'] = () => this.#after(() => this.#backend.focusMap());
+  estimateDepth: RenderBackend['estimateDepth'] = (net) => this.#after(() => this.#backend.estimateDepth(net));
   fitPerspective: RenderBackend['fitPerspective'] = (...args) =>
     this.#after(() => this.#backend.fitPerspective(...args));
 

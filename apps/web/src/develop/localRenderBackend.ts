@@ -30,6 +30,7 @@ import type {
 } from './protocol.ts';
 import {
   type DenoiseSource,
+  type DepthNet,
   type DepthSource,
   type ExposureSource,
   type Frame,
@@ -630,6 +631,24 @@ export class LocalRenderBackend implements RenderBackend {
       maxHeight,
     });
     return r.lines;
+  }
+
+  async estimateDepth(net: DepthNet): Promise<ArrayBuffer> {
+    const generation = this.generation;
+    const same = () => {
+      if (generation !== this.generation) throw new Error('Another photo opened');
+    };
+    const input = await this.call<Extract<WorkerResponse, { type: 'depthInput' }>>({ type: 'depthInput' });
+    same();
+    const nearness = await net(input);
+    same();
+    const { width, height } = input;
+    const map = await this.call<Extract<WorkerResponse, { type: 'depthMap' }>>(
+      { type: 'depthMap', nearness, width, height },
+      [nearness.buffer],
+    );
+    same();
+    return map.bytes;
   }
 
   async focusMap(): Promise<FocusMap> {

@@ -126,8 +126,8 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          # SwiftShader's GPU parity: ~7 min.
-          - { name: GPU, files: gpu gpuDetail gpuDenoise present }
+          # SwiftShader's GPU parity, and the nets in the browser: ~7.5 min.
+          - { name: GPU, files: gpu gpuDetail gpuDenoise present nets }
           # ~8.5 min.
           - { name: library, files: library }
           # ~6.5 min.
@@ -162,6 +162,15 @@ jobs:
           path: models/denoise
           key: denoise-models-quarter-${{ hashFiles('scripts/fetch-denoise-models.sh') }}
       - run: ./scripts/fetch-denoise-models.sh models/denoise quarter
+      # The depth model, for perf/nets.check.ts (the GPU part only: 99 MB).
+      - name: Cache depth models
+        if: matrix.part.name == 'GPU'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/depth
+          key: depth-models-${{ hashFiles('scripts/fetch-depth-models.sh') }}
+      - run: ./scripts/fetch-depth-models.sh models/depth
+        if: matrix.part.name == 'GPU'
       - name: Cache Playwright's browsers
         id: playwright-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -177,7 +186,7 @@ jobs:
         env:
           FILES: ${{ matrix.part.files }}
           # Every file a part names: the last part runs the others.
-          NAMED: gpu gpuDetail gpuDenoise present library gpuDiffuse crash spotlight
+          NAMED: gpu gpuDetail gpuDenoise present nets library gpuDiffuse crash spotlight
         run: |
           if [[ -n "$FILES" ]]; then
             files=$(for f in $FILES; do echo "perf/$f.check.ts"; done)

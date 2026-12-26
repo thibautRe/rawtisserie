@@ -17,6 +17,8 @@ terminates HTTPS. It ships as a [container image](#container-image), run on a VP
    │ web app (library + developer)                      │
    │ pipeline worker (wasm) + point pool (≤ 4 workers)  │  every interactive render
    │                                                    │  and every export
+   │ net worker (onnxruntime-web, WebGPU)               │  depth maps (4.23), sent
+   │                                                    │  to the server
    └──────────────────────────┬─────────────────────────┘
                               │ HTTPS
    ┌──────────────────────────▼─────────────────────────┐
@@ -33,7 +35,8 @@ terminates HTTPS. It ships as a [container image](#container-image), run on a VP
    │                  after 2 min idle                  │
    │  zoom worker ─▶ 1 thread, last RAW kept decoded    │  loupe tiles at 100 %,
    │                                                    │  fast copies (10.4),
-   │  ONNX models (onnxruntime, this process)           │  depth maps (4.23),
+   │  ONNX models (onnxruntime, this process)           │  depth maps no browser
+   │                                                    │  made first (4.23),
    │                                                    │  search embeddings
    │  export worker ─▶ 1 thread, one photo at a time    │  exports on the server
    │                   (admins), stopped after 2 min    │  (kept 24 h, swept hourly)
@@ -163,7 +166,8 @@ too.
    Distill-Any-Depth Small as ONNX (masks' depth ranges, roadmap 4.23; ~100 MB, pinned
    by SHA-256, an asset of this repository's `depth-models-v1` release, made by
    `scripts/export-depth-model.py`) into `models/depth` (`DEPTH_MODELS_DIR`).
-5. **web** (`node:26-slim`): `npm ci`, then the Vite build.
+5. **web** (`node:26-slim`): `npm ci`, then the Vite build (onnxruntime-web's wasm among
+   its assets, ~27 MB, fetched only when the developer runs a net).
 6. **runtime** (`node:26-slim`): the server's production dependencies only
    (`npm ci --omit=dev -w @rawtisserie/server`; onnxruntime-node's libraries for other
    platforms than Linux removed), the whole of `packages/pipeline`
@@ -171,7 +175,9 @@ too.
    `packages/api` (the API's types, and values like `COLOR_LABELS`), the server's
    sources and migrations, `apps/web/dist` and `models/denoise` (served at
    `/api/denoise-models/:id`, `DENOISE_MODELS_DIR`; browsers download a model the first
-   time a recipe uses it), `models/embeddings` and `models/depth`. Its last step runs `apps/server/src/scripts/check-image.ts`:
+   time a recipe uses it), `models/embeddings` and `models/depth` (its model also served
+   at `/api/net-models/:id`, which the browser's net worker downloads once, for the
+   developer to estimate depth itself). Its last step runs `apps/server/src/scripts/check-image.ts`:
    what the server reads at run time, used as it uses it (an image decoded, its default
    recipe with lensfun's database, rendered and encoded by sharp; the LUTs, the models
    (both encoders of the embedding model run; the depth model makes a map, as
@@ -426,7 +432,8 @@ request. Five jobs run in parallel:
   deployed version, with pgvector: pgvector's Debian image, `TEST_DATABASE_URL`) for those that need one, which skip without them.
 - **Browser checks:** builds the wasm and fetches the golden RAWs as above and the
   quarter raw denoise models (`fetch-denoise-models.sh models/denoise quarter`, cached
-  by that script's hash, for the GPU denoise check on SwiftShader), installs
+  by that script's hash, for the GPU denoise check on SwiftShader) and, in the GPU part,
+  the depth model (`fetch-depth-models.sh`, cached the same way, for the nets check), installs
   Playwright's Chromium (cached by the lockfile's hash), and runs every
   `apps/web/perf/*.check.ts`, one file at a time (each builds the app and serves it on its
   port), the API mocked. They're split over four runners by time (the job's matrix: GPU

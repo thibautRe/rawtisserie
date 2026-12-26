@@ -219,8 +219,10 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
   excludes, and can be inverted or faded on its own; the whole mask has feathering that
   follows edges, opacity and blend modes.
 - Masks by depth: a range of the photo's distance from the camera, from near to far, to
-  darken a background or warm a foreground. The depth is estimated by a neural network on
-  the server the first time a mask asks for it (a few seconds), then kept with the photo.
+  darken a background or warm a foreground. The depth is estimated by a neural network
+  the first time a mask asks for it, in the browser when it has WebGPU (a second or two,
+  once its model is downloaded), else on the server (a few seconds), then kept with the
+  photo.
 - Glow and diffuse can mask their source instead: the light (or what diffuses) comes from
   the masked part only and spreads past its edge, for bloom and halos around a subject.
 
