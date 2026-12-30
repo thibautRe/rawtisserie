@@ -79,6 +79,9 @@ impl Patch {
 
     /// Average of the colour-`c` photosites in the 3×3 block around `(x, y)` (upstream's
     /// border step 1), if there's one.
+    // Ported from upstream's border code: kept as it reads there (clippy 1.101 would
+    // have `then_some`, which computes the same).
+    #[allow(clippy::unnecessary_lazy_evaluations)]
     fn avg3(&self, x: usize, y: usize, c: usize) -> Option<f32> {
         let (mut sum, mut n) = (0.0f32, 0);
         for yy in y.saturating_sub(1)..(y + 2).min(self.height) {

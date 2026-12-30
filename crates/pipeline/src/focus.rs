@@ -50,7 +50,7 @@ impl FocusMap {
     /// The blur (σ, sensor pixels) of the sharpest edge in a cell, if any.
     pub fn blur(&self, col: usize, row: usize) -> Option<f32> {
         let v = self.cells[row * self.cols + col];
-        (v != NO_EDGE).then(|| v as f32 / BLUR_SCALE)
+        (v != NO_EDGE).then_some(v as f32 / BLUR_SCALE)
     }
 }
 

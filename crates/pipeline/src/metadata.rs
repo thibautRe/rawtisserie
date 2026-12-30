@@ -198,11 +198,11 @@ fn exif_datetime_to_iso(date: &str, subsec: Option<&str>, offset: Option<&str>) 
 }
 
 fn rational(r: Rational) -> Option<f64> {
-    (r.d != 0).then(|| r.n as f64 / r.d as f64)
+    (r.d != 0).then_some(r.n as f64 / r.d as f64)
 }
 
 fn srational(r: SRational) -> Option<f64> {
-    (r.d != 0).then(|| r.n as f64 / r.d as f64)
+    (r.d != 0).then_some(r.n as f64 / r.d as f64)
 }
 
 pub(crate) fn non_empty(s: &str) -> Option<String> {
