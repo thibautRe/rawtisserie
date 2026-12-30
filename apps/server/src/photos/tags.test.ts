@@ -1,6 +1,7 @@
 /**
  * Tag operations in a batch (`POST /api/tags/batch`): in order, all or nothing, counted in
- * the library and in the trash, and a dry run that keeps nothing. Needs a database
+ * the library and in the trash, and a dry run that keeps nothing; and shortcuts
+ * (`PUT /api/tags/shortcut`), refused when another tag's overlaps. Needs a database
  * (`TEST_DATABASE_URL`, see `shares/scope.test.ts`); its rows are its own user's, deleted at the end.
  */
 import assert from 'node:assert/strict';
@@ -115,5 +116,70 @@ test(
       const own = await db.query(sql`SELECT tag FROM user_tags WHERE owner_id = ${userId}`);
       assert.deepEqual(own, []);
     });
+  },
+);
+
+test(
+  'a shortcut another tag has, or starts, or starts with, is refused',
+  { skip: !TEST_DATABASE_URL && 'no TEST_DATABASE_URL' },
+  async () => {
+    const { buildApp } = await import('../app.ts');
+    const { db, sql } = await import('../db.ts');
+    const { migrate } = await import('../migrate.ts');
+    await migrate(db);
+    const { createSession, SESSION_COOKIE } = await import('../auth/sessions.ts');
+
+    const { app } = await buildApp();
+    const mark = randomBytes(4).toString('hex');
+    const [row] = await db.query(sql`
+    INSERT INTO users (email, display_name, password_hash)
+    VALUES (${`shortcuts-${mark}@tags.test`}, 'shortcuts', 'x') RETURNING id`);
+    const userId = row!.id as string;
+    const cookie = `${SESSION_COOKIE}=${(await createSession(userId)).token}`;
+    after(async () => {
+      await db.query(sql`DELETE FROM users WHERE id = ${userId}`);
+      await app.close();
+    });
+
+    const press = (letter: string) => ({
+      code: `Key${letter}`,
+      key: letter.toLowerCase(),
+      ctrl: true,
+      alt: true,
+      shift: false,
+      meta: false,
+    });
+    const put = async (tag: string, ...letters: string[]) =>
+      (
+        await app.inject({
+          method: 'PUT',
+          url: '/api/tags/shortcut',
+          headers: { cookie },
+          payload: { tag, shortcut: letters.length ? letters.map(press) : null },
+        })
+      ).statusCode;
+
+    assert.equal(await put('People|Atlas', 'O', 'A'), 200);
+    assert.equal(await put('People|Family|Atlas', 'O', 'A'), 409);
+    assert.equal(await put('People|Family|Atlas', 'O'), 409);
+    assert.equal(await put('People|Family|Atlas', 'O', 'A', 'B'), 409);
+    // Its own shortcut isn't another's.
+    assert.equal(await put('People|Atlas', 'O', 'A'), 200);
+    assert.equal(await put('People|Family|Atlas', 'O', 'F'), 200);
+    // A tag's own shortcut is never refused: it may change what overlapped it.
+    assert.equal(await put('People|Family|Atlas', 'O', 'F'), 200);
+    assert.equal(await put('Places', 'O', 'F'), 409);
+    // Removed (no keys), it frees its keys.
+    assert.equal(await put('People|Family|Atlas'), 200);
+    assert.equal(await put('Places', 'O', 'F'), 200);
+    const rows = await db.query(sql`SELECT tag, shortcut FROM user_tags WHERE owner_id = ${userId} ORDER BY tag`);
+    assert.deepEqual(
+      rows.map((r) => [r.tag, (r.shortcut as { code: string }[] | null)?.map((k) => k.code).join(' ') ?? null]),
+      [
+        ['People|Atlas', 'KeyO KeyA'],
+        ['People|Family|Atlas', null],
+        ['Places', 'KeyO KeyF'],
+      ],
+    );
   },
 );

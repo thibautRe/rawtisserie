@@ -14,8 +14,11 @@ const KeepRedirect = z
   .optional()
   .describe(
     'Leave a redirect behind: tags arriving later from elsewhere (imported files, other instances) by the old ' +
-      'name follow it (deleted: are dropped). Recommended when the old name may come back.',
+      'name follow it (deleted: are dropped). Default true, as in the app; false leaves none, so the old name ' +
+      'comes back with them.',
   );
+/** As the app's rename and delete do, a change leaves a redirect unless told not to. */
+const redirecting = (redirect: boolean | undefined) => redirect ?? true;
 
 export function registerTags({ server, api, has, read }: ToolContext) {
   if (has('read')) {
@@ -59,6 +62,7 @@ export function registerTags({ server, api, has, read }: ToolContext) {
           'Rename a tag, or move it by giving another path ("Alice" → "People|Alice"), with the tags under it, on ' +
           'every photo, those in the trash too (so a restore brings back none of the old name). Answers how many ' +
           'changed in the library (photos) and in the trash (trashedPhotos); dryRun answers it changing nothing. ' +
+          'Leaves a redirect from the old name unless redirect is false. ' +
           (has('delete')
             ? 'Merging into a tag that exists is merge_tags; many changes at once are bulk_update_tags.'
             : "Renaming onto a tag that exists would merge them, which this connection can't: merging needs the " +
@@ -66,7 +70,9 @@ export function registerTags({ server, api, has, read }: ToolContext) {
         inputSchema: z.object({ from: z.string(), to: z.string(), redirect: KeepRedirect, dryRun: DryRun }),
         annotations: { destructiveHint: false, openWorldHint: false },
       },
-      handle(async ({ from, to, redirect, dryRun }) => tagOperation(api, { op: 'rename', from, to, redirect }, dryRun)),
+      handle(async ({ from, to, redirect, dryRun }) =>
+        tagOperation(api, { op: 'rename', from, to, redirect: redirecting(redirect) }, dryRun),
+      ),
     );
 
     server.registerTool(
@@ -80,7 +86,8 @@ export function registerTags({ server, api, has, read }: ToolContext) {
           '("People|Alice|Kids" → "People|Kids") before renaming or deleting its parent. Check with dryRun first ' +
           '(nothing is kept): each operation answers how many photos it changes in the library (photos) and in the ' +
           'trash (trashedPhotos), after those before it, or the conflict that stops the batch (a tag that does not ' +
-          'exist, a rename onto one that does). Read the tags with list_tags.' +
+          'exist, a rename onto one that does). Each leaves a redirect from the old name unless its redirect is ' +
+          'false. Read the tags with list_tags.' +
           (has('delete')
             ? ''
             : " Merging and deleting need the delete scope, which this connection doesn't have (the user grants it " +
@@ -107,7 +114,11 @@ export function registerTags({ server, api, has, read }: ToolContext) {
           if (op !== 'delete' && to === undefined) return refused(`Operation ${i + 1} (${op}) needs “to”`);
           if (op !== 'rename' && !has('delete'))
             return refused(`Operation ${i + 1}: ${op} needs the delete scope, which this connection doesn't have`);
-          ops.push(op === 'delete' ? { op, from, redirect } : { op, from, to: to!, redirect });
+          ops.push(
+            op === 'delete'
+              ? { op, from, redirect: redirecting(redirect) }
+              : { op, from, to: to!, redirect: redirecting(redirect) },
+          );
         }
         return tagBatch(api, ops, dryRun);
       }),
@@ -162,11 +173,14 @@ export function registerTags({ server, api, has, read }: ToolContext) {
         title: 'Delete a tag',
         description:
           'Remove a tag, and the tags under it, from every photo, those in the trash too (the photos stay). Answers ' +
-          'how many changed in the library (photos) and in the trash (trashedPhotos); check with dryRun first.',
+          'how many changed in the library (photos) and in the trash (trashedPhotos); check with dryRun first. ' +
+          'Leaves a redirect to nothing (the tag arriving again is dropped) unless redirect is false.',
         inputSchema: z.object({ tag: z.string(), redirect: KeepRedirect, dryRun: DryRun }),
         annotations: { destructiveHint: true, openWorldHint: false },
       },
-      handle(async ({ tag, redirect, dryRun }) => tagOperation(api, { op: 'delete', from: tag, redirect }, dryRun)),
+      handle(async ({ tag, redirect, dryRun }) =>
+        tagOperation(api, { op: 'delete', from: tag, redirect: redirecting(redirect) }, dryRun),
+      ),
     );
 
     server.registerTool(
@@ -176,12 +190,12 @@ export function registerTags({ server, api, has, read }: ToolContext) {
         description:
           'Merge a tag into another (it and those under it get its name, on every photo, those in the trash too). ' +
           'Answers how many changed in the library (photos) and in the trash (trashedPhotos); dryRun answers it ' +
-          'changing nothing.',
+          'changing nothing. Leaves a redirect from the old name unless redirect is false.',
         inputSchema: z.object({ from: z.string(), into: z.string(), redirect: KeepRedirect, dryRun: DryRun }),
         annotations: { destructiveHint: true, openWorldHint: false },
       },
       handle(async ({ from, into, redirect, dryRun }) =>
-        tagOperation(api, { op: 'merge', from, to: into, redirect }, dryRun),
+        tagOperation(api, { op: 'merge', from, to: into, redirect: redirecting(redirect) }, dryRun),
       ),
     );
   }

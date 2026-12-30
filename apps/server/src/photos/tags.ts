@@ -20,7 +20,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { currentUser, requireUser } from '../auth/routes.ts';
 import { db, sql } from '../db.ts';
-import { badRequest } from '../errors.ts';
+import { badRequest, conflict } from '../errors.ts';
 import { VERSIONS_FROM } from './dto.ts';
 import { followTagRename, followTagRenameInShares } from './filterPresets.ts';
 import { type Fits, PhotoFilters, whereClause } from './query.ts';
@@ -336,12 +336,54 @@ export async function applyRedirect(tx: Queryable, userId: string, from: string,
   else await renameTag(tx, userId, from, to, true);
 }
 
-/** A tag kept without photos, or with a shortcut, from another instance of the user's (roadmap 8.24). */
-export async function keepTag(tx: Queryable, userId: string, tag: string, shortcut: unknown) {
-  await checkUserTags(userId, tag);
+/**
+ * A tag kept without photos, or with a shortcut, from another instance of the user's
+ * (roadmap 8.24), through the user's redirects (dropped by one to nothing: answers false).
+ * Its shortcut is taken only where the tag here has none and no other tag's overlaps it
+ * (`shortcutTaken`): the user's own shortcuts win, and receiving it again changes nothing.
+ */
+export async function keepTag(
+  tx: Queryable,
+  userId: string,
+  sent: string,
+  shortcut: ShortcutKeys | null,
+): Promise<boolean> {
+  const [tag] = await redirectTags(tx, userId, [sent]);
+  if (tag === undefined) return false;
+  const [here] = (await tx.query(sql`
+    SELECT shortcut FROM user_tags WHERE owner_id = ${userId} AND tag = ${tag}`)) as {
+    shortcut: ShortcutKeys | null;
+  }[];
+  const given = shortcut && !here?.shortcut && !(await shortcutTaken(tx, userId, tag, shortcut)) ? shortcut : null;
+  if (here && !given) return true;
+  if (!here) await checkUserTags(userId, tag);
   await tx.query(sql`
-    INSERT INTO user_tags (owner_id, tag, shortcut) VALUES (${userId}, ${tag}, ${shortcut === null ? null : JSON.stringify(shortcut)}::jsonb)
-    ON CONFLICT (owner_id, tag) DO UPDATE SET shortcut = EXCLUDED.shortcut`);
+    INSERT INTO user_tags (owner_id, tag, shortcut) VALUES (${userId}, ${tag}, ${given && JSON.stringify(given)}::jsonb)
+    ON CONFLICT (owner_id, tag) DO UPDATE SET shortcut = COALESCE(user_tags.shortcut, EXCLUDED.shortcut)`);
+  return true;
+}
+
+type ShortcutKeys = z.infer<typeof Shortcut>;
+type ShortcutKey = ShortcutKeys[number];
+
+// Mirrors `samePress`, `startsWith` and `shortcutConflict` in the web app's `lib/keys.ts`
+// (which also refuses the app's and the browser's own keys): change them together.
+const samePress = (a: ShortcutKey, b: ShortcutKey) =>
+  a.code === b.code && a.ctrl === b.ctrl && a.alt === b.alt && a.shift === b.shift && a.meta === b.meta;
+const startsWith = (s: ShortcutKeys, prefix: ShortcutKeys) =>
+  prefix.length <= s.length && prefix.every((p, i) => samePress(p, s[i]!));
+/** The same shortcut, or one starting the other (as sequences): one would never fire. */
+export const shortcutsOverlap = (a: ShortcutKeys, b: ShortcutKeys) => startsWith(a, b) || startsWith(b, a);
+
+/** Another tag of the user's whose shortcut overlaps `shortcut` (`shortcutsOverlap`), if any. */
+async function shortcutTaken(q: Queryable, userId: string, tag: string, shortcut: ShortcutKeys) {
+  const rows = (await q.query(sql`
+    SELECT tag, shortcut FROM user_tags
+    WHERE owner_id = ${userId} AND tag <> ${tag} AND shortcut IS NOT NULL ORDER BY tag`)) as {
+    tag: string;
+    shortcut: ShortcutKeys;
+  }[];
+  return rows.find((r) => shortcutsOverlap(r.shortcut, shortcut))?.tag;
 }
 
 /** Leave a redirect behind (roadmap 8.19): tags arriving later by the old name follow. */
@@ -474,9 +516,13 @@ export async function tagRoutes(app: FastifyInstance) {
       const { tag, shortcut } = z.object({ tag: Tag, shortcut: Shortcut.nullable() }).parse(request.body);
       const user = currentUser(request);
       await checkUserTags(user.id, tag);
-      await db.query(sql`
-      INSERT INTO user_tags (owner_id, tag, shortcut) VALUES (${user.id}, ${tag}, ${shortcut && JSON.stringify(shortcut)}::jsonb)
-      ON CONFLICT (owner_id, tag) DO UPDATE SET shortcut = EXCLUDED.shortcut`);
+      await db.tx(async (tx) => {
+        const other = shortcut && (await shortcutTaken(tx, user.id, tag, shortcut));
+        if (other) throw conflict(`“${other}” has this shortcut, or one starting the same: one would hide the other`);
+        await tx.query(sql`
+        INSERT INTO user_tags (owner_id, tag, shortcut) VALUES (${user.id}, ${tag}, ${shortcut && JSON.stringify(shortcut)}::jsonb)
+        ON CONFLICT (owner_id, tag) DO UPDATE SET shortcut = EXCLUDED.shortcut`);
+      });
       return { tag, shortcut };
     },
   );

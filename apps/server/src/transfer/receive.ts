@@ -293,8 +293,8 @@ async function settingsRoutes(app: FastifyInstance) {
     { config: { mcp: notForAgents('for other instances, with transfer tokens') } },
     async (request) => {
       const { tag, shortcut } = SentTag.parse(request.body);
-      await db.tx((tx) => keepTag(tx, userOf(request).id, tag, shortcut));
-      return { status: 'updated' };
+      const kept = await db.tx((tx) => keepTag(tx, userOf(request).id, tag, shortcut));
+      return { status: kept ? 'updated' : 'skipped' };
     },
   );
 
