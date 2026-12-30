@@ -13,7 +13,6 @@ import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { after, test } from 'node:test';
 import { DEPTH_MODEL } from '@rawtisserie/pipeline';
-import { isDepthMap } from './depth.ts';
 
 const { TEST_DATABASE_URL } = process.env;
 if (TEST_DATABASE_URL) process.env.DATABASE_URL = TEST_DATABASE_URL;
@@ -21,6 +20,9 @@ if (TEST_DATABASE_URL) process.env.DATABASE_URL = TEST_DATABASE_URL;
 const models = mkdtempSync(join(tmpdir(), 'depth-models-'));
 writeFileSync(join(models, `${DEPTH_MODEL}.onnx`), '');
 process.env.DEPTH_MODELS_DIR = models;
+// Read once `config` loads, which `depth.ts` imports: after the settings above (a static
+// import would load it first, finding the repository's models or none).
+const { isDepthMap } = await import('./depth.ts');
 
 /** A map encoded as `DepthMap::to_bytes` does (residuals from the left, else above). */
 function encode(width: number, height: number, values: number[], magic = 'RTDEPTH1'): Buffer {
