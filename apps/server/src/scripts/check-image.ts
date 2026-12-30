@@ -15,11 +15,11 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { COLOR_LABELS } from '@rawtisserie/api';
-import { BUILTIN_LUTS, DENOISE_MODEL_BYTES, DEPTH_MODEL, defaultRecipe } from '@rawtisserie/pipeline';
+import { BUILTIN_LUTS, DENOISE_MODEL_BYTES, MAP_KINDS, MAP_MODELS, defaultRecipe } from '@rawtisserie/pipeline';
 import { describeModule } from '../mcp/modules.ts';
 import { Developer, builtinLutUrl, initPipeline, lensfun, parseLut, readMetadata } from '@rawtisserie/pipeline/node';
 import { config } from '../config.ts';
-import { depthModelFiles, nearness, releaseDepthModel } from '../depth/model.ts';
+import { mapModelFile, releaseMapModels, runMapNet } from '../maps/model.ts';
 import {
   EMBEDDING_DIMS,
   EMBEDDING_MODEL,
@@ -81,22 +81,26 @@ if (photoVector.length !== EMBEDDING_DIMS || queryVector.length !== EMBEDDING_DI
 await releaseModels();
 ok(`embedding model (${EMBEDDING_MODEL})`);
 
-// Depth masks: the photo prepared, the model run and the map made, as the server does.
-for (const file of depthModelFiles()) if (!existsSync(file)) throw new Error(`depth model: no ${file}`);
-const depthDev = new Developer(jpeg);
-try {
-  const input = depthDev.depthInput();
-  const depthInput = { width: input.width, height: input.height, pixels: input.pixels };
-  input.free();
-  const near = await nearness(depthInput);
-  if (near.length !== depthInput.width * depthInput.height) throw new Error(`depth: ${near.length} values`);
-  depthDev.loadDepth(depthDev.depthMap(near, depthInput.width, depthInput.height));
-  if (!depthDev.hasDepth()) throw new Error('depth: the map was not taken');
-} finally {
-  depthDev.free();
-  await releaseDepthModel();
+// Depth and sky masks: the photo prepared, each model run and its map made, as the server does.
+for (const kind of MAP_KINDS) {
+  const file = mapModelFile(kind);
+  if (!existsSync(file)) throw new Error(`${kind} model: no ${file}`);
+  const mapDev = new Developer(jpeg);
+  try {
+    const input = mapDev.mapInput(kind);
+    const mapInput = { width: input.width, height: input.height, pixels: input.pixels };
+    input.free();
+    const values = await runMapNet(kind, mapInput);
+    if (values.length !== mapInput.width * mapInput.height) throw new Error(`${kind}: ${values.length} values`);
+    if (mapDev.loadMap(mapDev.encodeMap(kind, values, mapInput.width, mapInput.height)) !== kind)
+      throw new Error(`${kind}: the map was read as another kind`);
+    if (!mapDev.hasMap(kind)) throw new Error(`${kind}: the map was not taken`);
+  } finally {
+    mapDev.free();
+    await releaseMapModels();
+  }
+  ok(`${kind} model (${MAP_MODELS[kind]})`);
 }
-ok(`depth model (${DEPTH_MODEL})`);
 
 if (!existsSync(path.join(config.webDistDir, 'index.html'))) throw new Error(`no web app in ${config.webDistDir}`);
 ok('web app');

@@ -33,6 +33,8 @@ import {
   updateMask,
   updateMaskPart,
   updateShape,
+  MAP_KINDS,
+  type MapKind,
 } from '@rawtisserie/pipeline';
 import {
   ArrowDown,
@@ -42,6 +44,7 @@ import {
   Droplet,
   Eye,
   Mountain,
+  Cloud,
   Palette,
   Pipette,
   Plus,
@@ -55,9 +58,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
-import type { DepthState } from '../api/depth.ts';
+import type { MapState, MapStates } from '../api/maps.ts';
 import {
-  DEPTH_RANGE,
+  MAP_RANGES,
   type Handle,
   RANGES,
   RANGE_KEYS,
@@ -388,8 +391,8 @@ function RangeSlider({
             aria-pressed={view === 'values'}
             aria-label={`Show the image’s ${c.label.toLowerCase()}`}
             title={
-              c === DEPTH_RANGE
-                ? 'Show the photo’s depth, in the colours of this track'
+              c === MAP_RANGES.depth || c === MAP_RANGES.sky
+                ? `Show the photo’s ${c.label.toLowerCase()}, in the colours of this track`
                 : `Show the module’s input as ${c.label.toLowerCase()}, in the colours of this track`
             }
             onClick={() => onView(view === 'values' ? null : 'values')}
@@ -481,20 +484,24 @@ interface Props {
   onCommit: (p: EditParams, label?: string) => void;
   onUi: (patch: Partial<ShapeUi>) => void;
   /**
-   * Where the photo's depth map stands (`idle`: not asked for yet), when it can have one:
-   * depth parts are offered then.
+   * Where the photo's maps stand (`idle`: not asked for yet), when it can have them:
+   * depth and sky parts are offered then.
    */
-  depth: DepthState | 'idle' | null;
-  /** Ask for the depth map again, after it failed. */
-  onRetryDepth: () => void;
+  maps: MapStates | null;
+  /** Ask for a map again, after it failed. */
+  onRetryMap: (kind: MapKind) => void;
 }
 
-/** What a depth part's map is doing, when it's not simply there. */
-const DEPTH_NOTES: Partial<Record<DepthState, string>> = {
-  loading: 'Estimating depth…',
-  unavailable: 'Cannot estimate depth',
-  failed: 'Cannot estimate depth',
+/** What a map part's map is doing, when it's not simply there. */
+const MAP_NOTES: Record<MapKind, Partial<Record<MapState, string>>> = {
+  depth: { loading: 'Estimating depth…', unavailable: 'Cannot estimate depth', failed: 'Cannot estimate depth' },
+  sky: { loading: 'Finding the sky…', unavailable: 'Cannot find the sky', failed: 'Cannot find the sky' },
 };
+
+/** The Add menu's map parts: what each is, its icon. */
+const MAP_ITEMS: Record<MapKind, typeof Mountain> = { depth: Mountain, sky: Cloud };
+
+const isMapKind = (kind: MaskPart['kind']): kind is MapKind => kind === 'depth' || kind === 'sky';
 
 /** A group's header, as colour balance's (Saturation, Brilliance). */
 function GroupTitle({ children, hint, first }: { children: string; hint: string; first?: boolean }) {
@@ -516,7 +523,7 @@ function GroupTitle({ children, hint, first }: { children: string; hint: string;
 
 /**
  * An instance's mask (roadmap 4.5, 4.22): its parts (shapes edited on the image with the
- * shape tools, ranges of the module's input, the photo's depth, other modules' masks),
+ * shape tools, ranges of the module's input, the photo's depth and sky, other modules' masks),
  * each combined in order with the parts above it, and inverted or faded on its own; then
  * the whole mask's feather, invert and opacity, how the module's output blends with its
  * input (4.11), and the yellow overlay that shows where it applies.
@@ -534,8 +541,8 @@ export function MaskEditor({
   onChange,
   onCommit,
   onUi,
-  depth,
-  onRetryDepth,
+  maps,
+  onRetryMap,
 }: Props) {
   const editing = isEditing(ui, 'mask', id);
   const parts = mask.parts;
@@ -544,8 +551,12 @@ export function MaskEditor({
   const picking = ui.pick?.kind === 'maskRange' && ui.pick.id === id ? ui.pick.index : null;
   const show = (view: MaskView | null) => onUi({ maskOverlay: view && { id, ...view } });
   const hasRanges = parts.some((p) => isRangeKind(p.kind));
-  const hasDepth = parts.some((p) => p.kind === 'depth');
-  const depthNote = depth && depth !== 'idle' && (hasDepth || overlay?.part === 'depth') ? DEPTH_NOTES[depth] : null;
+  /** What the maps the mask reads (or the overlay shows) are doing, when not simply there. */
+  const mapNotes = MAP_KINDS.flatMap((k) => {
+    const state = maps?.[k];
+    const note = state && state !== 'idle' ? MAP_NOTES[k][state] : undefined;
+    return note && (parts.some((p) => p.kind === k) || overlay?.part === k) ? [{ kind: k, note, state }] : [];
+  });
   /** What the overlay shows of part `i` (a range or depth) alone, if anything. */
   const viewOf = (part: MaskPart, i: number): 'selection' | 'values' | null => {
     if (!overlay || overlay.part !== part.kind) return null;
@@ -565,8 +576,8 @@ export function MaskEditor({
             kind: arg as (typeof RANGE_KEYS)[number],
             range: RANGES[arg as (typeof RANGE_KEYS)[number]].initial,
           })
-        : what === 'depth'
-          ? maskPart({ kind: 'depth', range: DEPTH_RANGE.initial })
+        : what === 'depth' || what === 'sky'
+          ? maskPart({ kind: what, range: MAP_RANGES[what].initial })
           : what === 'raster' && arg
             ? maskPart({ kind: 'raster', source: arg })
             : null;
@@ -726,23 +737,28 @@ export function MaskEditor({
                       </Menu.Item>
                     );
                   })}
-                  {depth && (
+                  {maps && (
                     <>
                       <Menu.Separator />
-                      <Menu.Item value="depth" title={`${DEPTH_RANGE.hint} (estimated by a neural network)`}>
-                        <Mountain />
-                        <Box flex="1">Depth</Box>
-                        <Badge
-                          size="xs"
-                          variant="outline"
-                          colorPalette="gray"
-                          color="fg.subtle"
-                          fontFamily="label"
-                          letterSpacing="wider"
-                        >
-                          AI
-                        </Badge>
-                      </Menu.Item>
+                      {MAP_KINDS.map((k) => {
+                        const Icon = MAP_ITEMS[k];
+                        return (
+                          <Menu.Item key={k} value={k} title={`${MAP_RANGES[k].hint} (estimated by a neural network)`}>
+                            <Icon />
+                            <Box flex="1">{MAP_RANGES[k].label}</Box>
+                            <Badge
+                              size="xs"
+                              variant="outline"
+                              colorPalette="gray"
+                              color="fg.subtle"
+                              fontFamily="label"
+                              letterSpacing="wider"
+                            >
+                              AI
+                            </Badge>
+                          </Menu.Item>
+                        );
+                      })}
                     </>
                   )}
                   {/* Multiple exposure's mask is made on the sensor, before any other. */}
@@ -773,7 +789,7 @@ export function MaskEditor({
           <Stack gap="1">
             {parts.map((part, i) => {
               const name = names[i] ?? '';
-              const range = 'range' in part && (part.kind === 'depth' || isRangeKind(part.kind)) ? part : null;
+              const range = 'range' in part && (isMapKind(part.kind) || isRangeKind(part.kind)) ? part : null;
               return (
                 <Stack key={i} gap="0.5" data-mask-part={part.kind}>
                   <HStack gap="1">
@@ -924,7 +940,7 @@ export function MaskEditor({
                       onView={(v) => show(v && { part: range.kind, values: v === 'values', index: i })}
                       picking={picking === i}
                       onPicking={
-                        range.kind === 'depth'
+                        isMapKind(range.kind)
                           ? null
                           : (on: boolean) => onUi({ pick: on ? { kind: 'maskRange', id, index: i } : null })
                       }
@@ -937,18 +953,18 @@ export function MaskEditor({
             })}
           </Stack>
         )}
-        {depthNote && (
-          <HStack gap="2">
+        {mapNotes.map(({ kind: k, note, state }) => (
+          <HStack key={k} gap="2">
             <Text textStyle="2xs" color="fg.muted">
-              {depthNote}
+              {note}
             </Text>
-            {depth === 'failed' && (
-              <Button size="2xs" variant="ghost" onClick={onRetryDepth}>
+            {state === 'failed' && (
+              <Button size="2xs" variant="ghost" onClick={() => onRetryMap(k)}>
                 Retry
               </Button>
             )}
           </HStack>
-        )}
+        ))}
         {/* Nothing to refine without parts (an inverted mask stays reachable). */}
         {(parts.length > 0 || mask.invert) && (
           <>

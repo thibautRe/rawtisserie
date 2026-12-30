@@ -1,6 +1,6 @@
 import type { EditParams, FocusMap, PhotoMetadata } from '@rawtisserie/pipeline';
 import type { KeptSource } from './kept.ts';
-import type { DepthSource, ExposureSource } from './source.ts';
+import type { ExposureSource, MapSource } from './source.ts';
 
 export interface RenderJob {
   jobId: number;
@@ -22,8 +22,8 @@ export interface RenderJob {
   exposures: ExposureSource[];
   /** The photo's kept raw denoise, when it's the recipe's (roadmap 3.12). */
   kept: KeptSource | null;
-  /** The photo's depth map, when the recipe reads it (roadmap 4.23). */
-  depth: DepthSource | null;
+  /** The photo's maps the recipe reads (roadmap 4.23: depth, sky). */
+  maps: MapSource[];
   /** Renders to store as AVIF (`quality` on sharp's 1–100 scale), by object key. */
   outputs: { key: string; maxSize: number; quality: number }[];
 }

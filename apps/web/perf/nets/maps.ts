@@ -1,21 +1,21 @@
 /**
- * The depth net through the app's runner (`src/develop/nets/`: the worker, onnxruntime-web
- * on WebGPU, the model downloaded from `/api/net-models/:id`) against onnxruntime-web on
- * the CPU (wasm, the kernels the server's onnxruntime runs), on a photo's `depthInput` (or
- * its centre); then both answers encoded as maps (`Developer.depthMap`) and compared level
- * for level.
+ * A map's net (depth, sky) through the app's runner (`src/develop/nets/`: the worker,
+ * onnxruntime-web on WebGPU, the model downloaded from `/api/net-models/:id`) against
+ * onnxruntime-web on the CPU (wasm, the kernels the server's onnxruntime runs), on a
+ * photo's `mapInput` (or its centre); then both answers encoded as maps
+ * (`Developer.encodeMap`) and compared level for level.
  */
 import init, { Developer } from '@rawtisserie/pipeline/wasm';
-import { DEPTH_MODEL } from '@rawtisserie/pipeline';
+import { MAP_MODELS, MAP_NETS, type MapKind } from '@rawtisserie/pipeline';
 import * as ort from 'onnxruntime-web/webgpu';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import { netModelUrl, netsSupported, runNet } from '../../src/develop/nets/nets.ts';
 
-export interface DepthOutcome {
+export interface MapOutcome {
   adapter: string;
   width: number;
   height: number;
-  /** Largest difference of a nearness, relative to the CPU's range. */
+  /** Largest difference of an answer, relative to the CPU's range. */
   relative: number;
   /** The maps' values (0 … 1023) apart, at most and on average. */
   maxLevels: number;
@@ -26,11 +26,11 @@ export interface DepthOutcome {
 
 declare global {
   interface Window {
-    depthNet: (rawUrl: string, crop: number) => Promise<DepthOutcome>;
+    mapNet: (kind: MapKind, rawUrl: string, crop: number) => Promise<MapOutcome>;
   }
 }
 
-/** A map's values, decoded as `DepthMap::from_bytes` does. */
+/** A map's values, decoded as `PhotoMap::from_bytes` does. */
 async function levels(map: Uint8Array): Promise<Uint16Array> {
   const view = new DataView(map.buffer, map.byteOffset, map.byteLength);
   const width = view.getUint32(8, true);
@@ -58,37 +58,41 @@ function centre(pixels: Float32Array, width: number, height: number, side: numbe
   return out;
 }
 
-/** `crop`: a centre square of the input that side (0: the whole), for slow GPUs (SwiftShader). */
-window.depthNet = async (rawUrl, crop) => {
+/**
+ * `crop`: a centre square of the input that side (0: the whole), for slow GPUs
+ * (SwiftShader); a net of a fixed size (the sky's) is always run whole.
+ */
+window.mapNet = async (kind, rawUrl, crop) => {
   await init();
   if (!(await netsSupported())) throw new Error('No WebGPU');
   const adapter = await navigator.gpu.requestAdapter();
   const dev = new Developer(new Uint8Array(await (await fetch(rawUrl)).arrayBuffer()));
-  const input = dev.depthInput();
-  const side = crop && Math.min(crop, input.width, input.height);
+  const input = dev.mapInput(kind);
+  const side = kind === 'depth' && crop && Math.min(crop, input.width, input.height);
   const [width, height] = side ? [side, side] : [input.width, input.height];
   const pixels = side ? centre(input.pixels, input.width, input.height, side) : input.pixels;
   input.free();
   const dims = [1, 3, height, width];
 
   let t = performance.now();
+  const net = MAP_NETS[kind];
   const gpu = await runNet({
-    model: DEPTH_MODEL,
-    input: 'pixel_values',
+    model: MAP_MODELS[kind],
+    input: net.input,
     data: pixels.slice(),
     dims,
-    output: 'nearness',
+    output: net.output,
   });
   const gpuMs = performance.now() - t;
 
   ort.env.wasm.wasmPaths = { wasm: wasmUrl };
   ort.env.wasm.numThreads = 1;
-  const model = new Uint8Array(await (await fetch(netModelUrl(DEPTH_MODEL))).arrayBuffer());
+  const model = new Uint8Array(await (await fetch(netModelUrl(MAP_MODELS[kind]))).arrayBuffer());
   const session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] });
   t = performance.now();
-  const out = await session.run({ pixel_values: new ort.Tensor('float32', pixels, dims) });
+  const out = await session.run({ [net.input]: new ort.Tensor('float32', pixels, dims) });
   const cpuMs = performance.now() - t;
-  const cpu = out.nearness!.data as Float32Array;
+  const cpu = out[net.output]!.data as Float32Array;
   await session.release();
 
   let lo = Infinity;
@@ -100,8 +104,8 @@ window.depthNet = async (rawUrl, crop) => {
     diff = Math.max(diff, Math.abs(cpu[i]! - gpu.data[i]!));
   }
   const [a, b] = await Promise.all([
-    levels(dev.depthMap(gpu.data, width, height)),
-    levels(dev.depthMap(cpu, width, height)),
+    levels(dev.encodeMap(kind, gpu.data, width, height)),
+    levels(dev.encodeMap(kind, cpu, width, height)),
   ]);
   dev.free();
   let maxLevels = 0;

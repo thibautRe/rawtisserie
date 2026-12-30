@@ -138,7 +138,7 @@ export const Region = z
   .refine(([x0, y0, x1, y1]) => x1 > x0 && y1 > y0, 'x1 > x0 and y1 > y0')
   .describe('[x0, y0, x1, y1] in fractions of the frame');
 
-export const MASK_PARTS = ['mask', 'luminance', 'saturation', 'hue', 'red', 'green', 'blue', 'depth'] as const;
+export const MASK_PARTS = ['mask', 'luminance', 'saturation', 'hue', 'red', 'green', 'blue', 'depth', 'sky'] as const;
 
 export const Show = z
   .object({
@@ -157,7 +157,8 @@ export const Show = z
       'measures on the module\'s input (the app\'s "show the module input"): luminance and each channel from black ' +
       "(−8 EV) to white or the channel's colour (+3 EV), saturation from grey (0) through rust (0.9) to red-orange " +
       "(2 and above), hue in its own colour, fading to grey where there is none; depth (the photo's, not the " +
-      "module input's) from cream (nearest, 0) through rust (0.5) to dark blue (farthest, 1)",
+      "module input's) from cream (nearest, 0) through rust (0.5) to dark blue (farthest, 1); sky (the photo's too) " +
+      'from dark brown (not sky, 0) to sky blue (sky, 1)',
   );
 
 export const Range = z
@@ -182,7 +183,7 @@ export const MaskOpInput = z
   .optional()
   .describe(
     'How it combines with what the parts before it give: union (either), intersection (both), difference ' +
-      '(the parts before it, less this one), exclusion (one or the other, not both). Ranges and depth intersect by ' +
+      '(the parts before it, less this one), exclusion (one or the other, not both). Ranges, depth and sky intersect by ' +
       'default, the rest unite; the first part is taken as it is',
   );
 export const Feather = z
@@ -253,6 +254,14 @@ export const PartInput = z.discriminatedUnion('type', [
     "Distance from the camera, from the photo's depth map: 0 its nearest part, 1 its farthest. Spatial, not " +
       'measured on the module input; estimated the first time a photo needs it (seconds). See it with ' +
       "view_photo's show (part depth, values). Not on multiple exposure",
+  ),
+  rangePart(
+    'sky',
+    Range,
+    "How surely each part of the photo is sky, from the photo's sky map: 0 not sky, 1 sky; soft at edges and " +
+      'through branches. [0.3, 0.6, 1, 1] selects the sky, inverted all but it. Spatial, not measured on the module ' +
+      "input; estimated the first time a photo needs it (seconds). See it with view_photo's show (part sky, values). " +
+      'Not on multiple exposure',
   ),
   z.object({
     type: z.literal('mask'),

@@ -38,10 +38,12 @@ import {
   type PhotoRef,
   isRangeKind,
   updateMaskPart,
+  MAP_KINDS,
+  type MapKind,
 } from '@rawtisserie/pipeline';
 import { Check, ChevronDown, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { DepthState } from '../api/depth.ts';
+import type { MapStates } from '../api/maps.ts';
 import { type PhoneLayout, usePhoneLayout } from '../lib/useNarrow.ts';
 import { backendMeasures } from './autoTune.ts';
 import { toaster } from '../components/toaster.tsx';
@@ -191,12 +193,12 @@ interface Props {
    */
   focusSource?: () => Promise<FocusMap | null>;
   /**
-   * Where the photo's depth map stands (roadmap 4.23), when it can have one (a library
-   * version, whose backend has its depth source): masks offer a depth range then.
+   * Where the photo's maps stand (roadmap 4.23: depth, sky), when it can have them (its
+   * backend has their source): masks offer depth and sky parts then.
    */
-  depth?: DepthState | 'idle' | null;
-  /** Ask for the depth map again, after it failed. */
-  onRetryDepth?: () => void;
+  maps?: MapStates | null;
+  /** Ask for a map again, after it failed. */
+  onRetryMap?: (kind: MapKind) => void;
   /**
    * Export the version on the server (roadmap M6: admins, a library version), with its
    * saved history: offered in the export dialog when given.
@@ -355,8 +357,8 @@ export function DeveloperView({
   importedEdits = null,
   fast = null,
   focusSource,
-  depth,
-  onRetryDepth,
+  maps,
+  onRetryMap,
   serverExport,
   actions,
   versions,
@@ -479,9 +481,9 @@ export function DeveloperView({
   // Fast mode (roadmap 10.4): the photo underneath changes when the high-res file comes
   // in. Everything rendered renders again (`fastShown` in the jobs).
   const fastShown = fast?.shown ?? false;
-  // Once the depth map arrives after a render went without it (it failed, then was
-  // asked again), everything rendered renders again (`depthReady` in the jobs).
-  const depthReady = depth === 'ready';
+  // Once a map arrives after a render went without it (it failed, then was asked
+  // again), everything rendered renders again (`mapsReady` in the jobs).
+  const mapsReady = maps ? MAP_KINDS.filter((k) => maps[k] === 'ready').join() : '';
   const measureFocus = useStableCallback(() => (focusSource ? focusSource() : backend.focusMap()));
   // Raw denoise needs the high-res file (`needsHighRes`).
   const highRes = useStableCallback(() => void fast?.highRes().catch(() => {}));
@@ -746,13 +748,13 @@ export function DeveloperView({
       toneRange: comparing || framing ? null : rangeOverlay,
     };
     return { params: fitEffective, width, height, scale, overlays, scope: scopeRequest };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `depthReady`, `displaySpace`, `gpuOn`: render again once denoised, high-res or with depth, for another space, or with or without the GPU.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `mapsReady`, `displaySpace`, `gpuOn`: render again once denoised, high-res or with depth, for another space, or with or without the GPU.
   }, [
     displaySpace,
     gpuOn,
     denoisedRenders,
     fastShown,
-    depthReady,
+    mapsReady,
     fitEffective,
     pane.width,
     pane.height,
@@ -835,7 +837,7 @@ export function DeveloperView({
         },
         compare: true,
       },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `depthReady`, `displaySpace`, `gpuOn`: render again once denoised, high-res or with depth, for another space, or with or without the GPU.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `denoisedRenders`, `fastShown`, `mapsReady`, `displaySpace`, `gpuOn`: render again once denoised, high-res or with depth, for another space, or with or without the GPU.
     [
       compareParams,
       job.width,
@@ -844,7 +846,7 @@ export function DeveloperView({
       dpr,
       denoisedRenders,
       fastShown,
-      depthReady,
+      mapsReady,
       comparedOverlays,
       displaySpace,
       gpuOn,
@@ -894,7 +896,7 @@ export function DeveloperView({
     dpr,
   };
   const layout = zoomLayout.current;
-  /* eslint-disable react-hooks/exhaustive-deps -- by layout's value; `fastShown`, `depthReady`, `displaySpace`, `gpuOn`: render again once high-res or with depth, for another space, or with or without the GPU. */
+  /* eslint-disable react-hooks/exhaustive-deps -- by layout's value; `fastShown`, `mapsReady`, `displaySpace`, `gpuOn`: render again once high-res or with depth, for another space, or with or without the GPU. */
   const regionJob = useMemo(() => {
     const visible = layout && visibleRegion(layout, zoom);
     if (!zoom || !visible) return null;
@@ -925,7 +927,7 @@ export function DeveloperView({
     toneOverlay,
     rangeOverlay,
     fastShown,
-    depthReady,
+    mapsReady,
     displaySpace,
     gpuOn,
   ]);
@@ -2538,8 +2540,8 @@ export function DeveloperView({
                   onAddLut={onAddLut}
                   onChooseExposure={onChooseExposure}
                   missingExposures={missingExposures}
-                  depth={depth}
-                  onRetryDepth={onRetryDepth}
+                  maps={maps}
+                  onRetryMap={onRetryMap}
                   onRenameLut={luts.rename}
                   onRemoveLut={onRemoveLut}
                   cropping={!!cropDraft}

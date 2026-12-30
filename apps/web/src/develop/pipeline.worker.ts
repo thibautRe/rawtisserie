@@ -775,13 +775,13 @@ async function handle(msg: WorkerRequest) {
       post({ type: 'lutLoaded', id: msg.id });
       return;
     }
-    if (msg.type === 'depth') {
+    if (msg.type === 'map') {
       try {
-        developer?.loadDepth(new Uint8Array(msg.bytes));
+        developer?.loadMap(new Uint8Array(msg.bytes));
       } catch (err) {
         rethrowTrap(err);
-        // Damaged: depth ranges select everything, as without one.
-        console.warn('A depth map was refused', err);
+        // Damaged: its parts select everything, as without one.
+        console.warn('A photo map was refused', err);
       }
       post({ type: 'done', id: msg.id });
       return;
@@ -835,17 +835,17 @@ async function handle(msg: WorkerRequest) {
       post({ type: 'focusMap', id: msg.id, map: focusMap, ms: performance.now() - started });
       return;
     }
-    if (msg.type === 'depthInput') {
-      const input = developer.depthInput();
+    if (msg.type === 'mapInput') {
+      const input = developer.mapInput(msg.map);
       const { width, height, pixels } = input;
       input.free();
-      post({ type: 'depthInput', id: msg.id, width, height, pixels, ms: performance.now() - started }, [pixels.buffer]);
+      post({ type: 'mapInput', id: msg.id, width, height, pixels, ms: performance.now() - started }, [pixels.buffer]);
       return;
     }
-    if (msg.type === 'depthMap') {
-      const map = developer.depthMap(msg.nearness, msg.width, msg.height);
+    if (msg.type === 'encodeMap') {
+      const map = developer.encodeMap(msg.map, msg.values, msg.width, msg.height);
       const bytes = map.buffer.slice(map.byteOffset, map.byteOffset + map.byteLength) as ArrayBuffer;
-      post({ type: 'depthMap', id: msg.id, bytes, ms: performance.now() - started }, [bytes]);
+      post({ type: 'encodedMap', id: msg.id, bytes, ms: performance.now() - started }, [bytes]);
       return;
     }
     // What the overlays are painted from needs its LUTs and photos too (a compared render's).

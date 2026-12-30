@@ -28,6 +28,7 @@ pub mod focus;
 pub mod frame;
 pub mod image;
 pub mod lens;
+pub mod maps;
 pub mod markesteijn;
 pub mod metadata;
 pub mod nn;
@@ -38,6 +39,7 @@ pub mod pipeline;
 pub mod rans;
 pub mod rcd;
 pub mod shapes;
+pub mod sky;
 
 pub use decode::RawPhoto;
 pub use image::{Image, Region, Rgba8};

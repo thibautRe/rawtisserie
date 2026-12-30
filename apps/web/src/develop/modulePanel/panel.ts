@@ -9,7 +9,8 @@
  * `usePanel()`.
  */
 import type { ComponentType } from 'react';
-import type { DepthState } from '../../api/depth.ts';
+import type { MapStates } from '../../api/maps.ts';
+import type { MapKind } from '@rawtisserie/pipeline';
 import { createContext, useContext, useRef } from 'react';
 import type {
   EditParams,
@@ -122,12 +123,13 @@ export interface ModulePanelProps {
   /** The other photos recipes refer to that can't be had, by SHA-256. */
   missingExposures: ReadonlySet<string>;
   /**
-   * Where the photo's depth map stands (roadmap 4.23; `idle`: not asked for yet), when it
-   * can have one (a library version): masks offer a depth range then.
+   * Where the photo's maps stand (roadmap 4.23: depth, sky), when it can have them (a
+   * library version, or a photo of the public developer with WebGPU): masks offer depth
+   * and sky parts then.
    */
-  depth?: DepthState | 'idle' | null;
-  /** Ask for the depth map again, after it failed. */
-  onRetryDepth?: () => void;
+  maps?: MapStates | null;
+  /** Ask for a map again, after it failed. */
+  onRetryMap?: (kind: MapKind) => void;
   /**
    * Only this instance (the kind, for its future one), showing these views (tabs): the
    * spotlight's (roadmap 2.6).

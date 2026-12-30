@@ -2217,7 +2217,7 @@ test('a multiple exposure blends in a photo picked from the library (4.16)', { s
 });
 
 /**
- * A depth map of the golden RAW, as the server makes one (`photos/depth.ts`), from a
+ * A depth map of the golden RAW, as the server makes one (`photos/maps.ts`), from a
  * made-up answer of the net: nearest on the left, farthest on the right.
  */
 async function depthMapOfRaw(): Promise<Uint8Array> {
@@ -2225,11 +2225,11 @@ async function depthMapOfRaw(): Promise<Uint8Array> {
   initPipeline();
   const dev = new Developer(new Uint8Array(readFileSync(RAW)));
   try {
-    const input = dev.depthInput();
+    const input = dev.mapInput('depth');
     const { width, height } = input;
     input.free();
     const nearness = Float32Array.from({ length: width * height }, (_, i) => width - (i % width));
-    return dev.depthMap(nearness, width, height);
+    return dev.encodeMap('depth', nearness, width, height);
   } finally {
     dev.free();
   }

@@ -33,9 +33,9 @@ documentation site) are in docs/guide/.
 - Masks (`ops/mask.rs`, `params::Mask` ↔ `Mask` in TS, mirrored like the params): an
   instance's optional `mask`, absent from the JSON when there's none, kept only on
   `ModuleKind::maskable` kinds (`MASKABLE_KINDS`). A mask is a list of parts (roadmap
-  4.22: `MaskPart`, a shape, a range, the depth or a raster, each with its op, invert and
+  4.22: `MaskPart`, a shape, a range, a photo map (depth, sky) or a raster, each with its op, invert and
   opacity), combined in order; the UI is that list (`MaskEditor.tsx`, the overlay's items
-  being the parts). Placed parts (shapes, depth, rasters) are spatial: cached per slot
+  being the parts). Placed parts (shapes, maps, rasters) are spatial: cached per slot
   (`MasksKey`, by the resolved shapes and feather), as one plane or in segments
   (`Drawn::segments`, ids `segment_id`). A mask splits (`Mask::splits`) when its ranges
   follow the placed parts and only intersect, with one plain saturation and hue part at
@@ -711,26 +711,31 @@ documentation site) are in docs/guide/.
   with the recipe's `SensorMapping` (`focusView`, `useFocusView`). The overlay's opacity
   curve is in `focusOverlay.ts` and `examples/focus.rs`, which draws it over photos:
   look at them after changing the measure.
-- Depth maps (roadmap 4.23): a mask's `depth` range (both languages) reads the photo's
-  depth map, a property of the capture in the sensor frame (`depth.rs`, `RTDEPTH1`),
-  estimated by Distill-Any-Depth Small from what `Developer::depth_input` renders (then
-  `depth_from_nearness`), once, when a recipe or a view first needs it, and stored
-  (`photos/depth.ts`: `withDepth`, `depth/<storage key>.rtdepth`). The developer makes it
-  first, in the browser (roadmap 4.23's runner, `develop/nets/`: onnxruntime-web on
-  WebGPU in `net.worker.ts`, the model from `/api/net-models/:id`, cached; through
-  `RenderBackend.estimateDepth`): asking with `estimate=browser` claims the photo, so the
-  server's own estimate (`apps/server/src/depth/`, models in `models/depth`,
-  `scripts/fetch-depth-models.sh`; for agents, shares, renders and browsers without
-  WebGPU) waits for its upload (`PUT /api/versions/:id/depth`, checked by `isDepthMap` as
-  `DepthMap::from_bytes` reads) for `CLAIM_MS`. The first map stored is the photo's, and
-  an upload answers it. A net the browser runs gives the server's map to a level or so
-  (`npm run test:nets -w @rawtisserie/web`). It's
-  spatial, in the drawn part's raster keyed by the map's fingerprint (`Drawn::with_map`):
-  a renderer without the map renders depth ranges as selecting everything. Every renderer
-  that may render a recipe using it (`usesDepth`) gets it: the developer, library previews
-  and exports (`setDepthSource`), the server's workers (`RenderSource.depth`). A new
-  model or a change to the measure is a new `DEPTH_MODEL`/`DEPTH_VERSION`, with maps made
-  again; never on multiple exposure (its mask is on the other photo's frame).
+- Photo maps (roadmap 4.23: depth, sky): a mask's `depth` and `sky` parts (both
+  languages) select a range of one of the photo's maps, properties of the capture in the
+  sensor frame (`maps.rs`: `MapKind`, `PhotoMap`, `RTDEPTH1`/`RTSKYMP1`; `depth.rs`,
+  `sky.rs` turn each net's answer into one). Each is estimated by its net (`MAP_MODELS`,
+  `MAP_NETS`: Distill-Any-Depth Small, `skyseg`'s U²-Net) from what
+  `Developer::map_input` renders, once, when a recipe or a view first needs it, and stored
+  (`photos/maps.ts`: `withMaps`, `depth/<storage key>.rtdepth`, `sky/….rtsky`;
+  `photos.depth_version`, `sky_version`). The developer makes it first, in the browser
+  (roadmap 4.23's runner, `develop/nets/`: onnxruntime-web on WebGPU in `net.worker.ts`,
+  the model from `/api/net-models/:id`, cached; through `RenderBackend.estimateMap`):
+  asking with `estimate=browser` claims the photo's map of that kind, so the server's own
+  estimate (`apps/server/src/maps/`, models in `models/depth` and `models/sky`,
+  `scripts/fetch-depth-models.sh`, `fetch-sky-models.sh`; for agents, shares, renders and
+  browsers without WebGPU) waits for its upload (`PUT /api/versions/:id/<kind>`, checked
+  by `isPhotoMap` as `PhotoMap::from_bytes` reads) for `CLAIM_MS`. The first map stored
+  is the photo's, and an upload answers it. A net the browser runs gives the server's map
+  to a level or so (`npm run test:nets -w @rawtisserie/web`). Maps are spatial, in the
+  drawn part's raster keyed by their fingerprints (`Drawn::with_maps`): a renderer
+  without a map renders its parts as selecting everything. Every renderer that may render
+  a recipe using one (`usesMap`, `mapsUsed`) gets it: the developer, library previews and
+  exports (`setMapSource`), the server's workers (`RenderSource.maps`). A new kind goes
+  into `MapKind` and `MAP_KINDS` with all of the above (a version column, a route per
+  kind, a model in `check-image.ts`). A new model or a change to the measure is a new
+  `MAP_MODELS`/`MAP_VERSIONS` entry, with maps made again; never on multiple exposure (its
+  mask is on the other photo's frame).
 - Fast mode (roadmap 10.4): a RAW file's fast copy (`fast.rs`, `RTFAST1`, a few MB: the
   mosaic binned by `fast::block`, 10 bits, predicted and deflated, with a `PhotoHeader` of
   what decoding read) opens at the original's size (`Source::Fast`: each photosite reads

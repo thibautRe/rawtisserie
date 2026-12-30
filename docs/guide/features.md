@@ -214,7 +214,8 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
   surrounds it, with no source to pick).
 - Masks on most modules, as a list of parts combined in order: drawn shapes (ellipses,
   gradients, paths, brush strokes), ranges of luminance, saturation, hue or a channel
-  (picked from the image with a click or a rectangle), the depth, another module's mask.
+  (picked from the image with a click or a rectangle), the depth, the sky, another
+  module's mask.
   Each part adds to the parts above it, keeps only where they overlap, subtracts or
   excludes, and can be inverted or faded on its own; the whole mask has feathering that
   follows edges, opacity and blend modes.
@@ -223,6 +224,10 @@ Most of these are ports of [Ansel](https://ansel.photos)'s modules; the
   the first time a mask asks for it, in the browser when it has WebGPU (a second or two,
   once its model is downloaded), else on the server (a few seconds), then kept with the
   photo.
+- Masks by sky: how surely each part of the photo is sky, to darken or recolour it, or,
+  inverted, everything but it. The range grows or shrinks it through its soft edges
+  (branches, mist, a skyline). Estimated by another neural network as the depth is, in
+  about a second.
 - Glow and diffuse can mask their source instead: the light (or what diffuses) comes from
   the masked part only and spreads past its edge, for bloom and halos around a subject.
 

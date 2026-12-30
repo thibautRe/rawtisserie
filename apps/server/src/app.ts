@@ -15,7 +15,7 @@ import { ExportRunner, exportLinkRoutes, serverExportRoutes } from './exports/se
 import { isolationReports } from './isolation.ts';
 import { rateLimits } from './limits.ts';
 import { denoiseRoutes } from './denoise/routes.ts';
-import { depthUploadRoutes, netModelRoutes } from './depth/routes.ts';
+import { mapUploadRoutes, netModelRoutes } from './maps/routes.ts';
 import { lutRoutes } from './luts/routes.ts';
 import { mcpRoutes } from './mcp/routes.ts';
 import { photoRoutes } from './photos/routes.ts';
@@ -90,7 +90,7 @@ export async function buildApp() {
   await app.register(curateRoutes);
   await app.register(uploadRoutes, { renderQueue });
   await app.register(keptDenoiseRoutes, { renderQueue });
-  await app.register(depthUploadRoutes);
+  await app.register(mapUploadRoutes);
   // Upload addresses (an agent's imports): signed out, the address authorises.
   await app.register(uploadLinkRoutes);
   await app.register(tagRoutes);

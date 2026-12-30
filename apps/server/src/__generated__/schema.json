@@ -991,6 +991,13 @@
         "typeName": "TEXT"
       },
       {
+        "name": "sky_version",
+        "isNullable": true,
+        "hasDefault": false,
+        "typeId": 23,
+        "typeName": "INTEGER"
+      },
+      {
         "name": "storage_key",
         "isNullable": false,
         "hasDefault": false,

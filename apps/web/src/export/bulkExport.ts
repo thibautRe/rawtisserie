@@ -9,6 +9,7 @@ import {
   EXPORT_FORMATS,
   type EditParams,
   type ExportSettings,
+  type MapKind,
   type PhotoMetadata,
   exportFilename,
   exportOptions,
@@ -17,7 +18,7 @@ import {
 } from '@rawtisserie/pipeline';
 import { useSyncExternalStore } from 'react';
 import { ApiError, api } from '../api/client.ts';
-import { depthMap } from '../api/depth.ts';
+import { photoMap } from '../api/maps.ts';
 import { fetchDenoised, fetchOriginal, originalByHash, originalByHashAt } from '../api/originals.ts';
 import type { Photo, PhotoDetail } from '@rawtisserie/api';
 import { toaster } from '../components/toaster.tsx';
@@ -45,15 +46,15 @@ export interface ExportSource {
   recipe: (id: string) => Promise<EditParams | null>;
   luts: (id: string) => Promise<ArrayBuffer | null>;
   exposures: (sha256: string) => Promise<ArrayBuffer | null>;
-  /** A version's photo's depth map (masks' depth ranges), or null without one. */
-  depth: (versionId: string) => Promise<ArrayBuffer | null>;
+  /** A version's photo's map of `kind` (masks' depth and sky parts), or null without one. */
+  map: (versionId: string, kind: MapKind) => Promise<ArrayBuffer | null>;
 }
 
 export const OWN_EXPORT_SOURCE: ExportSource = {
   recipe: fetchRecipe,
   luts: lutTable,
   exposures: originalByHash,
-  depth: (id) => depthMap('/api', id),
+  map: (id, kind) => photoMap('/api', id, kind),
 };
 
 /** A share's photos, read through its routes (`/api/shared/<key>`): the owner's current recipes. */
@@ -64,7 +65,7 @@ export const sharedExportSource = (base: string): ExportSource => ({
   },
   luts: lutTableAt(base),
   exposures: originalByHashAt(base),
-  depth: (id) => depthMap(base, id),
+  map: (id, kind) => photoMap(base, id, kind),
 });
 
 export interface ExportRun {
@@ -324,7 +325,7 @@ async function exportAll(
             got.value.bytes = null;
             metadata = await backend.load(kept ?? (await download(photo.originalUrl, signal)));
             // The photo's, which its versions share.
-            backend.setDepthSource(() => source.depth(photo.id));
+            backend.setMapSource((kind) => source.map(photo.id, kind));
           }
           // Pending auto-tunes are measured as the server's previews measure them.
           // Not rendered yet: what the server will start it with.

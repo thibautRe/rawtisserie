@@ -178,11 +178,11 @@ the frame's sensor mapping, which the pipeline worker sends with each render.
 
 Any module before filmic (except retouch, lens and geometry) can have a mask
 (`ops/mask.rs`): a list of parts, each a drawn shape, a smooth range of luminance,
-saturation, hue or an RGB channel measured on the module's input, a range of the photo's
-depth, or where another module applies (its mask), inverted or faded on its own and
+saturation, hue or an RGB channel measured on the module's input, a range of one of the
+photo's maps (its depth, or how surely each part is sky: `maps.rs`), or where another module applies (its mask), inverted or faded on its own and
 combined in order with what the parts above it give (union, intersection, difference or
 exclusion). The whole is then feathered (a guided filter that follows the image's edges,
-or a blur), inverted and scaled by an opacity. Shapes, depth and other modules' masks
+or a blur), inverted and scaled by an opacity. Shapes, maps and other modules' masks
 only depend on the shapes, the geometry and the photo, so they are rasterised in the
 sensor frame, resampled with the image and cached with the spatial stages; the pool
 workers get them with their strip. When the ranges come after them and only intersect

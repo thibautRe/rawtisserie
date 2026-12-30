@@ -18,7 +18,7 @@ import {
 import { Developer, initPipeline } from '@rawtisserie/pipeline/node';
 import { readLut } from '../luts/files.ts';
 import { storage } from '../storage/index.ts';
-import { loadDepth } from './depth.ts';
+import { loadMaps } from './maps.ts';
 import { loadExposures } from './exposures.ts';
 import { takeKept } from './kept.ts';
 import { startingRecipe } from './starting.ts';
@@ -58,8 +58,8 @@ async function prepare(source: ZoomSource) {
     if (lut) dev.loadLut(lut);
   }
   await loadExposures(dev, source.exposures);
-  // The photo's, once per file (recipes without depth ranges don't read it).
-  if (source.depth && !dev.hasDepth()) await loadDepth(dev, source.depth);
+  // The photo's, once per file (recipes without depth or sky parts don't read them).
+  await loadMaps(dev, source.maps);
   const recipe = source.autoDefaults ? await startingRecipe(dev, source.importedEdits, source.userLuts) : source.params;
   // Once per file and key: renders of other recipes read the original still.
   if (source.kept && current && current.kept !== source.kept.key && (await takeKept(dev, recipe, source.kept)))
@@ -133,22 +133,22 @@ parentPort!.on('message', async (req: ZoomRequest) => {
       parentPort!.postMessage(res, transfer);
       return;
     }
-    if (req.kind === 'depthInput') {
+    if (req.kind === 'mapInput') {
       const dev = await developer(req.source.sourceKey);
-      const input = dev.depthInput();
-      const depthInput = { width: input.width, height: input.height, pixels: input.pixels };
+      const input = dev.mapInput(req.map);
+      const mapInput = { width: input.width, height: input.height, pixels: input.pixels };
       input.free();
-      res = { jobId: req.jobId, ok: true, depthInput };
-      parentPort!.postMessage(res, [depthInput.pixels.buffer as ArrayBuffer]);
+      res = { jobId: req.jobId, ok: true, mapInput };
+      parentPort!.postMessage(res, [mapInput.pixels.buffer as ArrayBuffer]);
       return;
     }
-    if (req.kind === 'depthMap') {
+    if (req.kind === 'encodeMap') {
       const dev = await developer(req.source.sourceKey);
-      const depthMap = dev.depthMap(req.nearness, req.width, req.height);
+      const encodedMap = dev.encodeMap(req.map, req.values, req.width, req.height);
       // Renders of this file read it from now on.
-      dev.loadDepth(depthMap);
-      res = { jobId: req.jobId, ok: true, depthMap };
-      parentPort!.postMessage(res, [depthMap.buffer as ArrayBuffer]);
+      dev.loadMap(encodedMap);
+      res = { jobId: req.jobId, ok: true, encodedMap };
+      parentPort!.postMessage(res, [encodedMap.buffer as ArrayBuffer]);
       return;
     }
     const { dev, params } = await prepare(req.source);

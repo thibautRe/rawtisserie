@@ -81,8 +81,21 @@ pub enum MaskPart {
     Green,
     Blue,
     /// The photo's depth (roadmap 4.23): its map, or where the depth range applies. On
-    /// the CPU only (`Developer::gpu_overlay` refuses it).
+    /// the CPU only (`Developer::gpu_overlay` refuses it), as `Sky`.
     Depth,
+    /// The photo's sky map (roadmap 4.23), or where the sky range applies.
+    Sky,
+}
+
+impl MaskPart {
+    /// The photo map it shows, if it's one.
+    pub fn map_kind(self) -> Option<crate::maps::MapKind> {
+        match self {
+            MaskPart::Depth => Some(crate::maps::MapKind::Depth),
+            MaskPart::Sky => Some(crate::maps::MapKind::Sky),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]

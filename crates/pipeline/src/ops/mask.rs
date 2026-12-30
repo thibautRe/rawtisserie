@@ -59,8 +59,8 @@ use serde::Serialize;
 use super::filters;
 use super::lut::{BitsLut, CEILING, FINE, FLOOR, log2_fast};
 use crate::color::{self, MIDDLE_GREY, luminance};
-use crate::depth::{self, DepthMap};
 use crate::image::{Image, Region, Rgb};
+use crate::maps::{self, MapFingerprints, MapKind, PhotoMap, PhotoMaps};
 use crate::params::{self, EditParams, MaskOp, MaskPart, ModuleInstance, ModuleKind, PartKind};
 use crate::shapes::Shape;
 
@@ -101,7 +101,7 @@ pub fn active(m: &ModuleInstance) -> Option<&params::Mask> {
     m.mask.as_ref().filter(|mask| m.module.kind().maskable() && !mask.is_identity())
 }
 
-/// A placed part of a mask (a shape, a depth range, another instance's mask), resolved:
+/// A placed part of a mask (a shape, a range of a photo map, another instance's mask), resolved:
 /// what a drawn part's plane is built from (and keyed by).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Placed {
@@ -116,7 +116,8 @@ pub struct Placed {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum PlacedKind {
     Shape(Shape),
-    Depth(DepthRange),
+    /// A range of the photo's depth or sky map.
+    Map(MapRange),
     /// The mask of the instance with this id (see `params::PartKind::Raster`).
     Raster(String),
 }
@@ -143,11 +144,12 @@ pub struct Drawn {
     pub edge_aware: bool,
 }
 
-/// A mask's depth range, and which depth map it reads.
+/// A mask's range of a photo map (depth, sky), and which map it reads.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-pub struct DepthRange {
+pub struct MapRange {
+    pub kind: MapKind,
     pub range: [f32; 4],
-    /// The map's [`DepthMap::fingerprint`], 0 while there's none (the range then selects
+    /// The map's [`PhotoMap::fingerprint`], 0 while there's none (the range then selects
     /// everything): part of every key that holds the drawn part.
     pub map: u64,
 }
@@ -171,15 +173,18 @@ impl Drawn {
     /// ([`Selection`]): its leading placed parts make one plane, and every placed part
     /// after a range one of its own (combined as it is, its invert and opacity in it).
     /// Missing shapes are skipped. A mask feathered whole leaves its drawn planes as drawn
-    /// (the feather comes after the ranges). Depth ranges read no map: see
-    /// [`with_map`](Self::with_map).
+    /// (the feather comes after the ranges). Map ranges read no map: see
+    /// [`with_maps`](Self::with_maps).
     pub fn segments(params: &EditParams, mask: &params::Mask) -> Vec<Drawn> {
         let feather = if mask.feathers_whole() { 0.0 } else { mask.feather.max(0.0) };
         let drawn = |parts: Vec<Placed>| Drawn { parts, feather, edge_aware: mask.edge_aware };
         let placed = |p: &MaskPart, op: MaskOp| {
             let kind = match &p.kind {
                 PartKind::Shape { shape } => PlacedKind::Shape(params.shapes.get(shape)?.clone()),
-                PartKind::Depth { range } => PlacedKind::Depth(DepthRange { range: *range, map: 0 }),
+                PartKind::Depth { .. } | PartKind::Sky { .. } => {
+                    let (kind, range) = p.kind.map_range()?;
+                    PlacedKind::Map(MapRange { kind, range, map: 0 })
+                }
                 PartKind::Raster { source } => PlacedKind::Raster(source.clone()),
                 _ => return None,
             };
@@ -205,11 +210,11 @@ impl Drawn {
         Self::segments(params, mask).into_iter().next()
     }
 
-    /// The same reading the depth map whose fingerprint is `map` (0: none).
-    pub fn with_map(mut self, map: u64) -> Self {
+    /// The same reading the photo maps whose fingerprints are `maps` (0: none).
+    pub fn with_maps(mut self, maps: MapFingerprints) -> Self {
         for p in &mut self.parts {
-            if let PlacedKind::Depth(d) = &mut p.kind {
-                d.map = map;
+            if let PlacedKind::Map(m) = &mut p.kind {
+                m.map = maps.of(m.kind);
             }
         }
         self
@@ -327,15 +332,15 @@ pub fn feather_margin(feather: f32, edge_aware: bool, scale: f32) -> usize {
 /// The drawn planes of the recipe's enabled, masked instances ([`Drawn::segments`]), by
 /// [`segment_id`], in pipeline order
 /// (but multiple exposure's, made on the base: `crate::ops::multiple_exposure`), their
-/// depth ranges reading the map whose fingerprint is `depth_map` (0: none).
-pub fn drawn_masks(params: &EditParams, depth_map: u64) -> Vec<(String, Drawn)> {
+/// map ranges reading the maps whose fingerprints are `maps` (0: none).
+pub fn drawn_masks(params: &EditParams, maps: MapFingerprints) -> Vec<(String, Drawn)> {
     params
         .modules
         .iter()
         .filter(|m| m.enabled && m.module.kind() != ModuleKind::MultipleExposure)
         .flat_map(|m| {
             let segments = active(m).map(|mask| Drawn::segments(params, mask)).unwrap_or_default();
-            segments.into_iter().enumerate().map(|(k, d)| (segment_id(&m.id, k), d.with_map(depth_map)))
+            segments.into_iter().enumerate().map(|(k, d)| (segment_id(&m.id, k), d.with_maps(maps)))
         })
         .collect()
 }
@@ -347,26 +352,21 @@ pub fn raster_frame(sensor: (usize, usize), scale: f32) -> (usize, usize) {
     (side(sensor.0), side(sensor.1))
 }
 
-/// The combined alpha of `drawn`'s placed parts in a `frame`-sized raster, depth ranges
-/// read on `depth` (the map they read; without one, a depth range selects everything),
+/// The combined alpha of `drawn`'s placed parts in a `frame`-sized raster, map ranges
+/// read on `maps` (without its map, a range selects everything),
 /// over the part of `clip` where any may be non-zero: `(region, alpha)`, or `None` if
 /// that is empty. Raster parts are left out: see [`RasterParts`].
-pub fn rasterize(
-    drawn: &Drawn,
-    frame: (usize, usize),
-    clip: Region,
-    depth: Option<&DepthMap>,
-) -> Option<(Region, Vec<f32>)> {
+pub fn rasterize(drawn: &Drawn, frame: (usize, usize), clip: Region, maps: &PhotoMaps) -> Option<(Region, Vec<f32>)> {
     let parts: Vec<&Placed> = drawn.parts.iter().filter(|p| !p.is_raster()).collect();
     if parts.is_empty() {
         return None;
     }
     // Intersections and differences only take away: the result is within the shapes'
     // bounds, unless a part that adds (the first, a union or an exclusion) is non-zero
-    // outside them (inverted, or a depth range).
+    // outside them (inverted, or a map range).
     let adds = |i: usize, p: &Placed| i == 0 || matches!(p.op, MaskOp::Union | MaskOp::Exclusion);
     let unbounded =
-        parts.iter().enumerate().any(|(i, p)| adds(i, p) && (p.invert || matches!(p.kind, PlacedKind::Depth(_))));
+        parts.iter().enumerate().any(|(i, p)| adds(i, p) && (p.invert || matches!(p.kind, PlacedKind::Map(_))));
     let region = if unbounded {
         clip.intersect(&Region::full(frame.0, frame.1))?
     } else {
@@ -408,12 +408,12 @@ pub fn rasterize(
                     }
                 }
             }
-            PlacedKind::Depth(d) => match depth {
+            PlacedKind::Map(m) => match maps.get(m.kind) {
                 Some(map) => {
                     let skip_zero = matches!(op, MaskOp::Intersection | MaskOp::Difference);
-                    for_depth(&mut acc, region, frame, map, |a, depth| {
+                    for_map(&mut acc, region, frame, map, |a, v| {
                         if !(skip_zero && *a == 0.0) {
-                            *a = op.apply(*a, p.alpha(depth::range_alpha(d.range, depth)));
+                            *a = op.apply(*a, p.alpha(maps::range_alpha(m.range, v)));
                         }
                     });
                 }
@@ -426,18 +426,18 @@ pub fn rasterize(
     Some((region, acc))
 }
 
-/// The depth of `map` (0 near … 1 far) at each pixel of `clip` in a `frame`-sized raster
-/// of the sensor frame: `(region, depth)`, or `None` if `clip` is outside it.
-pub fn depth_raster(map: &DepthMap, frame: (usize, usize), clip: Region) -> Option<(Region, Vec<f32>)> {
+/// The values of `map` (0 … 1) at each pixel of `clip` in a `frame`-sized raster of the
+/// sensor frame: `(region, values)`, or `None` if `clip` is outside it.
+pub fn map_raster(map: &PhotoMap, frame: (usize, usize), clip: Region) -> Option<(Region, Vec<f32>)> {
     let region = clip.intersect(&Region::full(frame.0, frame.1))?;
     let mut values = vec![1.0f32; region.width * region.height];
-    for_depth(&mut values, region, frame, map, |v, d| *v = d);
+    for_map(&mut values, region, frame, map, |v, d| *v = d);
     Some((region, values))
 }
 
-/// `f(value, depth)` for each value of `acc` (over `region` of a `frame`-sized raster of
-/// the sensor frame) with the depth of `map` at its pixel's centre.
-fn for_depth(acc: &mut [f32], region: Region, frame: (usize, usize), map: &DepthMap, f: impl Fn(&mut f32, f32)) {
+/// `f(value, v)` for each value of `acc` (over `region` of a `frame`-sized raster of the
+/// sensor frame) with the value `v` of `map` at its pixel's centre.
+fn for_map(acc: &mut [f32], region: Region, frame: (usize, usize), map: &PhotoMap, f: impl Fn(&mut f32, f32)) {
     let (fw, fh) = (frame.0 as f32, frame.1 as f32);
     for (row, line) in acc.chunks_exact_mut(region.width).enumerate() {
         let v = (region.y + row) as f32 + 0.5;
@@ -1174,7 +1174,7 @@ mod tests {
         let frame = (200, 100);
         let whole = Region::full(200, 100);
         let at = |d: &Drawn, x: usize, y: usize| {
-            let (r, alpha) = rasterize(d, frame, whole, None).unwrap();
+            let (r, alpha) = rasterize(d, frame, whole, &PhotoMaps::default()).unwrap();
             if x < r.x || y < r.y || x >= r.right() || y >= r.bottom() {
                 0.0
             } else {
@@ -1195,7 +1195,8 @@ mod tests {
         assert_eq!(sample(MaskOp::Exclusion), [1.0, 0.0, 1.0]);
         // A clipped raster has the same pixels.
         let d = drawn(MaskOp::Exclusion);
-        let (r, alpha) = rasterize(&d, frame, Region { x: 90, y: 40, width: 50, height: 20 }, None).unwrap();
+        let (r, alpha) =
+            rasterize(&d, frame, Region { x: 90, y: 40, width: 50, height: 20 }, &PhotoMaps::default()).unwrap();
         // …and stops where the shapes do (the right one ends at x = 125).
         assert_eq!(r, Region { x: 90, y: 40, width: 36, height: 20 });
         assert_eq!(alpha[10 * 36 + 30], at(&d, 120, 50));
@@ -1203,7 +1204,7 @@ mod tests {
         // Inverted, the right circle adds everything outside it: the whole frame.
         let mut inverted = drawn(MaskOp::Union);
         inverted.parts[1].invert = true;
-        assert_eq!(rasterize(&inverted, frame, whole, None).unwrap().0, whole);
+        assert_eq!(rasterize(&inverted, frame, whole, &PhotoMaps::default()).unwrap().0, whole);
         assert_eq!([10, 60, 120, 190].map(|x| at(&inverted, x, 50)), [1.0, 1.0, 0.0, 1.0]);
         // At half opacity, intersected: half of the left circle where it meets the right.
         let mut faded = drawn(MaskOp::Intersection);
@@ -1220,41 +1221,59 @@ mod tests {
     }
 
     #[test]
-    fn depth_ranges_multiply_the_shapes() {
+    fn map_ranges_multiply_the_shapes() {
         use crate::decode::Orient;
         // Near at the left, far at the right, over a 200 × 100 frame.
         let (w, h) = (20, 10);
         let nearness: Vec<f32> = (0..h).flat_map(|_| (0..w).map(|x| (w - x) as f32)).collect();
-        let map = DepthMap::from_nearness(&nearness, w, h, Orient::default()).unwrap();
+        let map = PhotoMap::from_net(MapKind::Depth, &nearness, w, h, Orient::default()).unwrap();
+        let mut maps = PhotoMaps::default();
+        maps.set(MapKind::Depth, Some(map.clone()));
         let frame = (200, 100);
         let whole = Region::full(200, 100);
-        let far = DepthRange { range: [0.5, 0.6, 1.0, 1.0], map: map.fingerprint };
-        let depth = |op| Placed { kind: PlacedKind::Depth(far), op, invert: false, opacity: 1.0 };
+        let far = MapRange { kind: MapKind::Depth, range: [0.5, 0.6, 1.0, 1.0], map: map.fingerprint };
+        let depth = |op| Placed { kind: PlacedKind::Map(far), op, invert: false, opacity: 1.0 };
         // Alone, over the whole frame: 0 near, 1 far; without the map, 1 everywhere.
         let alone = Drawn { parts: vec![depth(MaskOp::Union)], feather: 0.0, edge_aware: false };
-        let (r, alpha) = rasterize(&alone, frame, whole, Some(&map)).unwrap();
+        let (r, alpha) = rasterize(&alone, frame, whole, &maps).unwrap();
         assert_eq!(r, whole);
         assert_eq!((alpha[50 * 200 + 10], alpha[50 * 200 + 190]), (0.0, 1.0));
-        let (_, unmapped) = rasterize(&alone, frame, whole, None).unwrap();
+        let (_, unmapped) = rasterize(&alone, frame, whole, &PhotoMaps::default()).unwrap();
         assert!(unmapped.iter().all(|a| *a == 1.0));
+        // A sky range reads the sky map, not the depth one: without it, 1 everywhere.
+        let sky = Placed { kind: PlacedKind::Map(MapRange { kind: MapKind::Sky, ..far }), ..depth(MaskOp::Union) };
+        let (_, unskied) = rasterize(&Drawn { parts: vec![sky], ..alone.clone() }, frame, whole, &maps).unwrap();
+        assert!(unskied.iter().all(|a| *a == 1.0));
         // Intersecting a circle across the middle: only its far half.
         let both = Drawn {
             parts: vec![shape(circle(0.5, 0.5, 0.4), MaskOp::Union), depth(MaskOp::Intersection)],
             ..alone.clone()
         };
-        let (r, alpha) = rasterize(&both, frame, whole, Some(&map)).unwrap();
+        let (r, alpha) = rasterize(&both, frame, whole, &maps).unwrap();
         let at = |x: usize| alpha[(50 - r.y) * r.width + x - r.x];
         assert_eq!((at(70), at(130)), (0.0, 1.0));
         // In a union, everything far, and the whole circle.
         let union = Drawn { parts: vec![both.parts[0].clone(), depth(MaskOp::Union)], ..alone.clone() };
-        let (r, alpha) = rasterize(&union, frame, whole, Some(&map)).unwrap();
+        let (r, alpha) = rasterize(&union, frame, whole, &maps).unwrap();
         assert_eq!(r, whole);
         assert_eq!([10, 70, 190].map(|x| alpha[50 * 200 + x]), [0.0, 1.0, 1.0]);
-        // Keyed by the map.
+        // Keyed by the map of each part's kind.
         let mut p = EditParams::default();
-        p.modules[0].mask = Some(Mask::of(vec![MaskPart::range(PartKind::Depth { range: far.range })]));
-        let drawn = drawn_masks(&p, 7);
-        assert!(matches!(drawn[0].1.parts[0].kind, PlacedKind::Depth(DepthRange { map: 7, .. })));
+        p.modules[0].mask = Some(Mask::of(vec![
+            MaskPart::range(PartKind::Depth { range: far.range }),
+            MaskPart::range(PartKind::Sky { range: far.range }),
+        ]));
+        let drawn = drawn_masks(&p, MapFingerprints([7, 9]));
+        let keyed: Vec<u64> = drawn[0]
+            .1
+            .parts
+            .iter()
+            .map(|p| match p.kind {
+                PlacedKind::Map(m) => m.map,
+                _ => 0,
+            })
+            .collect();
+        assert_eq!(keyed, vec![7, 9]);
     }
 
     #[test]
@@ -1361,7 +1380,7 @@ mod tests {
         // The later one stands alone, with its invert, combined in order by the selection.
         assert_eq!((segments[1].parts[0].op, segments[1].parts[0].invert), (MaskOp::Union, true));
         p.modules[0].mask = Some(mask);
-        let ids: Vec<String> = drawn_masks(&p, 0).into_iter().map(|(id, _)| id).collect();
+        let ids: Vec<String> = drawn_masks(&p, MapFingerprints::default()).into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids, ["exposure", "exposure#1"]);
         assert!(is_segment_of("exposure#1", "exposure") && !is_segment_of("exposure-2", "exposure"));
     }

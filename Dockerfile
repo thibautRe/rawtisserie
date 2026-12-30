@@ -56,6 +56,16 @@ COPY scripts/fetch-depth-models.sh scripts/
 RUN ./scripts/fetch-depth-models.sh models/depth \
   && find models -exec touch -h -d @0 {} +
 
+# The model behind masks' sky parts (models/sky, roadmap 4.23), pinned by revision and
+# hash: ~180 MB from Hugging Face, fetched once per change of the script.
+FROM --platform=$BUILDPLATFORM docker.io/library/debian:stable-slim AS sky-models
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY scripts/fetch-sky-models.sh scripts/
+RUN ./scripts/fetch-sky-models.sh models/sky \
+  && find models -exec touch -h -d @0 {} +
+
 # The web app (apps/web/dist).
 FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-slim AS web
 WORKDIR /src
@@ -76,11 +86,12 @@ RUN npm run build -w @rawtisserie/web
 FROM docker.io/library/node:${NODE_VERSION}-slim
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=4000 STORAGE_DIR=/data
 WORKDIR /app
-# The models first (~1.2 GB): they change least, and a layer is shared between images
+# The models first (~1.4 GB): they change least, and a layer is shared between images
 # only if every layer below it is too, so here each deploy doesn't store them again.
 COPY --from=denoise-models /src/models/denoise models/denoise
 COPY --from=embedding-models /src/models/embeddings models/embeddings
 COPY --from=depth-models /src/models/depth models/depth
+COPY --from=sky-models /src/models/sky models/sky
 COPY package.json package-lock.json ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/

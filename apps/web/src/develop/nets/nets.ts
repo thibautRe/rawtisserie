@@ -71,7 +71,7 @@ function idle() {
 }
 
 export interface NetRun {
-  /** The model's id (`DEPTH_MODEL`…): its file is `netModelUrl(model)`. */
+  /** The model's id (`MAP_MODELS`…): its file is `netModelUrl(model)`. */
   model: string;
   input: string;
   data: Float32Array;

@@ -171,6 +171,15 @@ jobs:
           key: depth-models-${{ hashFiles('scripts/fetch-depth-models.sh') }}
       - run: ./scripts/fetch-depth-models.sh models/depth
         if: matrix.part.name == 'GPU'
+      # The sky model, for the same check (176 MB).
+      - name: Cache sky models
+        if: matrix.part.name == 'GPU'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/sky
+          key: sky-models-${{ hashFiles('scripts/fetch-sky-models.sh') }}
+      - run: ./scripts/fetch-sky-models.sh models/sky
+        if: matrix.part.name == 'GPU'
       - name: Cache Playwright's browsers
         id: playwright-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

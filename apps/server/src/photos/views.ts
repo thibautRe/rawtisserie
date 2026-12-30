@@ -14,7 +14,15 @@ import {
 } from '@rawtisserie/api';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { focusCells, focusView, type EditParams, normalizeEditParams, originalRecipe } from '@rawtisserie/pipeline';
+import {
+  MAP_KINDS,
+  type MapKind,
+  focusCells,
+  focusView,
+  type EditParams,
+  normalizeEditParams,
+  originalRecipe,
+} from '@rawtisserie/pipeline';
 import { currentUser } from '../auth/routes.ts';
 import { db, historyEntries, photos } from '../db.ts';
 import { badRequest, notFound } from '../errors.ts';
@@ -27,27 +35,27 @@ import { paintFocus, sharpnessOf } from './sharpness.ts';
 import { outputMeasures } from '../render/measure.ts';
 import { clientGone, zoomFailed } from './library.ts';
 
-import { claimDepth, releaseDepth, sendDepth, sendDepthBytes, storedDepth, withDepth } from './depth.ts';
-import { depthAvailable } from '../depth/model.ts';
+import { claimMap, releaseMap, sendMap, sendMapBytes, storedMap, withMaps } from './maps.ts';
+import { mapAvailable } from '../maps/model.ts';
 import { photoFocus, storeFocus } from './focus.ts';
 import { RATE_LIMITS } from '../limits.ts';
 import { type McpExposure, agents, notForAgents } from '../mcp/exposure.ts';
 import { Id, findVersion } from './routes.ts';
 
 /** `estimate=browser`: the developer estimates the map itself if there's none; `server`: it couldn't. */
-const DepthQuery = z.object({ model: z.string().optional(), estimate: z.enum(['browser', 'server']).optional() });
+const MapQuery = z.object({ model: z.string().optional(), estimate: z.enum(['browser', 'server']).optional() });
 
 export function viewRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRenderer }) {
   // ── Zoomed-in views (culling loupe) ──────────────────────────────────────
 
   // The trash's loupe zooms too (and shows focus).
-  const zoomSource = async (ownerId: string, id: string, released = false) => {
+  const zoomSource = async (ownerId: string, id: string, released?: MapKind) => {
     await findVersion(ownerId, id, { inTrash: true });
     const source = await renderSource(id);
     if (!source) throw notFound('Photo not found');
-    if (released) releaseDepth(source.photoId);
-    // A recipe with depth ranges reads the photo's map (estimated first if need be).
-    return withDepth(zoom, source).catch(() => source);
+    if (released) releaseMap(released, source.photoId);
+    // A recipe with depth or sky parts reads the photo's maps (estimated first if need be).
+    return withMaps(zoom, source).catch(() => source);
   };
   /**
    * The zoom levels of a version's current recipe (level 0 is 100 %, each next one half
@@ -84,34 +92,39 @@ export function viewRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRenderer 
     },
   );
 
-  /**
-   * The photo's depth map (roadmap 4.23), which masks' depth ranges read: estimated the
-   * first time it's asked for, then stored (`photos/depth.ts`). With `estimate=browser`
-   * (a developer that can run the net), the stored map or else 404, and the photo is
-   * claimed for the browser, which sends its map (`PUT`, `depth/routes.ts`); 204 when this
-   * server has no model to give it. `estimate=server`: the browser couldn't, so its claim
-   * ends and the server estimates it now.
-   */
-  app.get(
-    '/api/versions/:id/depth',
-    { config: { mcp: notForAgents('the developer’s depth map: agents set depth ranges with set_mask') } },
-    async (request, reply) => {
-      const { id } = Id.parse(request.params);
-      const { estimate } = DepthQuery.parse(request.query);
-      if (estimate !== 'browser') {
-        const source = await zoomSource(currentUser(request).id, id, estimate === 'server');
-        return sendDepth(reply, zoom, source);
-      }
-      await findVersion(currentUser(request).id, id, { inTrash: true });
-      const source = await renderSource(id);
-      if (!source) throw notFound('Photo not found');
-      const stored = await storedDepth(source);
-      if (stored) return sendDepthBytes(reply, stored);
-      if (!depthAvailable()) return reply.code(204).header('cache-control', 'no-store').send();
-      claimDepth(source.photoId);
-      return reply.code(404).header('cache-control', 'no-store').send({ error: 'No depth map yet' });
-    },
-  );
+  for (const kind of MAP_KINDS) {
+    /**
+     * The photo's map of `kind` (roadmap 4.23: depth, sky), which masks' parts of that
+     * kind read: estimated the first time it's asked for, then stored (`photos/maps.ts`).
+     * With `estimate=browser` (a developer that can run the net), the stored map or else
+     * 404, and the photo is claimed for the browser, which sends its map (`PUT`,
+     * `maps/routes.ts`); 204 when this server has no model to give it. `estimate=server`:
+     * the browser couldn't, so its claim ends and the server estimates it now.
+     */
+    app.get(
+      `/api/versions/:id/${kind}`,
+      { config: { mcp: notForAgents(`the developer’s ${kind} map: agents set ${kind} parts with set_mask`) } },
+      async (request, reply) => {
+        const { id } = Id.parse(request.params);
+        const { estimate } = MapQuery.parse(request.query);
+        if (estimate !== 'browser') {
+          const source = await zoomSource(currentUser(request).id, id, estimate === 'server' ? kind : undefined);
+          return sendMap(reply, zoom, kind, source);
+        }
+        await findVersion(currentUser(request).id, id, { inTrash: true });
+        const source = await renderSource(id);
+        if (!source) throw notFound('Photo not found');
+        const stored = await storedMap(kind, source);
+        if (stored) return sendMapBytes(reply, stored);
+        if (!mapAvailable(kind)) return reply.code(204).header('cache-control', 'no-store').send();
+        claimMap(kind, source.photoId);
+        return reply
+          .code(404)
+          .header('cache-control', 'no-store')
+          .send({ error: `No ${kind} map yet` });
+      },
+    );
+  }
 
   /** One tile of a zoom level (`ZOOM_TILE` square, smaller at the right and bottom edges). */
   app.get(
@@ -166,7 +179,7 @@ export function viewRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRenderer 
 
   const InspectOverlay = z.object({
     instance: z.string().max(100),
-    part: z.enum(['mask', 'luminance', 'saturation', 'hue', 'red', 'green', 'blue', 'depth']),
+    part: z.enum(['mask', 'luminance', 'saturation', 'hue', 'red', 'green', 'blue', 'depth', 'sky']),
     values: z.boolean(),
   });
   /**
@@ -220,8 +233,10 @@ export function viewRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRenderer 
     const body = InspectView.parse(request.body);
     const current = await zoomSource(currentUser(request).id, id);
     const at = body.step === undefined ? current : await atStep(current, id, body.step);
-    // Another step's recipe may read the depth map, and the depth view always does.
-    const source = await withDepth(zoom, at, body.overlay?.part === 'depth').catch(() => at);
+    // Another step's recipe may read the photo's maps, and a view of one always does.
+    const part = body.overlay?.part;
+    const viewed = part === 'depth' || part === 'sky' ? part : undefined;
+    const source = await withMaps(zoom, at, viewed).catch(() => at);
     const region = body.region ?? null;
     const { rgba, width, height } = await zoom
       .view(source, body.size, region, body.overlay ?? null, clientGone(reply))

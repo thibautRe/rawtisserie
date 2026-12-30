@@ -23,7 +23,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { AUTO_RECIPE_LABEL, type EditParams, type PhotoMetadata } from '@rawtisserie/pipeline';
 import { config } from '../config.ts';
 import { db, photos, sql, versions } from '../db.ts';
-import { withDepth } from '../photos/depth.ts';
+import { withMaps } from '../photos/maps.ts';
 import { storeFocus } from '../photos/focus.ts';
 import { RENDER_SIZES, deleteRenders, renderKey, type RenderFormat, type RenderSize } from '../photos/storage.ts';
 import { renderSource } from './source.ts';
@@ -114,7 +114,7 @@ export class RenderQueue {
   private log: FastifyBaseLogger;
   /** Told of each render stored (the embedding queue: a new render is embedded again). */
   private readonly afterRender: ((versionId: string) => void) | undefined;
-  /** What estimates a photo's depth map, for recipes with depth ranges (roadmap 4.23). */
+  /** What estimates a photo's maps, for recipes with depth or sky parts (roadmap 4.23). */
   private readonly zoom: ZoomRenderer | undefined;
 
   constructor(
@@ -305,11 +305,11 @@ export class RenderQueue {
   private async process(entry: PoolWorker, versionId: string) {
     const source = await renderSource(versionId);
     if (!source) return;
-    // A recipe with depth ranges: the photo's map, estimated first if need be.
-    // Without it, depth ranges select everything, as in the developer.
+    // A recipe with depth or sky parts: the photo's maps, estimated first if need be.
+    // Without them, those parts select everything, as in the developer.
     const job = this.zoom
-      ? await withDepth(this.zoom, source).catch((err: unknown) => {
-          this.log.warn({ err, versionId }, 'could not estimate the depth map');
+      ? await withMaps(this.zoom, source).catch((err: unknown) => {
+          this.log.warn({ err, versionId }, 'could not estimate the photo’s maps');
           return source;
         })
       : source;
@@ -325,7 +325,7 @@ export class RenderQueue {
       luts: job.luts,
       exposures: job.exposures,
       kept: job.kept,
-      depth: job.depth,
+      maps: job.maps,
       outputs: (Object.entries(RENDER_SIZES) as [RenderSize, number][]).map(([size, maxSize]) => ({
         key: renderKey(versionId, size, FORMAT),
         maxSize,

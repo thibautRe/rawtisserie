@@ -52,13 +52,13 @@ export class GatedBackend implements RenderBackend {
     this.#after(() => this.#backend.colorPositions(...args));
   detectLines: RenderBackend['detectLines'] = (...args) => this.#after(() => this.#backend.detectLines(...args));
   focusMap: RenderBackend['focusMap'] = () => this.#after(() => this.#backend.focusMap());
-  estimateDepth: RenderBackend['estimateDepth'] = (net) => this.#after(() => this.#backend.estimateDepth(net));
+  estimateMap: RenderBackend['estimateMap'] = (kind, net) => this.#after(() => this.#backend.estimateMap(kind, net));
   fitPerspective: RenderBackend['fitPerspective'] = (...args) =>
     this.#after(() => this.#backend.fitPerspective(...args));
 
   setLutSource: RenderBackend['setLutSource'] = (source) => this.#backend.setLutSource(source);
   setExposureSource: RenderBackend['setExposureSource'] = (source) => this.#backend.setExposureSource(source);
-  setDepthSource: RenderBackend['setDepthSource'] = (source) => this.#backend.setDepthSource(source);
+  setMapSource: RenderBackend['setMapSource'] = (source) => this.#backend.setMapSource(source);
   hasExposure: RenderBackend['hasExposure'] = (sha256) => this.#backend.hasExposure(sha256);
   setDenoiseSource: RenderBackend['setDenoiseSource'] = (source) => this.#backend.setDenoiseSource(source);
   onDenoiseStatus: RenderBackend['onDenoiseStatus'] = (listener) => this.#backend.onDenoiseStatus(listener);

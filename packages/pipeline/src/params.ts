@@ -810,6 +810,12 @@ export type MaskPartKind =
    */
   | { kind: 'depth'; range: MaskRange }
   /**
+   * How likely each part of the photo is sky (roadmap 4.23), 0 … 1, from its sky map.
+   * Placed like depth; selects everything while the map isn't loaded; never on multiple
+   * exposure.
+   */
+  | { kind: 'sky'; range: MaskRange }
+  /**
    * The mask of instance `source` as it applies it (roadmap 4.15): 0 where the source
    * applies nowhere (disabled, missing, or not before the mask's instance in the
    * pipeline), 1 everywhere if it has no mask. Never on multiple exposure.
@@ -1539,12 +1545,12 @@ function maskPartParams(input: unknown): MaskPart | null {
   const kind = input.kind;
   if (kind === 'shape') return typeof input.shape === 'string' ? { kind, shape: input.shape, ...common } : null;
   if (kind === 'raster') return typeof input.source === 'string' ? { kind, source: input.source, ...common } : null;
-  if (kind === 'depth' || RANGE_KINDS.includes(kind as RangeKind)) {
+  if (kind === 'depth' || kind === 'sky' || RANGE_KINDS.includes(kind as RangeKind)) {
     const v = input.range;
     if (!(Array.isArray(v) && v.length === 4 && v.every((x) => typeof x === 'number' && Number.isFinite(x)))) {
       return null;
     }
-    return { kind: kind as RangeKind | 'depth', range: [...v] as MaskRange, ...common };
+    return { kind: kind as RangeKind | 'depth' | 'sky', range: [...v] as MaskRange, ...common };
   }
   return null;
 }

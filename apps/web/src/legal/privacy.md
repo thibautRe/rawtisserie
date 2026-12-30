@@ -31,9 +31,9 @@ recorded one) and the people and places they show; their edits and history, vers
 ratings, flags, labels, tags, collections, descriptions, presets, styles, LUTs, saved
 searches and export settings; what imports record (file names, sizes, dates and a hash of
 each file), and the previews, focus maps and lighter copies of your RAW files (for Fast
-mode) we compute from your photos, and the depth maps (how far each part of a photo is, for
-masks that select by distance) an AI model estimates from a photo the first time one of
-its edits needs it, in your browser (which then sends the map to our server, to keep with
+mode) we compute from your photos, and the depth and sky maps (how far each part of a photo
+is, and how likely it is to be sky, for masks that select by distance or the sky) AI models
+estimate from a photo the first time one of its edits needs them, in your browser (which then sends the map to our server, to keep with
 the photo) or else on our server: your photos aren't sent anywhere for it. When you denoise a photo, the app sends its result to
 our server, which keeps it with the photo for your other devices and exports, until it
 goes unused for six months or you delete the photo. For search by description, our server also computes

@@ -1486,45 +1486,52 @@ impl Developer {
         self.inner.exposures_mut().remove(sha256)
     }
 
-    /// Give the photo's depth map (`depthMap`'s bytes, roadmap 4.23) to masks' depth
-    /// ranges, which select everything without one. Kept by `releaseCache`.
-    #[wasm_bindgen(js_name = loadDepth)]
-    pub fn load_depth(&mut self, bytes: &[u8]) -> Result<(), JsError> {
-        let map = pipeline::depth::DepthMap::from_bytes(bytes).map_err(js_err)?;
-        self.inner.set_depth(Some(map));
+    /// Give the photo a map (`encodeMap`'s bytes, roadmap 4.23: depth or sky) for masks'
+    /// parts of its kind, which select everything without one. Kept by `releaseCache`.
+    /// Answers its kind (`depth`, `sky`).
+    #[wasm_bindgen(js_name = loadMap)]
+    pub fn load_map(&mut self, bytes: &[u8]) -> Result<String, JsError> {
+        let map = pipeline::maps::PhotoMap::from_bytes(bytes).map_err(js_err)?;
+        let kind = map.kind;
+        self.inner.set_map(kind, Some(map));
+        Ok(kind.name().to_owned())
+    }
+
+    #[wasm_bindgen(js_name = unloadMap)]
+    pub fn unload_map(&mut self, kind: &str) -> Result<(), JsError> {
+        self.inner.set_map(map_kind(kind)?, None);
         Ok(())
     }
 
-    #[wasm_bindgen(js_name = unloadDepth)]
-    pub fn unload_depth(&mut self) {
-        self.inner.set_depth(None);
+    #[wasm_bindgen(js_name = hasMap)]
+    pub fn has_map(&self, kind: &str) -> Result<bool, JsError> {
+        Ok(self.inner.map(map_kind(kind)?).is_some())
     }
 
-    #[wasm_bindgen(js_name = hasDepth)]
-    pub fn has_depth(&self) -> bool {
-        self.inner.depth().is_some()
-    }
-
-    /// What the depth net reads: the photo upright, ImageNet-normalised RGB planes
+    /// What the net of map `kind` reads: the photo upright, ImageNet-normalised RGB planes
     /// `(1, 3, height, width)`.
-    #[wasm_bindgen(js_name = depthInput)]
-    pub fn depth_input(&self) -> DepthInput {
-        let i = self.inner.depth_input();
-        DepthInput { width: i.width as u32, height: i.height as u32, pixels: i.pixels }
+    #[wasm_bindgen(js_name = mapInput)]
+    pub fn map_input(&self, kind: &str) -> Result<MapInput, JsError> {
+        let i = self.inner.map_input(map_kind(kind)?);
+        Ok(MapInput { width: i.width as u32, height: i.height as u32, pixels: i.pixels })
     }
 
-    /// The photo's depth map, encoded, from the net's answer to `depthInput`: its
-    /// `nearness` over `width × height`.
-    #[wasm_bindgen(js_name = depthMap)]
-    pub fn depth_map(&self, nearness: &[f32], width: u32, height: u32) -> Result<Vec<u8>, JsError> {
-        let map = self.inner.depth_from_nearness(nearness, width as usize, height as usize).map_err(js_err)?;
+    /// The photo's map of `kind`, encoded, from its net's answer to `mapInput`: `values`
+    /// over `width × height`.
+    #[wasm_bindgen(js_name = encodeMap)]
+    pub fn encode_map(&self, kind: &str, values: &[f32], width: u32, height: u32) -> Result<Vec<u8>, JsError> {
+        let map = self.inner.map_from_net(map_kind(kind)?, values, width as usize, height as usize).map_err(js_err)?;
         Ok(map.to_bytes())
     }
 }
 
-/// The depth net's input (`Developer.depthInput`).
+fn map_kind(name: &str) -> Result<pipeline::maps::MapKind, JsError> {
+    pipeline::maps::MapKind::from_name(name).ok_or_else(|| JsError::new(&format!("no map kind {name}")))
+}
+
+/// A map net's input (`Developer.mapInput`).
 #[wasm_bindgen]
-pub struct DepthInput {
+pub struct MapInput {
     #[wasm_bindgen(readonly)]
     pub width: u32,
     #[wasm_bindgen(readonly)]
@@ -1533,7 +1540,7 @@ pub struct DepthInput {
 }
 
 #[wasm_bindgen]
-impl DepthInput {
+impl MapInput {
     /// `(1, 3, height, width)`, row-major.
     #[wasm_bindgen(getter)]
     pub fn pixels(&self) -> Vec<f32> {

@@ -135,9 +135,14 @@ impl LayerMask {
     /// The mask of `instance` (a multiple exposure of `params`), if it has one that does anything.
     pub fn of(params: &EditParams, instance: &params::ModuleInstance) -> Option<Self> {
         let m = mask::active(instance)?;
-        // No depth: its mask is made on the base, of this photo alone.
+        // No depth or sky: its mask is made on the base, of this photo alone.
         let mut m = m.clone();
-        m.parts.retain(|p| !matches!(p.kind, params::PartKind::Depth { .. } | params::PartKind::Raster { .. }));
+        m.parts.retain(|p| {
+            !matches!(
+                p.kind,
+                params::PartKind::Depth { .. } | params::PartKind::Sky { .. } | params::PartKind::Raster { .. }
+            )
+        });
         let drawn = Drawn::segments(params, &m);
         Some(Self { mask: m, drawn })
     }
@@ -173,7 +178,7 @@ impl LayerMask {
             .iter()
             .map(|d| {
                 let mut p = vec![0.0f32; n];
-                if let Some((r, alpha)) = mask::rasterize(d, frame, padded, None) {
+                if let Some((r, alpha)) = mask::rasterize(d, frame, padded, &crate::maps::PhotoMaps::default()) {
                     for (row, src) in alpha.chunks_exact(r.width).enumerate() {
                         let k = (r.y - padded.y + row) * padded.width + (r.x - padded.x);
                         p[k..k + r.width].copy_from_slice(src);

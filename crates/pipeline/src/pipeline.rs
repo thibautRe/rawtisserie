@@ -2,8 +2,8 @@
 
 use crate::decode::{self, RawPhoto};
 use crate::demosaic;
-use crate::depth::{self, DepthMap};
 use crate::image::{Image, Mask, Region, Rgb, Rgba8};
+use crate::maps::{self, MapFingerprints, MapKind, PhotoMap, PhotoMaps};
 use crate::metadata::PhotoMetadata;
 use crate::output::ColorSpace;
 use std::cell::RefCell;
@@ -127,9 +127,9 @@ pub struct Developer {
     base_layer: u64,
     /// The photos multiple exposures may blend in; shared with [`sibling`](Self::sibling)s.
     exposures: Rc<RefCell<ExposureStore>>,
-    /// The photo's depth map, which masks' depth ranges read (see [`set_depth`](Self::set_depth));
-    /// shared with [`sibling`](Self::sibling)s.
-    depth: Rc<RefCell<Option<Rc<DepthMap>>>>,
+    /// The photo's maps (depth, sky), which masks' map parts read (see
+    /// [`set_map`](Self::set_map)); shared with [`sibling`](Self::sibling)s.
+    maps: Rc<RefCell<PhotoMaps>>,
     /// The spots applied to the base.
     base_retouch: Retouched,
     /// Part of a base image, for region renders.
@@ -753,7 +753,7 @@ impl Developer {
             base: None,
             base_layer: 0,
             exposures: Rc::default(),
-            depth: Rc::default(),
+            maps: Rc::default(),
             base_retouch: Retouched::default(),
             patch: None,
             slots: Vec::new(),
@@ -787,7 +787,7 @@ impl Developer {
         let mut dev = Self::with_photo(Rc::clone(&self.photo));
         dev.denoising = self.denoising.share();
         dev.exposures = Rc::clone(&self.exposures);
-        dev.depth = Rc::clone(&self.depth);
+        dev.maps = Rc::clone(&self.maps);
         dev
     }
 
@@ -853,47 +853,58 @@ impl Developer {
         self.exposures.borrow_mut()
     }
 
-    /// The photo's depth map (`crate::depth`), which masks' depth ranges read: without
-    /// one they select everything. Kept by [`release_cache`](Self::release_cache); the
-    /// planes reading it are keyed by its fingerprint, so they're made again.
-    pub fn set_depth(&self, map: Option<DepthMap>) {
-        *self.depth.borrow_mut() = map.map(Rc::new);
+    /// The photo's map of `kind` (`crate::maps`), which masks' parts of that kind read:
+    /// without one they select everything. Kept by [`release_cache`](Self::release_cache);
+    /// the planes reading it are keyed by its fingerprint, so they're made again.
+    pub fn set_map(&self, kind: MapKind, map: Option<PhotoMap>) {
+        debug_assert!(map.as_ref().is_none_or(|m| m.kind == kind));
+        self.maps.borrow_mut().set(kind, map);
     }
 
-    pub fn depth(&self) -> Option<Rc<DepthMap>> {
-        self.depth.borrow().clone()
+    pub fn map(&self, kind: MapKind) -> Option<Rc<PhotoMap>> {
+        self.maps.borrow().get(kind).cloned()
     }
 
-    /// What the depth net reads (`crate::depth`): the photo as a new import develops it,
-    /// but without lens correction, upright, at the net's size, without raw denoise.
+    /// What the net of `kind` reads (`crate::maps`): the photo as a new import develops
+    /// it, but without lens correction, upright, at the net's size, without raw denoise.
     /// Rendered by a [`sibling`](Self::sibling), so this developer's caches stay.
-    pub fn depth_input(&self) -> depth::ModelInput {
+    pub fn map_input(&self, kind: MapKind) -> maps::ModelInput {
         let mut params = EditParams::default_for(self.metadata());
         params.remove(ModuleKind::Lens);
         params.modules.iter_mut().for_each(|m| m.auto_tune = false);
         let orient = self.photo.orientation;
         let (w, h) = (self.photo.width, self.photo.height);
         let (w, h) = if orient.swaps_axes() { (h, w) } else { (w, h) };
-        let (mw, mh) = depth::model_size(w, h);
+        let (mw, mh) = kind.model_size(w, h);
+        // Depth's net takes the photo's shape; the sky's square input is stretched from a
+        // render with the net's side on its short one.
+        let (rw, rh) = match kind {
+            MapKind::Depth => (mw, mh),
+            MapKind::Sky => {
+                let k = crate::sky::MODEL_SIDE as f32 / w.min(h).max(1) as f32;
+                (((w as f32 * k).round() as usize).max(1), ((h as f32 * k).round() as usize).max(1))
+            }
+        };
         let mut dev = self.sibling();
-        let img = dev.render(&params, RenderSize::fit(mw as u32, mh as u32), Quality::Final);
-        depth::model_image(&img)
+        let img = dev.render(&params, RenderSize::fit(rw as u32, rh as u32), Quality::Final);
+        maps::model_image(&img, mw, mh)
     }
 
-    /// The depth map from the net's answer to [`depth_input`](Self::depth_input):
-    /// `nearness` over its `width × height`.
-    pub fn depth_from_nearness(
+    /// The map of `kind` from its net's answer to [`map_input`](Self::map_input):
+    /// `values` over its `width × height`.
+    pub fn map_from_net(
         &self,
-        nearness: &[f32],
+        kind: MapKind,
+        values: &[f32],
         width: usize,
         height: usize,
-    ) -> std::result::Result<DepthMap, String> {
-        DepthMap::from_nearness(nearness, width, height, self.photo.orientation)
+    ) -> std::result::Result<PhotoMap, String> {
+        PhotoMap::from_net(kind, values, width, height, self.photo.orientation)
     }
 
-    /// What depth ranges' keys hold: the map's fingerprint, 0 without one.
-    fn depth_fingerprint(&self) -> u64 {
-        self.depth.borrow().as_ref().map_or(0, |m| m.fingerprint)
+    /// What map parts' keys hold: each map's fingerprint, 0 without one.
+    fn map_fingerprints(&self) -> MapFingerprints {
+        self.maps.borrow().fingerprints()
     }
 
     /// What `params` blends into the base, if anything.
@@ -1005,9 +1016,9 @@ impl Developer {
     fn plan(&self, params: &EditParams, size: RenderSize) -> Plan {
         let (width, height, scale) = self.output_size(params, size);
         let region = clip_region(size.region, width, height);
-        let depth = self.depth_fingerprint();
-        let steps = detail_steps(params, scale, depth);
-        let drawn = mask::drawn_masks(params, depth);
+        let maps = self.map_fingerprints();
+        let steps = detail_steps(params, scale, maps);
+        let drawn = mask::drawn_masks(params, maps);
         let patch = size.region.is_some();
         let padding = if patch {
             let detail = steps.iter().map(|s| s.margin((width, height))).sum::<usize>();
@@ -1089,8 +1100,8 @@ impl Developer {
         let nothing = serde_json::json!({ "kind": "none" });
         let overlay = if overlays.mask.is_some() {
             let view = overlays.mask_view;
-            if view.part == MaskPart::Depth {
-                return Err("a depth view".into());
+            if view.part.map_kind().is_some() {
+                return Err("a view of a photo map".into());
             }
             if view.values {
                 let colors = mask::ValueColors::new();
@@ -1104,7 +1115,7 @@ impl Developer {
                     MaskPart::Red => 3,
                     MaskPart::Green => 4,
                     MaskPart::Blue => 5,
-                    MaskPart::Depth => unreachable!("refused above"),
+                    MaskPart::Depth | MaskPart::Sky => unreachable!("refused above"),
                 }
                 .into();
                 json
@@ -2064,7 +2075,7 @@ impl Developer {
         let (width, height) = plan.frame;
         let frame = mask::raster_frame((self.photo.width, self.photo.height), plan.scale);
         let bounds = geometry::source_bounds(frame, transform, width, height, plan.padded);
-        match mask::rasterize(drawn, frame, bounds, self.depth().as_deref()) {
+        match mask::rasterize(drawn, frame, bounds, &self.maps.borrow()) {
             Some((at, alpha)) => geometry::apply_plane_region(&alpha, at, frame, transform, width, height, plan.padded),
             None => vec![0.0; plan.padded.width * plan.padded.height],
         }
@@ -2074,8 +2085,8 @@ impl Developer {
     /// within `size`: where it (or one of its ranges alone) applies, in yellow, or the
     /// values a range measures on the instance's input, in its slider's colours.
     fn paint_mask_view(&mut self, params: &EditParams, id: &str, size: RenderSize, view: MaskView, img: &mut Rgba8) {
-        if view.part == MaskPart::Depth {
-            self.paint_depth_view(params, id, size, view, img);
+        if let Some(kind) = view.part.map_kind() {
+            self.paint_map_view(kind, params, id, size, view, img);
             return;
         }
         if view.part == MaskPart::Mask && !view.values {
@@ -2095,7 +2106,7 @@ impl Developer {
                     let i = view.part as usize - MaskPart::Red as usize;
                     input.iter().map(|c| colors.channel(*c, i)).collect()
                 }
-                MaskPart::Depth => unreachable!("painted by paint_depth_view"),
+                MaskPart::Depth | MaskPart::Sky => unreachable!("painted by paint_map_view"),
             };
             clipping::paint_colors(img, &paint);
             return;
@@ -2107,15 +2118,23 @@ impl Developer {
         }
     }
 
-    /// [`paint_mask_view`](Self::paint_mask_view) of the photo's depth: the map in its
-    /// colours (`values`), or where instance `id`'s depth range applies alone. Nothing
-    /// without a map (or, for where it applies, without a range).
-    fn paint_depth_view(&mut self, params: &EditParams, id: &str, size: RenderSize, view: MaskView, img: &mut Rgba8) {
-        let Some(map) = self.depth() else { return };
+    /// [`paint_mask_view`](Self::paint_mask_view) of the photo's map of `kind`: the map
+    /// in its colours (`values`), or where instance `id`'s range of it applies alone.
+    /// Nothing without a map (or, for where it applies, without a range).
+    fn paint_map_view(
+        &mut self,
+        kind: MapKind,
+        params: &EditParams,
+        id: &str,
+        size: RenderSize,
+        view: MaskView,
+        img: &mut Rgba8,
+    ) {
+        let Some(map) = self.map(kind) else { return };
         let values = view.values;
         let range = params.modules.iter().find(|m| m.id == id).and_then(|m| {
             let alone = range_alone(m.mask.as_ref()?, view)?;
-            alone.depth_ranges().next()
+            alone.map_ranges(kind).next()
         });
         if !values && range.is_none() {
             return;
@@ -2125,8 +2144,8 @@ impl Developer {
         let (width, height) = plan.frame;
         let frame = mask::raster_frame((self.photo.width, self.photo.height), plan.scale);
         let bounds = geometry::source_bounds(frame, &transform, width, height, plan.padded);
-        let Some((at, depth)) = mask::depth_raster(&map, frame, bounds) else { return };
-        let plane = geometry::apply_plane_region(&depth, at, frame, &transform, width, height, plan.padded);
+        let Some((at, raster)) = mask::map_raster(&map, frame, bounds) else { return };
+        let plane = geometry::apply_plane_region(&raster, at, frame, &transform, width, height, plan.padded);
         let (r, p) = (plan.region, plan.padded);
         let inner = Region { x: r.x - p.x, y: r.y - p.y, ..r };
         let plane = MaskPlane { id: String::new(), alpha: plane }.crop(p.width, inner).alpha;
@@ -2135,10 +2154,10 @@ impl Developer {
         }
         match range {
             Some(range) if !values => {
-                let alpha: Vec<f32> = plane.iter().map(|d| depth::range_alpha(range, *d)).collect();
+                let alpha: Vec<f32> = plane.iter().map(|d| maps::range_alpha(range, *d)).collect();
                 clipping::paint_mask(img, &alpha);
             }
-            _ => clipping::paint_colors(img, &plane.iter().map(|d| depth::color(*d)).collect::<Vec<_>>()),
+            _ => clipping::paint_colors(img, &plane.iter().map(|d| kind.color(*d)).collect::<Vec<_>>()),
         }
     }
 
@@ -2497,7 +2516,7 @@ fn clip_region(region: Option<Region>, width: usize, height: usize) -> Region {
     r
 }
 
-/// The part of `mask` that `view` shows alone (a range or a depth range, at
+/// The part of `mask` that `view` shows alone (a range or a map's range, at
 /// `view.index` or the first of its kind), as a mask of that part alone, as measured
 /// (neither inverted nor faded).
 fn range_alone(mask: &params::Mask, view: MaskView) -> Option<params::Mask> {
@@ -2511,6 +2530,7 @@ fn range_alone(mask: &params::Mask, view: MaskView) -> Option<params::Mask> {
             MaskPart::Green => matches!(k, K::Green { .. }),
             MaskPart::Blue => matches!(k, K::Blue { .. }),
             MaskPart::Depth => matches!(k, K::Depth { .. }),
+            MaskPart::Sky => matches!(k, K::Sky { .. }),
             MaskPart::Mask => false,
         }
     };
@@ -2759,7 +2779,7 @@ fn step_key(gkey: &GeometryKey, plan: &Plan, i: usize) -> u64 {
 
 /// The active diffuse, equalizer, glow and grain instances, with their parameters at `scale`
 /// (spatial parameters are expressed in full-resolution pixels) and their masks.
-fn detail_steps(params: &EditParams, scale: f32, depth_map: u64) -> Vec<DetailStep> {
+fn detail_steps(params: &EditParams, scale: f32, maps: MapFingerprints) -> Vec<DetailStep> {
     // The instances raster shapes of later masks read.
     let read = |i: usize| {
         let id = &params.modules[i].id;
@@ -2789,7 +2809,7 @@ fn detail_steps(params: &EditParams, scale: f32, depth_map: u64) -> Vec<DetailSt
                 DetailOp::Diffuse { params, scale } => DiffuseOp::new(&params, scale).active(),
             };
             let mask = mask::active(m).map(|mask| {
-                let drawn = Drawn::segments(params, mask).into_iter().map(|d| d.with_map(depth_map)).collect();
+                let drawn = Drawn::segments(params, mask).into_iter().map(|d| d.with_maps(maps)).collect();
                 Box::new(StepMask { id: m.id.clone(), mask: mask.clone(), drawn })
             });
             let source = read(i);

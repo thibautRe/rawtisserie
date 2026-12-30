@@ -3,7 +3,7 @@
  * and their tracks. A range `[a, b, c, d]` is 0 below `a`, rises to 1 at `b`, stays 1
  * up to `c` and falls to 0 at `d` (`ops/mask.rs`).
  */
-import type { Mask, MaskPart, MaskRange, RangeKind, Shape } from '@rawtisserie/pipeline';
+import type { MapKind, Mask, MaskPart, MaskRange, RangeKind, Shape } from '@rawtisserie/pipeline';
 
 export type RangeKey = RangeKind;
 
@@ -169,6 +169,29 @@ export const DEPTH_RANGE: RangeConfig = {
     ]),
   hint: 'Distance from the camera, as estimated for the photo: 0 % is its nearest part, 100 % its farthest',
 };
+
+/** The sky part's range, coloured as the sky view paints the map (`sky::COLORS`). */
+export const SKY_RANGE: RangeConfig = {
+  label: 'Sky',
+  min: 0,
+  max: 1,
+  hardMin: 0,
+  hardMax: 1,
+  step: 0.01,
+  // Where it's surely sky, fading through the uncertain edges.
+  initial: [0.3, 0.6, 1, 1],
+  wrap: false,
+  format: (v) => `${Math.round(v * 100)} %`,
+  track: (min, max) =>
+    gradient(min, max, [
+      [0, '#3a342c'],
+      [1, '#7fbfff'],
+    ]),
+  hint: 'How surely each part of the photo is sky, as estimated for it: 0 % is surely not, 100 % surely is',
+};
+
+/** The ranges of the photo's maps (roadmap 4.23), by kind. */
+export const MAP_RANGES: Record<MapKind, RangeConfig> = { depth: DEPTH_RANGE, sky: SKY_RANGE };
 
 /** Index of a range's handles: `a`, `b`, `c`, `d`. */
 export type Handle = 0 | 1 | 2 | 3;
@@ -372,7 +395,8 @@ export function pickedRange(key: RangeKey, values: Float32Array, current: MaskRa
 }
 
 /** The slider of a range or depth part. */
-export const rangeConfig = (kind: RangeKey | 'depth'): RangeConfig => (kind === 'depth' ? DEPTH_RANGE : RANGES[kind]);
+export const rangeConfig = (kind: RangeKey | MapKind): RangeConfig =>
+  kind === 'depth' || kind === 'sky' ? MAP_RANGES[kind] : RANGES[kind];
 
 /** Whether a mask does anything (Rust's `Mask::is_identity`, negated): switched off, it doesn't. */
 export function maskIsActive(mask: Mask | undefined): boolean {
@@ -421,6 +445,7 @@ export function maskSummary(mask: Mask): string {
     n ? `${n} shape${n === 1 ? '' : 's'}` : null,
     named.has('raster') ? 'mask' : null,
     named.has('depth') ? 'depth' : null,
+    named.has('sky') ? 'sky' : null,
     ...RANGE_KEYS.filter((k) => named.has(k)).map((k) => RANGES[k].label.toLowerCase()),
     mask.invert ? 'inverted' : null,
     mask.opacity < 1 ? `${Math.round(mask.opacity * 100)} %` : null,

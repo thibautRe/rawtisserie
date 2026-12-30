@@ -6,6 +6,7 @@ import type {
   ExportOptions,
   FocusMap,
   ColorPosition,
+  MapKind,
   PhotoMetadata,
   SensorMapping,
 } from '@rawtisserie/pipeline';
@@ -107,17 +108,17 @@ export type WorkerRequest =
   | { type: 'detectLines'; id: number; params: EditParams; maxWidth: number; maxHeight: number }
   /** Where the photo is in focus (roadmap 8.9), whatever the recipe. */
   | { type: 'focusMap'; id: number }
-  /** What the depth net reads of the photo (roadmap 4.23, `Developer.depthInput`). */
-  | { type: 'depthInput'; id: number }
-  /** The photo's depth map, encoded, from the net's answer to `depthInput` (`Developer.depthMap`). */
-  | { type: 'depthMap'; id: number; nearness: Float32Array; width: number; height: number }
+  /** What the net of map `map` reads of the photo (roadmap 4.23, `Developer.mapInput`). */
+  | { type: 'mapInput'; id: number; map: MapKind }
+  /** The photo's map, encoded, from its net's answer to `mapInput` (`Developer.encodeMap`). */
+  | { type: 'encodeMap'; id: number; map: MapKind; values: Float32Array; width: number; height: number }
   | { type: 'fitPerspective'; id: number; params: EditParams; lines: GuideLine[]; mode: PerspectiveFit }
   /** A LUT's packed table, for the recipes that use it (`lutIds`). */
   | { type: 'lut'; id: number; lutId: string; bytes: ArrayBuffer }
   /** Another photo's file, for the recipes that blend it in (`exposurePhotos`). */
   | { type: 'exposure'; id: number; sha256: string; bytes: ArrayBuffer }
-  /** The open photo's depth map (roadmap 4.23), for the recipes that read it (`usesDepth`). */
-  | { type: 'depth'; id: number; bytes: ArrayBuffer }
+  /** One of the open photo's maps (roadmap 4.23: depth, sky), for the recipes that read it (`usesMap`). */
+  | { type: 'map'; id: number; bytes: ArrayBuffer }
   /** Decode a LUT file (`.cube`, Hald CLUT PNG): its id and packed form. */
   | { type: 'parseLut'; id: number; bytes: ArrayBuffer }
   /**
@@ -277,8 +278,8 @@ export type WorkerResponse =
   | { type: 'detectedLines'; id: number; lines: GuideLine[]; ms: number }
   | { type: 'focusMap'; id: number; map: FocusMap; ms: number }
   /** `pixels`: `(1, 3, height, width)`, as the net reads them. */
-  | { type: 'depthInput'; id: number; width: number; height: number; pixels: Float32Array; ms: number }
-  | { type: 'depthMap'; id: number; bytes: ArrayBuffer; ms: number }
+  | { type: 'mapInput'; id: number; width: number; height: number; pixels: Float32Array; ms: number }
+  | { type: 'encodedMap'; id: number; bytes: ArrayBuffer; ms: number }
   | { type: 'fittedPerspective'; id: number; fit: PerspectiveCorrection | null; ms: number }
   | { type: 'lutLoaded'; id: number }
   | ({ type: 'parsedLut'; id: number } & ParsedLut)
@@ -410,8 +411,8 @@ export interface ToneCurveView {
 
 /** What the mask overlay shows of a mask (`clipping::MaskView`). */
 export interface MaskView {
-  /** The whole mask, or one of its ranges alone (depth: the photo's depth map, CPU only). */
-  part: 'mask' | 'luminance' | 'saturation' | 'hue' | 'red' | 'green' | 'blue' | 'depth';
+  /** The whole mask, or one of its ranges alone (depth, sky: the photo's maps, CPU only). */
+  part: 'mask' | 'luminance' | 'saturation' | 'hue' | 'red' | 'green' | 'blue' | MapKind;
   /** The values the part measures on the module's input, in its slider's colours, instead of where it applies. */
   values: boolean;
   /** Which part of the mask `part` shows alone (an index in `Mask.parts`); the first of its kind if absent. */

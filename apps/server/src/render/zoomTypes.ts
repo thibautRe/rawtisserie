@@ -1,6 +1,6 @@
-import type { EditParams, FocusMap, SensorMapping } from '@rawtisserie/pipeline';
+import type { EditParams, FocusMap, MapKind, SensorMapping } from '@rawtisserie/pipeline';
 import type { InspectOverlay, MaskAreaMeasures, MaskMeasureArea } from '@rawtisserie/api';
-import type { DepthSource, ExposureSource } from './source.ts';
+import type { ExposureSource, MapSource } from './source.ts';
 import type { KeptSource } from './kept.ts';
 
 /** Side of a zoom tile, in pixels of its level. */
@@ -24,8 +24,8 @@ export interface ZoomSource {
   focus: FocusMap | null;
   /** The photo's kept raw denoise, when it's the recipe's (roadmap 3.12). */
   kept: KeptSource | null;
-  /** The photo's depth map, when the recipe reads it (roadmap 4.23). */
-  depth: DepthSource | null;
+  /** The photo's maps the recipe reads (roadmap 4.23: depth, sky). */
+  maps: MapSource[];
 }
 
 /** Size of each zoom level: level `n` is the image fitted in its full size / 2ⁿ. */
@@ -50,10 +50,10 @@ export type ZoomJob =
   | { kind: 'measure'; size: number; instance: string; areas: MaskMeasureArea[] }
   /** The original's fast copy (roadmap 10.4), from the RAW decoded here. */
   | { kind: 'fast' }
-  /** What the depth net reads of the photo (roadmap 4.23, `Developer.depthInput`). */
-  | { kind: 'depthInput' }
-  /** The photo's depth map, encoded, from the net's answer (`Developer.depthMap`). */
-  | { kind: 'depthMap'; nearness: Float32Array; width: number; height: number };
+  /** What the net of map `map` reads of the photo (roadmap 4.23, `Developer.mapInput`). */
+  | { kind: 'mapInput'; map: MapKind }
+  /** The photo's map, encoded, from its net's answer (`Developer.encodeMap`). */
+  | { kind: 'encodeMap'; map: MapKind; values: Float32Array; width: number; height: number };
 
 export type ZoomRequest = ZoomJob & { jobId: number; source: ZoomSource };
 
@@ -74,6 +74,6 @@ export type ZoomResponse =
   | { jobId: number; ok: true; areas: MaskAreaMeasures[] }
   /** Null when the file has none (an image, X-Trans, a small file). */
   | { jobId: number; ok: true; fast: Uint8Array | null }
-  | { jobId: number; ok: true; depthInput: { width: number; height: number; pixels: Float32Array } }
-  | { jobId: number; ok: true; depthMap: Uint8Array }
+  | { jobId: number; ok: true; mapInput: { width: number; height: number; pixels: Float32Array } }
+  | { jobId: number; ok: true; encodedMap: Uint8Array }
   | { jobId: number; ok: false; error: string; notFound?: boolean };

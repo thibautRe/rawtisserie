@@ -24,7 +24,7 @@ import type {
   ZoomInfo,
   VersionFocus,
 } from '@rawtisserie/api';
-import { LUT_ID, isBuiltinLut } from '@rawtisserie/pipeline';
+import { LUT_ID, MAP_KINDS, isBuiltinLut } from '@rawtisserie/pipeline';
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -37,7 +37,7 @@ import { MAX_COUNT, RATE_LIMITS, checkCount } from '../limits.ts';
 import { streamLut } from '../luts/files.ts';
 import { notForAgents } from '../mcp/exposure.ts';
 import { type SharedAs, VERSIONS_FROM, sharedVersionDetailDto, sharedVersionDto } from '../photos/dto.ts';
-import { sendDepth, withDepth } from '../photos/depth.ts';
+import { sendMap, withMaps } from '../photos/maps.ts';
 import { photoFocus, storeFocus } from '../photos/focus.ts';
 import {
   clientGone,
@@ -548,7 +548,7 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
     await findInScope((await accessOf(request, key)).scope, id);
     const source = await renderSource(id);
     if (!source) throw notFound('Photo not found');
-    return withDepth(zoom, source).catch(() => source);
+    return withMaps(zoom, source).catch(() => source);
   };
 
   /** The loupe's zoom levels (as `/api/versions/:id/zoom`). */
@@ -562,11 +562,13 @@ export async function shareRoutes(app: FastifyInstance, { zoom }: { zoom: ZoomRe
     return { key: String(source.revision), tileSize: ZOOM_TILE, levels, focus } satisfies ZoomInfo;
   });
 
-  /** The photo's depth map (as `/api/versions/:id/depth`). */
-  app.get(`${SHARED_BASE}/:key/versions/:id/depth`, viewer(), async (request, reply) => {
-    const { key, id } = Key.extend(Id.shape).parse(request.params);
-    return sendDepth(reply, zoom, await zoomSource(request, key, id));
-  });
+  for (const kind of MAP_KINDS) {
+    /** The photo's map of `kind` (as `/api/versions/:id/<kind>`). */
+    app.get(`${SHARED_BASE}/:key/versions/:id/${kind}`, viewer(), async (request, reply) => {
+      const { key, id } = Key.extend(Id.shape).parse(request.params);
+      return sendMap(reply, zoom, kind, await zoomSource(request, key, id));
+    });
+  }
 
   /** Where the photo is in focus (as `/api/versions/:id/focus`). */
   app.get(`${SHARED_BASE}/:key/versions/:id/focus`, viewer(), async (request, reply) => {

@@ -33,7 +33,7 @@ import { agents, notForAgents } from '../mcp/exposure.ts';
 import { VERSIONS_FROM, versionDto } from '../photos/dto.ts';
 import { findInScope } from '../photos/library.ts';
 import { type Fits, Target, orderBy, parseLibraryQuery, targetClause } from '../photos/query.ts';
-import { withDepth } from '../photos/depth.ts';
+import { withMaps } from '../photos/maps.ts';
 import { renderSource } from '../render/source.ts';
 import type { ZoomRenderer } from '../render/zoom.ts';
 import { storage } from '../storage/index.ts';
@@ -349,7 +349,7 @@ export class ExportRunner {
 
   /** Versions to render again (a raw denoise kept here, which their previews then read). */
   private rerender: (versions: string[]) => void;
-  /** What estimates a photo's depth map, for recipes with depth ranges (roadmap 4.23). */
+  /** What estimates a photo's maps, for recipes with depth or sky parts (roadmap 4.23). */
   private zoom: ZoomRenderer | undefined;
 
   constructor(log: FastifyBaseLogger, rerender: (versions: string[]) => void = () => {}, zoom?: ZoomRenderer) {
@@ -463,10 +463,10 @@ export class ExportRunner {
     const row = await findInScope({ ownerId: item.owner_id }, item.version_id).catch(() => null);
     const found = row && (await renderSource(item.version_id));
     if (!row || !found) return gone;
-    // Without its depth map, depth ranges select everything (as in the developer).
+    // Without its maps, depth and sky parts select everything (as in the developer).
     const source = this.zoom
-      ? await withDepth(this.zoom, found).catch((err: unknown) => {
-          this.log.warn({ err }, 'could not estimate the depth map');
+      ? await withMaps(this.zoom, found).catch((err: unknown) => {
+          this.log.warn({ err }, 'could not estimate the photo’s maps');
           return found;
         })
       : found;
@@ -484,7 +484,7 @@ export class ExportRunner {
       photo: versionDto(row),
       key: fileKey(item.id, item.position),
       kept: source.kept,
-      depth: source.depth,
+      maps: source.maps,
       maxKept: maxKeptBytes(photo),
     });
     // Raw denoise read, or made here: kept for the next (roadmap 3.12).

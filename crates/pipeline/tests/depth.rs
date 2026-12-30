@@ -1,6 +1,6 @@
-//! Masks' depth ranges (roadmap 4.23) read the photo's depth map, which the developer is
-//! given apart from the recipe (`Developer::set_depth`): the planes reading it are keyed
-//! by its fingerprint. So a developer that rendered a recipe before the map came (or with
+//! Masks' depth and sky parts (roadmap 4.23) read the photo's maps, which the developer
+//! is given apart from the recipe (`Developer::set_map`): the planes reading them are
+//! keyed by their fingerprints. So a developer that rendered a recipe before the map came (or with
 //! another one) must render it afterwards as a fresh developer with the map does; whole
 //! and region renders must agree.
 //!
@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use rawtisserie_pipeline::depth::DepthMap;
+use rawtisserie_pipeline::maps::{MapKind, PhotoMap};
 use rawtisserie_pipeline::{Developer, EditParams, Quality, Region, RenderSize};
 use serde_json::{Value, json};
 
@@ -41,15 +41,26 @@ fn recipe() -> EditParams {
         "id": "far", "kind": "exposure", "params": { "ev": -1.5 },
         "mask": { "depth": [0.6, 0.8, 1.0, 1.0], "feather": 12 }
     }));
+    recipe["modules"].as_array_mut().unwrap().push(json!({
+        "id": "skies", "kind": "colorBalance", "params": { "vibrance": 0.4 },
+        "mask": { "enabled": true, "parts": [{ "kind": "sky", "range": [0.3, 0.6, 1.0, 1.0] }], "feather": 8 }
+    }));
     EditParams::from_json(&recipe.to_string()).unwrap()
 }
 
 /// A map with depth growing to the right and upwards, in `dev`'s sensor frame: `skew`
 /// tells two apart.
-fn map(dev: &Developer, skew: f32) -> DepthMap {
+fn map(dev: &Developer, skew: f32) -> PhotoMap {
     let (w, h) = (48, 32);
     let near: Vec<f32> = (0..h).flat_map(|y| (0..w).map(move |x| (w - x) as f32 + skew * y as f32)).collect();
-    dev.depth_from_nearness(&near, w, h).unwrap()
+    dev.map_from_net(MapKind::Depth, &near, w, h).unwrap()
+}
+
+/// A sky map, sky at the top (its probability falling down the frame), `lift` moving it.
+fn sky(dev: &Developer, lift: f32) -> PhotoMap {
+    let (w, h) = (32, 32);
+    let p: Vec<f32> = (0..h).flat_map(|y| (0..w).map(move |_| 1.0 - y as f32 / h as f32 + lift)).collect();
+    dev.map_from_net(MapKind::Sky, &p, w, h).unwrap()
 }
 
 fn render(dev: &mut Developer, params: &EditParams) -> Vec<u8> {
@@ -63,32 +74,54 @@ fn renders_follow_the_map() {
     let without = render(&mut dev, &params);
 
     let first = map(&dev, 1.0);
-    dev.set_depth(Some(first.clone()));
+    dev.set_map(MapKind::Depth, Some(first.clone()));
     let with = render(&mut dev, &params);
     assert_ne!(with, without, "the map changes nothing");
     let mut fresh = developer();
-    fresh.set_depth(Some(first));
+    fresh.set_map(MapKind::Depth, Some(first));
     assert!(with == render(&mut fresh, &params), "a developer that rendered without the map renders stale planes");
 
     // Another map, then none again.
     let second = map(&dev, -1.0);
-    dev.set_depth(Some(second.clone()));
+    dev.set_map(MapKind::Depth, Some(second.clone()));
     let mut fresh = developer();
-    fresh.set_depth(Some(second));
+    fresh.set_map(MapKind::Depth, Some(second));
     assert!(render(&mut dev, &params) == render(&mut fresh, &params), "another map renders stale planes");
-    dev.set_depth(None);
+    dev.set_map(MapKind::Depth, None);
     assert!(render(&mut dev, &params) == without, "without the map again, renders stale planes");
+}
+
+#[test]
+fn renders_follow_the_sky_map() {
+    let params = recipe();
+    let mut dev = developer();
+    dev.set_map(MapKind::Depth, Some(map(&dev, 1.0)));
+    let without = render(&mut dev, &params);
+    dev.set_map(MapKind::Sky, Some(sky(&dev, 0.0)));
+    let with = render(&mut dev, &params);
+    assert_ne!(with, without, "the sky map changes nothing");
+    let mut fresh = developer();
+    fresh.set_map(MapKind::Depth, Some(map(&fresh, 1.0)));
+    fresh.set_map(MapKind::Sky, Some(sky(&fresh, 0.0)));
+    assert!(with == render(&mut fresh, &params), "a developer that rendered without the sky map renders stale planes");
+    dev.set_map(MapKind::Sky, Some(sky(&dev, -0.3)));
+    let lower = render(&mut dev, &params);
+    assert_ne!(lower, with, "another sky map changes nothing");
+    dev.set_map(MapKind::Sky, None);
+    assert!(render(&mut dev, &params) == without, "without the sky map again, renders stale planes");
 }
 
 #[test]
 fn regions_match_the_whole() {
     let params = recipe();
     let mut dev = developer();
-    dev.set_depth(Some(map(&dev, 1.0)));
+    dev.set_map(MapKind::Depth, Some(map(&dev, 1.0)));
+    dev.set_map(MapKind::Sky, Some(sky(&dev, 0.0)));
     let whole = dev.render(&params, RenderSize::fit(SIZE, SIZE), Quality::Final);
     let r = Region { x: whole.width / 3, y: whole.height / 4, width: 120, height: 90 };
     let mut fresh = developer();
-    fresh.set_depth(Some(map(&fresh, 1.0)));
+    fresh.set_map(MapKind::Depth, Some(map(&fresh, 1.0)));
+    fresh.set_map(MapKind::Sky, Some(sky(&fresh, 0.0)));
     let part = fresh.render(&params, RenderSize::fit(SIZE, SIZE).with_region(r), Quality::Final);
     assert_eq!((part.width, part.height), (r.width, r.height));
     let row = |y: usize| &whole.data[((r.y + y) * whole.width + r.x) * 4..((r.y + y) * whole.width + r.right()) * 4];
@@ -111,7 +144,7 @@ fn views_show_the_depth_and_where_its_range_applies() {
     let plain = dev.render(&params, size, Quality::Final).data;
     // Without a map, nothing to show.
     assert!(dev.render_with_overlays(&params, size, Quality::Final, &view(true)).data == plain);
-    dev.set_depth(Some(map(&dev, 1.0)));
+    dev.set_map(MapKind::Depth, Some(map(&dev, 1.0)));
     let plain = dev.render(&params, size, Quality::Final).data;
     let depth = dev.render_with_overlays(&params, size, Quality::Final, &view(true));
     let applies = dev.render_with_overlays(&params, size, Quality::Final, &view(false));

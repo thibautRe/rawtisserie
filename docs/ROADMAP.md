@@ -13,7 +13,7 @@ then built on it in milestones that each ship something usable.
 ```
 M1 Foundations ──┬─▶ M2 Workflow ........... done, but 2.8 GPU display
                  ├─▶ M3 Image quality ...... done, but 3.10 more embedded lens data
-                 ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.23 smart masks (depth done, sky and subject next)
+                 ├─▶ M4 Creative control ... done, but 4.2's auto-apply rules; 4.23 smart masks (depth and sky done, subject next)
                  ├─▶ M5 Compare ............ developer done; the library later
                  └─▶ M8 Library workflow ... done, but 8.15 phase 2, 8.23 exports in bands, 8.24 partial copies, 8.25 a desktop app
 M6 Cloud processing ── independent; exports on the server (admins) done; step 1 (native renderer) useful on its own
@@ -481,7 +481,7 @@ auto_apply jsonb, position)`.
   should optionally include the instance's `mask` ("Include mask" when saving, off by
   default): parametric ranges and gradients travel well, drawn paths and strokes rarely.
 
-### 4.23 Smart masks: subject, sky, depth (XL) — depth done
+### 4.23 Smart masks: subject, sky, depth (XL) — depth and sky done
 
 > **Depth done** 2026-12-21, before 4.22 (a range of the mask, beside the others; a part
 > of 4.22's list since). Model: Distill-Any-Depth
@@ -531,7 +531,7 @@ subject detection shares the models, and agents could pick a smart mask as a par
   the sky, BiRefNet lite for the subject;
   (2) ~~**the browser runner**~~ (M), done 2026-12-26 (below): a worker running
   onnxruntime-web, models fetched once and cached, maps uploaded; depth through it first;
-  (3) **sky** (M–L): a
+  (3) ~~**sky**~~ (M–L), done 2026-12-30 (below): a
   map like depth's (soft alpha in the sensor frame), a `sky` part with a range to grow
   or shrink it in both languages, the editor, MCP, the server's fallback, `check-image`,
   deletion with the photo and the account; (4) **subject** (M), the same with its
@@ -596,6 +596,22 @@ subject detection shares the models, and agents could pick a smart mask as a par
 > and SwiftShader alike (`perf/nets.check.ts`, in CI on a crop of the input: the whole
 > takes three minutes on SwiftShader). BiRefNet still fails there (above): next is its
 > re-export, before the sky's and the subject's parts.
+
+> **Sky done** 2026-12-30 (step 3). Depth and sky are one kind of photo map now
+> (`maps.rs`: `MapKind`, `PhotoMap`, each kind with its magic, model and version; depth's
+> files, fingerprints and JSON unchanged), and so are their routes, claims, storage and
+> renderers' sources (`photos/maps.ts`, `maps/`, `api/maps.ts`, `setMapSource`,
+> `RenderSource.maps`). The sky's map is `skyseg`'s U²-Net (fp32, from Hugging Face as
+> published, pinned by revision and hash: `fetch-sky-models.sh`) on the upright photo
+> stretched to 320×320, its probability kept as is (`sky.rs`: 10 bits, `RTSKYMP1`,
+> `sky/<storage key>.rtsky`, `photos.sky_version`). The mask's `sky` part is a range of it
+> (`[0.3, 0.6, 1, 1]` at first: the sky, its soft edges fading), placed like depth's,
+> with its view in the map's colours (dark brown to sky blue); agents get it in
+> `set_mask` and `view_photo`'s `show`. In the browser on an M-series Mac's GPU: 1.1 s
+> with the session's creation, 1.0 s from the part's click to the map stored; the CPU's
+> answer to a level, on Metal and on SwiftShader (28 s there for the whole input, so CI
+> runs it whole). Not done: fp16 (half the download, 0.047 off at worst on WebGPU), the
+> server's time on the VPS (0.4 s on a Mac's CPU).
 
 ---
 

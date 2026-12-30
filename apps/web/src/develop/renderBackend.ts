@@ -7,6 +7,7 @@ import type {
   ExportOptions,
   FocusMap,
   ColorPosition,
+  MapKind,
   SensorMapping,
 } from '@rawtisserie/pipeline';
 import type {
@@ -74,21 +75,22 @@ export type LutSource = (id: string) => Promise<ArrayBuffer | null>;
 export type ExposureSource = (sha256: string) => Promise<ArrayBuffer | null>;
 
 /**
- * The open photo's depth map (roadmap 4.23, `Developer.depthMap`'s bytes), or null when
- * there's none to be had: masks' depth ranges then select everything.
+ * The open photo's map of a kind (roadmap 4.23: depth, sky; `Developer.encodeMap`'s
+ * bytes), or null when there's none to be had: masks' parts of that kind then select
+ * everything.
  */
-export type DepthSource = () => Promise<ArrayBuffer | null>;
+export type MapSource = (kind: MapKind) => Promise<ArrayBuffer | null>;
 
-/** What the depth net reads (`Developer.depthInput`): ImageNet-normalised RGB planes. */
-export interface DepthNetInput {
+/** What a map's net reads (`Developer.mapInput`): ImageNet-normalised RGB planes. */
+export interface MapNetInput {
   width: number;
   height: number;
   /** `(1, 3, height, width)`. */
   pixels: Float32Array;
 }
 
-/** Runs the depth net: how near each pixel of the input is (relative, larger nearer). */
-export type DepthNet = (input: DepthNetInput) => Promise<Float32Array>;
+/** Runs a map's net: its answer for each pixel of the input (depth: nearness; sky: probability). */
+export type MapNet = (input: MapNetInput) => Promise<Float32Array>;
 
 /** A kept raw denoise (`DenoiseSource.kept`). */
 export interface KeptDenoise {
@@ -204,17 +206,17 @@ export interface RenderBackend {
   /** Whether the photo `sha256` could be had for renders (asking the source for it if need be). */
   hasExposure(sha256: string): Promise<boolean>;
   /**
-   * Where the open photo's depth map comes from (the source is the photo's: set it again
-   * for another). Asked for once a recipe reads it (`usesDepth`) or the depth view shows,
+   * Where the open photo's maps come from (the source is the photo's: set it again for
+   * another). Each kind is asked for once a recipe reads it (`usesMap`) or its view shows,
    * once per photo opened, until it could be had.
    */
-  setDepthSource(source: DepthSource | null): void;
+  setMapSource(source: MapSource | null): void;
   /**
-   * Estimate the open photo's depth map with `net` (roadmap 4.23's runner): its input
-   * prepared from the photo, its answer encoded as `Developer.depthMap` does. Fails if
+   * Estimate the open photo's map of `kind` with `net` (roadmap 4.23's runner): its input
+   * prepared from the photo, its answer encoded as `Developer.encodeMap` does. Fails if
    * another photo opens meanwhile, so a map is never another photo's.
    */
-  estimateDepth(net: DepthNet): Promise<ArrayBuffer>;
+  estimateMap(kind: MapKind, net: MapNet): Promise<ArrayBuffer>;
   /** Where raw denoise gets its models (and the RAW file, and where it keeps its results). */
   setDenoiseSource(source: DenoiseSource): void;
   /** Follow where the recipe's raw denoise stands; returns the unsubscribe. */

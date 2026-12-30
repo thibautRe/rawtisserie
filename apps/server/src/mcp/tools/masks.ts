@@ -86,7 +86,7 @@ export function registerMasks({ server, api, has, labelled, read }: ToolContext)
         title: "Set a module's mask",
         description:
           'Make a module instance apply only somewhere. Its mask is a list of parts (shapes placed in the frame, ' +
-          "ranges measured on the module's input, the photo's depth, an earlier module's mask), each combined in " +
+          "ranges measured on the module's input, the photo's depth or sky, an earlier module's mask), each combined in " +
           'order with what the parts before it give (union, intersection, difference, exclusion), then feathered, ' +
           'inverted if asked, times opacity. Shape, then a luminance range: the shape where the luminance is in range. ' +
           'Only the fields given change; parts, if given, replace the parts (keep a shape with {type: "existing"}); ' +
@@ -147,8 +147,11 @@ export function registerMasks({ server, api, has, labelled, read }: ToolContext)
             const resolved = resolveInstance(recipe, module, newInstance);
             const { kind, instanceId } = resolved;
             if (!MASKABLE_KINDS.includes(kind)) throw new ApiError(400, `${MODULE_TITLES[kind]} can't be masked`);
-            if (parts?.some((p) => p.type === 'depth') && kind === 'multipleExposure')
-              throw new ApiError(400, "Multiple exposure's mask is made on the sensor, of this photo alone: no depth");
+            if (parts?.some((p) => p.type === 'depth' || p.type === 'sky') && kind === 'multipleExposure')
+              throw new ApiError(
+                400,
+                "Multiple exposure's mask is made on the sensor, of this photo alone: no depth or sky",
+              );
             if (fields.source && !SOURCE_MASK_KINDS.includes(kind))
               throw new ApiError(400, `Only glow and diffuse can mask their source, not ${MODULE_TITLES[kind]}`);
             masked = instanceId;

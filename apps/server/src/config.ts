@@ -54,6 +54,11 @@ export const config = {
    * 4.23). Without it, photos get no depth map and depth ranges select everything.
    */
   depthModelsDir: path.resolve(repoRoot, process.env.DEPTH_MODELS_DIR ?? 'models/depth'),
+  /**
+   * The sky model (`scripts/fetch-sky-models.sh`) behind masks' sky parts (roadmap 4.23).
+   * Without it, photos get no sky map and sky parts select everything.
+   */
+  skyModelsDir: path.resolve(repoRoot, process.env.SKY_MODELS_DIR ?? 'models/sky'),
   /** Raw denoise models (`scripts/fetch-denoise-models.sh`), served as they are. */
   denoiseModelsDir: path.resolve(repoRoot, process.env.DENOISE_MODELS_DIR ?? 'models/denoise'),
   /** Sign-up without an invitation. */

@@ -7,7 +7,9 @@ import {
   type FocusMap,
   type PhotoMetadata,
   exposurePhotos,
-  usesDepth,
+  MAP_KINDS,
+  type MapKind,
+  mapsUsed,
   lutIds,
 } from '@rawtisserie/pipeline';
 import type {
@@ -30,8 +32,8 @@ import type {
 } from './protocol.ts';
 import {
   type DenoiseSource,
-  type DepthNet,
-  type DepthSource,
+  type MapNet,
+  type MapSource,
   type ExposureSource,
   type Frame,
   type LutSource,
@@ -80,9 +82,9 @@ export class LocalRenderBackend implements RenderBackend {
   private exposureSource: ExposureSource | null = null;
   /** The other photos sent to the worker, or being fetched for it, by SHA-256. */
   private exposures = new Map<string, Promise<void>>();
-  private depthSource: DepthSource | null = null;
-  /** The open photo's depth map sent to the worker, or being fetched for it. */
-  private depthSent: Promise<void> | null = null;
+  private mapSource: MapSource | null = null;
+  /** The open photo's maps sent to the worker, or being fetched for it, by kind. */
+  private mapsSent = new Map<MapKind, Promise<void>>();
   private disposed = new AbortController();
   private denoiseSource: DenoiseSource | null = null;
   private denoiseListeners = new Set<(status: DenoiseStatus) => void>();
@@ -154,7 +156,7 @@ export class LocalRenderBackend implements RenderBackend {
     console.warn('The pipeline crashed:', message);
     this.luts.clear();
     this.exposures.clear();
-    this.depthSent = null;
+    this.mapsSent.clear();
     this.denoiseStatus = null;
     let reopened: Promise<void>;
     if (this.recover && !this.reopening && !this.disposed.signal.aborted) {
@@ -225,32 +227,33 @@ export class LocalRenderBackend implements RenderBackend {
     );
   }
 
-  setDepthSource(source: DepthSource | null) {
-    this.depthSource = source;
-    this.depthSent = null;
+  setMapSource(source: MapSource | null) {
+    this.mapSource = source;
+    this.mapsSent.clear();
   }
 
   /**
-   * Send the worker the open photo's depth map, unless it was already (or is on its
+   * Send the worker the open photo's map of `kind`, unless it was already (or is on its
    * way). One that comes once another photo is open is dropped.
    */
-  private sendDepth(): Promise<void> {
-    if (!this.depthSent) {
-      const source = this.depthSource;
+  private sendMap(kind: MapKind): Promise<void> {
+    let sent = this.mapsSent.get(kind);
+    if (!sent) {
+      const source = this.mapSource;
       const generation = this.generation;
-      const sent = (source ? source() : Promise.resolve(null)).then(async (bytes) => {
-        if (!bytes) throw new Error('No depth map');
+      const sending = (source ? source(kind) : Promise.resolve(null)).then(async (bytes) => {
+        if (!bytes) throw new Error(`No ${kind} map`);
         if (generation !== this.generation) return;
         // A copy: the source keeps its own.
         const copy = bytes.slice(0);
-        await this.call({ type: 'depth', bytes: copy }, [copy]);
+        await this.call({ type: 'map', bytes: copy }, [copy]);
       });
-      sent.catch(() => {
-        if (this.depthSent === sent) this.depthSent = null;
+      sending.catch(() => {
+        if (this.mapsSent.get(kind) === sending) this.mapsSent.delete(kind);
       });
-      this.depthSent = sent;
+      this.mapsSent.set(kind, (sent = sending));
     }
-    return this.depthSent;
+    return sent;
   }
 
   /** Send the worker another photo, unless it was already (or is on its way). */
@@ -272,14 +275,16 @@ export class LocalRenderBackend implements RenderBackend {
 
   /**
    * What renders of `params` need sent first: its LUTs, other photos, and the photo's
-   * depth map if it reads it (or `overlays` show it).
+   * maps it reads (or `overlays` show).
    */
   private prepare(params: EditParams, overlays?: Overlays): Promise<unknown> {
-    const depth = usesDepth(params) || overlays?.maskView?.part === 'depth';
+    const kinds = new Set(mapsUsed(params));
+    const part = overlays?.maskView?.part;
+    for (const kind of MAP_KINDS) if (part === kind) kinds.add(kind);
     return Promise.all([
       this.sendLuts(params),
       ...exposurePhotos(params).map((sha) => this.sendExposure(sha).catch(() => {})),
-      depth && this.sendDepth().catch(() => {}),
+      ...[...kinds].map((kind) => this.sendMap(kind).catch(() => {})),
     ]);
   }
 
@@ -428,7 +433,7 @@ export class LocalRenderBackend implements RenderBackend {
     this.kept.clear();
     this.generation++;
     // The new developer has none: sent again as renders need it.
-    this.depthSent = null;
+    this.mapsSent.clear();
     // A copy kept to open again after a crash (the buffer goes to the worker). A blob:
     // the browser may keep it out of the page's memory.
     const file = this.recover ? new Blob([bytes]) : null;
@@ -633,19 +638,19 @@ export class LocalRenderBackend implements RenderBackend {
     return r.lines;
   }
 
-  async estimateDepth(net: DepthNet): Promise<ArrayBuffer> {
+  async estimateMap(kind: MapKind, net: MapNet): Promise<ArrayBuffer> {
     const generation = this.generation;
     const same = () => {
       if (generation !== this.generation) throw new Error('Another photo opened');
     };
-    const input = await this.call<Extract<WorkerResponse, { type: 'depthInput' }>>({ type: 'depthInput' });
+    const input = await this.call<Extract<WorkerResponse, { type: 'mapInput' }>>({ type: 'mapInput', map: kind });
     same();
-    const nearness = await net(input);
+    const values = await net(input);
     same();
     const { width, height } = input;
-    const map = await this.call<Extract<WorkerResponse, { type: 'depthMap' }>>(
-      { type: 'depthMap', nearness, width, height },
-      [nearness.buffer],
+    const map = await this.call<Extract<WorkerResponse, { type: 'encodedMap' }>>(
+      { type: 'encodeMap', map: kind, values, width, height },
+      [values.buffer],
     );
     same();
     return map.bytes;

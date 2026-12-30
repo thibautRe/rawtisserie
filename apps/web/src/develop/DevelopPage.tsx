@@ -1,6 +1,7 @@
 import { Box, Button, Card, Center, Flex, Grid, Image, Progress, Spinner, Stack, Text } from '@chakra-ui/react';
 import {
   AUTO_RECIPE_LABEL,
+  type MapKind,
   type PhotoMetadata,
   normalizeEditParams,
   originalRecipe,
@@ -40,8 +41,8 @@ import { usePhoneLayout } from '../lib/useNarrow.ts';
 import { startServerExport } from '../export/serverExports.ts';
 import { chooseLocalExposure, localExposure, useExposurePicker } from './ExposurePicker.tsx';
 import type { ExposureSource } from './renderBackend.ts';
-import { depthKey, depthMap, localDepthKey, localDepthMap, useDepthState } from '../api/depth.ts';
-import { estimateDepthWith, useNetsSupported } from './nets/depth.ts';
+import { localMapKey, localPhotoMap, mapKey, photoMap, useMapStates } from '../api/maps.ts';
+import { estimateMapWith, useNetsSupported } from './nets/maps.ts';
 import { netsSupported } from './nets/nets.ts';
 import { FilmRoll } from './FilmRoll.tsx';
 import { ZEN_HIDE } from './zen.tsx';
@@ -77,7 +78,7 @@ function useLocalBackend(exposures: ExposureSource, luts: (id: string) => Promis
 
 const chooseLocalPhoto = () => chooseLocalExposure(PHOTO_ACCEPT);
 
-/** What a local file's depth map is kept under (`localDepthMap`). */
+/** What a local file's maps are kept under (`localPhotoMap`). */
 const localFileKey = (file: File) => `${file.name}:${file.size}:${file.lastModified}`;
 
 function Loading({ label, progress }: { label: string; progress?: number }) {
@@ -121,7 +122,10 @@ export function LocalDevelopPage() {
   const [savingToLibrary, setSavingToLibrary] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const nets = useNetsSupported();
-  const localDepthState = useDepthState(loaded ? localDepthKey(localFileKey(loaded.file)) : undefined);
+  const localKey = loaded && nets ? localFileKey(loaded.file) : null;
+  const localMapStates = useMapStates(
+    useMemo(() => (localKey ? (k: MapKind) => localMapKey(localKey, k) : null), [localKey]),
+  );
 
   useEffect(() => {
     if (!backend || !source) return;
@@ -131,10 +135,10 @@ export function LocalDevelopPage() {
     setError(null);
     // Nothing kept for local files: their denoising runs again each time they're opened.
     backend.setDenoiseSource({ model: fetchDenoiseModel });
-    // Nor their depth maps (roadmap 4.23): estimated here, with WebGPU.
-    const depth = localFileKey(file);
-    backend.setDepthSource(() =>
-      netsSupported().then((ok) => localDepthMap(depth, ok ? estimateDepthWith(backend) : null)),
+    // Nor their maps (roadmap 4.23): estimated here, with WebGPU.
+    const key = localFileKey(file);
+    backend.setMapSource((kind) =>
+      netsSupported().then((ok) => localPhotoMap(key, kind, ok ? estimateMapWith(backend) : null)),
     );
     file
       .arrayBuffer()
@@ -212,9 +216,9 @@ export function LocalDevelopPage() {
     return (
       <DeveloperView
         key={loaded.file.name + loaded.file.lastModified}
-        depth={nets ? (localDepthState ?? 'idle') : null}
-        onRetryDepth={
-          nets ? () => void localDepthMap(localFileKey(loaded.file), estimateDepthWith(backend)) : undefined
+        maps={localMapStates}
+        onRetryMap={
+          nets ? (kind) => void localPhotoMap(localFileKey(loaded.file), kind, estimateMapWith(backend)) : undefined
         }
         backend={backend}
         filename={loaded.file.name}
@@ -546,19 +550,22 @@ function LibraryDeveloper({ id }: { id: string }) {
   const fastChoice = useRef({ phone, fastUrl: photo?.fastUrl ?? null, fileSize: photo?.fileSize ?? 0 });
   fastChoice.current = { phone, fastUrl: photo?.fastUrl ?? null, fileSize: photo?.fileSize ?? 0 };
 
-  // The photo's depth map (roadmap 4.23): the server's, estimated here first in one's own
-  // library if this browser runs the net, else by the server.
+  // The photo's maps (roadmap 4.23): the server's, estimated here first in one's own
+  // library if this browser runs the nets, else by the server.
   const versionId = photo?.id;
   const nets = useNetsSupported();
-  const loadDepth = useMemo(
+  const loadMap = useMemo(
     () =>
       backend && versionId && nets !== null
-        ? () => depthMap(scope.api, versionId, nets && !shared ? estimateDepthWith(backend) : undefined)
+        ? (kind: MapKind) =>
+            photoMap(scope.api, versionId, kind, nets && !shared ? estimateMapWith(backend) : undefined)
         : null,
     [backend, versionId, scope.api, nets, shared],
   );
-  useEffect(() => backend?.setDepthSource(loadDepth), [backend, loadDepth]);
-  const depthState = useDepthState(versionId ? depthKey(scope.api, versionId) : undefined);
+  useEffect(() => backend?.setMapSource(loadMap), [backend, loadMap]);
+  const mapStates = useMapStates(
+    useMemo(() => (versionId ? (k: MapKind) => mapKey(scope.api, versionId, k) : null), [versionId, scope.api]),
+  );
 
   useEffect(() => {
     if (!backend || !originalUrl) return;
@@ -776,8 +783,8 @@ function LibraryDeveloper({ id }: { id: string }) {
         importedEdits={photo?.importedEdits ?? null}
         fast={fast}
         // Measured on the server from the original, whatever file is open here.
-        depth={photo ? (depthState ?? 'idle') : null}
-        onRetryDepth={loadDepth ? () => void loadDepth() : undefined}
+        maps={photo ? mapStates : null}
+        onRetryMap={loadMap ? (kind) => void loadMap(kind) : undefined}
         focusSource={
           photo ? () => api.get<VersionFocus>(`${scope.api}/versions/${photo.id}/focus`).then((r) => r.map) : undefined
         }

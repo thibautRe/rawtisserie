@@ -9,7 +9,7 @@ import { Worker } from 'node:worker_threads';
 import type { FastifyBaseLogger } from 'fastify';
 import { readFocus } from '../photos/focus.ts';
 import type { RenderSource } from './source.ts';
-import type { FocusMap, SensorMapping } from '@rawtisserie/pipeline';
+import type { FocusMap, MapKind, SensorMapping } from '@rawtisserie/pipeline';
 import type { InspectOverlay, MaskAreaMeasures, MaskMeasureArea } from '@rawtisserie/api';
 import type { ZoomJob, ZoomLevels, ZoomRequest, ZoomResponse, ZoomSource } from './zoomTypes.ts';
 
@@ -44,7 +44,7 @@ const fileSource = (sourceKey: string): ZoomSource => ({
   exposures: [],
   focus: null,
   kept: null,
-  depth: null,
+  maps: [],
 });
 
 export class ZoomRenderer {
@@ -123,19 +123,26 @@ export class ZoomRenderer {
     return res.fast;
   }
 
-  /** What the depth net reads of the original at `sourceKey` (`photos/depth.ts`). */
-  async depthInput(sourceKey: string, signal?: AbortSignal) {
-    const res = await this.queued({ kind: 'depthInput' }, fileSource(sourceKey), signal);
-    if (!('depthInput' in res)) throw new Error('Unexpected zoom response');
-    return res.depthInput;
+  /** What the net of map `map` reads of the original at `sourceKey` (`photos/maps.ts`). */
+  async mapInput(map: MapKind, sourceKey: string, signal?: AbortSignal) {
+    const res = await this.queued({ kind: 'mapInput', map }, fileSource(sourceKey), signal);
+    if (!('mapInput' in res)) throw new Error('Unexpected zoom response');
+    return res.mapInput;
   }
 
-  /** The depth map of the original at `sourceKey`, encoded, from the net's answer to `depthInput`. */
-  async depthMap(sourceKey: string, nearness: Float32Array, width: number, height: number, signal?: AbortSignal) {
-    const job = { kind: 'depthMap', nearness, width, height } as const;
+  /** The map of the original at `sourceKey`, encoded, from its net's answer to `mapInput`. */
+  async encodeMap(
+    map: MapKind,
+    sourceKey: string,
+    values: Float32Array,
+    width: number,
+    height: number,
+    signal?: AbortSignal,
+  ) {
+    const job = { kind: 'encodeMap', map, values, width, height } as const;
     const res = await this.queued(job, fileSource(sourceKey), signal);
-    if (!('depthMap' in res)) throw new Error('Unexpected zoom response');
-    return res.depthMap;
+    if (!('encodedMap' in res)) throw new Error('Unexpected zoom response');
+    return res.encodedMap;
   }
 
   async stop() {
@@ -155,7 +162,7 @@ export class ZoomRenderer {
       luts: src.luts,
       exposures: src.exposures,
       kept: src.kept,
-      depth: src.depth,
+      maps: src.maps,
       // Only the levels show it; read from the object store for them alone.
       focus: body.kind === 'levels' && src.focusStored ? await readFocus(src.storageKey) : null,
     };

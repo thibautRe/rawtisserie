@@ -907,6 +907,12 @@ pub enum PartKind {
     Depth {
         range: [f32; 4],
     },
+    /// How likely each part of the photo is sky (roadmap 4.23, [`crate::sky`]): 0 … 1.
+    /// A placed part, like depth: it selects everything while the photo's sky map isn't
+    /// loaded; never on multiple exposure.
+    Sky {
+        range: [f32; 4],
+    },
     /// The mask of instance `source` as it applies it (after its own invert and
     /// opacity), darktable's raster mask (roadmap 4.15): 0 where the source applies
     /// nowhere (disabled, missing, or not before the mask's instance in the pipeline), 1
@@ -917,6 +923,16 @@ pub enum PartKind {
 }
 
 impl PartKind {
+    /// The photo map it selects a range of, and the range: depth and sky parts.
+    pub fn map_range(&self) -> Option<(crate::maps::MapKind, [f32; 4])> {
+        use crate::maps::MapKind;
+        match self {
+            PartKind::Depth { range } => Some((MapKind::Depth, *range)),
+            PartKind::Sky { range } => Some((MapKind::Sky, *range)),
+            _ => None,
+        }
+    }
+
     /// Whether it's measured on the module's input pixel by pixel (rather than placed:
     /// shapes, depth and other masks).
     pub fn is_range(&self) -> bool {
@@ -1098,15 +1114,12 @@ impl Mask {
         })
     }
 
-    /// The depth ranges of its parts.
-    pub fn depth_ranges(&self) -> impl Iterator<Item = [f32; 4]> + '_ {
-        self.parts.iter().filter_map(|p| match p.kind {
-            PartKind::Depth { range } => Some(range),
-            _ => None,
-        })
+    /// The ranges of its parts selecting the photo map of `kind`.
+    pub fn map_ranges(&self, kind: crate::maps::MapKind) -> impl Iterator<Item = [f32; 4]> + '_ {
+        self.parts.iter().filter_map(move |p| p.kind.map_range().filter(|(k, _)| *k == kind).map(|(_, r)| r))
     }
 
-    /// Whether it may be split into placed parts (shapes, depth, other masks), cached
+    /// Whether it may be split into placed parts (shapes, maps, other masks), cached
     /// with the spatial stages, times ranges evaluated pixel by pixel in the point pass:
     /// every part after the first range intersects, and the ranges are ones the point
     /// pass evaluates ([`crate::ops::mask::MaskStage`]): luminance and channel ranges in
