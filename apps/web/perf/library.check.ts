@@ -941,7 +941,7 @@ test("C compares the loupe's photos side by side: keys go to the one outlined, a
   assert.deepEqual(await tiles.evaluateAll((els) => els.map((e) => e.getAttribute('data-compare-id'))), three);
   const outlined = () => page.locator('[data-compare-id][aria-current]').getAttribute('data-compare-id');
   assert.equal(await outlined(), three[2]);
-  // F: where each one is in focus.
+  // Alt+F: where each one is in focus.
   for (const id of three)
     zoomInfos[id] = {
       key: '0',
@@ -957,10 +957,10 @@ test("C compares the loupe's photos side by side: keys go to the one outlined, a
         mapping: { width: 6000, height: 4000, affine: [0, 0, 6000, 0, 0, 4000], perspective: [0, 0], lens: null },
       },
     };
-  await page.keyboard.press('f');
+  await page.keyboard.press('Alt+KeyF');
   await page.waitForFunction(() => document.querySelectorAll('[data-loupe-compare] [data-focus-overlay]').length === 3);
   if (process.env.COMPARE_SHOT) await page.screenshot({ path: process.env.COMPARE_SHOT });
-  await page.keyboard.press('f');
+  await page.keyboard.press('Alt+KeyF');
   await page.waitForFunction(() => !document.querySelector('[data-loupe-compare] [data-focus-overlay]'));
   // A click picks one; a rating goes to it.
   await tiles.first().click();
@@ -1769,7 +1769,7 @@ test(
 );
 
 test(
-  'in Fast mode, Shift+F shows where the photo is in focus as the server measured it, without the original',
+  'in Fast mode, Alt+F shows where the photo is in focus as the server measured it, without the original',
   { skip: !existsSync(RAW) },
   async () => {
     await open('/');
@@ -1792,7 +1792,7 @@ test(
     await page.locator('canvas[data-image="edited"]').waitFor({ timeout: 120_000 });
     await page.locator('[data-status-bar] button[aria-label*="Fast mode"]').waitFor();
     await page.locator('body').click({ position: { x: 5, y: 5 } });
-    await page.keyboard.press('Shift+F');
+    await page.keyboard.press('Alt+KeyF');
     const overlay = page.locator('[data-focus-overlay]');
     await overlay.waitFor();
     // The server's map (sharp on the left half), placed on the frame, not a measure of the fast copy.
@@ -1806,7 +1806,7 @@ test(
     assert.equal(await page.getByText('Focus areas need High-res mode').count(), 0);
     await page.locator('[data-status-bar] button[aria-label*="Fast mode"]').waitFor();
     assert.equal(originalAsked, false);
-    await page.keyboard.press('Shift+F');
+    await page.keyboard.press('Alt+KeyF');
   },
 );
 
@@ -3134,7 +3134,7 @@ test('the filters’ badge lists them, each to turn off, and a block’s Clear e
   assert.equal(await label.getByRole('button', { name: 'Clear', exact: true }).count(), 0);
 });
 
-test('F shows where the photo is in focus', async () => {
+test('Alt+F shows where the photo is in focus, F alone does not', async () => {
   await open('/');
   // A 600 × 300 preview whose edges are sharp on the right (a 4 × 2 focus map: σ 0 and
   // 2 sensor pixels, the rest without edges).
@@ -3160,8 +3160,11 @@ test('F shows where the photo is in focus', async () => {
   await page.keyboard.press('Space');
   await page.getByRole('button', { name: 'Close (Esc)' }).waitFor();
   const overlay = page.locator('[data-focus-overlay]');
-  assert.equal(await overlay.count(), 0, 'shown before F');
+  assert.equal(await overlay.count(), 0, 'shown before Alt+F');
   await page.keyboard.press('f');
+  await page.waitForTimeout(200);
+  assert.equal(await overlay.count(), 0, 'shown by F alone');
+  await page.keyboard.press('Alt+KeyF');
   const spinner = page.getByTitle('Loading…');
   await spinner.waitFor();
   release();
@@ -3179,8 +3182,8 @@ test('F shows where the photo is in focus', async () => {
   );
   assert.ok(alphas[3]! < alphas[2]!, `${alphas}`);
   if (process.env.FOCUS_SHOT) await page.screenshot({ path: process.env.FOCUS_SHOT });
-  // F again hides it.
-  await page.keyboard.press('f');
+  // Alt+F again hides it.
+  await page.keyboard.press('Alt+KeyF');
   await overlay.waitFor({ state: 'detached' });
 });
 
@@ -3769,7 +3772,7 @@ test('on a phone: filters in a drawer, a tap opens the loupe and a swipe moves o
   await page.getByRole('menuitemcheckbox', { name: 'Show where it’s in focus' }).waitFor();
   // The developer is there too (roadmap 10.2).
   await page.getByRole('menuitem', { name: 'Develop' }).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Show where the photo is in focus (F)' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: /^Show where the photo is in focus/ }).count(), 0);
   // Without its bars, the loupe still has a button to close it.
   await page.getByRole('menuitem', { name: 'Hide the bars' }).click();
   await page.getByRole('button', { name: 'Show the details (I)' }).waitFor();

@@ -70,11 +70,11 @@ each time.
   longer matches the filters (reject one while showing the unflagged ones): **Apply
   filters**, in the header, hides those.
 - The loupe zooms to 100 %, and can advance to the next photo after each rating.
-- Where each photo is in focus is measured on import: `F` greys the photo and draws its edges in green,
+- Where each photo is in focus is measured on import: Alt/Option+`F` greys the photo and draws its edges in green,
   the sharper the more opaque, to tell at a glance whether the focus landed on the eye.
   The developer shows it too.
 - Opened on a few selected photos, the loupe goes through those only, and `C` shows up
-  to 10 of them side by side, with their focus too (`F`).
+  to 10 of them side by side, with their focus too (Alt/Option+`F`).
 - Going to the developer and back keeps the filters, scroll position and selection (and
   the loupe, if it was open).
 

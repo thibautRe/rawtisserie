@@ -2,7 +2,7 @@
  * The culling loupe: one photo at a time over the whole window, from the library grid.
  * Arrow keys move, ratings, flags and colour labels are one key each (moving on to the
  * next photo with auto-advance), and a click or Z zooms to 100 % with tiles rendered
- * by the server (`/api/versions/:id/zoom`). F shows where the photo is in focus over it
+ * by the server (`/api/versions/:id/zoom`). Alt+F shows where the photo is in focus over it
  * (roadmap 8.9). The zoom stays where it is from one photo to the next, to compare the
  * focus across a burst. With `details` (phones, where the library's info panel is
  * otherwise a selection away), the photo's details sit below
@@ -44,6 +44,7 @@ import { captureLine, formatDateTime } from '../lib/format.ts';
 import { useBackCloses } from '../lib/useBackCloses.ts';
 import { useElementSize } from '../lib/useElementSize.ts';
 import { useNarrow } from '../lib/useNarrow.ts';
+import { FOCUS_SHORTCUT, commandLabel, isFocusToggle } from '../lib/keys.ts';
 import { LABEL_COLORS } from './FilterSidebar.tsx';
 import { FilmRoll } from './FilmRoll.tsx';
 import { FocusOverlay } from '../components/FocusOverlay.tsx';
@@ -295,7 +296,14 @@ export function Loupe({
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     const target = e.target as HTMLElement | null;
-    if (e.altKey || target?.closest('input, textarea, select, [contenteditable]')) return;
+    if (target?.closest('input, textarea, select, [contenteditable]')) return;
+    if (isFocusToggle(e)) {
+      if (!e.repeat) setShowFocus((s) => !s);
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (e.altKey) return;
     const key = e.key.toLowerCase();
     if (e.metaKey || e.ctrlKey) {
       if (key !== 'v' || !onPaste) return;
@@ -318,7 +326,6 @@ export function Loupe({
     else if (key === 'home') go(0);
     else if (key === 'end') go(order.length - 1);
     else if (key === 'z' && !compared) zoomTo(zoom ? null : 1);
-    else if (key === 'f') setShowFocus((s) => !s);
     else if (key === 'c' && canCompare) setComparing((c) => !c);
     else if (key === 'a') setAutoAdvance((a) => !a);
     else if (key === 'i') setShowInfo((s) => !s);
@@ -490,9 +497,9 @@ export function Loupe({
                 size="sm"
                 variant={showFocus ? 'subtle' : 'ghost'}
                 color="fg"
-                aria-label="Show where the photo is in focus (F)"
+                aria-label={`Show where the photo is in focus (${commandLabel(FOCUS_SHORTCUT)})`}
                 aria-pressed={showFocus}
-                title="Show where the photo is in focus (F)"
+                title={`Show where the photo is in focus (${commandLabel(FOCUS_SHORTCUT)})`}
                 onClick={() => setShowFocus((s) => !s)}
               >
                 <Focus />

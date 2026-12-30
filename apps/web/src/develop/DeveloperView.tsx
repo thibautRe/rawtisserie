@@ -131,7 +131,7 @@ import { ZEN_HIDE, ZenButton, useZen } from './zen.tsx';
 import { useDisplaySpace } from './displaySpace.ts';
 import { useGpuAllowed } from './gpu/allowed.ts';
 import { drawBitmap } from './presentCanvas.ts';
-import { commandLabel } from '../lib/keys.ts';
+import { commandLabel, isFocusToggle } from '../lib/keys.ts';
 import { Toolbar } from './DeveloperToolbar.tsx';
 import { SpeedEditBar } from './SpeedEdit.tsx';
 import { type SpeedContext, type SpeedGesture, speedValue } from './speedEdit.ts';
@@ -1891,9 +1891,11 @@ export function DeveloperView({
       else if (!mod && key === 'o' && e.shiftKey) setClipping({ sensor: !clipping.sensor });
       else if (!mod && key === 'o') setClipping({ display: !clipping.display });
       else if (!mod && key === 'i' && !e.shiftKey && !e.altKey) setPipette((p) => !p);
-      // Shift+F: speed edit's keys have F (dynamic range scaling); F still, when they don't.
-      else if (!mod && key === 'f' && !e.altKey) setShowFocus((f) => !f);
-      else if (key === 'escape' && shapeUi.pick) setShapeUi((u) => ({ ...u, pick: null }));
+      // Alt/Option+F (by its place: Option+F types ƒ on a Mac), never F alone, which speed
+      // edit may have; nor its repeats, held.
+      else if (isFocusToggle(e)) {
+        if (!e.repeat) setShowFocus((f) => !f);
+      } else if (key === 'escape' && shapeUi.pick) setShapeUi((u) => ({ ...u, pick: null }));
       else if (key === 'escape' && pipette) setPipette(false);
       else if (key === 'enter' && cropDraft) applyCrop();
       else if (key === 'escape' && cropDraft) setCropDraft(null);

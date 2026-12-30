@@ -21,7 +21,7 @@ import type { ClipMode } from './protocol.ts';
 import type { SaveStatus } from './useAutosave.ts';
 import type { FastState } from './fastMode.ts';
 import { PhotoStatus } from './PhotoStatus.tsx';
-import { commandLabel } from '../lib/keys.ts';
+import { FOCUS_SHORTCUT, commandLabel } from '../lib/keys.ts';
 import { ZEN_HIDE } from './zen.tsx';
 import {
   DISPLAY_SPACE_NAMES,
@@ -397,7 +397,7 @@ const ViewToggles = memo(function ViewToggles({
       <Button
         size="2xs"
         variant={focus ? 'subtle' : 'ghost'}
-        title="Focus: where the photo is sharp (Shift+F)"
+        title={`Focus: where the photo is sharp (${commandLabel(FOCUS_SHORTCUT)})`}
         aria-label="Focus"
         px="1.5"
         onClick={() => onFocusChange(!focus)}

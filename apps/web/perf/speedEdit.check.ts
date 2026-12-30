@@ -181,6 +181,25 @@ test('another bound key commits the gesture and starts its own; a click commits'
   assert.match(now[0]!, /^Filmic/);
 });
 
+test('F held past a click that applies it shows no focus areas; Alt+F does', async () => {
+  const overlay = page.locator('[data-focus-overlay]');
+  await page.keyboard.down('KeyF');
+  await bar().waitFor();
+  await page.mouse.move(560, 520, { steps: 4 });
+  await page.mouse.click(560, 520);
+  await bar().waitFor({ state: 'hidden' });
+  // Still held: the key repeats, with no gesture to take it.
+  for (let i = 0; i < 5; i++) await page.keyboard.down('KeyF');
+  await page.keyboard.up('KeyF');
+  await page.waitForTimeout(300);
+  assert.equal(await overlay.count(), 0);
+  await page.keyboard.press('Alt+KeyF');
+  // Measured by the worker the first time.
+  await overlay.waitFor({ timeout: 30_000 });
+  await page.keyboard.press('Alt+KeyF');
+  await overlay.waitFor({ state: 'detached' });
+});
+
 test('A runs the auto-tunes, as before', async () => {
   await page.keyboard.press('KeyA');
   await page.getByText('Auto-tune', { exact: true }).first().waitFor();

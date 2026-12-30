@@ -106,7 +106,7 @@ it (its first render).
 
 ## Culling
 
-An agent can tell which shots are sharp, from the same focus map the loupe shows (F):
+An agent can tell which shots are sharp, from the same focus map the loupe shows (Alt/Option+F):
 it measures how blurred the edges are in areas it names (the faces, the subject) on
 several photos at once, and can look at a photo with the sharp edges tinted green. It's
 best at comparing the shots of a burst on the same subject; noise makes a few sharp

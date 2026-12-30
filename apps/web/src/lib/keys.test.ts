@@ -66,9 +66,15 @@ test("a shortcut can't take the app's keys, or hide another tag's", () => {
   assert.equal(shortcutConflict(s('Shift+p'), []), 'Shift+P is one of the library’s keys');
   assert.equal(shortcutConflict(s('Ctrl+c'), []), 'Ctrl+C is one of the library’s keys');
   assert.equal(shortcutConflict(s('Ctrl+t'), []), 'The browser keeps Ctrl+T');
-  // Keys the app doesn't use alone are fine, and so is anything with Alt.
+  // Keys the app doesn't use alone are fine, and so is anything with Alt but Alt+F
+  // (focus areas: F alone is free).
   assert.equal(shortcutConflict(s('g'), []), null);
+  assert.equal(shortcutConflict(s('f'), []), null);
   assert.equal(shortcutConflict(s('Alt+p'), []), null);
+  assert.equal(shortcutConflict(s('Alt+f'), []), 'Alt+F is one of the library’s keys');
+  // Option+F types ƒ on a Mac: the key's place counts.
+  assert.equal(shortcutConflict([{ ...k('Alt+f'), key: 'ƒ' }], []), 'Alt+F is one of the library’s keys');
+  assert.equal(shortcutConflict(s('Ctrl+Alt+f'), []), null);
   assert.equal(formatShortcut(s('Ctrl+Alt+O', 'Ctrl+Alt+A')), 'Ctrl+Alt+O, Ctrl+Alt+A');
 });
 

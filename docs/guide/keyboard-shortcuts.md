@@ -8,14 +8,14 @@ photos are selected) · `C` opens it comparing them side by side.
 
 **Culling loupe**: arrows move · `0`–`5`, `P`/`X`/`U` and `6`–`9` as in the grid
 (ratings and flags move on with auto-advance, `A` toggles it) · click or `Z` zooms to
-100 % (the zoom stays from one photo to the next) · `F` shows
+100 % (the zoom stays from one photo to the next) · Alt/Option+`F` shows
 where the photo is in focus · `I` hides the details · `C` compares its photos side by side (2 to 10) · Ctrl/⌘+V
 pastes copied settings onto the photo (with Shift, appending every module) · `D`/Enter
 develops · Esc, Space or `E` closes.
 
 **Developer**: Ctrl/⌘+P or Ctrl/⌘+K opens the spotlight (type a few letters of a module, a slider, a button, a preset or a style: Enter goes there, presses it or applies it, ↑/↓ another match, Esc closes) ·
 Ctrl/⌘+Z undo · Ctrl/⌘+Shift+Z redo · Ctrl/⌘+S save · Ctrl/⌘+B
-colour-assessment frame · Shift+`F` (or `F`, when speed edit doesn't have it) shows where the photo is in focus · `A` runs every auto-tune · hold `\` to compare with the unedited image · hold `H` to hide
+colour-assessment frame · Alt/Option+`F` shows where the photo is in focus · `A` runs every auto-tune · hold `\` to compare with the unedited image · hold `H` to hide
 everything but the image (a short press keeps it hidden until `H` or Esc) · `C` crop
 (Enter applies, Esc cancels) · retouch and masks: Delete removes the selected spot or
 shape, Enter closes a path, Esc cancels a path, then leaves the tool, the selection and the shapes' overlay ·

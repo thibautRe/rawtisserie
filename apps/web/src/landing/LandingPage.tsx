@@ -332,7 +332,7 @@ export function LandingPage() {
             {
               icon: <Focus />,
               title: 'Did the focus land?',
-              text: 'Where each photo is sharp is measured when it comes in. Press F while culling, and its edges light up in green, the sharper the brighter: you see at a glance whether the eye is in focus, up to 10 photos side by side.',
+              text: 'Where each photo is sharp is measured when it comes in. Press Alt+F (Option+F on a Mac) while culling, and its edges light up in green, the sharper the brighter: you see at a glance whether the eye is in focus, up to 10 photos side by side.',
             },
             {
               icon: <Frame />,

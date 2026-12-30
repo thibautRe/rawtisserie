@@ -2,7 +2,7 @@
  * The loupe's photos side by side (C, up to `MAX_COMPARE`): each at fit, in the columns
  * that show them largest, its badges and name under it. The current one is outlined: the
  * loupe's keys rate, flag and label it, and arrows move it. A click makes a photo the
- * current one; a double click shows it alone. With `showFocus` (F), each shows where it's
+ * current one; a double click shows it alone. With `showFocus` (Alt+F), each shows where it's
  * in focus, as the loupe does.
  */
 import { Box, Grid, Text } from '@chakra-ui/react';

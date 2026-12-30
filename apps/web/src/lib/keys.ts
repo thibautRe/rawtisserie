@@ -89,6 +89,15 @@ export function commandLabel(keys: string, mac = MAC): string {
 }
 const MAC_SYMBOLS: Record<string, string> = { Alt: '⌥', Shift: '⇧', Ctrl: '⌘' };
 
+/**
+ * Alt/Option+F, which shows where the photo is in focus in the developer and the loupe:
+ * by the key's place, since Option+F types ƒ on a Mac. Never F alone, which speed edit's
+ * keys may hold down (its repeats would toggle the overlay on each).
+ */
+export const isFocusToggle = (e: KeyboardEvent) =>
+  e.code === 'KeyF' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+export const FOCUS_SHORTCUT = 'Alt+F';
+
 /** A shortcut as it's written: `Ctrl+Alt+O, Ctrl+Alt+A`. */
 export const formatShortcut = (s: Shortcut) => s.map(formatKeyPress).join(', ');
 
@@ -177,7 +186,7 @@ export class ShortcutMatcher<T> {
 
 /** Keys the library and the loupe use alone (Shift too: `P` flags as `p` does), by what they show. */
 const APP_KEYS = new Set([
-  ...'0123456789pxutdeazifc'.split(''),
+  ...'0123456789pxutdeazic'.split(''),
   ' ',
   'enter',
   'escape',
@@ -195,6 +204,8 @@ const APP_KEYS = new Set([
 ]);
 /** With Ctrl (⌘ on a Mac): select all, copy, paste, export, duplicate. */
 const APP_CTRL_KEYS = new Set(['a', 'c', 'v', 'e', 'd']);
+/** With Alt (Option on a Mac): where the photo is in focus (`isFocusToggle`). */
+const APP_ALT_KEYS = new Set(['f']);
 /** What browsers keep for themselves: a page never sees them. */
 const BROWSER_CTRL_KEYS = new Set(['t', 'w', 'n', 'q', 'tab', 'l', 'r', 'f']);
 
@@ -208,6 +219,9 @@ export function reservedPress(first: KeyPress): string | null {
   const command = first.ctrl || first.meta;
   if (!command && !first.alt && APP_KEYS.has(name)) return `${formatKeyPress(first)} is one of the library’s keys`;
   if (command && !first.alt && APP_CTRL_KEYS.has(name)) return `${formatKeyPress(first)} is one of the library’s keys`;
+  // Named by its place: Option+F types ƒ on a Mac.
+  if (!command && first.alt && !first.shift && APP_ALT_KEYS.has(name))
+    return `${formatKeyPress({ ...first, key: name })} is one of the library’s keys`;
   if (command && !first.alt && BROWSER_CTRL_KEYS.has(name)) return `The browser keeps ${formatKeyPress(first)}`;
   return null;
 }
