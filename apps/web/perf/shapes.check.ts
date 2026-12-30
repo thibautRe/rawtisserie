@@ -437,7 +437,7 @@ test('folding a module takes its mask off the image, as folding its mask does', 
   assert.equal(await overlay.count(), 0);
 });
 
-test('cropping: handles whole over assessment’s frame; an edge’s middle, at a fixed ratio, keeps the crop centred', async () => {
+test('cropping: handles whole over assessment’s frame; an edge’s middle, at a fixed ratio, keeps the crop centred, or grows it from the frame’s edge', async () => {
   const assessment = page.getByRole('button', { name: /Assessment/ });
   await assessment.click();
   await page.waitForTimeout(500);
@@ -474,6 +474,24 @@ test('cropping: handles whole over assessment’s frame; an edge’s middle, at 
   assert.ok(after.width < before.width - 100, 'the crop got narrower');
   assert.ok(Math.abs(after.x + after.width / 2 - (before.x + before.width / 2)) < 1.5, 'the crop stays centred');
   assert.ok(Math.abs(after.y - before.y) < 1.5, 'the top edge stays');
+  // Moved against the frame's left edge, the crop still grows from an edge's middle,
+  // rightwards.
+  const frame = (await page.locator('[data-crop-rect]').locator('..').boundingBox())!;
+  await page.mouse.move(after.x + after.width / 2, after.y + after.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(frame.x + after.width / 2 - 50, after.y + after.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const leftmost = await rect();
+  assert.ok(Math.abs(leftmost.x - frame.x) < 1.5, 'the crop is on the frame’s left edge');
+  const s2 = (await handle('s').boundingBox())!;
+  await page.mouse.move(s2.x + s2.width / 2, s2.y + s2.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(s2.x + s2.width / 2, s2.y + s2.height / 2 + 80, { steps: 5 });
+  await page.mouse.up();
+  const grown = await rect();
+  assert.ok(grown.height > leftmost.height + 60, 'the crop got taller');
+  assert.ok(grown.width > leftmost.width + 60, 'the crop got wider');
+  assert.ok(Math.abs(grown.x - frame.x) < 1.5, 'the left edge stays on the frame’s');
   await cropBar.getByRole('button', { name: 'Cancel' }).click();
   await cropBar.waitFor({ state: 'detached' });
   await assessment.click();
